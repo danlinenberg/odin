@@ -36,6 +36,19 @@ import {
 import { SettingRow, SettingsSection } from "../../components/SettingsPage";
 
 const DEFAULT_REGION = "us-east-1";
+// The connectors whose tokens expire: the host gets a sign-in of its own.
+const OWN_SIGN_INS = ["jira", "notion"] as const;
+type OwnSignIn = (typeof OWN_SIGN_INS)[number];
+/** A sign-in of the host's own: Jira, Notion, or one of Claude Code's connectors by its key. */
+type SignInFor = OwnSignIn | `mcp:${string}`;
+const OWN_SIGN_IN_NAMES: Record<OwnSignIn, string> = {
+	jira: "Jira",
+	notion: "Notion",
+};
+const OWN_SIGN_IN_FLAG = {
+	jira: "jiraHostSignIn",
+	notion: "notionHostSignIn",
+} as const;
 /** What can be kept on the host (main/lib/remote-host/host-service HOST_CONNECTORS). */
 const CONNECTORS = [
 	["slack", "Slack"],
@@ -91,6 +104,14 @@ export function RemoteHostSection() {
 			// setup, so its sessions work as they do here. Choose narrows it.
 			setConnectorList(CONNECTORS.map(([id]) => id));
 			syncSetup.mutate(SETUP_PARTS.map(([id]) => id));
+			// And Claude Code's connectors each get a sign-in of the host's own.
+			void utils.remoteHost.mcpConnectors.fetch().then(
+				(list) => {
+					for (const { key, hostSignIn } of list)
+						if (!hostSignIn) queueOwnSignIn(`mcp:${key}`);
+				},
+				() => {},
+			);
 			return refresh();
 		},
 		onError,
@@ -119,17 +140,27 @@ export function RemoteHostSection() {
 		},
 		onError,
 	});
+	// An account turned on starts its own sign-in on the host right away.
+	const signInOnTurnOn = useRef<string | null>(null);
 	const setGithubOnHost = electronTrpc.remoteHost.setGithubOnHost.useMutation({
-		onSuccess: refresh,
+		onSuccess: () => {
+			const login = signInOnTurnOn.current;
+			signInOnTurnOn.current = null;
+			if (login) startHostSignIn.mutate({ login });
+			return refresh();
+		},
 		onError,
 	});
 	const githubAccounts = current?.githubAccounts ?? [];
-	const toggleGithubAccount = (login: string, on: boolean) =>
+	const toggleGithubAccount = (login: string, on: boolean) => {
+		const account = githubAccounts.find((a) => a.login === login);
+		signInOnTurnOn.current = on && !account?.hostSignIn ? login : null;
 		setGithubOnHost.mutate(
 			githubAccounts
 				.filter((account) => (account.login === login ? on : account.onHost))
 				.map((account) => account.login),
 		);
+	};
 	const renew = electronTrpc.remoteHost.renewClaudeToken.useMutation({
 		onSuccess: () => {
 			void utils.remoteHost.health.invalidate();
@@ -207,13 +238,103 @@ export function RemoteHostSection() {
 			clearTimeout(timer);
 		};
 	}, [hostSignIn]);
+	// Claude Code's connectors signed in here, and which the host has its own sign-in for.
+	const mcpConnectors = electronTrpc.remoteHost.mcpConnectors.useQuery(
+		undefined,
+		{ enabled: Boolean(current?.host) },
+	);
+	const mcpWaiting = (mcpConnectors.data ?? []).filter((c) => !c.hostSignIn);
+	const signInName = (service: SignInFor) =>
+		service.startsWith("mcp:")
+			? (mcpConnectors.data?.find((c) => `mcp:${c.key}` === service)?.name ??
+				"The connector")
+			: OWN_SIGN_IN_NAMES[service as OwnSignIn];
+	// A sign-in of the host's own (Jira, Notion, a Claude Code connector), one at a time: the service's
+	// page opens in the browser, and this asks every 2s whether it came
+	// back, until it lands or fails. The next one waiting starts after it.
+	const [ownSignIn, setOwnSignIn] = useState<{
+		service: SignInFor;
+		state: string;
+	} | null>(null);
+	const ownQueue = useRef<SignInFor[]>([]);
+	// The one running now, from its start until it lands or fails.
+	const ownBusy = useRef<SignInFor | null>(null);
+	const startOwnSignIn = electronTrpc.remoteHost.ownHostSignInStart.useMutation(
+		{
+			onSuccess: ({ state }, { service }) =>
+				setOwnSignIn({ service: service as SignInFor, state }),
+			onError: (error) => {
+				onError(error);
+				startNextOwnSignIn();
+			},
+		},
+	);
+	const startNextOwnSignIn = () => {
+		const service = ownQueue.current.shift() ?? null;
+		ownBusy.current = service;
+		if (service) startOwnSignIn.mutate({ service });
+	};
+	const queueOwnSignIn = (service: SignInFor) => {
+		if (ownQueue.current.includes(service) || ownBusy.current === service)
+			return;
+		ownQueue.current.push(service);
+		if (!ownBusy.current) startNextOwnSignIn();
+	};
+	const ownSignInResult =
+		electronTrpc.remoteHost.ownHostSignInResult.useMutation();
+	const ownSignInResultRef = useRef(ownSignInResult);
+	ownSignInResultRef.current = ownSignInResult;
+	const mcpRefreshRef = useRef(() =>
+		utils.remoteHost.mcpConnectors.invalidate(),
+	);
+	const signInNameRef = useRef(signInName);
+	signInNameRef.current = signInName;
+	const startNextRef = useRef(startNextOwnSignIn);
+	startNextRef.current = startNextOwnSignIn;
+	useEffect(() => {
+		if (!ownSignIn) return;
+		const name = signInNameRef.current(ownSignIn.service);
+		const timer = setInterval(async () => {
+			const result = await ownSignInResultRef.current
+				.mutateAsync(ownSignIn)
+				.catch((error: unknown) => ({
+					status: "failed" as const,
+					error: error instanceof Error ? error.message : String(error),
+				}));
+			if (result.status === "pending") return;
+			setOwnSignIn(null);
+			if (result.status === "connected") {
+				toast.success(
+					`${name} is signed in on the host. It refreshes its own token there now.`,
+				);
+				void refreshRef.current();
+				void mcpRefreshRef.current();
+			} else toast.error(`${name} sign-in on the host: ${result.error}`);
+			startNextRef.current();
+		}, 2000);
+		return () => clearInterval(timer);
+	}, [ownSignIn]);
 	// A switch flips at once; writing on the host (an SSM connection, about
 	// 8 seconds) happens behind it. Flips made meanwhile go out as one write
 	// when it lands; a failed write puts the switches back and says why.
 	const [wanted, setWanted] = useState<string[] | null>(null);
 	const wantedRef = useRef<string[] | null>(null);
 	wantedRef.current = wanted;
+	// Jira or Notion turned on starts the host's own sign-in for it once the
+	// token write lands, when this computer has it and the host has none.
+	const turnedOn = useRef<OwnSignIn[]>([]);
 	const setConnectors = electronTrpc.remoteHost.setConnectors.useMutation({
+		onSuccess: ({ kept }, sent) => {
+			const services = turnedOn.current;
+			turnedOn.current = [];
+			for (const service of services)
+				if (
+					sent.includes(service) &&
+					kept.includes(service) &&
+					!current?.host?.[OWN_SIGN_IN_FLAG[service]]
+				)
+					queueOwnSignIn(service);
+		},
 		onSettled: async (_data, error, sent) => {
 			await refresh();
 			const latest = wantedRef.current;
@@ -258,6 +379,9 @@ export function RemoteHostSection() {
 		setConnectorList(CONNECTORS.map(([id]) => id).filter((id) => next.has(id)));
 	};
 	const setConnectorList = (list: HostConnectorId[]) => {
+		for (const service of OWN_SIGN_INS)
+			if (list.includes(service) && !onHost.has(service))
+				turnedOn.current.push(service);
 		setWanted(list);
 		if (!setConnectors.isPending) setConnectors.mutate(list);
 	};
@@ -601,7 +725,56 @@ export function RemoteHostSection() {
 						stacked
 						description={
 							<span className="select-text cursor-text">
-								Lets host sessions use them while this computer is off.
+								Lets host sessions use them while this computer is off. Jira,
+								Notion and Claude Code's connectors sign in on the host of their
+								own, so they keep working there.
+								{OWN_SIGN_INS.filter((service) => onHost.has(service)).map(
+									(service) =>
+										ownSignIn?.service === service ? (
+											<span key={service} className="mt-1 block">
+												Approve {OWN_SIGN_IN_NAMES[service]} in your browser...
+											</span>
+										) : (
+											!current.host?.[OWN_SIGN_IN_FLAG[service]] && (
+												<span key={service} className="mt-1 block">
+													{OWN_SIGN_IN_NAMES[service]} uses this computer's
+													token until you{" "}
+													<button
+														type="button"
+														className="underline underline-offset-2"
+														onClick={() => queueOwnSignIn(service)}
+													>
+														approve it for the host
+													</button>
+													.
+												</span>
+											)
+										),
+								)}
+								{ownSignIn?.service.startsWith("mcp:") && (
+									<span className="mt-1 block">
+										Approve {signInName(ownSignIn.service)} in your browser...
+									</span>
+								)}
+								{mcpWaiting.length > 0 && (
+									<span className="mt-1 block">
+										Claude Code's {mcpWaiting.map((c) => c.name).join(", ")}{" "}
+										{mcpWaiting.length === 1 ? "uses" : "use"} this computer's
+										sign-in until you{" "}
+										<button
+											type="button"
+											className="underline underline-offset-2"
+											onClick={() => {
+												for (const { key } of mcpWaiting)
+													queueOwnSignIn(`mcp:${key}`);
+											}}
+										>
+											approve {mcpWaiting.length === 1 ? "it" : "them"} for the
+											host
+										</button>
+										.
+									</span>
+								)}
 								{setConnectors.isPending && (
 									<span className="mt-1 block">Saving on the host...</span>
 								)}
@@ -869,9 +1042,10 @@ export function RemoteHostSection() {
 							description={
 								<span className="select-text cursor-text">
 									Sessions on the host use the account that owns the repo, else
-									the main one. Sign in on the host so pushes work with this
-									computer shut. Anyone with a shell on the instance can use
-									these tokens: keep personal accounts off a work host.
+									the main one. Turning an account on signs it in on the host,
+									so pushes work with this computer shut. Anyone with a shell on
+									the instance can use these tokens: keep personal accounts off
+									a work host.
 								</span>
 							}
 						>

@@ -23,11 +23,28 @@ import { getNotifyScriptPath } from "main/lib/agent-setup/notify-hook";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import { githubOwner, onGithubTokensChanged } from "main/lib/github-token";
 import {
+	type HostJiraPair,
+	readJiraOAuthResult,
+	startJiraOAuth,
+} from "main/lib/jira-oauth";
+import {
+	type HostNotionPair,
+	readNotionOAuthResult,
+	startNotionOAuth,
+} from "main/lib/notion-oauth";
+import type { HostFeeds } from "main/lib/phone/host/feeds";
+import {
 	activePlanLimit,
 	apiKeyFallbackOn,
 	clearPlanLimit,
 	planLimitedUntil,
 } from "main/lib/remote-host/api-key-fallback";
+import {
+	AWAY_DAYS,
+	awayInbox,
+	clearAwayTasks,
+	pushAwayTasks,
+} from "main/lib/remote-host/away";
 import {
 	bringUpHost,
 	hostUp,
@@ -89,8 +106,18 @@ import {
 } from "main/lib/remote-host/host-service";
 import {
 	pushHostGithubPair,
+	pushHostMcpSignIn,
+	pushHostOwnPair,
 	pushHostTokens,
 } from "main/lib/remote-host/host-tokens";
+import { markHostUp } from "main/lib/remote-host/host-up";
+import {
+	mcpDisplayName,
+	mcpLoginEntries,
+	readMcpHostLoginResult,
+	startMcpHostLogin,
+} from "main/lib/remote-host/mcp-host-login";
+import { localClaudeCredentials } from "main/lib/remote-host/mcp-sign-ins";
 import {
 	clearNightPlan,
 	NIGHT_PANE_PLACEHOLDER,
@@ -123,9 +150,11 @@ import {
 	runOnHost,
 } from "main/lib/remote-host/ssh";
 import { awsClientConfig } from "main/lib/remote-host/ssm";
-import { viewOnMac } from "main/lib/remote-host/view-on-mac";
+import { viewInWindow, viewOnMac } from "main/lib/remote-host/view-on-mac";
 import {
+	bringShellToHost,
 	remoteFolderUri,
+	setVsCodeHostSettings,
 	vscodeHost,
 } from "main/lib/remote-host/vscode-bridge";
 import { resolveElectronBinary } from "main/lib/terminal-host/electron-binary";
@@ -147,7 +176,12 @@ import {
 	updateOdinConfig,
 } from "../odin-config";
 import { scanRepos } from "../repos";
-import { awsSsoLogin, reopenAwsSignIn } from "../terminal/aws-sso";
+import { normalizeReaction, QUEUE_REACTION } from "../slack/reactions";
+import {
+	awsSsoLogin,
+	isAwsSignInExpired,
+	reopenAwsSignIn,
+} from "../terminal/aws-sso";
 import { getProcessEnvWithShellEnv } from "../workspaces/utils/shell-env";
 
 const run = promisify(execFile);
@@ -190,12 +224,7 @@ async function withAwsSignIn<T>(host: RemoteHost, call: () => Promise<T>) {
 	try {
 		return await call();
 	} catch (err) {
-		if (
-			!/SSO session|token (has expired|is expired)|ExpiredToken/i.test(
-				String(err),
-			)
-		)
-			throw err;
+		if (!isAwsSignInExpired(err)) throw err;
 		// The sign-in is { link, done }: done settles when the approval went through.
 		await awsSsoLogin(host.profile ?? null).done;
 		return call();
@@ -261,6 +290,78 @@ async function buildSessionSpec(
 		// Its login only: the session's git and gh get the token itself from
 		// the host service at each use, so it never goes stale.
 		githubLogin: hostGithubLogin(readOdinConfig(), githubOwner(origin ?? "")),
+	};
+}
+
+/** A task as the renderer plans it for the host (use-start-item's planOnHost). */
+const plannedTask = z.object({
+	key: z.string(),
+	title: z.string(),
+	sessionId: z.string().min(1),
+	repoPath: z.string().nullable(),
+	prompt: z.string(),
+});
+
+/** Each task as a ready session script for the host, and the files their prompts name. */
+async function readyTasks(
+	host: RemoteHost,
+	planned: z.infer<typeof plannedTask>[],
+) {
+	const files: { local: string; remote: string }[] = [];
+	const tasks = [];
+	for (const task of planned) {
+		const spec = await buildSessionSpec(host, {
+			pane: task.sessionId,
+			repoPath: task.repoPath,
+			claudeArgs: `--session-id ${task.sessionId}`,
+			prompt: task.prompt,
+		});
+		files.push(...(spec.files ?? []));
+		tasks.push({
+			key: task.key,
+			title: task.title,
+			sessionId: task.sessionId,
+			script: runScript(spec, SECRETS_DIR_PLACEHOLDER),
+		});
+	}
+	return { tasks, files };
+}
+
+/**
+ * A session like the tasks', no repo, its id and message left blank for the
+ * host: the runner puts a fresh id in place of NIGHT_PANE_PLACEHOLDER and a
+ * task's text in place of NIGHT_TASK_PLACEHOLDER in `prompt`, base64 where
+ * NIGHT_PROMPT_B64_PLACEHOLDER stands in the script.
+ */
+async function sessionTemplate(host: RemoteHost, prompt: string) {
+	const spec = await buildSessionSpec(host, {
+		pane: NIGHT_PANE_PLACEHOLDER,
+		repoPath: null,
+		claudeArgs: `--session-id ${NIGHT_PANE_PLACEHOLDER}`,
+		prompt,
+	});
+	const text = spec.prompt ?? prompt;
+	return {
+		script: runScript(spec, SECRETS_DIR_PLACEHOLDER).replaceAll(
+			Buffer.from(text).toString("base64"),
+			NIGHT_PROMPT_B64_PLACEHOLDER,
+		),
+		prompt: text,
+		files: spec.files ?? [],
+	};
+}
+
+/** What the host fetches its own board with (phone/host/feeds): this computer's settings. */
+function hostFeeds(): HostFeeds {
+	const config = readOdinConfig();
+	return {
+		slackReaction: normalizeReaction(config.slackReaction ?? QUEUE_REACTION),
+		jiraSiteUrl: config.jiraSiteUrl ?? null,
+		notionDatabaseId:
+			process.env.SLACK_QUEUE_NOTION_DB_ID ??
+			config.notionTaskDbId ??
+			config.slackQueueDbId ??
+			null,
 	};
 }
 
@@ -482,6 +583,12 @@ onGithubTokensChanged(() => {
  * Sessions on an EC2 instance the user created: pick it by tags, and the
  * board's sessions run there in tmux, on the user's own Claude plan.
  */
+/** What a sign-in of the host's own is for: Jira, Notion, or `mcp:<key>` for a Claude Code connector. */
+const OWN_SIGN_IN = z.union([
+	z.enum(["jira", "notion"]),
+	z.string().regex(/^mcp:.+/),
+]);
+
 export const createRemoteHostRouter = () =>
 	router({
 		/** The profile, region and tags you picked, and what every host gets at setup, kept in odin.json. */
@@ -664,12 +771,20 @@ export const createRemoteHostRouter = () =>
 					: readOdinConfig().remoteHost?.profile;
 				await awsSsoLogin(profile || null).done;
 			}),
-		/** The connection check's Reboot: a host out of memory refuses logins until it restarts. */
-		rebootHost: publicProcedure.mutation(async () => {
-			const host = readOdinConfig().remoteHost;
-			if (!host) throw new Error("No remote host is set up.");
-			await withAwsSignIn(host, () => rebootInstance(host, host.instanceId));
-		}),
+		/**
+		 * The connection check's Reboot, or the board's for the host its
+		 * sessions run on (by name): a host out of memory refuses logins until
+		 * it restarts. A minute later its panes all try again (markHostUp),
+		 * stopped ones included, instead of each waiting out its own timer.
+		 */
+		rebootHost: publicProcedure
+			.input(z.object({ host: z.string().optional() }).optional())
+			.mutation(async ({ input }) => {
+				const host = hostNamed(input?.host);
+				if (!host) throw new Error("No remote host is set up.");
+				await withAwsSignIn(host, () => rebootInstance(host, host.instanceId));
+				setTimeout(() => void markHostUp(host.instanceId), 60_000);
+			}),
 		/** The host sessions start on; `on: false` keeps them on this computer. */
 		get: publicProcedure.query(() => ({
 			host: readOdinConfig().remoteHost ?? null,
@@ -795,6 +910,8 @@ export const createRemoteHostRouter = () =>
 			.input(
 				z.object({
 					rows: z.array(z.object({ source: z.string(), key: z.string() })),
+					/** Sources whose feed has answered, even with no rows. */
+					loaded: z.array(z.string()).optional(),
 				}),
 			)
 			.mutation(({ input }) => {
@@ -802,6 +919,7 @@ export const createRemoteHostRouter = () =>
 				const { fresh, seen, changed } = newAutoStartRows(
 					config.autoStartSeen,
 					input.rows,
+					input.loaded,
 				);
 				if (changed) updateOdinConfig({ autoStartSeen: seen });
 				if (!config.remoteHost?.on) return [];
@@ -817,10 +935,26 @@ export const createRemoteHostRouter = () =>
 			.mutation(async ({ input }) => {
 				const host = readOdinConfig().remoteHost;
 				if (!host) throw new Error("No remote host is set up.");
+				// A connector off drops the host's own sign-in for it there too.
+				const next = {
+					...host,
+					connectors: input,
+					jiraHostSignIn: input.includes("jira") && host.jiraHostSignIn,
+					notionHostSignIn: input.includes("notion") && host.notionHostSignIn,
+				};
 				const kept = await withAwsSignIn(host, () =>
-					pushHostTokens(host, input),
+					pushHostTokens(next, input),
 				);
-				updateOdinConfig({ remoteHost: { ...host, connectors: input } });
+				// The host as it is now: a Jira sign-in that landed meanwhile stays.
+				const now = readOdinConfig().remoteHost ?? host;
+				updateOdinConfig({
+					remoteHost: {
+						...now,
+						connectors: input,
+						jiraHostSignIn: input.includes("jira") && now.jiraHostSignIn,
+						notionHostSignIn: input.includes("notion") && now.notionHostSignIn,
+					},
+				});
 				return { kept };
 			}),
 		/**
@@ -975,6 +1109,83 @@ export const createRemoteHostRouter = () =>
 					},
 				});
 				return { state: "signed-in" as const, login: result.login };
+			}),
+		/**
+		 * Claude Code's connectors signed in here (any MCP server with OAuth),
+		 * and whether the host has a sign-in of its own for each. Reading
+		 * Claude Code's credentials can ask for Keychain access once.
+		 */
+		mcpConnectors: publicProcedure.query(async () => {
+			const own = new Set(readOdinConfig().remoteHost?.mcpHostSignIns ?? []);
+			return Object.entries(
+				mcpLoginEntries(await localClaudeCredentials()),
+			).map(([key, entry]) => ({
+				key,
+				name: mcpDisplayName(key, entry),
+				hostSignIn: own.has(key),
+			}));
+		}),
+		/**
+		 * A sign-in of the host's own for Jira, Notion or one of Claude Code's
+		 * connectors (`mcp:<key>`): its consent page opens in the browser, and
+		 * the sign-in goes to the host and nowhere else. The host refreshes it
+		 * from then on, so the connector works there with this computer shut.
+		 */
+		ownHostSignInStart: publicProcedure
+			.input(z.object({ service: OWN_SIGN_IN }))
+			.mutation(async ({ input: { service } }) => {
+				const host = readOdinConfig().remoteHost;
+				if (!host) throw new Error("No remote host is set up.");
+				const open = (url: string) => shell.openExternal(url);
+				if (service.startsWith("mcp:")) {
+					const key = service.slice(4);
+					const entry = mcpLoginEntries(await localClaudeCredentials())[key];
+					if (!entry)
+						throw new Error("That connector isn't signed in here anymore.");
+					return startMcpHostLogin(entry, open, async (signIn) => {
+						await withAwsSignIn(host, () =>
+							pushHostMcpSignIn(host, key, signIn),
+						);
+						const current = readOdinConfig().remoteHost ?? host;
+						updateOdinConfig({
+							remoteHost: {
+								...current,
+								mcpHostSignIns: [
+									...(current.mcpHostSignIns ?? []).filter((k) => k !== key),
+									key,
+								],
+							},
+						});
+					});
+				}
+				const flag = service === "jira" ? "jiraHostSignIn" : "notionHostSignIn";
+				const deliver = async (pair: HostJiraPair | HostNotionPair) => {
+					// Marked first, so a token send meanwhile doesn't drop the new sign-in.
+					const current = readOdinConfig().remoteHost ?? host;
+					updateOdinConfig({ remoteHost: { ...current, [flag]: true } });
+					await withAwsSignIn(host, () =>
+						pushHostOwnPair(host, service === "jira" ? "jira" : "notion", pair),
+					);
+				};
+				const { state } =
+					service === "jira"
+						? await startJiraOAuth(open, deliver)
+						: await startNotionOAuth(open, deliver);
+				return { state };
+			}),
+		/** Where that sign-in stands: pending, connected or failed (with why). */
+		ownHostSignInResult: publicProcedure
+			.input(z.object({ service: OWN_SIGN_IN, state: z.string().min(1) }))
+			.mutation(({ input }) => {
+				const result = input.service.startsWith("mcp:")
+					? readMcpHostLoginResult(input.state)
+					: input.service === "jira"
+						? readJiraOAuthResult(input.state)
+						: readNotionOAuthResult(input.state);
+				if (!result) return { status: "failed" as const, error: "Timed out" };
+				return result.status === "failed"
+					? { status: "failed" as const, error: result.error }
+					: { status: result.status };
 			}),
 		/** A fresh token from `claude setup-token`, replacing the saved one. */
 		renewClaudeToken: publicProcedure.mutation(() => ensureClaudeToken(true)),
@@ -1145,22 +1356,38 @@ export const createRemoteHostRouter = () =>
 
 		/**
 		 * A `!view <port> <password>` block: the VNC screen a session started on
-		 * its host, shown here in Screen Sharing through an ssh tunnel over the
-		 * host's bridge (view-on-mac).
+		 * its host: an ssh tunnel to it over the host's bridge (view-on-mac).
+		 * Returns the tunnel's local port, for noVNC in the drawer's View tab.
 		 */
 		viewOnMac: publicProcedure
 			.input(
 				z.object({
 					host: paneHost,
 					port: z.number().int().min(1).max(65535),
-					password: z.string().min(1).max(64),
+				}),
+			)
+			.mutation(async ({ input }) => {
+				const host = hostNamed(input.host);
+				if (!host) throw new Error("No remote host is set up.");
+				return {
+					port: await withAwsSignIn(host, () => viewOnMac(host, input.port)),
+				};
+			}),
+
+		/** The View tab's Open in window: the host's screen in its own Odin window. */
+		viewInWindow: publicProcedure
+			.input(
+				z.object({
+					host: paneHost,
+					port: z.number().int().min(1).max(65535),
+					password: z.string(),
 				}),
 			)
 			.mutation(async ({ input }) => {
 				const host = hostNamed(input.host);
 				if (!host) throw new Error("No remote host is set up.");
 				await withAwsSignIn(host, () =>
-					viewOnMac(host, input.port, input.password),
+					viewInWindow(host, input.port, input.password),
 				);
 			}),
 
@@ -1410,6 +1637,21 @@ export const createRemoteHostRouter = () =>
 					process.platform === "darwin"
 						? join(vscode.path, "Contents/Resources/app/bin/code")
 						: null;
+				// VS Code there should feel like here: this computer's extensions
+				// and zsh setup come along, only the folder is the host's.
+				const extensions =
+					cli && existsSync(cli)
+						? await run(cli, ["--list-extensions"]).then(
+								({ stdout }) => stdout.split("\n").filter(Boolean),
+								() => [],
+							)
+						: [];
+				await setVsCodeHostSettings(alias, extensions).catch((error) =>
+					console.warn("[remote-host] VS Code settings:", error),
+				);
+				void withAwsSignIn(host, () => bringShellToHost(host)).catch((error) =>
+					console.warn("[remote-host] VS Code shell:", error),
+				);
 				if (cli && existsSync(cli)) {
 					if (!hasRemoteSsh())
 						await run(cli, [
@@ -1465,15 +1707,7 @@ export const createRemoteHostRouter = () =>
 					from: z.number(),
 					to: z.number(),
 					cap: z.number().int().min(0),
-					tasks: z.array(
-						z.object({
-							key: z.string(),
-							title: z.string(),
-							sessionId: z.string().min(1),
-							repoPath: z.string().nullable(),
-							prompt: z.string(),
-						}),
-					),
+					tasks: z.array(plannedTask),
 					nights: z
 						.array(z.object({ from: z.number(), to: z.number() }))
 						.optional(),
@@ -1504,42 +1738,19 @@ export const createRemoteHostRouter = () =>
 							),
 					);
 				}
-				const files: { local: string; remote: string }[] = [];
-				const tasks = [];
-				for (const task of input.tasks) {
-					const spec = await buildSessionSpec(host, {
-						pane: task.sessionId,
-						repoPath: task.repoPath,
-						claudeArgs: `--session-id ${task.sessionId}`,
-						prompt: task.prompt,
-					});
-					files.push(...(spec.files ?? []));
-					tasks.push({
-						key: task.key,
-						title: task.title,
-						sessionId: task.sessionId,
-						script: runScript(spec, SECRETS_DIR_PLACEHOLDER),
-					});
-				}
+				const { tasks, files } = await readyTasks(host, input.tasks);
 				let fallback: NightFallback | undefined;
 				if (input.fallback) {
-					// A session like the tasks', no repo, its id and message left blank for the host.
-					const spec = await buildSessionSpec(host, {
-						pane: NIGHT_PANE_PLACEHOLDER,
-						repoPath: null,
-						claudeArgs: `--session-id ${NIGHT_PANE_PLACEHOLDER}`,
-						prompt: [NIGHT_TASK_PLACEHOLDER, input.fallback.instructions]
+					const template = await sessionTemplate(
+						host,
+						[NIGHT_TASK_PLACEHOLDER, input.fallback.instructions]
 							.filter(Boolean)
 							.join("\n\n"),
-					});
-					files.push(...(spec.files ?? []));
-					const prompt = spec.prompt ?? NIGHT_TASK_PLACEHOLDER;
+					);
+					files.push(...template.files);
 					fallback = {
-						script: runScript(spec, SECRETS_DIR_PLACEHOLDER).replaceAll(
-							Buffer.from(prompt).toString("base64"),
-							NIGHT_PROMPT_B64_PLACEHOLDER,
-						),
-						prompt,
+						script: template.script,
+						prompt: template.prompt,
 						rank: input.fallback.rank,
 					};
 				}
@@ -1560,6 +1771,88 @@ export const createRemoteHostRouter = () =>
 					files,
 				);
 				return { sent: tasks.length };
+			}),
+		/**
+		 * Tasks with the Mac closed: the top of Next in line, sent to the host
+		 * as ready session scripts, for the phone to start there while this
+		 * computer is away (main/lib/remote-host/away). Only while the switch is on.
+		 */
+		awayPush: publicProcedure
+			.input(
+				z.object({
+					tasks: z.array(plannedTask).max(30),
+					/** The prompt any other row starts with on the host, NIGHT_TASK_PLACEHOLDER for its text. */
+					template: z.string().max(200_000).optional(),
+					/** My own Tasks, for the host's board. */
+					todos: z
+						.array(
+							z.object({
+								id: z.string(),
+								title: z.string(),
+								notes: z.string(),
+								createdAt: z.number(),
+								priority: z.number().optional(),
+								skill: z.string().optional(),
+							}),
+						)
+						.max(500)
+						.optional(),
+					/** Done here, so the host's own board leaves it out. */
+					done: z
+						.record(
+							z.string(),
+							z.object({ at: z.number(), url: z.string().nullable() }),
+						)
+						.optional(),
+				}),
+			)
+			.mutation(async ({ input }) => {
+				const host = readOdinConfig().remoteHost;
+				if (!host?.on || !host.awayTasks)
+					throw new Error("Tasks with the Mac closed is off.");
+				const { tasks, files } = await readyTasks(host, input.tasks);
+				const template = input.template
+					? await sessionTemplate(host, input.template)
+					: null;
+				if (template) files.push(...template.files);
+				await pushAwayTasks(
+					host,
+					{
+						tasks,
+						until: Math.floor(Date.now() / 1000) + AWAY_DAYS * 86_400,
+						...(template && {
+							template: { script: template.script, prompt: template.prompt },
+							feeds: hostFeeds(),
+							done: input.done ?? {},
+							todos: input.todos ?? [],
+						}),
+					},
+					await sessionSecrets(),
+					files,
+				);
+				return { sent: tasks.length };
+			}),
+		/**
+		 * What the phone typed and marked Done on the host with this computer
+		 * away; with `before`, what this computer already took in is dropped.
+		 */
+		awayInbox: publicProcedure
+			.input(z.object({ before: z.number().optional() }).optional())
+			.mutation(async ({ input }) => {
+				const host = readOdinConfig().remoteHost;
+				if (!host?.on || !host.awayTasks) return { added: [], done: [] };
+				return awayInbox(host, input?.before);
+			}),
+		/** The switch; off deletes the list and its secrets from the host. */
+		setAwayTasks: publicProcedure
+			.input(z.boolean())
+			.mutation(async ({ input }) => {
+				const host = readOdinConfig().remoteHost;
+				if (!host) throw new Error("No remote host is set up.");
+				updateOdinConfig({
+					remoteHost: { ...host, awayTasks: input || undefined },
+				});
+				if (!input) await withAwsSignIn(host, () => clearAwayTasks(host));
 			}),
 		/**
 		 * What the host's runner started tonight, for the board to adopt; which

@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { remoteConnectLine } from "shared/odin-screen-status";
 import {
+	ActionItemRow,
 	actionItemEntries,
 	actionItemList,
 	applyLines,
@@ -436,12 +437,12 @@ describe("ChatView transcript", () => {
 			"1. Sign in again before 23:18 UTC (you only)",
 			"   Sign in to AWS SSO again (opens the browser):",
 			"   ```",
-			"   ! aws sso login --sso-session imagen",
+			"   ! aws sso login --sso-session acme",
 			"   ```",
 			"2. Test a remote session in the Windows VM [test now | skip]",
 		].join("\n");
 		const entries = actionItemEntries(block);
-		const command = "aws sso login --sso-session imagen";
+		const command = "aws sso login --sso-session acme";
 		expect(entries.map((e) => e.text)).toEqual([
 			"Sign in again before 23:18 UTC (you only)",
 			"Test a remote session in the Windows VM [test now | skip]",
@@ -886,6 +887,14 @@ describe("ChatView sent bubble", () => {
 		const sent = { text: "ok", seen: new Set(["a"]) };
 		expect(isEchoed([{ ...old, text: "ok then" }], sent)).toBe(false);
 	});
+	test("a slash command with args is echoed by its name's row", () => {
+		const sent = { text: "/review\n\nfix the tests", seen: new Set(["a"]) };
+		expect(isEchoed([old], sent)).toBe(false);
+		expect(isEchoed([{ ...old, id: "b", text: "/review-all" }], sent)).toBe(
+			false,
+		);
+		expect(isEchoed([{ ...old, id: "b", text: "/review" }], sent)).toBe(true);
+	});
 });
 
 describe("arrived - Claude took the sent message", () => {
@@ -982,7 +991,7 @@ describe("bashCommandOf", () => {
 describe("commandItem fallback", () => {
 	test("gives the button to the item that says to run it, not one that says apply", () => {
 		const items = [
-			"Approve terraform PR #1540, then comment `terrateam apply`: https://github.com/imagenai/terraform/pull/1540 (you only)",
+			"Approve terraform PR #1540, then comment `terrateam apply`: https://github.com/acme/terraform/pull/1540 (you only)",
 			"Run the reset command above after #1540 applies (you only)",
 		];
 		expect(commandItem("systemctl show user.slice", items)).toBe(1);
@@ -996,7 +1005,7 @@ describe("commandItem fallback", () => {
 		];
 		for (const command of [
 			"local aws iam list-attached-role-policies --role-name OdinSsmHost --profile prod --output table",
-			"local aws iam simulate-principal-policy --profile prod --policy-source-arn arn:aws:iam::585680601546:role/OdinSsmHost --action-names secretsmanager:GetSecretValue --output text",
+			"local aws iam simulate-principal-policy --profile prod --policy-source-arn arn:aws:iam::123456789012:role/OdinSsmHost --action-names secretsmanager:GetSecretValue --output text",
 		])
 			expect(commandItem(command, items)).toBe(1);
 		expect(
@@ -1045,6 +1054,21 @@ describe("an earlier reply's commands in the action items card", () => {
 				["Run the three AWS commands, then delete the key file.", "Merge #12"],
 			),
 		).toBe(0);
+	});
+
+	test("an item naming View on my computer gets the latest earlier !view button, and only that", () => {
+		const viewer =
+			"Shared.\n\n```\n!view 43054 xzZdkOx6\n```\n\n```\n!local open ~/Downloads\n```\n\nACTION ITEMS\n1. Click View on my computer";
+		const older =
+			"First.\n\n```\n!view 37166 iydAXuDu\n```\n\nACTION ITEMS\n1. Click View on my computer";
+		const ask =
+			"Faster now.\n\nACTION ITEMS\n1. Click View on my computer and say how it is now (you only)";
+		const items = [text("o", older), text("v", viewer), text("q", ask)];
+		expect(earlierCommandsText(items, "q")).toBe(
+			"```\n!view 43054 xzZdkOx6\n```",
+		);
+		// No earlier viewer: nothing to borrow.
+		expect(earlierCommandsText([text("q", ask)], "q")).toBeUndefined();
 	});
 
 	test("each goes under the item that asks for it, and never to the card's foot", () => {
@@ -1292,8 +1316,8 @@ test("commands go under the item that runs them, not one that shares loose words
 		"Free about 17 GB more [photos | Claude app data | Ubuntu VM | Library caches] (you only)",
 	];
 	for (const command of [
-		"cd ~/dev && du -shc imagen/app-design-prototype/node_modules 2>/dev/null | tail -1",
-		"cd ~/dev && rm -rf imagen/app-design-prototype/node_modules",
+		"cd ~/dev && du -shc acme/app-design-prototype/node_modules 2>/dev/null | tail -1",
+		"cd ~/dev && rm -rf acme/app-design-prototype/node_modules",
 		"df -h /System/Volumes/Data | tail -1",
 	])
 		expect(commandItem(command, items)).toBe(0);
@@ -1409,5 +1433,31 @@ describe("keepFolded", () => {
 	test("unfolds once a different view size fits the reply", () => {
 		expect(keepFolded("800x600", false, "800x900")).toBeNull();
 		expect(keepFolded("800x600", true, "800x500")).toBe("800x500");
+	});
+});
+
+describe("ActionItemRow", () => {
+	const row = (buttonColumn: boolean) =>
+		renderToStaticMarkup(
+			createElement(ActionItemRow, {
+				item: "Merge PR #1622 (you only)",
+				detail: null,
+				number: 2,
+				onDo: () => {},
+				onDismiss: () => {},
+				buttonColumn,
+				settled: "MERGED",
+			}),
+		);
+
+	test("with no button column, Merged goes under the text: a cell for it pushes the number, text and X over", () => {
+		const html = row(false);
+		expect(html.indexOf("2.")).toBeGreaterThan(-1);
+		expect(html.indexOf("Merged")).toBeGreaterThan(html.indexOf("Merge PR"));
+	});
+
+	test("with a button column, Merged takes the button's place before the number", () => {
+		const html = row(true);
+		expect(html.indexOf("Merged")).toBeLessThan(html.indexOf("2."));
 	});
 });

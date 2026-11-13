@@ -237,7 +237,7 @@ export interface RefPart {
 	url?: string;
 }
 
-// "imagen-public-mcp #2", "terraform#1455", "PR #6670", "#12" - or a Jira key.
+// "acme-mcp #2", "terraform#1455", "PR #6670", "#12" - or a Jira key.
 const REF = /\b([A-Z][A-Z0-9]+-\d+)\b|(?:\b([A-Za-z][\w.-]*)( ?))?#(\d+)\b/g;
 
 /**
@@ -466,6 +466,20 @@ export function listedPullRequests(
 		pullRequests([{ role: "assistant", text: text ?? "", at: null }]).map(
 			(pr) => pr.url,
 		),
+	);
+}
+
+/**
+ * The PR urls your own turns name. A task that hands the session a bot's PRs
+ * ("merge these: …/pull/12") is about them as much as one launched on a PR
+ * row, though GitHub says someone else wrote them.
+ */
+export function askedPullRequests(messages: BriefMessage[]): Set<string> {
+	return listedPullRequests(
+		messages
+			.filter((m) => m.role === "user")
+			.map((m) => m.text)
+			.join("\n"),
 	);
 }
 

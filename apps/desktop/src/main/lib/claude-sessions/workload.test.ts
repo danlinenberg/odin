@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -193,6 +194,24 @@ describe("scanSessions", () => {
 		expect(after.map((s) => [s.sessionId, s.activeMs])).toEqual([
 			["s1", 3 * MINUTE],
 		]);
+	});
+
+	test("a fresh launch takes an unchanged transcript's scan from disk, not the file", async () => {
+		const root = mkdtempSync(join(tmpdir(), "odin-scans-"));
+		mkdirSync(join(root, "p"));
+		const file = join(root, "p", "s1.jsonl");
+		writeFileSync(file, transcript);
+		const archive = join(root, "kept.json");
+		const info = statSync(file);
+		const scan = { ...scanTranscript(transcript), title: "from the cache" };
+		writeFileSync(
+			join(root, "kept-cache.json"),
+			JSON.stringify({
+				[file]: { mtimeMs: info.mtimeMs, bytes: info.size, scan },
+			}),
+		);
+		const [session] = await scanSessions({ root, archive });
+		expect(session?.title).toBe("from the cache");
 	});
 
 	test("an unreadable archive is left alone, not overwritten", async () => {
@@ -427,11 +446,11 @@ describe("computeWorkload", () => {
 
 	test("a hidden repo's PRs drop out even from another repo's session", () => {
 		const odinPr = "https://github.com/danlinenberg/odin/pull/1";
-		const webPr = "https://github.com/imagenai/app-web-server/pull/2";
+		const webPr = "https://github.com/acme/web-server/pull/2";
 		const out = computeWorkload(
 			[
 				session({
-					repo: "app-web-server",
+					repo: "web-server",
 					prs: [odinPr, webPr],
 					prAt: [MON, MON],
 				}),
@@ -448,12 +467,12 @@ describe("computeWorkload", () => {
 			[
 				session({
 					sessionId: "a",
-					person: "Ofek",
+					person: "Olivia",
 					intervals: [[MON, MON + HOUR]],
 				}),
 				session({
 					sessionId: "b",
-					person: "Ofek",
+					person: "Olivia",
 					intervals: [[MON + 2 * HOUR, MON + 3 * HOUR]],
 				}),
 				session({
@@ -465,7 +484,7 @@ describe("computeWorkload", () => {
 			{ now: MON },
 		);
 		expect(out.byPerson).toEqual([
-			{ person: "Ofek", hours: 2, sessions: 2 },
+			{ person: "Olivia", hours: 2, sessions: 2 },
 			{ person: "Lior", hours: 0.5, sessions: 1 },
 		]);
 		expect(out.attributed).toBe(3);
@@ -620,13 +639,11 @@ describe("repoOfDir", () => {
 	test("a repo holding other clones is general, not a repo", () => {
 		const dev = mkdtempSync(join(tmpdir(), "repo-of-dir-"));
 		mkdirSync(join(dev, ".git"));
-		mkdirSync(join(dev, "imagen", "app-web-server", ".git"), {
+		mkdirSync(join(dev, "acme", "web-server", ".git"), {
 			recursive: true,
 		});
 		expect(repoOfDir(dev)).toBeNull();
-		expect(repoOfDir(join(dev, "imagen", "app-web-server"))).toBe(
-			"app-web-server",
-		);
+		expect(repoOfDir(join(dev, "acme", "web-server"))).toBe("web-server");
 	});
 });
 
@@ -657,12 +674,10 @@ describe("openingLine", () => {
 			type: "user",
 			message: {
 				content:
-					"Triage one bug report from Imagen Studio. A photographer hit Report.",
+					"Triage one bug report from Acme Studio. A photographer hit Report.",
 			},
 		});
-		expect(openingLine(jsonl)).toBe(
-			"Triage one bug report from Imagen Studio.",
-		);
+		expect(openingLine(jsonl)).toBe("Triage one bug report from Acme Studio.");
 	});
 });
 

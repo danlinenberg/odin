@@ -95,8 +95,23 @@ export interface OdinFileConfig {
 		 * and refreshes those; this computer's token goes for the others.
 		 */
 		githubHostSignIns?: string[];
+		/**
+		 * The host has a Jira sign-in of its own (jira-oauth for the host),
+		 * which it refreshes. Dropped with the Jira connector.
+		 */
+		jiraHostSignIn?: boolean;
+		/** The same for Notion (notion-oauth for the host). Dropped with the Notion connector. */
+		notionHostSignIn?: boolean;
+		/** Claude Code connectors (mcpOAuth keys) the host has a sign-in of its own for, which its Claude Code refreshes. */
+		mcpHostSignIns?: string[];
 		/** AWS profile names defined on the host, signed in with its instance role (main/lib/remote-host/aws-on-host). */
 		awsProfiles?: string[];
+		/**
+		 * Settings > Remote > Phone, "Tasks with the Mac closed": the top of
+		 * Next in line is kept on the host, for the phone to start there with
+		 * this computer away (main/lib/remote-host/away). Unset: off.
+		 */
+		awayTasks?: boolean;
 	};
 	/**
 	 * The secret a remote host's service sends with every request through the

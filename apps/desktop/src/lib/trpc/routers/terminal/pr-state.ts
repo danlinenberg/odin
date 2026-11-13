@@ -223,7 +223,7 @@ function statusOf(pr: PrJson): PullRequestStatus | null {
  * `gh` talks to github.com as its *active* account, so a repo only a second
  * logged-in account can see 404s - a work org while the personal account is
  * active, or the reverse. The owner in the url doesn't name the account that
- * can read it (`imagenai/...` is read by `dan-linenberg-imagenai`), so on a
+ * can read it (`acme/...` is read by `dan-acme`), so on a
  * miss try each of Odin's own GitHub connections (Settings > Connections can
  * hold a work and a personal account), then each logged-in gh account's token
  * in turn. The connections matter when gh's keyring token for the right
@@ -440,6 +440,8 @@ const PR_PARTS = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)$/;
 const RECHECK_MS = 10 * 60_000;
 const merges = new Map<string, { at: number; author: string | null }>();
 const checkedAt = new Map<string, number>();
+/** Urls a lookup is already asking about, so a second call doesn't ask again. */
+const asking = new Set<string>();
 
 /**
  * Your merged PRs among `urls`, each with when it merged. Insights asks about
@@ -449,21 +451,29 @@ const checkedAt = new Map<string, number>();
  * repo no logged-in account can read counts as unmerged - only a confirmed
  * merge ships. "Yours" = authored by a logged-in gh account; a teammate's PR a
  * session pushed to isn't. When gh can't name the accounts, nothing is dropped.
+ * With `budgetMs`, it answers from what is known by then and the lookups go on
+ * in the background, so a slow or rate-limited GitHub can't hold the caller.
  */
 export async function mergedPullRequests(
 	urls: string[],
 	exec: GhExec = gh,
+	budgetMs?: number,
 ): Promise<Map<string, number>> {
 	const now = Date.now();
 	const byRepo = new Map<string, Map<number, string>>();
 	for (const url of new Set(urls)) {
-		if (merges.has(url) || now - (checkedAt.get(url) ?? 0) < RECHECK_MS)
+		if (
+			merges.has(url) ||
+			asking.has(url) ||
+			now - (checkedAt.get(url) ?? 0) < RECHECK_MS
+		)
 			continue;
 		const [, owner, name, number] = PR_PARTS.exec(url) ?? [];
 		if (!number) continue;
 		const repo = `${owner}/${name}`;
 		if (!byRepo.has(repo)) byRepo.set(repo, new Map());
 		byRepo.get(repo)?.set(Number(number), url);
+		asking.add(url);
 	}
 	type Found = {
 		merged?: boolean;
@@ -493,26 +503,42 @@ export async function mergedPullRequests(
 							}
 						).data.repository,
 					exec,
-				).then(async (graphqlFound) => {
-					const found =
-						graphqlFound ?? (await restMerges(owner, name, chunk, exec));
-					for (const n of chunk) {
-						const url = prs.get(n) as string;
-						const pr = found?.[`p${n}`];
-						const mergedAt = pr?.merged && Date.parse(pr.mergedAt ?? "");
-						if (mergedAt)
-							merges.set(url, {
-								at: mergedAt,
-								author: pr?.author?.login ?? null,
-							});
-						else checkedAt.set(url, now);
-					}
-				}),
+				)
+					.then(async (graphqlFound) => {
+						const found =
+							graphqlFound ?? (await restMerges(owner, name, chunk, exec));
+						for (const n of chunk) {
+							const url = prs.get(n) as string;
+							const pr = found?.[`p${n}`];
+							const mergedAt = pr?.merged && Date.parse(pr.mergedAt ?? "");
+							if (mergedAt)
+								merges.set(url, {
+									at: mergedAt,
+									author: pr?.author?.login ?? null,
+								});
+							else checkedAt.set(url, now);
+						}
+					})
+					.catch((error) => {
+						for (const n of chunk) checkedAt.set(prs.get(n) as string, now);
+						console.warn("[pr-state] merge lookup failed:", error);
+					})
+					.finally(() => {
+						for (const n of chunk) asking.delete(prs.get(n) as string);
+					}),
 			);
 		}
 	}
-	await Promise.all(asks);
-	const accounts = await loggedInAccounts(exec);
+	const deadline =
+		budgetMs === undefined
+			? null
+			: new Promise<null>((done) => setTimeout(done, budgetMs, null));
+	await Promise.race([Promise.all(asks), ...(deadline ? [deadline] : [])]);
+	const accounts =
+		(await Promise.race([
+			loggedInAccounts(exec),
+			...(deadline ? [deadline] : []),
+		])) ?? new Set<string>();
 	const mine = new Map<string, number>();
 	for (const url of urls) {
 		const merge = merges.get(url);
@@ -634,13 +660,13 @@ const mainCheckout = (porcelain: string) =>
  * has the PR's branch. The transcript's cwds can't say - Claude Code resets
  * its shell to the launch dir after every command and agents reach worktrees
  * with `git -C` - but a PR names its branch exactly. A PR in another repo is
- * found through that repo's clone: a sibling of `checkout`'s clone (~/dev/imagen/*
+ * found through that repo's clone: a sibling of `checkout`'s clone (~/dev/acme/*
  * sit together), else a path the transcript mentions. Newest first; a PR with
  * no checkout (worktree removed, repo not cloned) drops out.
  */
 /**
  * A checkout named like the PR's repo isn't necessarily its clone: a worktree
- * of another repo can share the name (k8s-app-layer/.worktrees/imagen-public-mcp),
+ * of another repo can share the name (k8s-app-layer/.worktrees/acme-mcp),
  * and picking it lists the wrong repo's worktrees, so the PR's branch is never
  * found. No origin to compare means no way to tell - keep it.
  */

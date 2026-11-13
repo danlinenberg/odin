@@ -8,7 +8,9 @@ import {
 	updateOdinConfig,
 } from "lib/trpc/routers/odin-config";
 import type { Client } from "ssh2";
+import type { HostJiraPair } from "../jira-oauth";
 import { jiraRequestContext } from "../jira-token";
+import type { HostNotionPair } from "../notion-oauth";
 import { awsHostConfigScript, localAwsProfiles } from "./aws-on-host";
 import type { HostGithubPair } from "./github-host-login";
 import {
@@ -25,6 +27,11 @@ import {
 	hostGithubLoginFile,
 	hostServiceInstallScript,
 } from "./host-service";
+import {
+	hostMcpSignIns,
+	localClaudeCredentials,
+	MERGE_MCP_SIGN_INS_PY,
+} from "./mcp-sign-ins";
 import { GITHUB_HELPERS_SCRIPT, pruneInstallScript, sh } from "./session";
 import { adminLogin, connectHost, type HostLogin, runOnHost } from "./ssh";
 
@@ -195,7 +202,12 @@ const adminHint = (host: HostLogin) =>
  * Returns the connectors the host now serves.
  */
 export async function pushHostTokens(
-	host: HostLogin & { awsProfiles?: string[]; name?: string },
+	host: HostLogin & {
+		awsProfiles?: string[];
+		name?: string;
+		jiraHostSignIn?: boolean;
+		notionHostSignIn?: boolean;
+	},
 	connectors: readonly HostConnector[],
 ): Promise<string[]> {
 	const tokens = await hostTokens(connectors);
@@ -217,8 +229,32 @@ export async function pushHostTokens(
 		await runOnHost(
 			client,
 			postToServiceScript("/tokens"),
-			JSON.stringify({ tokens, githubKeep: allowed }),
+			JSON.stringify({
+				tokens,
+				githubKeep: allowed,
+				// The host's own Jira sign-in stays while the Jira connector does.
+				// Read again here: a sign-in that landed while this send ran stays.
+				jiraKeep:
+					connectors.includes("jira") &&
+					Boolean(
+						host.jiraHostSignIn || readOdinConfig().remoteHost?.jiraHostSignIn,
+					),
+				notionKeep:
+					connectors.includes("notion") &&
+					Boolean(
+						host.notionHostSignIn ||
+							readOdinConfig().remoteHost?.notionHostSignIn,
+					),
+			}),
 		);
+		// Claude Code's connector sign-ins (Slack, Notion...), so sessions there need none of their own.
+		const mcp = hostMcpSignIns(await localClaudeCredentials());
+		if (Object.keys(mcp).length)
+			await runOnHost(
+				client,
+				`python3 -c ${sh(MERGE_MCP_SIGN_INS_PY)}`,
+				JSON.stringify(mcp),
+			);
 		const identity = gitIdentityScript(await localGitIdentity());
 		const { pruneScriptText } = await import("../prune-worktrees");
 		const prune = pruneInstallScript(pruneScriptText());
@@ -238,6 +274,59 @@ export async function pushHostTokens(
 		client.end();
 	}
 	return keptConnectors(tokens);
+}
+
+/**
+ * Puts the host's own sign-in for one of Claude Code's connectors
+ * (mcp-host-login) in its Claude Code credentials, where its Claude Code
+ * refreshes it from then on. This computer keeps no copy.
+ */
+export async function pushHostMcpSignIn(
+	host: HostLogin,
+	key: string,
+	entry: Record<string, unknown>,
+): Promise<void> {
+	const client = await connectHost(host);
+	try {
+		await runOnHost(
+			client,
+			`python3 -c ${sh(MERGE_MCP_SIGN_INS_PY)}`,
+			JSON.stringify({ [key]: entry }),
+		);
+	} catch (error) {
+		throw new Error(
+			`Couldn't send the sign-in to the host: ${error instanceof Error ? error.message : String(error)}. ${adminHint(host)}`,
+		);
+	} finally {
+		client.end();
+	}
+}
+
+/**
+ * Sends the host its own Jira or Notion sign-in (from a consent flow run for
+ * the host), which its service refreshes from then on. This computer keeps
+ * no copy.
+ */
+export async function pushHostOwnPair(
+	host: HostLogin,
+	service: "jira" | "notion",
+	pair: HostJiraPair | HostNotionPair,
+): Promise<void> {
+	const client = await connectHost(host);
+	try {
+		await ensureHostService(host, client, false);
+		await runOnHost(
+			client,
+			postToServiceScript(`/${service}-pair`),
+			JSON.stringify(pair),
+		);
+	} catch (error) {
+		throw new Error(
+			`Couldn't send the ${service === "jira" ? "Jira" : "Notion"} sign-in to the host: ${error instanceof Error ? error.message : String(error)}. ${adminHint(host)}`,
+		);
+	} finally {
+		client.end();
+	}
 }
 
 /**

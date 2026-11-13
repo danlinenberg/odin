@@ -237,8 +237,8 @@ export function downloadPath(command: string): string | null {
 
 /**
  * The screen of a `!view <port> <password>` block: a VNC server a remote
- * session started on its host (localhost only), which Odin shows in Screen
- * Sharing on this computer. Null for any other command.
+ * session started on its host (localhost only), which Odin shows in the
+ * session's drawer (HostScreenView). Null for any other command.
  */
 export function viewTarget(
 	command: string,
@@ -248,6 +248,27 @@ export function viewTarget(
 	return match && port > 0 && port < 65536
 		? { port, password: match[2] ?? "" }
 		: null;
+}
+
+/**
+ * The commands Danger Mode runs on its own from a reply: every `!`,
+ * `!local` and `!download` block, in the order written. A `!view` block opens
+ * a screen rather than doing work, so it keeps its button.
+ */
+export function autoRunCommands(text: string): string[] {
+	return bangCommands(text).filter((command) => !viewTarget(command));
+}
+
+/**
+ * What Danger Mode is about to do with a reply, one line per command in the
+ * order it runs: Claude's note above the block, or what the command reads as.
+ */
+export function dangerPlan(text: string): string[] {
+	const notes = bangCommandNotes(text);
+	return autoRunCommands(text).map((command) => {
+		const note = notes[command];
+		return note ? commandLabel(note) : describeCommand(command);
+	});
 }
 
 /**
@@ -369,7 +390,7 @@ export function describeCommand(command: string): string {
 /**
  * A reply's `!` commands the phone shows: not `!download`, which puts a file
  * in this computer's Downloads folder, not on the phone, nor `!view`, which
- * opens Screen Sharing here.
+ * opens a window here.
  */
 export function phoneCommands(text: string): string[] {
 	return bangCommands(text).filter(
@@ -607,4 +628,18 @@ export function settledItem(
 	const ends = urls.map((url) => states[url]?.state);
 	if (!ends.every((end) => end === "MERGED" || end === "CLOSED")) return null;
 	return ends.includes("MERGED") ? "MERGED" : "CLOSED";
+}
+
+/**
+ * The reply without the `!` blocks that get a button (`hasButton`), and the
+ * label line right above each: the button shows both, so the code is only noise.
+ */
+export function withoutButtonBlocks(
+	text: string,
+	hasButton: (command: string) => boolean,
+): string {
+	return text.replace(
+		/(?:^[^\n]*:[ \t]*\n(?:[ \t]*\n)*)?^[ \t]*```[^\n]*\n\s*!([\s\S]*?)\n?[ \t]*```/gm,
+		(block, command: string) => (hasButton(command.trim()) ? "" : block),
+	);
 }

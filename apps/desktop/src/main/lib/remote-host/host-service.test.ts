@@ -56,6 +56,85 @@ const github = Bun.serve({
 		});
 	},
 });
+// Slack's Web API, for /read while the laptop sleeps: a two-message thread,
+// and conversations.replies refused like Slack refuses it once a minute.
+let repliesLimited = false;
+const slackApi = Bun.serve({
+	port: 0,
+	hostname: "127.0.0.1",
+	fetch: (req) => {
+		const method = new URL(req.url).pathname.split("/").pop();
+		if (req.headers.get("authorization") !== "Bearer xoxp-test")
+			return Response.json({ ok: false, error: "invalid_auth" });
+		if (method === "auth.test")
+			return Response.json({ ok: true, user_id: "UME" });
+		if (method === "users.info")
+			return Response.json({
+				ok: true,
+				user: { profile: { real_name: "Asker" } },
+			});
+		const ask = {
+			ts: "1794210762.039649",
+			user: "UASK",
+			text: "can i get <@UME> creds",
+		};
+		if (method === "conversations.replies")
+			return repliesLimited
+				? new Response("", { status: 429, headers: { "retry-after": "60" } })
+				: Response.json({
+						ok: true,
+						messages: [
+							ask,
+							{ ts: "1794210800.000000", user: "UME", text: "on it" },
+						],
+					});
+		if (method === "reactions.get")
+			return Response.json({ ok: true, message: ask });
+		return Response.json({ ok: false, error: "unknown_method" });
+	},
+});
+// Atlassian: the token endpoint rotates the pair; the API answers who the token is.
+const jiraRefreshes: { refresh_token?: string; client_secret?: string }[] = [];
+// Notion: the token endpoint rotates the pair; the API refuses the old token with a 401.
+const notionRefreshes: { body: { refresh_token?: string }; auth: string }[] =
+	[];
+const notion = Bun.serve({
+	port: 0,
+	hostname: "127.0.0.1",
+	fetch: async (req) => {
+		const path = new URL(req.url).pathname;
+		if (path === "/v1/oauth/token") {
+			notionRefreshes.push({
+				body: await req.json(),
+				auth: req.headers.get("authorization") ?? "",
+			});
+			return Response.json({
+				access_token: `notion_new${notionRefreshes.length}`,
+				refresh_token: `notion_r${notionRefreshes.length + 1}`,
+			});
+		}
+		const auth = req.headers.get("authorization");
+		if (auth === "Bearer notion_old")
+			return new Response("expired", { status: 401 });
+		return new Response(`${path} ${auth}`);
+	},
+});
+const jira = Bun.serve({
+	port: 0,
+	hostname: "127.0.0.1",
+	fetch: async (req) => {
+		const path = new URL(req.url).pathname;
+		if (path === "/oauth/token") {
+			jiraRefreshes.push(await req.json());
+			return Response.json({
+				access_token: `jira_new${jiraRefreshes.length}`,
+				refresh_token: `jira_r${jiraRefreshes.length + 1}`,
+				expires_in: 3600,
+			});
+		}
+		return new Response(`${path} ${req.headers.get("authorization")}`);
+	},
+});
 const pairFile = (login: string) =>
 	join(dir, "github", hostGithubLoginFile(login));
 const token = (query: string, rejected?: string) =>
@@ -90,6 +169,11 @@ beforeAll(async () => {
 				PATH: process.env.PATH,
 				ODIN_GITHUB_TOKEN_URL: `http://127.0.0.1:${github.port}/token`,
 				ODIN_GITHUB_USER_URL: `http://127.0.0.1:${github.port}/user`,
+				ODIN_SLACK_API: `http://127.0.0.1:${slackApi.port}/api/`,
+				ODIN_JIRA_TOKEN_URL: `http://127.0.0.1:${jira.port}/oauth/token`,
+				ODIN_JIRA_API: `http://127.0.0.1:${jira.port}/ex/jira/`,
+				ODIN_NOTION_TOKEN_URL: `http://127.0.0.1:${notion.port}/v1/oauth/token`,
+				ODIN_NOTION_API: `http://127.0.0.1:${notion.port}/v1/`,
 			},
 		},
 	);
@@ -110,6 +194,8 @@ beforeAll(async () => {
 afterAll(() => {
 	proc?.kill();
 	github.stop(true);
+	jira.stop(true);
+	notion.stop(true);
 });
 
 // The service is for Linux hosts. CI's macOS runners start python3 but never
@@ -130,7 +216,9 @@ describe.skipIf(!live)("Odin's host service", () => {
 					path: "https://x.example/a",
 				})
 			).text(),
-		).toStartWith("path must be relative to https://slack.com/api/");
+		).toStartWith(
+			`path must be relative to http://127.0.0.1:${slackApi.port}/api/`,
+		);
 	});
 
 	test("says which connectors aren't on the host, and when the laptop is asleep", async () => {
@@ -141,6 +229,28 @@ describe.skipIf(!live)("Odin's host service", () => {
 		).toStartWith("notion isn't on this host.");
 		const asleep = await post({ action: "sessions" });
 		expect(asleep.status).toBe(503);
+	});
+
+	test("reads a Slack thread on the host while the laptop sleeps, or the linked message when Slack holds replies back", async () => {
+		const read = () =>
+			fetch(
+				`${url}/read?url=${encodeURIComponent("https://x.slack.com/archives/D08EZA9PSKU/p1794210762039649")}`,
+			);
+		const res = await read();
+		expect(res.status).toBe(200);
+		const text = await res.text();
+		expect(text).toContain("Asker [LINKED]: can i get @ME creds");
+		expect(text).toContain("ME: on it");
+		repliesLimited = true;
+		try {
+			const one = await (await read()).text();
+			expect(one).toStartWith(
+				"(Only the linked message: Slack is rate-limiting",
+			);
+			expect(one).not.toContain("on it");
+		} finally {
+			repliesLimited = false;
+		}
 	});
 
 	test("a copy older than a push is replaced by the laptop's current tokens, fetched with the secret", async () => {
@@ -307,9 +417,7 @@ describe.skipIf(!live)("Odin's host service", () => {
 		).toBe("gho_copy");
 		// An owner the host has no account for: the session's own.
 		expect(
-			await (
-				await token("service=github&login=dan-work&owner=imagenai")
-			).text(),
+			await (await token("service=github&login=dan-work&owner=acme")).text(),
 		).toBe("gho_new2");
 		// An account the host doesn't have: the default one's, as a launch picks.
 		expect(await (await token("service=github&login=nobody")).text()).toBe(
@@ -363,6 +471,89 @@ describe.skipIf(!live)("Odin's host service", () => {
 		expect((await send("/github-pair?login=a'b", pair)).status).toBe(400);
 		expect((await send("/github-pair?login=x", { nope: 1 })).status).toBe(400);
 		expect(JSON.parse(readFileSync(tokensFile, "utf8")).slack).toBe("xoxp-new");
+	});
+
+	test("the host's own Jira sign-in answers Jira calls, refreshes itself before it expires, and goes with the connector", async () => {
+		const send = (path: string, body: unknown) =>
+			fetch(`${url}${path}`, { method: "POST", body: JSON.stringify(body) });
+		const jiraFile = join(dir, "jira.json");
+		const tokens = {
+			tokens: { jira: "laptop_copy", jiraBase: "https://laptop.example/" },
+		};
+		expect((await send("/tokens", { ...tokens, jiraKeep: true })).status).toBe(
+			200,
+		);
+		expect((await send("/jira-pair", { access_token: "x" })).status).toBe(400);
+		const pair = {
+			access_token: "jira_old",
+			refresh_token: "jira_r1",
+			expires_at: Date.now() / 1000 + 30,
+			client_id: "cid",
+			client_secret: "secret",
+			cloud_id: "cloud1",
+		};
+		expect((await send("/jira-pair", pair)).status).toBe(200);
+		expect(statSync(jiraFile).mode & 0o777).toBe(0o600);
+		// 30 seconds left: refreshed with the app's secret, the rotated pair kept.
+		const res = await post({
+			action: "service",
+			service: "jira",
+			path: "rest/api/3/myself",
+		});
+		expect(await res.text()).toContain(
+			"/ex/jira/cloud1/rest/api/3/myself Bearer jira_new1",
+		);
+		expect(jiraRefreshes.at(-1)).toMatchObject({
+			refresh_token: "jira_r1",
+			client_secret: "secret",
+		});
+		expect(JSON.parse(readFileSync(jiraFile, "utf8")).refresh_token).toBe(
+			"jira_r2",
+		);
+		// Fresh now: no second refresh.
+		await post({ action: "service", service: "jira", path: "x" });
+		expect(jiraRefreshes.length).toBe(1);
+		// Jira off on the host: the sign-in goes.
+		expect((await send("/tokens", tokens)).status).toBe(200);
+		expect(existsSync(jiraFile)).toBe(false);
+	});
+
+	test("the host's own Notion sign-in answers Notion calls, refreshes itself when Notion refuses it, and goes with the connector", async () => {
+		const send = (path: string, body: unknown) =>
+			fetch(`${url}${path}`, { method: "POST", body: JSON.stringify(body) });
+		const notionFile = join(dir, "notion.json");
+		const tokens = { tokens: { notion: "laptop_copy" } };
+		expect(
+			(await send("/tokens", { ...tokens, notionKeep: true })).status,
+		).toBe(200);
+		expect((await send("/notion-pair", { access_token: "x" })).status).toBe(
+			400,
+		);
+		const pair = {
+			access_token: "notion_old",
+			refresh_token: "notion_r1",
+			client_id: "cid",
+			client_secret: "secret",
+		};
+		expect((await send("/notion-pair", pair)).status).toBe(200);
+		expect(statSync(notionFile).mode & 0o777).toBe(0o600);
+		// Refused: refreshed with the app's Basic auth, the call goes again, the rotated pair kept.
+		const res = await post({
+			action: "service",
+			service: "notion",
+			path: "users/me",
+		});
+		expect(await res.text()).toContain("/v1/users/me Bearer notion_new1");
+		expect(notionRefreshes.at(-1)).toMatchObject({
+			body: { refresh_token: "notion_r1" },
+			auth: `Basic ${Buffer.from("cid:secret").toString("base64")}`,
+		});
+		expect(JSON.parse(readFileSync(notionFile, "utf8")).refresh_token).toBe(
+			"notion_r2",
+		);
+		// Notion off on the host: the sign-in goes, and the laptop's token is gone with it.
+		expect((await send("/tokens", { tokens: {} })).status).toBe(200);
+		expect(existsSync(notionFile)).toBe(false);
 	});
 });
 

@@ -34,6 +34,7 @@ import {
 	LuSquareTerminal,
 	LuWrench,
 	LuX,
+	LuZap,
 } from "react-icons/lu";
 import odinMarkDark from "renderer/assets/odin-mark/odin-mark-dark.png";
 import odinMarkLight from "renderer/assets/odin-mark/odin-mark-light.png";
@@ -42,18 +43,20 @@ import {
 	PasteBlock,
 	SendToSession,
 } from "renderer/components/MarkdownRenderer";
-import { isHotkey, useHotkeyDisplay } from "renderer/hotkeys";
+import { isHotkey, useBinding, useHotkeyDisplay } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
-import { draftFor, useChatDrafts } from "renderer/stores/chat-drafts";
+import { usePersistedDraft } from "renderer/stores/chat-drafts";
 import { CLAUDE_MODELS } from "renderer/stores/claude-command";
 import { useCompacting } from "renderer/stores/compacting";
+import { useDangerMode } from "renderer/stores/danger-mode";
 import {
 	isDismissed,
 	useDismissedActions,
 	withDismissals,
 } from "renderer/stores/dismissed-actions";
 import { type HostEvent, useHostEvents } from "renderer/stores/host-connection";
+import { showHostScreen, useHostView } from "renderer/stores/host-view";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useReplyJump } from "renderer/stores/reply-jump";
 import { useSessionView } from "renderer/stores/session-view";
@@ -93,11 +96,13 @@ import { replyTodoText, usePaneMeta } from "../hooks/usePaneMeta";
 import {
 	actionItemEntries,
 	actionItemList,
+	autoRunCommands,
 	bangCommandNotes,
 	bangCommands,
 	commandItem,
 	commandLabel,
 	commandScore,
+	dangerPlan,
 	describeCommand,
 	downloadPath,
 	isAnswerItem,
@@ -116,6 +121,7 @@ import {
 	settledItem,
 	splitActionItems,
 	viewTarget,
+	withoutButtonBlocks,
 } from "./action-items";
 import { useChatFind } from "./ChatFindBar";
 import {
@@ -578,17 +584,20 @@ export function arrived(
 /**
  * Claude echoed the sent message: a user row that was not there at the send
  * holds its text. Older rows don't count - a photo sent alone has no text, and
- * every row "includes" the empty string.
+ * every row "includes" the empty string. A slash command's row shows only its
+ * name, so `/review fix the tests` is echoed by a `/review` row.
  */
 export function isEchoed(
 	items: { kind: string; id: string; text?: string }[],
 	sent: Pick<Sent, "text" | "seen">,
 ): boolean {
+	const command = sent.text.trim().match(/^\/[^\s]+/)?.[0];
 	return items.some(
 		(item) =>
 			item.kind === "user" &&
 			!sent.seen.has(item.id) &&
-			(item.text ?? "").includes(sent.text),
+			((item.text ?? "").includes(sent.text) ||
+				(command !== undefined && item.text?.trim() === command)),
 	);
 }
 
@@ -2142,6 +2151,7 @@ export {
 	LIMIT_HIT_RE,
 	splitActionItems,
 	ToolGroup,
+	ActionItemRow,
 };
 
 /**
@@ -2156,6 +2166,8 @@ export function lastActionsId(items: Item[]): string | undefined {
 }
 
 const POINTS_BACK = /\b(earlier|above|previous|before)\b/i;
+/** An item that sends you to the View on my computer button (a `!view` block's). */
+const NAMES_VIEW = /\bview on my computer\b/i;
 
 /**
  * The text of the latest reply before `id` that hands you `!` commands, when
@@ -2170,6 +2182,20 @@ export function earlierCommandsText(
 	const own = items[at];
 	if (at < 0 || own?.kind !== "text" || bangCommands(own.text).length)
 		return undefined;
+	// "Click View on my computer" in a later reply: that button lives in the
+	// reply with the `!view` block. Only the latest viewer comes along - an
+	// older one's server is usually gone, and the reply's other commands stay.
+	if (actionItemList(own.text).some((item) => NAMES_VIEW.test(item))) {
+		const view = items
+			.slice(0, at)
+			.flatMap((item) =>
+				item.kind === "text"
+					? bangCommands(item.text).filter((command) => viewTarget(command))
+					: [],
+			)
+			.at(-1);
+		if (view) return `\`\`\`\n!${view}\n\`\`\``;
+	}
 	// Only an item that points back ("the checks from my earlier message",
 	// "the commands above", "Run the three AWS commands") borrows them; any
 	// other reply gets no Run button.
@@ -2262,16 +2288,19 @@ function ActionItemRow({
 			)}
 		>
 			{/* The button leads the row - you scan for it first. Too narrow (zoomed in), it drops under the text so the text keeps the width. */}
+			{/* With no button column (every item is "you only"), the label goes under the text instead: a cell here would push the row's number, text and X one column over. */}
 			{settled ? (
-				<span
-					title="GitHub says this PR is already done, so there is nothing to do"
-					className={cn(
-						"pt-px text-center text-[12px] text-muted-foreground",
-						"w-[64px] @max-md:col-start-2 @max-md:row-start-2",
-					)}
-				>
-					{settled === "MERGED" ? "Merged" : "Closed"}
-				</span>
+				buttonColumn && (
+					<span
+						title="GitHub says this PR is already done, so there is nothing to do"
+						className={cn(
+							"pt-px text-center text-[12px] text-muted-foreground",
+							"w-[64px] @max-md:col-start-2 @max-md:row-start-2",
+						)}
+					>
+						{settled === "MERGED" ? "Merged" : "Closed"}
+					</span>
+				)
 			) : isYouOnly(item) ? (
 				buttonColumn && <span className="@max-md:hidden" />
 			) : (
@@ -2339,6 +2368,14 @@ function ActionItemRow({
 						/>
 					</div>
 				</ItemDetail>
+				{settled && !buttonColumn && (
+					<span
+						title="GitHub says this PR is already done, so there is nothing to do"
+						className="text-[12px] text-muted-foreground"
+					>
+						{settled === "MERGED" ? "Merged" : "Closed"}
+					</span>
+				)}
 				{snippets.length > 0 && (
 					<MarkdownRenderer
 						content={snippets.join("\n\n")}
@@ -2815,6 +2852,27 @@ export function needsAwsSsoLogin(text: string): boolean {
 	return /run 'aws sso login'/i.test(text);
 }
 
+/** How long Danger Mode shows what it's about to run before it runs it. */
+const DANGER_WARN_MS = 30_000;
+
+/** The Danger Mode warning's title, counting down to the run each second. */
+function DangerCountdown({ count }: { count: number }) {
+	const [left, setLeft] = useState(DANGER_WARN_MS / 1000);
+	useEffect(() => {
+		const timer = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000);
+		return () => clearInterval(timer);
+	}, []);
+	return (
+		<>
+			Danger Mode runs {count === 1 ? "a command" : `${count} commands`} in{" "}
+			<span className="tabular-nums">{left}s</span>
+		</>
+	);
+}
+
+/** Replies Danger Mode already ran (`paneId:replyId`), so a remount doesn't run them twice. */
+const dangerRan = new Set<string>();
+
 /** Replies whose sign-in already ran on its own, so a remount doesn't open another tab. */
 const autoSsoTried = new Set<string>();
 
@@ -3165,14 +3223,10 @@ const ItemView = memo(function ItemView({
 		);
 	// `!local` is for a session on the remote host: in one running here, its
 	// Run on my computer is the same computer, and only adds a button.
-	const runnable = (text: string) =>
-		bangCommands(text).filter(
-			(command) =>
-				remote ||
-				(!localCommand(command) &&
-					!downloadPath(command) &&
-					!viewTarget(command)),
-		);
+	const hasButton = (command: string) =>
+		remote ||
+		(!localCommand(command) && !downloadPath(command) && !viewTarget(command));
+	const runnable = (text: string) => bangCommands(text).filter(hasButton);
 	const commands = onRun ? runnable(item.text) : [];
 	const earlier = onRun && earlierText ? runnable(earlierText) : [];
 	const notes = onRun
@@ -3200,7 +3254,7 @@ const ItemView = memo(function ItemView({
 					>
 						<div ref={bodyRef}>
 							<MarkdownRenderer
-								content={body}
+								content={onRun ? withoutButtonBlocks(body, hasButton) : body}
 								style="default"
 								allowHtml={false}
 								className={COMPACT_MARKDOWN}
@@ -3525,6 +3579,22 @@ export function ChatView({
 	useEffect(() => {
 		setPending((list) => list.filter((sent) => !isEchoed(items, sent)));
 	}, [items]);
+	// The latest `!view` block gives the drawer its ▣ View button.
+	useEffect(() => {
+		const view = items
+			.flatMap((item) =>
+				item.kind === "text" ? bangCommands(item.text).map(viewTarget) : [],
+			)
+			.findLast((target) => target !== null);
+		const known = useHostView.getState().byPane[paneId];
+		if (
+			view &&
+			(view.port !== known?.port || view.password !== known?.password)
+		)
+			useHostView.setState((state) => ({
+				byPane: { ...state.byPane, [paneId]: view },
+			}));
+	}, [items, paneId]);
 	// The turn began with your last message; "Working..." counts from it and
 	// shows every step Claude has run since. The steps are open while Claude
 	// works, so you watch them land; "Hide the steps" folds them for this turn,
@@ -3750,11 +3820,7 @@ export function ChatView({
 			}
 			const view = viewTarget(command);
 			if (view) {
-				toast.info("Opening the app in Screen Sharing…");
-				await electronTrpcClient.remoteHost.viewOnMac.mutate({
-					host: useTabsStore.getState().panes[paneId]?.odinRemote,
-					...view,
-				});
+				showHostScreen(paneId, view);
 				return;
 			}
 			const local = localCommand(command);
@@ -3790,6 +3856,119 @@ export function ChatView({
 	const lastText = items.findLast(
 		(item): item is Extract<Item, { kind: "text" }> => item.kind === "text",
 	);
+	// Danger Mode: once a turn ends, the reply's `!` blocks run one after
+	// another without a click, then their output goes to Claude in one
+	// message so it carries on. A `!local` run is awaited before the next;
+	// a `!` one typed into Claude gets a short pause instead, as the chat
+	// can't see it end. Each reply runs once, and only while it is still the
+	// last thing in the session - one you already answered or ran stays put.
+	const danger = useDangerMode((state) => !!state.on[paneId]);
+	// What Danger Mode is doing right now, for its red line: the command it
+	// runs and since when, or where it stopped.
+	const [dangerStep, setDangerStep] = useState<DangerStep | null>(null);
+	// A new turn moves past where it stopped.
+	useEffect(() => {
+		if (working) setDangerStep((now) => (now?.stopped ? null : now));
+	}, [working]);
+	const lastItemId = items.at(-1)?.id;
+	useEffect(() => {
+		if (!danger || working || !onShowTerminal || !lastText) return;
+		if (lastItemId !== lastText.id) return;
+		const key = `${paneId}:${lastText.id}`;
+		if (dangerRan.has(key)) return;
+		dangerRan.add(key);
+		const commands = autoRunCommands(lastText.text);
+		if (!commands.length) return;
+		void (async () => {
+			// Say what's about to run before it does, with a few seconds to stop it.
+			const stop = () => useDangerMode.getState().toggle(paneId, false);
+			setDangerStep({
+				text: `about to run ${commands.length === 1 ? "a command" : `${commands.length} commands`} - Stop in the warning cancels it`,
+				since: Date.now(),
+			});
+			toast.warning(<DangerCountdown count={commands.length} />, {
+				description: (
+					<ol className="list-decimal pl-4">
+						{dangerPlan(lastText.text).map((line, i) => (
+							// biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, two commands can read the same
+							<li key={i}>{line}</li>
+						))}
+					</ol>
+				),
+				duration: DANGER_WARN_MS,
+				action: { label: "Stop", onClick: stop },
+			});
+			await new Promise((resolve) => setTimeout(resolve, DANGER_WARN_MS));
+			const outputs: string[] = [];
+			for (const [index, command] of commands.entries()) {
+				if (!useDangerMode.getState().on[paneId]) {
+					setDangerStep(null);
+					return;
+				}
+				const step = `${index + 1} of ${commands.length}`;
+				try {
+					const local = localCommand(command);
+					setDangerStep({
+						text: `Running ${step}${local ? " on your computer" : ""}: ${local ?? command.replace(/^!\s*/, "")}`,
+						since: Date.now(),
+					});
+					if (!local) {
+						await runCommand(command);
+						if (!downloadPath(command))
+							await new Promise((resolve) => setTimeout(resolve, 1_500));
+						continue;
+					}
+					const run = await electronTrpcClient.terminal.startLocalRun.mutate({
+						command: local,
+					});
+					if (
+						!(await runInSessionShell(
+							paneId,
+							workspaceId,
+							run.command,
+							"local",
+						))
+					)
+						throw new Error("Odin couldn't find this session's Shell.");
+					onShellStarted?.("local");
+					const result = await localRunEnd(run.id);
+					if (!result) throw new Error(`\`${local}\` never ended.`);
+					outputs.push(localRunMessage(local, result));
+				} catch (error) {
+					const why = error instanceof Error ? error.message : String(error);
+					toast.error(`Danger Mode stopped: ${why}`);
+					setDangerStep({
+						text: `Stopped at ${step}: ${why}`,
+						since: Date.now(),
+						stopped: true,
+					});
+					outputs.push(`Danger Mode couldn't run \`${command}\`: ${why}`);
+					break;
+				}
+			}
+			onShellDoneRef.current?.();
+			setDangerStep((now) => (now?.stopped ? now : null));
+			sendToClaude(
+				[...outputs, "Danger Mode ran your commands. Carry on."].join("\n\n"),
+			);
+		})();
+	}, [
+		danger,
+		working,
+		onShowTerminal,
+		lastText,
+		lastItemId,
+		paneId,
+		workspaceId,
+		runCommand,
+		onShellStarted,
+		sendToClaude,
+	]);
+	// It goes off with the session.
+	useEffect(() => {
+		if (danger && !onShowTerminal)
+			useDangerMode.getState().toggle(paneId, false);
+	}, [danger, onShowTerminal, paneId]);
 	const lastTextId = lastText?.id;
 	// The brief's TL;DR of the latest reply. Asked for once the turn is over -
 	// mid-turn the latest reply is a moving target - and shown only while the
@@ -4481,6 +4660,19 @@ export function ChatView({
 				</div>
 				{onShowTerminal ? (
 					<>
+						{danger && (
+							<div className="flex items-center gap-2 border-t border-destructive/40 bg-destructive/15 px-5 py-1.5 text-[11.5px] text-destructive">
+								<LuZap className="size-3.5 shrink-0" />
+								<DangerStatus step={dangerStep} working={working} />
+								<button
+									type="button"
+									onClick={() => useDangerMode.getState().toggle(paneId, false)}
+									className="shrink-0 rounded-md px-1.5 py-0.5 font-medium hover:bg-destructive/20"
+								>
+									Turn off
+								</button>
+							</div>
+						)}
 						{/* While a menu, /btw or a sign-in waits, typed text would land in it - the card answers. */}
 						{!prompt && !screenMenu && !screenAside && !screenAuth && (
 							<Composer
@@ -4667,6 +4859,32 @@ async function hostPathsOf(paths: string[]): Promise<string[]> {
  * attachment and a video stays a path (Claude takes no video). Any other
  * file goes into the draft as its path, as the terminal does with a drop.
  */
+/** The composer's Danger Mode switch: on, the session's `!` commands run without a click. */
+function DangerModeToggle({ paneId }: { paneId: string }) {
+	const on = useDangerMode((state) => !!state.on[paneId]);
+	return (
+		<button
+			type="button"
+			aria-pressed={on}
+			title={
+				on
+					? "Danger Mode is on: Odin runs every command this session writes, without asking. Click to turn it off."
+					: "Danger Mode: Odin runs every command this session writes (Run, Run on my computer, Download) without asking, until you turn it off or the session ends. Questions still wait for you."
+			}
+			onClick={() => useDangerMode.getState().toggle(paneId, !on)}
+			className={cn(
+				"flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px]",
+				on
+					? "bg-destructive/15 text-destructive hover:bg-destructive/25"
+					: "text-muted-foreground hover:bg-secondary hover:text-foreground",
+			)}
+		>
+			<LuZap className="size-3.5" />
+			Danger Mode
+		</button>
+	);
+}
+
 function Composer({
 	paneId,
 	working,
@@ -4699,22 +4917,9 @@ function Composer({
 	/** The model of the session's latest reply; none before its first. */
 	model?: string;
 }) {
-	const [draft, setDraft] = useState(() => draftFor(paneId));
-	// Saved once typing pauses, and on the way out: a save rewrites every
-	// draft to localStorage, too much to do on each keystroke.
-	const savedDraft = useRef(draft);
-	savedDraft.current = draft;
-	useEffect(() => {
-		const timer = setTimeout(
-			() => useChatDrafts.getState().save(paneId, draft),
-			400,
-		);
-		return () => clearTimeout(timer);
-	}, [paneId, draft]);
-	useEffect(
-		() => () => useChatDrafts.getState().save(paneId, savedDraft.current),
-		[paneId],
-	);
+	// Kept per pane until it is sent, through a remount, a window reload and
+	// a restart.
+	const [draft, setDraft, markSent] = usePersistedDraft(paneId);
 	// "!" on an empty box switches to bash mode, like the terminal's prompt.
 	const [bash, setBash] = useState(false);
 	// A pasted screenshot shows at once; its path comes when its save lands.
@@ -4785,6 +4990,9 @@ function Composer({
 	});
 	const setChat = useSessionView((s) => s.setChat);
 	const sendNowKeys = useHotkeyDisplay("CHAT_SEND_NOW").text;
+	// "" when the stop is unassigned in Settings -> Keyboard.
+	const stopDisplay = useHotkeyDisplay("STOP_TURN").text;
+	const stopKeys = useBinding("STOP_TURN") ? stopDisplay : "";
 	// Type `/` and the agent's skills/commands are searchable, like the New
 	// Session dialog. Picking one fills in `/name `; Enter then sends it.
 	const { data: skillList = [] } = electronTrpc.skills.list.useQuery();
@@ -4863,8 +5071,7 @@ function Composer({
 			setDraft("");
 			// Now, not via the effect: sending can remount this box (a resume, a
 			// menu), and the new one would read the sent text back as a draft.
-			savedDraft.current = "";
-			useChatDrafts.getState().save(paneId, "");
+			markSent();
 			setBash(false);
 			if (!bash) setAttached([]);
 		}
@@ -5153,12 +5360,13 @@ function Composer({
 							))}
 						</select>
 					)}
+					{!noTerminal && !onResume && <DangerModeToggle paneId={paneId} />}
 					{bash ? (
-						<span className="text-[11px] text-pink-500">
+						<span className="ml-auto text-[11px] text-pink-500">
 							Bash mode · Backspace on empty to exit
 						</span>
 					) : (
-						<span className="text-[11px] text-faint-foreground">
+						<span className="ml-auto text-right text-[11px] text-faint-foreground">
 							Enter to send · {sendNowKeys} to send now · Shift+Enter for a new
 							line · ! for bash · / for skills
 							{fileCwd && " · @ for files"}
@@ -5177,7 +5385,7 @@ function Composer({
 							onPointerUp={voice.release}
 							onPointerLeave={voice.release}
 							className={cn(
-								"ml-auto flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground",
+								"flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground",
 								voice.phase !== "idle" && "bg-primary/15 text-primary",
 							)}
 						>
@@ -5192,7 +5400,7 @@ function Composer({
 					{working ? (
 						<button
 							type="button"
-							title="Stop Claude"
+							title={stopKeys ? `Stop Claude (${stopKeys})` : "Stop Claude"}
 							onClick={() =>
 								onStop
 									? onStop()
@@ -5202,10 +5410,7 @@ function Composer({
 											paneId,
 										)
 							}
-							className={cn(
-								"flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background hover:opacity-85",
-								!canTalk && "ml-auto",
-							)}
+							className="flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background hover:opacity-85"
 						>
 							<span className="size-[9px] rounded-[2px] bg-background" />
 						</button>
@@ -5215,10 +5420,7 @@ function Composer({
 							title="Send (Enter)"
 							disabled={!draft.trim() && attached.length === 0}
 							onClick={() => void send()}
-							className={cn(
-								"flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-[14px] font-bold text-primary-foreground hover:brightness-110 disabled:opacity-40",
-								!canTalk && "ml-auto",
-							)}
+							className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-[14px] font-bold text-primary-foreground hover:brightness-110 disabled:opacity-40"
 						>
 							↑
 						</button>
@@ -5226,5 +5428,45 @@ function Composer({
 				</div>
 			</div>
 		</div>
+	);
+}
+
+type DangerStep = { text: string; since: number; stopped?: boolean };
+
+/**
+ * The Danger Mode line's text: the command running now and for how long,
+ * else Claude working, else where it stopped or that it waits for you. A run
+ * past 30 seconds may be waiting for input in the Shell, so it says so.
+ */
+function DangerStatus({
+	step,
+	working,
+}: {
+	step: DangerStep | null;
+	working: boolean;
+}) {
+	const running = step && !step.stopped ? step : null;
+	const [now, setNow] = useState(Date.now());
+	useEffect(() => {
+		if (!running) return;
+		const timer = setInterval(() => setNow(Date.now()), 1_000);
+		return () => clearInterval(timer);
+	}, [running]);
+	let text: string;
+	if (running) {
+		const seconds = Math.max(0, Math.round((now - running.since) / 1_000));
+		text = `Danger Mode: ${running.text} (${seconds}s)${seconds >= 30 ? " - if it asks for input, answer it in the Shell" : ""}`;
+	} else if (working)
+		text =
+			"Danger Mode: Claude is working. Its commands run when the turn ends.";
+	else if (step?.stopped) text = `Danger Mode: ${step.text}`;
+	else text = "Danger Mode: nothing left to run. Waiting for you.";
+	return (
+		<span
+			className="min-w-0 flex-1 truncate select-text cursor-text"
+			title={text}
+		>
+			{text}
+		</span>
 	);
 }

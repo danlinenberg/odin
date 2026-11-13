@@ -1,7 +1,9 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
+	autoRunCommands,
 	bangCommandNotes,
 	bangCommands,
+	dangerPlan,
 	describeCommand,
 	downloadPath,
 	isMoveHereItem,
@@ -14,6 +16,7 @@ import {
 	runnableCommands,
 	settledItem,
 	viewTarget,
+	withoutButtonBlocks,
 } from "./action-items";
 import { actionItemEntries } from "./brief";
 
@@ -60,10 +63,10 @@ test("a !local run goes back to Claude fenced past its own backticks", () => {
 test("a command with no note above it still says what it does", () => {
 	expect(
 		describeCommand(
-			"cd ~/dev && rm -rf imagen/editing-service/venv imagen/bifrost/src-tauri/target",
+			"cd ~/dev && rm -rf acme/editing-service/venv acme/bifrost/src-tauri/target",
 		),
 	).toBe("Delete 2 files or folders");
-	expect(describeCommand("rm -rf ~/dev/imagen/old/venv")).toBe("Delete venv");
+	expect(describeCommand("rm -rf ~/dev/acme/old/venv")).toBe("Delete venv");
 	expect(describeCommand("df -h /System/Volumes/Data | tail -1")).toBe(
 		"Show the free space left on the disk",
 	);
@@ -145,8 +148,8 @@ test("an item asking to move the session to my computer gets the Move button", (
 	expect(isMoveHereItem("Move it to the remote host")).toBe(false);
 });
 
-const PR = "https://github.com/imagenai/internal-claude/pull/1091";
-const OTHER = "https://github.com/imagenai/odin/pull/7";
+const PR = "https://github.com/acme/internal-claude/pull/1091";
+const OTHER = "https://github.com/acme/odin/pull/7";
 
 test("an item's PR links are found once each, inside markdown links too", () => {
 	expect(itemPullRequests(`Merge [PR #1091](${PR}): ${PR}`)).toEqual([PR]);
@@ -268,8 +271,72 @@ test("a !view block names the host screen's port and password; anything else is 
 	expect(viewTarget("ls view 1 2")).toBeNull();
 });
 
-test("the phone leaves out !view: Screen Sharing opens on the computer", () => {
+test("the phone leaves out !view: the app shows in the drawer on the computer", () => {
 	expect(
 		phoneCommands("```\n!view 37166 pw\n```\n```\n!git status\n```"),
 	).toEqual(["git status"]);
+});
+
+describe("withoutButtonBlocks", () => {
+	const hasButton = (command: string) => !command.startsWith("local");
+	test("drops a block that has a button, and its label line", () => {
+		const text =
+			"Done.\n\nThe script to attach:\n\n```\n!download /tmp/x.sh\n```\n\nThen:\n\n```text\n!local\ncd ~/odin\n```\n\n```sql\nselect 1\n```";
+		const out = withoutButtonBlocks(text, hasButton);
+		expect(out).not.toContain("x.sh");
+		expect(out).not.toContain("The script to attach");
+		expect(out).toContain("Done.");
+		expect(out).toContain("cd ~/odin");
+		expect(out).toContain("select 1");
+	});
+	test("drops an indented block", () => {
+		expect(
+			withoutButtonBlocks("1. Run:\n   ```\n   ! ls\n   ```", hasButton).trim(),
+		).toBe("");
+	});
+});
+
+test("Danger Mode runs every block but a !view, in order", () => {
+	const text = [
+		"ACTION ITEMS",
+		"1. Restart it.",
+		"   ```",
+		"   !local cd ~/dev/app && ./restart.sh",
+		"   ```",
+		"   ```",
+		"   ! tail -n 50 /tmp/app.log",
+		"   ```",
+		"   ```",
+		"   !view 5901 secret",
+		"   ```",
+		"   ```",
+		"   !download /tmp/out.csv",
+		"   ```",
+	].join("\n");
+	expect(autoRunCommands(text)).toEqual([
+		"local cd ~/dev/app && ./restart.sh",
+		"tail -n 50 /tmp/app.log",
+		"download /tmp/out.csv",
+	]);
+});
+
+test("Danger Mode's warning says what each command does, in order", () => {
+	const text = [
+		"ACTION ITEMS",
+		"1. Restart it.",
+		"   Restart the app on this computer:",
+		"   ```",
+		"   !local cd ~/dev/app && ./restart.sh",
+		"   ```",
+		"   ```",
+		"   ! rm -rf /tmp/cache",
+		"   ```",
+		"   ```",
+		"   !view 5901 secret",
+		"   ```",
+	].join("\n");
+	expect(dangerPlan(text)).toEqual([
+		"Restart the app on this computer",
+		"Delete cache",
+	]);
 });

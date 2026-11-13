@@ -265,13 +265,15 @@ export const pruneInstallScript = (text: string | null) =>
 /**
  * One prune pass over every repo with worktrees under the clone folder and
  * ~/repos, at most every 10 min for the whole user: each session runs the
- * loop, the lock and the timestamp make one of them do it. The last pass's
+ * loop, the lock and the timestamp make one of them do it. A session's first
+ * pass runs as it starts: a host restart, or sessions that live under 10 min,
+ * otherwise go without one. The last pass's
  * output stays in ~/.odin/prune.log.
  */
 export const prunePass = (root: string) =>
 	`[ -n "$(find "$HOME/.odin/pruned-at" -mmin -10 2>/dev/null)" ] && exit; touch "$HOME/.odin/pruned-at"; exec >"$HOME/.odin/prune.log" 2>&1; seen=; for g in ${root}/*/.git "$HOME"/repos/*/.git; do [ -d "$g/worktrees" ] || continue; r=$(cd "\${g%/.git}" && pwd -P) || continue; case " $seen " in *" $r "*) continue ;; esac; seen="$seen $r"; bash ${PRUNE_SCRIPT} "$r"; done`;
 const pruneLoop = (root: string) =>
-	`( while sleep 600; do kill -0 $$ 2>/dev/null || exit; [ -f ${PRUNE_SCRIPT} ] && flock -n "$HOME/.odin/prune.lock" bash -c ${sh(prunePass(root))}; done ) >/dev/null 2>&1 &`;
+	`( while kill -0 $$ 2>/dev/null; do [ -f ${PRUNE_SCRIPT} ] && flock -n "$HOME/.odin/prune.lock" bash -c ${sh(prunePass(root))}; sleep 600; done ) >/dev/null 2>&1 &`;
 
 /**
  * Puts the helper and the wrapper on disk and names the helper in the user's
@@ -510,6 +512,14 @@ export const hostSettings = JSON.stringify({
 });
 
 /**
+ * How every session on the host starts Claude: with Odin's hooks and, like a
+ * session on this computer (claudeLaunch), --dangerously-skip-permissions.
+ * Without it the host's Claude ran in the user's default mode and stopped on
+ * "Do you want to make this edit?" in a session nobody watches.
+ */
+export const hostClaude = `claude --dangerously-skip-permissions --settings ${sh(hostSettings)}`;
+
+/**
  * The host's own Claude sign-in. A new one from the laptop (ODIN_CLAUDE_LOGIN_ID
  * not seen before) signs Claude in with its refresh token once; after that the
  * host refreshes its own. A host signed in that way drops the inference-only
@@ -553,7 +563,7 @@ export const MEMORY_LIMIT_SCRIPT = [
  * only at a login, and a tmux server started without one (a Night Agent run,
  * an SSM start) hands every later session its own environment instead. The
  * host's AWS_CONFIG_FILE (where its `prod` profile is) and
- * CLAUDE_CREDENTIALS_SECRET were then missing, so imagen-core's credentials
+ * CLAUDE_CREDENTIALS_SECRET were then missing, so acme-core's credentials
  * hook found no profile and a new host user got no CLAUDE_* credentials.
  * PATH is left alone: the session builds its own.
  */
@@ -684,12 +694,12 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 			idleWatcher(spec.pane),
 		`command -v flock >/dev/null && ${pruneLoop(root)}`,
 		...promptLines,
-		`claude --settings ${sh(hostSettings)} ${spec.claudeArgs} "\${p[@]}"`,
+		`${hostClaude} ${spec.claudeArgs} "\${p[@]}"`,
 		// Stopped for being idle: the next prompt, typed here or a board reply
 		// (left in idlePrompt), resumes the conversation with it. Enter alone
 		// resumes it as it was.
-		`while [ -e ${idleMarker(spec.pane)} ]; do clear; printf '\\nOdin stopped Claude here after 2 hours with no output, to free memory on this host.\\nType a message to pick the conversation up with it, or press Enter.\\n\\n'; IFS= read -e -r -p '> ' m; rm -f ${idleMarker(spec.pane)};${spec.repoName ? ` [ -d "$PWD" ] || { ${addWorktree}; cd ${worktree} 2>/dev/null || cd ${repo}; };` : ""} if [ -s ${idlePrompt(spec.pane)} ]; then m=$(cat ${idlePrompt(spec.pane)}); fi; rm -f ${idlePrompt(spec.pane)}; if [ -n "$m" ]; then claude --settings ${sh(hostSettings)} --resume ${sh(spec.pane)} "$m"; elif python3 -c ${sh(CUT_OFF_TURN)} ${sh(spec.pane)} 2>/dev/null; then claude --settings ${sh(hostSettings)} --resume ${sh(spec.pane)} Continue; else claude --settings ${sh(hostSettings)} --resume ${sh(spec.pane)}; fi; done`,
-		`if [ -s "$HOME/.odin/resume-$$" ]; then s=$(cat "$HOME/.odin/resume-$$"); rm -f "$HOME/.odin/resume-$$"; ODIN_FALLBACK_API_KEY="$fallback" python3 -c ${sh(USE_API_KEY_IF_LIMITED)}; ANTHROPIC_API_KEY="$fallback" exec claude --settings ${sh(hostSettings)} --resume "$s" "Continue where you left off."; fi`,
+		`while [ -e ${idleMarker(spec.pane)} ]; do clear; printf '\\nOdin stopped Claude here after 2 hours with no output, to free memory on this host.\\nType a message to pick the conversation up with it, or press Enter.\\n\\n'; IFS= read -e -r -p '> ' m; rm -f ${idleMarker(spec.pane)};${spec.repoName ? ` [ -d "$PWD" ] || { ${addWorktree}; cd ${worktree} 2>/dev/null || cd ${repo}; };` : ""} if [ -s ${idlePrompt(spec.pane)} ]; then m=$(cat ${idlePrompt(spec.pane)}); fi; rm -f ${idlePrompt(spec.pane)}; if [ -n "$m" ]; then ${hostClaude} --resume ${sh(spec.pane)} "$m"; elif python3 -c ${sh(CUT_OFF_TURN)} ${sh(spec.pane)} 2>/dev/null; then ${hostClaude} --resume ${sh(spec.pane)} Continue; else ${hostClaude} --resume ${sh(spec.pane)}; fi; done`,
+		`if [ -s "$HOME/.odin/resume-$$" ]; then s=$(cat "$HOME/.odin/resume-$$"); rm -f "$HOME/.odin/resume-$$"; ODIN_FALLBACK_API_KEY="$fallback" python3 -c ${sh(USE_API_KEY_IF_LIMITED)}; ANTHROPIC_API_KEY="$fallback" exec ${hostClaude} --resume "$s" "Continue where you left off."; fi`,
 	]
 		.filter(Boolean)
 		.join("\n");
@@ -752,7 +762,13 @@ export function attachScript(
 		// at the spawn default (80x24), so that stale client, not the live
 		// viewer, pins Claude's TUI to 80 columns the moment it becomes the
 		// latest. `largest` sizes the window to the biggest attached client, so
-		// the real wide viewer wins over a leftover 80x24 one.
+		// the real wide viewer wins over a leftover 80x24 one. The attach below
+		// also detaches every other client (-d): a leftover client wider than
+		// the live viewer (the drawer before the brief took 340px off it, a
+		// connection that dropped without sshd noticing) made tmux draw the
+		// window at that width into the narrower terminal, and lines piled
+		// over each other there. Each pane has its own tmux session, so the
+		// only other client is an older connection of the same pane.
 		"tmux set-option -g window-size largest 2>/dev/null",
 		// Claude Code owns the mouse, so a drag is its selection, and its copy is
 		// an OSC 52 that tmux drops by default. These pass it on to Odin, which
@@ -761,7 +777,7 @@ export function attachScript(
 		"tmux set-option -g set-clipboard on 2>/dev/null",
 		"tmux set-option -g allow-passthrough on 2>/dev/null",
 		spec.fresh ? `tmux kill-session -t ${session} 2>/dev/null` : "",
-		`if tmux has-session -t ${session} 2>/dev/null; then rm -rf ${sh(secretsDir)}; ${reply}exec tmux attach -t ${session}; fi`,
+		`if tmux has-session -t ${session} 2>/dev/null; then rm -rf ${sh(secretsDir)}; ${reply}exec tmux attach -d -t ${session}; fi`,
 		`cat > ${sh(secretsDir)}/run.sh <<'ODIN_RUN'`,
 		run,
 		"ODIN_RUN",
@@ -888,7 +904,7 @@ export function hostNote(spec: {
 		`You run on ${spec.name}, a Linux server, not on my computer. Odin answers at http://127.0.0.1:$ODIN_PORT as usual, but its worktree action and its Shell work on my computer, so don't use them from here: make worktrees yourself, as below.`,
 		"A fenced block whose first line starts with `!` runs here, on this server, in your session. A command I must run on my computer instead (a login, a file on my Mac, an app there) goes in its own fenced block whose first line starts with `!local `, e.g. `!local open ~/Downloads`: Odin shows a Run on my computer button that runs it in my Shell there. When it ends, its output and exit code come back to you here as my next message.",
 		"A file you made here that I want on my computer (a CSV, a report, a log, an image) goes in its own fenced block whose first line is `!download <absolute path on this server>`, e.g. `!download /home/me/out/users.csv`: Odin shows a Download button that copies it to my Downloads folder. Offer one whenever you hand me a file, and never tell me to copy a file off this server myself.",
-		"An app with a screen that runs here on a virtual X display (an Electron app, say) and that I want to see and use on my computer: share that display with a VNC server on this server's localhost only, with a password, then give me a fenced block whose first line is `!view <port> <password>`: Odin shows a View on my computer button that tunnels to it over my connection and opens it in Screen Sharing.",
+		"An app with a screen that runs here on a virtual X display (an Electron app, say) and that I want to see and use on my computer: share that display with a VNC server on this server's localhost only, with a password, then give me a fenced block whose first line is `!view <port> <password>`: Odin shows a View on my computer button that tunnels to it over my connection and shows it in this session's drawer there.",
 		"Try a `!local` command first when something blocks you here. When one or two of them can't get it done - the work needs my computer turn after turn (an app or sign-in only there, files on my Mac you must keep editing, a tool this server lacks) - don't tell me to paste a prompt into Claude Code on my Mac. Make an action item that starts with \"Move this session to my computer\" and says in a few words what needs it: Odin puts a Move button on it that brings this conversation and your code to my computer and resumes it there.",
 		// A rule like "after the merge, pull main in /Users/.../repo" can't run
 		// here, and a session that made it an item parked a merged PR in Needs

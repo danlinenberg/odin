@@ -74,7 +74,12 @@ import {
 	moveQueuedToMac,
 	startQueuedPane,
 } from "renderer/hooks/useTaskQueue";
-import { useHotkey } from "renderer/hotkeys";
+import {
+	isHotkey,
+	useBinding,
+	useHotkey,
+	useHotkeyDisplay,
+} from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { canClaimKeyboard } from "renderer/lib/keyboard";
@@ -127,12 +132,14 @@ import {
 } from "shared/odin-tags";
 import { isQueuedResume } from "shared/queued-resume";
 import { remoteCardsToReconnect, tmuxSession } from "shared/remote-reconnect";
+import { hostsNotTakingLogins, loginFailing } from "./host-stuck";
 import { setPhoneReply } from "./phone-resume";
 import { useReadableSlackTitles, useSlackReadable } from "./slack-titles";
 
 /** Tags the card shows as their own pill instead of in the #tag line. */
 const PILL_TAGS = ["automation", "auto-started", "off-hours"];
 
+import { closeHostScreen, useHostView } from "renderer/stores/host-view";
 import { openUrl, useInAppBrowser } from "renderer/stores/in-app-browser";
 import { rowFinishedWith } from "../all/all-items";
 import { nextSelection, visibleSelection } from "../all/selection";
@@ -234,7 +241,9 @@ import {
 	woke,
 } from "./ci-wake";
 import { DiffView } from "./DiffView";
-import { escStaysWithTarget } from "./drawer-esc";
+import { drawerEscAction, escStaysWithTarget } from "./drawer-esc";
+import { drawerViewSwitch } from "./drawer-view-switch";
+import { HostScreenView } from "./HostScreenView";
 import { deliverOnHost } from "./host-delivery";
 import { hostStartDelay } from "./host-start-gap";
 import { onIdleArrival, restoreAfterCompact } from "./idle-compact";
@@ -741,7 +750,7 @@ function CatchUpCard({
 		);
 	// The agent's own list, verbatim; the brief's one-liner when it left none.
 	const todo = transcript ? actionItems(transcript.messages) : [];
-	// "Merge imagen-public-mcp #2" opens #2 - the PRs and ticket the session quoted.
+	// "Merge acme-mcp #2" opens #2 - the PRs and ticket the session quoted.
 	const quoted = transcript ? (transcript.links ?? transcript.messages) : [];
 	const prs = pullRequests(quoted);
 	const issue = jiraIssue(quoted);
@@ -1731,6 +1740,46 @@ function HostMark({ paneId, state }: { paneId: string; state: HostState }) {
 }
 
 /**
+ * One line over the board when several sessions on a host can't log in: the
+ * host itself is stuck (out of memory, sshd not answering), so one Reboot
+ * for all of them, not R in each pane. A minute after it, every pane on the
+ * host tries again by itself, stopped ones too.
+ */
+function HostDownBanner({
+	host,
+	sessions,
+}: {
+	host: string;
+	sessions: number;
+}) {
+	const reboot = electronTrpc.remoteHost.rebootHost.useMutation({
+		onError: (error) => toast.error(error.message),
+	});
+	return (
+		<div className="flex items-center gap-3 border-b border-border bg-danger/10 px-4 py-2 text-[12px] text-danger">
+			<span className="flex-1 select-text cursor-text">
+				{reboot.isSuccess
+					? `Rebooting ${host} - its sessions reconnect and resume once it is back.`
+					: `${host} isn't taking logins: ${sessions} sessions there can't reconnect. Rebooting it ends what runs there; each session then resumes its conversation.`}
+			</span>
+			{!reboot.isSuccess && (
+				<button
+					type="button"
+					disabled={reboot.isPending}
+					onClick={() => reboot.mutate({ host })}
+					className={cn(
+						"shrink-0 rounded-[7px] px-3 py-1.5 text-xs font-semibold",
+						BUTTON.secondary,
+					)}
+				>
+					{reboot.isPending ? "Rebooting..." : `Reboot ${host}`}
+				</button>
+			)}
+		</div>
+	);
+}
+
+/**
  * A red line over a remote session whose host is out of memory: its Claude
  * stops drawing and typing seems to do nothing, and this says why. Asks the
  * host's latest reading, which its panes send every 30s.
@@ -2080,7 +2129,7 @@ function TagMenu({
 								rows={3}
 								value={condition}
 								aria-label="What to watch for"
-								placeholder="the deploy of app-web-server to prod is done"
+								placeholder="the deploy of web-server to prod is done"
 								onChange={(event) => setCondition(event.target.value)}
 								onKeyDown={(event) => {
 									if (event.key === "Enter" && !event.shiftKey) {
@@ -2629,7 +2678,13 @@ const BoardCardTile = memo(
 							// status. Only a failure earns its red edge.
 							card.pane.status === "failed"
 								? "border-danger/40"
-								: "border-border",
+								: card.pane.odinStarred
+									? "border-attention/40"
+									: "border-border",
+							// A starred card carries the list row's amber edge and tint,
+							// so it reads at a glance in a busy column.
+							card.pane.odinStarred &&
+								"bg-[color:color-mix(in_oklab,var(--attention)_10%,var(--card))] shadow-[inset_3px_0_0_var(--attention),inset_0_1px_0_rgb(255_255_255/0.04)]",
 						)}
 					>
 						<div className="flex items-start gap-2">
@@ -3045,6 +3100,13 @@ function DevBoardPage() {
 	// The ticket (or PR) this session was launched from - the drawer's title says
 	// "CRR-862: …" and until now there was no way to open CRR-862.
 	const drawerLink = drawerCard ? sourceLink(drawerCard.pane.odinBrief) : null;
+	// The app a remote session runs on its host (its latest `!view` block), and
+	// whether the drawer shows it in the terminal's place, like the diff.
+	const hostScreen = useHostView((state) =>
+		drawerCard?.pane.odinRemote ? state.byPane[drawerCard.pane.id] : undefined,
+	);
+	const isViewOpen =
+		useHostView((state) => state.open) === drawerCard?.pane.id && !!hostScreen;
 	// drawerCard is a snapshot taken when the drawer opened, so the star reads
 	// the live pane - otherwise a click saves but the button never changes.
 	const drawerStarred = !!(
@@ -3144,7 +3206,13 @@ function DevBoardPage() {
 		};
 	}, [drawerCard, utils, isBriefOpen, terminalPaneId, chatView]);
 
-	// Esc closes the drawer. Captured at the window so it doesn't reach the
+	// Read by the Esc handler below, set once the helpers it needs exist.
+	const drawerEscRef = useRef<{
+		working: (paneId: string) => boolean;
+		interrupt: (paneId: string) => void;
+		interrupting: Set<string>;
+	}>({ working: () => false, interrupt: () => {}, interrupting: new Set() });
+	// Esc stops a running turn, and otherwise closes the drawer. Captured at the window so it doesn't reach the
 	// terminal by default - an Esc in the PTY cancels Claude's pending menu and
 	// trips upstream's "user interrupted → idle" status heuristic. The
 	// exceptions below are the states where Esc already means something to
@@ -3152,7 +3220,22 @@ function DevBoardPage() {
 	useEffect(() => {
 		if (!drawerCard) return;
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== "Escape") return;
+			// "Stop the turn" (Settings -> Keyboard) is Esc by default. Bound to
+			// another key, that key stops a running turn and Esc only closes.
+			const stopKey = isHotkey("STOP_TURN", event);
+			if (event.key !== "Escape") {
+				const paneId = drawerCard.pane.id;
+				if (
+					!stopKey ||
+					!drawerEscRef.current.working(paneId) ||
+					drawerEscRef.current.interrupting.has(paneId)
+				)
+					return;
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				drawerEscRef.current.interrupt(paneId);
+				return;
+			}
 			// A link open over the drawer takes this Esc and closes alone.
 			if (useInAppBrowser.getState().url) return;
 			// Huginn open over the drawer closes first, on its own listener.
@@ -3174,14 +3257,19 @@ function DevBoardPage() {
 				return;
 			event.preventDefault();
 			event.stopImmediatePropagation();
-			// Selecting in the session list: Esc leaves select mode, not the drawer.
-			if (pickedCountRef.current || selectingRef.current) {
+			const paneId = drawerCard.pane.id;
+			const action = drawerEscAction({
+				selecting: !!pickedCountRef.current || selectingRef.current,
+				renaming: renameDraft !== null,
+				working: stopKey && drawerEscRef.current.working(paneId),
+				interrupting: stopKey && drawerEscRef.current.interrupting.has(paneId),
+			});
+			if (action === "leave-select") {
 				setPickedIds(new Set());
 				setSelecting(false);
-			}
-			// Mid-rename, Esc abandons the rename - not the drawer.
-			else if (renameDraft !== null) setRenameDraft(null);
-			else setDrawerCard(null);
+			} else if (action === "cancel-rename") setRenameDraft(null);
+			else if (action === "interrupt") drawerEscRef.current.interrupt(paneId);
+			else if (action === "close") setDrawerCard(null);
 		};
 		window.addEventListener("keydown", onKeyDown, { capture: true });
 		return () =>
@@ -3290,15 +3378,26 @@ function DevBoardPage() {
 	const [connectStates, setConnectStates] = useState<Record<string, HostState>>(
 		{},
 	);
+	// Remote panes whose login fails right now, for the one-per-host banner.
+	const [failingLoginPanes, setFailingLoginPanes] = useState("");
+	const hostsDown = hostsNotTakingLogins(
+		failingLoginPanes
+			.split(",")
+			.flatMap((paneId) => panes[paneId]?.odinRemote ?? []),
+	);
 	const remotePaneIds = Object.values(panes)
 		.filter((pane) => pane.odinRemote && alivePaneIds.has(pane.id))
 		.map((pane) => pane.id)
 		.sort()
 		.join(",");
 	useEffect(() => {
-		if (!remotePaneIds) return setConnectStates({});
+		if (!remotePaneIds) {
+			setFailingLoginPanes("");
+			return setConnectStates({});
+		}
 		let stopped = false;
 		const check = async () => {
+			const failing: string[] = [];
 			const states = await Promise.all(
 				remotePaneIds.split(",").map(async (paneId) => {
 					const screen =
@@ -3308,10 +3407,13 @@ function DevBoardPage() {
 							.then((result) => result.text)
 							.catch(() => null)) ??
 							"");
+					if (loginFailing(screen)) failing.push(paneId);
 					return [paneId, connectStateOf(screen)] as const;
 				}),
 			);
 			if (stopped) return;
+			const failingKey = failing.sort().join(",");
+			setFailingLoginPanes((prev) => (prev === failingKey ? prev : failingKey));
 			const next = Object.fromEntries(states) as Record<string, HostState>;
 			setConnectStates((prev) =>
 				JSON.stringify(prev) === JSON.stringify(next) ? prev : next,
@@ -4226,6 +4328,7 @@ function DevBoardPage() {
 			setShellName(named[0][0]);
 			setIsDiffOpen(false);
 			setIsAgentsOpen(false);
+			closeHostScreen();
 			setIsShellOpen(true);
 			return;
 		}
@@ -4248,6 +4351,7 @@ function DevBoardPage() {
 		}
 		setIsDiffOpen(false);
 		setIsAgentsOpen(false);
+		closeHostScreen();
 		setIsShellOpen(true);
 	};
 	const openFolderInVsCode =
@@ -4358,6 +4462,15 @@ function DevBoardPage() {
 	// Catch up has no Diff or Shell - one left open in a normal drawer doesn't
 	// follow you in, since there'd be no button to close it.
 	const catchUpLean = inCatchUp && catchUpFull !== drawerCard?.pane.id;
+	// The footer's Chat View / Terminal View button. The ▣ View tab covers the
+	// chat's own Terminal View, so while the app shows the footer goes back to
+	// the view under it.
+	const hostScreenOpen = isViewOpen && !inCatchUp;
+	const viewSwitch = drawerViewSwitch({
+		chat: chatView,
+		peeking: !!drawerCard && terminalPaneId === drawerCard.pane.id,
+		hostScreenOpen,
+	});
 	useEffect(() => {
 		import.meta.hot?.send("odin:session-pane", drawerOpen);
 		return () => import.meta.hot?.send("odin:session-pane", false);
@@ -5188,6 +5301,15 @@ function DevBoardPage() {
 				[paneId]: { ...state.panes[paneId], status: sent ? "idle" : "review" },
 			},
 		}));
+	};
+
+	// Esc on the session screen stops a running turn the same way. The set
+	// keeps a second Esc from closing the drawer before the stop lands.
+	drawerEscRef.current.working = isWorkingNow;
+	drawerEscRef.current.interrupt = (paneId: string) => {
+		const pending = drawerEscRef.current.interrupting;
+		pending.add(paneId);
+		void interruptPane(paneId).finally(() => pending.delete(paneId));
 	};
 
 	// Each host's tmux sessions, asked once the dead remote cards in `asked`
@@ -6568,6 +6690,9 @@ function DevBoardPage() {
 		catchUpNext(true);
 	};
 	// One key per card: Enter takes the suggestion, → skips, E is Done.
+	// "" when the stop is unassigned in Settings -> Keyboard.
+	const stopDisplay = useHotkeyDisplay("STOP_TURN").text;
+	const stopKeys = useBinding("STOP_TURN") ? stopDisplay : "";
 	const catchUpKeys = {
 		enabled: !!catchUpCall,
 		enableOnFormTags: false,
@@ -6894,6 +7019,27 @@ function DevBoardPage() {
 				>
 					{drawerStarred ? "★" : "☆"}
 				</button>
+				{hostScreen && !inCatchUp && (
+					<button
+						type="button"
+						title="Show the app this session runs on its host"
+						onClick={() => {
+							if (isViewOpen) return closeHostScreen();
+							setIsShellOpen(false);
+							setIsDiffOpen(false);
+							setIsAgentsOpen(false);
+							useHostView.setState({ open: drawerCard.pane.id });
+						}}
+						className={cn(
+							"shrink-0 rounded-md px-2 py-1 text-xs font-semibold",
+							isViewOpen
+								? "bg-primary/15 text-primary"
+								: "bg-secondary text-muted-foreground hover:text-foreground",
+						)}
+					>
+						▣ View
+					</button>
+				)}
 				{drawerCard.pane.type === "terminal" && !inCatchUp && (
 					<button
 						type="button"
@@ -6901,6 +7047,7 @@ function DevBoardPage() {
 						onClick={() => {
 							setIsShellOpen(false);
 							setIsAgentsOpen(false);
+							closeHostScreen();
 							setIsDiffOpen((open) => !open);
 						}}
 						className={cn(
@@ -6921,6 +7068,7 @@ function DevBoardPage() {
 						onClick={() => {
 							setIsShellOpen(false);
 							setIsDiffOpen(false);
+							closeHostScreen();
 							setIsAgentsOpen((open) => !open);
 						}}
 					/>
@@ -7008,6 +7156,9 @@ function DevBoardPage() {
 
 	return (
 		<div className="flex h-full flex-col">
+			{hostsDown.map(({ host, sessions }) => (
+				<HostDownBanner key={host} host={host} sessions={sessions} />
+			))}
 			{/* One header row: title, launcher, filter dropdown. */}
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-[18px] pb-2 pt-2.5">
 				<h1 className="text-[15px] font-semibold">Dev Board</h1>
@@ -7902,7 +8053,13 @@ function DevBoardPage() {
 											}
 										/>
 									)}
-									{isShellOpen && drawerShell ? (
+									{isViewOpen && hostScreen && !inCatchUp ? (
+										<HostScreenView
+											key={drawerCard.pane.id}
+											paneId={drawerCard.pane.id}
+											screen={hostScreen}
+										/>
+									) : isShellOpen && drawerShell ? (
 										// A shell in the same checkout, mounted like any other pane -
 										// it spawns on first mount with the session's cwd.
 										<div className="flex min-h-0 flex-1 flex-col bg-background">
@@ -8001,6 +8158,7 @@ function DevBoardPage() {
 												setShellName(name);
 												setIsDiffOpen(false);
 												setIsAgentsOpen(false);
+												closeHostScreen();
 												setIsShellOpen(true);
 											}}
 											onShellDone={() => {
@@ -8163,8 +8321,9 @@ function DevBoardPage() {
 														: "↻ Resume"}
 								</button>
 							)}
-							{/* The drawer keeps Esc for itself, so a turn needs its own stop:
-							    Ctrl+C, which stops Claude mid-turn. Only while working - at
+							{/* The drawer keeps Esc for itself (it stops a running turn
+							    there too), and this is the same stop on a button: Ctrl+C,
+							    which stops Claude mid-turn. Only while working - at
 							    an idle prompt a second Ctrl+C quits Claude. The chat view's
 							    composer has this same stop, so it shows in Terminal View only. */}
 							{drawerCard.pane.type === "terminal" &&
@@ -8174,7 +8333,7 @@ function DevBoardPage() {
 										disabled={!isWorkingNow(drawerCard.pane.id)}
 										title={
 											isWorkingNow(drawerCard.pane.id)
-												? "Stop the agent (sends Ctrl+C to the session)"
+												? `Stop the agent (${stopKeys ? `${stopKeys}, or ` : ""}this button, sends Ctrl+C to the session)`
 												: "Nothing to interrupt - the agent isn't working"
 										}
 										onClick={() => void interruptPane(drawerCard.pane.id)}
@@ -8186,25 +8345,36 @@ function DevBoardPage() {
 										■ Interrupt
 									</button>
 								)}
-							{/* Back from Terminal View: out of a question peek, or the
-							    setting itself when the terminal is the choice. */}
-							{drawerCard.pane.type === "terminal" &&
-								(!chatView || terminalPaneId === drawerCard.pane.id) && (
-									<button
-										type="button"
-										title="Show sessions as a chat (Settings > Appearance)"
-										onClick={() =>
-											chatView ? setTerminalPaneId(null) : setChatView(true)
-										}
-										className={cn(
-											"flex items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-xs font-semibold",
-											BUTTON.secondary,
-										)}
-									>
+							{/* Chat View back from the terminal (a question peek, or the
+							    terminal set as the view). While the ▣ View app covers the
+							    session it names the view under it, the last one used, and
+							    only takes the app off screen. */}
+							{drawerCard.pane.type === "terminal" && viewSwitch && (
+								<button
+									type="button"
+									title={
+										hostScreenOpen
+											? `Back to the session's ${viewSwitch}`
+											: "Show sessions as a chat (Settings > Appearance)"
+									}
+									onClick={() => {
+										if (hostScreenOpen) closeHostScreen();
+										else if (chatView) setTerminalPaneId(null);
+										else setChatView(true);
+									}}
+									className={cn(
+										"flex items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-xs font-semibold",
+										BUTTON.secondary,
+									)}
+								>
+									{viewSwitch === "chat" ? (
 										<LuMessageSquare className="size-3.5" />
-										Chat View
-									</button>
-								)}
+									) : (
+										<LuSquareTerminal className="size-3.5" />
+									)}
+									{viewSwitch === "chat" ? "Chat View" : "Terminal View"}
+								</button>
+							)}
 							{/* Done, Remind and Minimize sit right; RemindButton wraps its button
 							    in a span, so the gap is a spacer rather than ml-auto. */}
 							<div className="flex-1" />
@@ -8284,6 +8454,7 @@ function DevBoardPage() {
 				<OdinPromptDialog
 					heading="New Session"
 					placeholder="What should the agent do? (it picks the repo)"
+					draftKey="new-session"
 					repoPicker
 					defaultRepo={composerRepo}
 					modelPicker
