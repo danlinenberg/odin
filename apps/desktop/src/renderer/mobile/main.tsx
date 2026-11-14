@@ -45,7 +45,7 @@ import {
 	UploadChips,
 	useUploads,
 } from "./attach";
-import { BriefCard } from "./brief-card";
+import { BriefCard, PrStrip } from "./brief-card";
 import {
 	boardSections,
 	Chips,
@@ -59,12 +59,23 @@ import { useConnectStep } from "./connect-step";
 import { demoAnswer } from "./demo";
 import { NATIVE_API } from "./native-api";
 import { NightPage } from "./night";
-import { channelFetch, type OdinFetch, routedFetch } from "./odin-fetch";
+import {
+	channelFetch,
+	hostOnlyFetch,
+	type OdinFetch,
+	routedFetch,
+} from "./odin-fetch";
 import { type Pairing, parsePairLink } from "./pair-link";
 import { onAndroid, scanPairCode } from "./platform";
 import { MenuCard, PlanCard, QuestionCard } from "./prompt-cards";
-import { markStarted, useScreensUpdate } from "./screens-update";
-import { SearchBox, SearchResults, titleMatches, useSettled } from "./search";
+import { markStarted, useScreensUpdate, useUnsaved } from "./screens-update";
+import {
+	mergeHits,
+	SearchBox,
+	SearchResults,
+	titleMatches,
+	useSettled,
+} from "./search";
 import { NEW_TASK_EVENT, SharePicker, useSharedFiles } from "./share";
 import {
 	boardWords,
@@ -178,7 +189,7 @@ const odinFetch: OdinFetch = pairing
 			forgetHostPairing,
 		)
 	: hostPairing
-		? channelFetch(hostPairing)
+		? hostOnlyFetch(channelFetch(hostPairing))
 		: demo
 			? demoFetch
 			: (input, init) =>
@@ -581,11 +592,13 @@ function Home() {
 		{ query: settled },
 		{ enabled: settled.length >= 2, retry: false, staleTime: 30_000 },
 	);
-	// The Mac's answer once it's for what's typed; the board's titles till then.
+	// The board's titles at once; the Mac's answer joins them once it's for
+	// what's typed.
+	const onBoard = titleMatches(sessions, typed);
 	const hits =
 		settled === typed && search.data
-			? search.data
-			: titleMatches(sessions, typed);
+			? mergeHits(search.data, onBoard)
+			: onBoard;
 	return (
 		<div className="min-h-dvh pb-24">
 			<header className="sticky top-0 z-10 border-b border-border bg-background/95 px-4 pt-[calc(env(safe-area-inset-top)+12px)] pb-2 backdrop-blur">
@@ -618,7 +631,7 @@ function Home() {
 					</button>
 				</div>
 			)}
-			<ErrorLine error={board.error} />
+			<ErrorLine error={board.error ?? start.error} />
 			{away && (
 				<div className="mx-3 mt-3 rounded-[10px] border border-border bg-secondary px-3 py-2 text-sm text-muted-foreground">
 					Your Mac is away. These are the sessions on {away.host}, answered by
@@ -821,6 +834,12 @@ function NewTask({ onClose }: { onClose: () => void }) {
 		!uploads.uploading &&
 		!speech.transcribing &&
 		!add.isPending;
+	useUnsaved(
+		!!(text.trim() || uploads.paths.length || speech.listening) ||
+			uploads.uploading ||
+			speech.transcribing ||
+			add.isPending,
+	);
 	const save = async (start: boolean) => {
 		const words = await speech.finish();
 		const full = words ? appendWords(text, words) : text;
@@ -960,6 +979,7 @@ const sentByPane = new Map<string, Sent[]>();
 
 /** What you typed and didn't send, per session: kept when you go back to the board. */
 const draftByPane = new Map<string, string>();
+const hasDrafts = () => draftByPane.size > 0;
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -988,15 +1008,11 @@ function Session({ paneId }: { paneId: string }) {
 	// The brief Odin on the Mac already wrote: it keeps it current.
 	const brief = phone.brief.useQuery({ paneId }, { refetchInterval: 15_000 });
 	const [briefOpen, setBriefOpen] = useState(false);
-	// Only while the brief is open: every PR is a `gh pr view` on the Mac.
+	// Its PRs' state, under the title and in the brief. Once a minute: every
+	// PR is a `gh pr view` on the Mac.
 	const links = phone.links.useQuery(
 		{ paneId },
-		{
-			enabled: briefOpen,
-			retry: false,
-			staleTime: 30_000,
-			refetchInterval: briefOpen ? 60_000 : false,
-		},
+		{ retry: false, staleTime: 30_000, refetchInterval: 60_000 },
 	);
 	const refetch = () => void session.refetch();
 	const reply = phone.reply.useMutation({ onSuccess: refetch });
@@ -1137,6 +1153,12 @@ function Session({ paneId }: { paneId: string }) {
 		!uploads.uploading &&
 		!speech.transcribing &&
 		!reply.isPending;
+	useUnsaved(
+		!!(text.trim() || uploads.paths.length || speech.listening) ||
+			uploads.uploading ||
+			speech.transcribing ||
+			reply.isPending,
+	);
 	/** Sends the box: `now` lands it mid-turn, as the board's Send now. */
 	const submit = async (now: boolean) => {
 		if (!ready) return;
@@ -1280,6 +1302,7 @@ function Session({ paneId }: { paneId: string }) {
 						<Chips details={data.details as Details} />
 					</div>
 				)}
+				<PrStrip links={links.data} />
 			</header>
 			<main
 				ref={scroller}
@@ -1690,8 +1713,9 @@ function App() {
 }
 
 /**
- * Newer screens from Odin, kept for the next launch: a pill offers them now.
- * The app's native side stays; only these screens update without Xcode.
+ * Newer screens from Odin: the app reloads into them by itself, once nothing
+ * unsent is on screen. The app's native side stays; only these screens
+ * update without Xcode.
  */
 function ScreensUpdate() {
 	const utils = phone.useUtils();
@@ -1700,19 +1724,8 @@ function ScreensUpdate() {
 			utils.client.screens.query(input),
 		[utils],
 	);
-	const ready = useScreensUpdate(check, true);
-	if (!ready) return null;
-	return (
-		<div className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+6px)] z-50 flex justify-center">
-			<button
-				type="button"
-				onClick={() => location.reload()}
-				className="pointer-events-auto rounded-full bg-(--brand) px-4 py-1.5 text-[13px] font-semibold text-primary-foreground shadow-lg"
-			>
-				Odin updated the app - tap to reload
-			</button>
-		</div>
-	);
+	useScreensUpdate(check, true, hasDrafts);
+	return null;
 }
 
 /**

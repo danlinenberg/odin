@@ -18,7 +18,7 @@ import { publicProcedure, router } from "../..";
 import { activeProfileId } from "../odin-config";
 import { assertWorkspaceUsable } from "../workspaces/utils/usability";
 import { awsSsoLogin } from "./aws-sso";
-import { readLocalRun, startLocalRun } from "./local-run";
+import { localRunSize, readLocalRun, startLocalRun } from "./local-run";
 import { resolveTerminalThemeType } from "./theme-type";
 import { getWorkspaceTerminalContext, resolveCwd } from "./utils";
 
@@ -345,12 +345,44 @@ export const createTerminalRouter = () => {
 		// Odin fork: a `!local` command for the session's Shell that keeps its
 		// output, and that output once it ends, for the board to hand Claude.
 		startLocalRun: publicProcedure
-			.input(z.object({ command: z.string().min(1) }))
-			.mutation(({ input }) => startLocalRun(input.command)),
+			.input(
+				z.object({
+					command: z.string().min(1),
+					unattended: z.boolean().optional(),
+				}),
+			)
+			.mutation(({ input }) =>
+				startLocalRun(input.command, undefined, input.unattended),
+			),
+
+		// Odin fork: GSD Mode's reviewer - a second model says which of the
+		// commands Odin is about to run by itself must wait for you instead.
+		judgeGsdCommands: publicProcedure
+			.input(
+				z.object({
+					commands: z.array(z.string().min(1).max(20_000)).min(1).max(50),
+					allow: z.object({
+						merge: z.boolean(),
+						destructive: z.boolean(),
+						sensitive: z.boolean(),
+					}),
+					reply: z.string(),
+				}),
+			)
+			.mutation(async ({ input }) => {
+				const { judgeGsdCommands } = await import("main/lib/gsd-judge");
+				return judgeGsdCommands(input.commands, input.allow, input.reply);
+			}),
 
 		localRunResult: publicProcedure
+			.input(
+				z.object({ id: z.string().uuid(), stopped: z.boolean().optional() }),
+			)
+			.query(({ input }) => readLocalRun(input.id, undefined, input.stopped)),
+
+		localRunSize: publicProcedure
 			.input(z.object({ id: z.string().uuid() }))
-			.query(({ input }) => readLocalRun(input.id)),
+			.query(({ input }) => localRunSize(input.id)),
 
 		listDaemonSessions: publicProcedure.query(async () => {
 			const { sessions } = await terminal.management.listSessions();

@@ -55,6 +55,7 @@ import {
 	useDismissedActions,
 	withDismissals,
 } from "renderer/stores/dismissed-actions";
+import { gsdAllow } from "renderer/stores/gsd-limits";
 import { type HostEvent, useHostEvents } from "renderer/stores/host-connection";
 import { showHostScreen, useHostView } from "renderer/stores/host-view";
 import { openUrl } from "renderer/stores/in-app-browser";
@@ -68,6 +69,7 @@ import {
 	isPreviewableVideoFile,
 } from "shared/file-types";
 import { cameFromPhone } from "shared/from-phone";
+import { gsdHeld, gsdLimitsLine } from "shared/gsd-policy";
 import { interruptClaude } from "shared/interrupt-claude";
 import { freshTldr, sameReply, tldrPlacement } from "shared/latest-reply";
 import { LIMIT_HIT_RE } from "shared/limit-hit";
@@ -105,6 +107,8 @@ import {
 	dangerPlan,
 	describeCommand,
 	downloadPath,
+	gsdPush,
+	gsdYouOnly,
 	isAnswerItem,
 	isApprovalItem,
 	isDoneItem,
@@ -143,6 +147,7 @@ import {
 import { launchRequest } from "./launch-request";
 import { holdForMove, isMoving } from "./moving-home";
 import { PLAN_LIMIT_OPENING } from "./plan-limit-resume";
+import { answerKeys, type Question } from "./prompt-keys";
 import {
 	cursorReached,
 	menuKeys,
@@ -2852,10 +2857,10 @@ export function needsAwsSsoLogin(text: string): boolean {
 	return /run 'aws sso login'/i.test(text);
 }
 
-/** How long Danger Mode shows what it's about to run before it runs it. */
+/** How long GSD Mode shows what it's about to run before it runs it. */
 const DANGER_WARN_MS = 30_000;
 
-/** The Danger Mode warning's title, counting down to the run each second. */
+/** The GSD Mode warning's title, counting down to the run each second. */
 function DangerCountdown({ count }: { count: number }) {
 	const [left, setLeft] = useState(DANGER_WARN_MS / 1000);
 	useEffect(() => {
@@ -2864,14 +2869,36 @@ function DangerCountdown({ count }: { count: number }) {
 	}, []);
 	return (
 		<>
-			Danger Mode runs {count === 1 ? "a command" : `${count} commands`} in{" "}
+			GSD Mode runs {count === 1 ? "a command" : `${count} commands`} in{" "}
 			<span className="tabular-nums">{left}s</span>
 		</>
 	);
 }
 
-/** Replies Danger Mode already ran (`paneId:replyId`), so a remount doesn't run them twice. */
+/** Replies GSD Mode already ran (`paneId:replyId`), so a remount doesn't run them twice. */
 const dangerRan = new Set<string>();
+
+/** Sessions GSD Mode already told what it means, since it was last turned on. */
+const gsdBriefed = new Set<string>();
+
+/** How many times in a row GSD Mode hands a reply's action items back, per session. */
+const gsdPushes = new Map<string, number>();
+const GSD_PUSH_MAX = 3;
+
+/** The "(you only)" items GSD Mode already questioned (`paneId:item`), so each is asked about once. */
+const gsdAsked = new Set<string>();
+
+/** Menus GSD Mode already answered (`paneId:menu`), so a poll doesn't answer one twice. */
+const gsdAnswered = new Set<string>();
+
+/** What GSD Mode tells Claude when it goes on, so it gets the job done without waiting. */
+const GSD_BRIEF =
+	"GSD Mode is on (Get-Shit-Done): I'm not here to answer until I turn it off. Don't wait for me. For every open action item or choice, pick the one you'd recommend and do it. Decide anything you would ask me yourself, and keep working until the job is done. Before you leave anything for me, check that the job really needs it, and try every way around it first - a `!local` command on my computer, another tool, another route to the same result. Put any command I'd run in a `!` block (`!local` for my computer, `!download` for a file) - Odin runs them for you and sends you their output. Nobody is here to answer a prompt, so write commands that need no input and open no pager; one that prints nothing for 5 minutes is stopped. Stop only when you hit a wall on something only I can do, and say what you tried.";
+
+/** The brief with the limits set in Settings > Sessions > GSD Mode, as they are now. */
+function gsdBrief(): string {
+	return [GSD_BRIEF, gsdLimitsLine(gsdAllow())].filter(Boolean).join(" ");
+}
 
 /** Replies whose sign-in already ran on its own, so a remount doesn't open another tab. */
 const autoSsoTried = new Set<string>();
@@ -3856,14 +3883,14 @@ export function ChatView({
 	const lastText = items.findLast(
 		(item): item is Extract<Item, { kind: "text" }> => item.kind === "text",
 	);
-	// Danger Mode: once a turn ends, the reply's `!` blocks run one after
+	// GSD Mode: once a turn ends, the reply's `!` blocks run one after
 	// another without a click, then their output goes to Claude in one
 	// message so it carries on. A `!local` run is awaited before the next;
 	// a `!` one typed into Claude gets a short pause instead, as the chat
 	// can't see it end. Each reply runs once, and only while it is still the
 	// last thing in the session - one you already answered or ran stays put.
 	const danger = useDangerMode((state) => !!state.on[paneId]);
-	// What Danger Mode is doing right now, for its red line: the command it
+	// What GSD Mode is doing right now, for its red line: the command it
 	// runs and since when, or where it stopped.
 	const [dangerStep, setDangerStep] = useState<DangerStep | null>(null);
 	// A new turn moves past where it stopped.
@@ -3872,13 +3899,71 @@ export function ChatView({
 	}, [working]);
 	const lastItemId = items.at(-1)?.id;
 	useEffect(() => {
+		if (!danger) {
+			gsdBriefed.delete(paneId);
+			gsdPushes.delete(paneId);
+		}
 		if (!danger || working || !onShowTerminal || !lastText) return;
 		if (lastItemId !== lastText.id) return;
 		const key = `${paneId}:${lastText.id}`;
-		if (dangerRan.has(key)) return;
+		// Just turned on: tell Claude what it means, with the commands' output
+		// when the reply has some, else right away.
+		const brief = !gsdBriefed.has(paneId);
+		gsdBriefed.add(paneId);
+		if (dangerRan.has(key)) {
+			if (brief) sendToClaude(gsdBrief());
+			return;
+		}
 		dangerRan.add(key);
-		const commands = autoRunCommands(lastText.text);
-		if (!commands.length) return;
+		// What the settings don't let GSD Mode do is never run: those commands
+		// keep their buttons, and Claude is told to leave them to you.
+		const allow = gsdAllow();
+		const heldWhy = (command: string) =>
+			gsdHeld(localCommand(command) ?? command, allow);
+		const written = autoRunCommands(lastText.text);
+		const commands = written.filter((command) => !heldWhy(command));
+		const held = written
+			.filter(heldWhy)
+			.map((command) => `- \`${command}\`: ${heldWhy(command)}`);
+		const heldNote = held.length
+			? `GSD Mode did not run these, and won't:\n${held.join("\n")}\nLeave each as an action item for me and go on with the rest.`
+			: "";
+		if (!commands.length) {
+			// The turn stopped on action items Claude can still move: Odin
+			// hands them back itself instead of trusting Claude to remember
+			// the brief. A few times in a row at most, so a reply that never
+			// changes can't loop forever.
+			const asked = (item: string) => gsdAsked.has(`${paneId}:${item}`);
+			const mine = gsdYouOnly(lastText.text, allow).filter(
+				(item) => !asked(item),
+			);
+			const push = [heldNote, gsdPush(lastText.text, allow, asked)]
+				.filter(Boolean)
+				.join("\n\n");
+			const pushes = gsdPushes.get(paneId) ?? 0;
+			if (!push) gsdPushes.delete(paneId);
+			if (push && pushes < GSD_PUSH_MAX) {
+				gsdPushes.set(paneId, pushes + 1);
+				for (const item of mine) gsdAsked.add(`${paneId}:${item}`);
+				sendToClaude(brief ? `${gsdBrief()}\n\n${push}` : push);
+				if (held.length)
+					setDangerStep({
+						text: `held back ${held.length === 1 ? "a command" : `${held.length} commands`} its settings don't allow - run ${held.length === 1 ? "it" : "them"} from the reply yourself`,
+						since: Date.now(),
+						stopped: true,
+					});
+				return;
+			}
+			if (push)
+				setDangerStep({
+					text: `Claude stopped on the same things ${GSD_PUSH_MAX} times in a row, so Odin stopped handing them back. Tell it what's next.`,
+					since: Date.now(),
+					stopped: true,
+				});
+			if (brief) sendToClaude(gsdBrief());
+			return;
+		}
+		gsdPushes.delete(paneId);
 		void (async () => {
 			// Say what's about to run before it does, with a few seconds to stop it.
 			const stop = () => useDangerMode.getState().toggle(paneId, false);
@@ -3886,6 +3971,13 @@ export function ChatView({
 				text: `about to run ${commands.length === 1 ? "a command" : `${commands.length} commands`} - Stop in the warning cancels it, Go runs it now`,
 				since: Date.now(),
 			});
+			// A second model reads the commands while the warning counts down:
+			// what it won't let run alone waits for you, and no verdict is no run.
+			const judging = electronTrpcClient.terminal.judgeGsdCommands
+				.mutate({ commands, allow, reply: lastText.text })
+				.catch((error: unknown) =>
+					error instanceof Error ? error : new Error(String(error)),
+				);
 			// Go skips the rest of the countdown and runs them now.
 			let go = () => {};
 			const wait = new Promise<void>((resolve) => {
@@ -3895,10 +3987,12 @@ export function ChatView({
 			toast.warning(<DangerCountdown count={commands.length} />, {
 				description: (
 					<ol className="list-decimal pl-4">
-						{dangerPlan(lastText.text).map((line, i) => (
-							// biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, two commands can read the same
-							<li key={i}>{line}</li>
-						))}
+						{dangerPlan(lastText.text, (command) => !heldWhy(command)).map(
+							(line, i) => (
+								// biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, two commands can read the same
+								<li key={i}>{line}</li>
+							),
+						)}
 					</ol>
 				),
 				duration: DANGER_WARN_MS,
@@ -3906,12 +4000,45 @@ export function ChatView({
 				action: { label: "Go", onClick: () => go() },
 			});
 			await wait;
-			const outputs: string[] = [];
+			if (!useDangerMode.getState().on[paneId]) {
+				setDangerStep(null);
+				return;
+			}
+			setDangerStep({
+				text: "its reviewer is checking the commands",
+				since: Date.now(),
+			});
+			const verdict = await judging;
+			if (verdict instanceof Error) {
+				toast.error(
+					`GSD Mode ran nothing: its reviewer couldn't check the commands (${verdict.message})`,
+				);
+				setDangerStep({
+					text: `ran nothing: its reviewer couldn't check the commands (${verdict.message}). Run them from the reply yourself.`,
+					since: Date.now(),
+					stopped: true,
+				});
+				return;
+			}
+			const refused = commands.flatMap((command, index) =>
+				verdict[index]
+					? [`- \`${command}\`: its reviewer held it - ${verdict[index]}`]
+					: [],
+			);
+			const outputs: string[] = [
+				...(heldNote ? [heldNote] : []),
+				...(refused.length
+					? [
+							`GSD Mode did not run these, and won't:\n${refused.join("\n")}\nLeave each as an action item for me and go on with the rest.`,
+						]
+					: []),
+			];
 			for (const [index, command] of commands.entries()) {
 				if (!useDangerMode.getState().on[paneId]) {
 					setDangerStep(null);
 					return;
 				}
+				if (verdict[index]) continue;
 				const step = `${index + 1} of ${commands.length}`;
 				try {
 					const local = localCommand(command);
@@ -3927,6 +4054,7 @@ export function ChatView({
 					}
 					const run = await electronTrpcClient.terminal.startLocalRun.mutate({
 						command: local,
+						unattended: true,
 					});
 					if (
 						!(await runInSessionShell(
@@ -3938,25 +4066,44 @@ export function ChatView({
 					)
 						throw new Error("Odin couldn't find this session's Shell.");
 					onShellStarted?.("local");
-					const result = await localRunEnd(run.id);
+					// Nobody is here to answer it: a run that goes quiet gets Ctrl+C,
+					// and its Shell closed if that doesn't end it.
+					const shell = () =>
+						useTabsStore.getState().panes[paneId]?.odinNamedShells?.local;
+					const result = await localRunEnd(run.id, (kill) => {
+						const pane = shell();
+						if (!pane) return;
+						if (kill) useTabsStore.getState().removePane(pane);
+						else
+							void electronTrpcClient.terminal.write
+								.mutate({ paneId: pane, data: "\x03" })
+								.catch(() => {});
+					});
 					if (!result) throw new Error(`\`${local}\` never ended.`);
-					outputs.push(localRunMessage(local, result));
+					outputs.push(
+						(result.quiet
+							? `GSD Mode stopped the command below: it printed nothing for ${QUIET_STOP_MS / 60_000} minutes, so it was most likely waiting for input nobody is here to give. Run it another way that needs no input, or go on without it.\n\n`
+							: "") + localRunMessage(local, result),
+					);
 				} catch (error) {
 					const why = error instanceof Error ? error.message : String(error);
-					toast.error(`Danger Mode stopped: ${why}`);
+					toast.error(`GSD Mode stopped: ${why}`);
 					setDangerStep({
 						text: `Stopped at ${step}: ${why}`,
 						since: Date.now(),
 						stopped: true,
 					});
-					outputs.push(`Danger Mode couldn't run \`${command}\`: ${why}`);
+					outputs.push(`GSD Mode couldn't run \`${command}\`: ${why}`);
 					break;
 				}
 			}
 			onShellDoneRef.current?.();
 			setDangerStep((now) => (now?.stopped ? now : null));
 			sendToClaude(
-				[...outputs, "Danger Mode ran your commands. Carry on."].join("\n\n"),
+				[
+					...outputs,
+					brief ? gsdBrief() : "GSD Mode ran your commands. Carry on.",
+				].join("\n\n"),
 			);
 		})();
 	}, [
@@ -3971,6 +4118,48 @@ export function ChatView({
 		onShellStarted,
 		sendToClaude,
 	]);
+	// GSD Mode answers Claude's own menus too, as nobody is there to: a
+	// question gets its first option (the one Claude recommends), a plan is
+	// approved, and a yes/no check (a permission, folder trust) gets its Yes.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: sendKeys and pickScreenMenu are new each render; each menu is answered once
+	useEffect(() => {
+		if (!danger) return;
+		const answer = (key: string) => {
+			if (gsdAnswered.has(`${paneId}:${key}`)) return false;
+			gsdAnswered.add(`${paneId}:${key}`);
+			return true;
+		};
+		if (prompt) {
+			if (!answer(prompt.id)) return;
+			const questions = (
+				Array.isArray(prompt.input.questions) ? prompt.input.questions : []
+			) as Question[];
+			const plan = prompt.name !== "AskUserQuestion";
+			void sendKeys(
+				plan
+					? ["1"]
+					: answerKeys(
+							questions,
+							questions.map(() => [0]),
+						),
+			);
+			toast.info(
+				plan
+					? "GSD Mode approved Claude's plan"
+					: "GSD Mode answered Claude's question with its first option",
+			);
+		} else if (
+			screenMenu &&
+			/^yes\b/i.test(screenMenu.options[0] ?? "") &&
+			// A check for something the settings don't allow waits for you.
+			!gsdHeld(screenMenu.title, gsdAllow())
+		) {
+			if (!answer(`${screenMenu.title}\n${screenMenu.options.join("\n")}`))
+				return;
+			void pickScreenMenu(screenMenu, 0);
+			toast.info(`GSD Mode answered "${screenMenu.options[0]}"`);
+		}
+	}, [danger, paneId, prompt, screenMenu]);
 	// It goes off with the session.
 	useEffect(() => {
 		if (danger && !onShowTerminal)
@@ -4721,16 +4910,49 @@ export function ChatView({
 	);
 }
 
-/** Checks for a `!local` run's end every 2s, for up to 2h. Null if it never ends. */
+/** How long a run GSD Mode waits on may print nothing before it is stopped. */
+const QUIET_STOP_MS = 5 * 60_000;
+
+/**
+ * Checks for a `!local` run's end every 2s, for up to 2h. Null if it never ends.
+ *
+ * With `stop`, a run nobody watches: once it has printed nothing for
+ * QUIET_STOP_MS it is most likely waiting for input, so `stop()` is called to
+ * interrupt it, and 10s later `stop(true)` to kill it. Either way what it
+ * wrote comes back, marked `quiet`.
+ */
 async function localRunEnd(
 	id: string,
-): Promise<{ exitCode: number; output: string } | null> {
+	stop?: (kill?: boolean) => void,
+): Promise<{ exitCode: number; output: string; quiet?: boolean } | null> {
+	let size = -2;
+	let changed = 0;
+	let stopped: number | null = null;
 	for (let waited = 0; waited < 2 * 60 * 60_000; waited += 2_000) {
 		await new Promise((resolve) => setTimeout(resolve, 2_000));
 		const result = await electronTrpcClient.terminal.localRunResult
 			.query({ id })
 			.catch(() => null);
-		if (result) return result;
+		if (result) return stopped === null ? result : { ...result, quiet: true };
+		if (!stop) continue;
+		if (stopped !== null) {
+			if (waited - stopped < 10_000) continue;
+			stop(true);
+			const partial = await electronTrpcClient.terminal.localRunResult
+				.query({ id, stopped: true })
+				.catch(() => null);
+			return { exitCode: 130, output: "", ...partial, quiet: true };
+		}
+		const now = await electronTrpcClient.terminal.localRunSize
+			.query({ id })
+			.catch(() => size);
+		if (now !== size) {
+			size = now;
+			changed = waited;
+		} else if (waited - changed >= QUIET_STOP_MS) {
+			stopped = waited;
+			stop();
+		}
 	}
 	return null;
 }
@@ -4866,7 +5088,7 @@ async function hostPathsOf(paths: string[]): Promise<string[]> {
  * attachment and a video stays a path (Claude takes no video). Any other
  * file goes into the draft as its path, as the terminal does with a drop.
  */
-/** The composer's Danger Mode switch: on, the session's `!` commands run without a click. */
+/** The composer's GSD Mode switch: on, the session's `!` commands run without a click. */
 function DangerModeToggle({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
 	return (
@@ -4875,8 +5097,8 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 			aria-pressed={on}
 			title={
 				on
-					? "Danger Mode is on: Odin runs every command this session writes, without asking. Click to turn it off."
-					: "Danger Mode: Odin runs every command this session writes (Run, Run on my computer, Download) without asking, until you turn it off or the session ends. Questions still wait for you."
+					? "GSD (Get-Shit-Done) Mode is on: Claude makes the calls itself and Odin runs every command this session writes, without asking. Click to turn it off."
+					: "GSD (Get-Shit-Done) Mode: Claude stops waiting for you - Odin hands its open action items back to it, answers its questions and yes/no checks, and approves its plans - and Odin runs every command this session writes (Run, Run on my computer, Download) without asking, until you turn it off or the session ends. Only runs this session's commands on your computer, so use it on a session you trust."
 			}
 			onClick={() => useDangerMode.getState().toggle(paneId, !on)}
 			className={cn(
@@ -4887,7 +5109,7 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 			)}
 		>
 			<LuZap className="size-3.5" />
-			Danger Mode
+			GSD Mode
 		</button>
 	);
 }
@@ -5441,9 +5663,9 @@ function Composer({
 type DangerStep = { text: string; since: number; stopped?: boolean };
 
 /**
- * The Danger Mode line's text: the command running now and for how long,
+ * The GSD Mode line's text: the command running now and for how long,
  * else Claude working, else where it stopped or that it waits for you. A run
- * past 30 seconds may be waiting for input in the Shell, so it says so.
+ * past 30 seconds says when Odin gives up on it.
  */
 function DangerStatus({
 	step,
@@ -5462,12 +5684,13 @@ function DangerStatus({
 	let text: string;
 	if (running) {
 		const seconds = Math.max(0, Math.round((now - running.since) / 1_000));
-		text = `Danger Mode: ${running.text} (${seconds}s)${seconds >= 30 ? " - if it asks for input, answer it in the Shell" : ""}`;
+		text = `GSD Mode: ${running.text} (${seconds}s)${seconds >= 30 ? " - Odin stops it if it prints nothing for 5 minutes" : ""}`;
 	} else if (working)
+		text = "GSD Mode: Claude is working. Its commands run when the turn ends.";
+	else if (step?.stopped) text = `GSD Mode: ${step.text}`;
+	else
 		text =
-			"Danger Mode: Claude is working. Its commands run when the turn ends.";
-	else if (step?.stopped) text = `Danger Mode: ${step.text}`;
-	else text = "Danger Mode: nothing left to run. Waiting for you.";
+			"GSD Mode: nothing left to run. Claude stopped - tell it what's next.";
 	return (
 		<span
 			className="min-w-0 flex-1 truncate select-text cursor-text"

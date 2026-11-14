@@ -37,6 +37,7 @@ import type { PhoneNight } from "renderer/routes/_authenticated/_odin/night-agen
 import { boardSection } from "shared/board-section";
 import { withDismissalNote } from "shared/dismissed-match";
 import { interruptClaude } from "shared/interrupt-claude";
+import { odinScreenStatus } from "shared/odin-screen-status";
 import { boardTags } from "shared/odin-tags";
 import type { PaneStatus } from "shared/tabs-types";
 import stripAnsi from "strip-ansi";
@@ -49,6 +50,7 @@ import { hostLinkFor } from "./host-link";
 import { readableTitle, readableTitles } from "./readable-title";
 import { readScreens } from "./screens";
 import { rememberFromPhone } from "./sent";
+import { startedPane, waitingTasks } from "./started-pane";
 
 /**
  * Everything the phone can do, and nothing else: the LAN never reaches the
@@ -91,19 +93,6 @@ async function hiddenLinks(paneId: string): Promise<string[]> {
 		return Array.isArray(urls) ? urls.filter((u) => typeof u === "string") : [];
 	} catch {
 		return [];
-	}
-}
-
-/**
- * A started task's paneId, which the phone opens. {} when the window answered
- * in words: a launch that failed, or nothing found to start.
- */
-function startedPane(text: string): { paneId?: string } {
-	try {
-		const { paneId } = JSON.parse(text) as { paneId?: unknown };
-		return typeof paneId === "string" ? { paneId } : {};
-	} catch {
-		return {};
 	}
 }
 
@@ -301,14 +290,15 @@ export const phoneRouter = t.router({
 			cardFlags(),
 			doneShelf(),
 		]);
-		const backlog = (
+		const backlog = waitingTasks(
 			JSON.parse(tasks) as {
 				id: string;
 				title: string;
 				started: boolean;
+				ran?: boolean;
 				repo?: string;
-			}[]
-		).filter((task) => !task.started);
+			}[],
+		);
 		const [sessionRows, backlogRows, doneRows] = await Promise.all([
 			readableTitles(sessions.map((s) => ({ ...s, ...flags[s.paneId] }))),
 			readableTitles(backlog),
@@ -352,7 +342,12 @@ export const phoneRouter = t.router({
 			.join("\n");
 		return {
 			title: await readableTitle(pane.odinTaskTitle ?? "Session"),
-			status: pane.status ?? "idle",
+			// Claude's spinner on the screen is Working now: the board's saved
+			// status catches up late, so a reply just sent read as stuck.
+			status:
+				odinScreenStatus(fullScreen) === "working"
+					? "working"
+					: (pane.status ?? "idle"),
 			starred: !!pane.odinStarred,
 			// What the board card shows: who it's for, where it runs, its tags.
 			details: {
@@ -810,7 +805,9 @@ export const phoneRouter = t.router({
 				...(input.start && { start: "true", open: "true" }),
 				...(input.onHost !== undefined && { host: String(input.onHost) }),
 			});
-			return input.start ? startedPane(text) : {};
+			return input.start
+				? startedPane(text, "Saved to your tasks, but it didn't start: ")
+				: {};
 		}),
 
 	/** Odin's profiles, and the one it's in. */
