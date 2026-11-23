@@ -42,11 +42,15 @@ import {
 import {
 	AWAY_DAYS,
 	awayInbox,
+	claimScheduledRun,
 	clearAwayTasks,
+	type HostSchedule,
 	pushAwayTasks,
+	pushSchedules,
 } from "main/lib/remote-host/away";
 import {
 	bringUpHost,
+	canRebootInstance,
 	hostUp,
 	launchHost,
 	listAwsProfiles,
@@ -63,6 +67,7 @@ import { fallbackAwsProfile } from "main/lib/remote-host/aws-profile";
 import {
 	bringMirrorHome,
 	bringSessionHome,
+	checkoutPushed,
 	endHostSession,
 	findMirror,
 	type HostWork,
@@ -92,7 +97,13 @@ import {
 	hostGithubLogin,
 	repoStaysLocal,
 } from "main/lib/remote-host/github-on-host";
-import { asLastRun, hostByName } from "main/lib/remote-host/host-by-name";
+import {
+	asLastRun,
+	autoCluster,
+	clusterMember,
+	hostByName,
+	pickedHost,
+} from "main/lib/remote-host/host-by-name";
 import { hostHasConversation } from "main/lib/remote-host/host-conversations";
 import {
 	hostFileSources,
@@ -128,7 +139,12 @@ import {
 	readNightStarted,
 	SECRETS_DIR_PLACEHOLDER,
 } from "main/lib/remote-host/night";
-import { pushWork, sentNote } from "main/lib/remote-host/send-to-host";
+import {
+	dropSnapshot,
+	pushWork,
+	SHARED_COPY_WARNING,
+	sentNote,
+} from "main/lib/remote-host/send-to-host";
 import {
 	type ClaudeLogin,
 	HOST_NOTIFY_HOOK,
@@ -142,6 +158,7 @@ import {
 	repoNameOf,
 	runScript,
 	secretsFile,
+	sessionBranch,
 } from "main/lib/remote-host/session";
 import {
 	connectHost,
@@ -166,12 +183,21 @@ import {
 	hostPackagesProblem,
 	hostPolicyArnProblem,
 } from "shared/host-setup";
-import { remoteFrozenReason, remoteLaunchBlocker } from "shared/launch-gate";
+import {
+	pickClusterHost,
+	remoteFrozenReason,
+	remoteLaunchBlocker,
+} from "shared/launch-gate";
+import { type OdinRule, ruleHooks } from "shared/odin-rules";
 import { remoteShellCommand } from "shared/remote-shell-command";
 import { z } from "zod";
 import { publicProcedure, router } from "../..";
 import {
+	activeProfileId,
+	listProfiles,
+	type OdinFileConfig,
 	readOdinConfig,
+	readProfileConfig,
 	resolveGithubClientId,
 	updateOdinConfig,
 } from "../odin-config";
@@ -188,8 +214,53 @@ const run = promisify(execFile);
 
 /** The host a session runs on, by its pane's host name (see hostByName). */
 function hostNamed(name?: string | null) {
-	const { remoteHost, pastRemoteHosts } = readOdinConfig();
-	return hostByName(remoteHost, pastRemoteHosts, name);
+	const here = hostIn(readOdinConfig(), name);
+	if (!name || (here && (here.name || here.instanceId) === name)) return here;
+	// A session started under another profile: that profile's host, as the
+	// user it ran as. Without this, switching profiles left it unmovable.
+	const elsewhere = listProfiles()
+		.filter((profile) => !profile.active)
+		.map((profile) => hostIn(readProfileConfig(profile.id), name))
+		.find((host) => host && (host.name || host.instanceId) === name);
+	return elsewhere ?? here;
+}
+
+function hostIn(config: OdinFileConfig, name?: string | null) {
+	const { remoteHost, pastRemoteHosts = [] } = config;
+	return hostByName(
+		remoteHost,
+		[...clusterExtras(config), ...pastRemoteHosts],
+		name,
+	);
+}
+
+/** The cluster's other hosts, each with the main host's settings. */
+function clusterExtras(config = readOdinConfig()): RemoteHost[] {
+	const { remoteHost, clusterHosts = [] } = config;
+	if (!remoteHost) return [];
+	return clusterHosts
+		.filter((extra) => extra.instanceId !== remoteHost.instanceId)
+		.map((extra) => clusterMember(remoteHost, extra));
+}
+
+/** Every host new sessions may start on: the main host first, then its cluster. */
+function clusterHostsNow(): RemoteHost[] {
+	const host = readOdinConfig().remoteHost;
+	return host ? [host, ...clusterExtras()] : [];
+}
+
+/**
+ * The cluster host a new session starts on (pickClusterHost), from each
+ * host's latest reading or a probe of `waitMs` at most. `reason` is set only
+ * when every host would make the launch wait.
+ */
+async function pickHost(waitMs: number, since = 0) {
+	const hosts = clusterHostsNow();
+	const readings = await Promise.all(
+		hosts.map((host) => hostLoad(host, waitMs, since).catch(() => null)),
+	);
+	const picked = pickClusterHost(hosts, readings, Date.now());
+	return picked && { ...picked, reading: readings[hosts.indexOf(picked.host)] };
 }
 
 /** Whether VS Code has the Remote-SSH extension. */
@@ -239,6 +310,13 @@ const nightCleared = new Set<string>();
 type RemoteHost = NonNullable<ReturnType<typeof readOdinConfig>["remoteHost"]>;
 
 /**
+ * The rules from Automations, as the renderer last sent them (setRules). They
+ * live in the renderer's store; every host session, the ones the host starts
+ * by itself included, gets its rule hooks from here.
+ */
+let hostRules: OdinRule[] = [];
+
+/**
  * A session's spec for the host: the repo from the local checkout's origin, the
  * prompt with laptop files swapped for their copies and the host note added.
  */
@@ -265,22 +343,25 @@ async function buildSessionSpec(
 		: { prompt: null, files: [] };
 	// The chat view shows the prompt's screenshots from their files here.
 	await rememberHostFiles(host.user, files);
+	const note = hostNote({
+		user: host.user,
+		name: host.name || host.instanceId,
+		repoName,
+		pane: rest.pane,
+		known: repoName ? [] : await knownRepos(),
+		voiceGuide: voiceText(await readVoice()),
+	});
 	return {
 		...host,
 		...rest,
+		rules: ruleHooks(hostRules, repoPath ?? ""),
+		// A resume, /clear or compaction gets it from the SessionStart hook.
+		startNote: note,
 		// A resumed conversation already has the host note.
 		prompt:
 			prompt === null || /--resume\b/.test(rest.claudeArgs)
 				? prompt
-				: prompt +
-					hostNote({
-						user: host.user,
-						name: host.name || host.instanceId,
-						repoName,
-						pane: rest.pane,
-						known: repoName ? [] : await knownRepos(),
-						voiceGuide: voiceText(await readVoice()),
-					}),
+				: prompt + note,
 		files: existsSync(getNotifyScriptPath())
 			? [...files, { local: getNotifyScriptPath(), remote: HOST_NOTIFY_HOOK }]
 			: files,
@@ -333,10 +414,14 @@ async function readyTasks(
  * task's text in place of NIGHT_TASK_PLACEHOLDER in `prompt`, base64 where
  * NIGHT_PROMPT_B64_PLACEHOLDER stands in the script.
  */
-async function sessionTemplate(host: RemoteHost, prompt: string) {
+async function sessionTemplate(
+	host: RemoteHost,
+	prompt: string,
+	repoPath: string | null = null,
+) {
 	const spec = await buildSessionSpec(host, {
 		pane: NIGHT_PANE_PLACEHOLDER,
-		repoPath: null,
+		repoPath,
 		claudeArgs: `--session-id ${NIGHT_PANE_PLACEHOLDER}`,
 		prompt,
 	});
@@ -453,7 +538,11 @@ async function launchPlace(
 				why: `its repo belongs to ${owner}, a GitHub account kept off ${name} (Settings > Remote > GitHub accounts on the host)`,
 			};
 	}
-	return { host: name, why: null };
+	// With a cluster, the host with the most room; the queue's gate
+	// (launchGate) holds the launch while every one of them is full.
+	if (!clusterExtras().length) return { host: name, why: null };
+	const picked = (await pickHost(3_000))?.host ?? host;
+	return { host: picked.name || picked.instanceId, why: null };
 }
 
 const awsTarget = z.object({
@@ -557,14 +646,138 @@ async function ensureClaudeToken(renew = false): Promise<void> {
  * soon after a token here changes.
  */
 async function refreshHostTokens(): Promise<void> {
-	const host = readOdinConfig().remoteHost;
-	if (!host?.on) return;
-	await pushHostTokens(host, (host.connectors ?? []) as HostConnector[]).catch(
-		(error) => console.warn("[remote-host] token refresh:", error),
+	if (!readOdinConfig().remoteHost?.on) return;
+	await Promise.all(
+		clusterHostsNow().map((host) =>
+			pushHostTokens(host, (host.connectors ?? []) as HostConnector[]).catch(
+				(error) =>
+					console.warn(`[remote-host] token refresh on ${host.name}:`, error),
+			),
+		),
 	);
 }
-setInterval(() => void refreshHostTokens(), 30 * 60_000).unref();
-setTimeout(() => void refreshHostTokens(), 20_000).unref();
+type ClusterEntry = NonNullable<
+	ReturnType<typeof readOdinConfig>["clusterHosts"]
+>[number];
+
+/**
+ * Adds an instance to the main host's cluster: new sessions may start there
+ * too. It gets the main host's tokens and Claude setup straight away.
+ */
+async function addClusterMember(extra: ClusterEntry): Promise<void> {
+	const { remoteHost, clusterHosts = [] } = readOdinConfig();
+	if (!remoteHost || extra.instanceId === remoteHost.instanceId) return;
+	updateOdinConfig({
+		clusterHosts: [
+			...clusterHosts.filter((each) => each.instanceId !== extra.instanceId),
+			extra,
+		],
+	});
+	const member = clusterExtras().find(
+		(each) => each.instanceId === extra.instanceId,
+	);
+	if (!member) return;
+	if (remoteHost.on)
+		await pushHostTokens(
+			member,
+			(member.connectors ?? []) as HostConnector[],
+		).catch((error) => console.warn("[remote-host] cluster tokens:", error));
+	if (member.claudeSetup?.length)
+		void syncClaudeSetup(
+			member,
+			member.claudeSetup as (typeof CLAUDE_SETUP_PARTS)[number][],
+		).catch((error) =>
+			console.warn("[remote-host] cluster Claude setup:", error),
+		);
+}
+
+/**
+ * Takes an instance out of the cluster: no new sessions start there. Its
+ * sessions keep running and still find it (pastRemoteHosts).
+ */
+async function removeClusterMember(instanceId: string): Promise<void> {
+	const leaving = clusterExtras().find(
+		(extra) => extra.instanceId === instanceId,
+	);
+	const { clusterHosts = [], pastRemoteHosts = [] } = readOdinConfig();
+	updateOdinConfig({
+		clusterHosts: clusterHosts.filter(
+			(extra) => extra.instanceId !== instanceId,
+		),
+		...(leaving
+			? {
+					pastRemoteHosts: [
+						leaving,
+						...pastRemoteHosts.filter((host) => host.instanceId !== instanceId),
+					].slice(0, 5),
+				}
+			: {}),
+	});
+	// No connector tokens stay behind on it.
+	if (leaving?.connectors?.length)
+		await pushHostTokens(leaving, []).catch(() => {});
+}
+
+let clusterSyncing: Promise<void> | null = null;
+/**
+ * Every other instance Odin lists for the main host's account and region
+ * (tagged Odin = host) joins its cluster, set up as Use sets up a host
+ * (autoCluster); a member leaves once it is terminated or no longer
+ * listed. Runs at start, every 30 minutes and when a host is picked. One run at a time; a failed AWS call waits for the next run,
+ * with no sign-in prompt.
+ */
+function syncAutoCluster(): Promise<void> {
+	if (clusterSyncing) return clusterSyncing;
+	clusterSyncing = (async () => {
+		const host = readOdinConfig().remoteHost;
+		if (!host) return;
+		const target = {
+			...(host.profile ? { profile: host.profile } : {}),
+			...(host.region ? { region: host.region } : {}),
+		};
+		const { instances } = await listInstances(target, []);
+		const { join, leave } = autoCluster(
+			host.instanceId,
+			instances,
+			readOdinConfig().clusterHosts ?? [],
+		);
+		for (const id of leave) await removeClusterMember(id);
+		for (const instance of join) {
+			const tools = await setUpHost(
+				target,
+				instance.id,
+				hostUser(),
+				readOdinConfig().awsInstances?.hostPackages,
+			);
+			if (!tools.claude) {
+				console.warn(
+					`[remote-host] cluster: setup could not install Claude on ${instance.name}`,
+				);
+				continue;
+			}
+			await addClusterMember({
+				instanceId: instance.id,
+				name: instance.name,
+				...target,
+				...(host.adminUser ? { adminUser: host.adminUser } : {}),
+			});
+		}
+	})()
+		.catch((error) => console.warn("[remote-host] cluster by tag:", error))
+		.finally(() => {
+			clusterSyncing = null;
+		});
+	return clusterSyncing;
+}
+
+setInterval(() => {
+	void refreshHostTokens();
+	void syncAutoCluster();
+}, 30 * 60_000).unref();
+setTimeout(() => {
+	void refreshHostTokens();
+	void syncAutoCluster();
+}, 20_000).unref();
 // The half-hourly timer doesn't run while this computer sleeps: send fresh
 // copies the moment it wakes or unlocks, not up to half an hour later.
 void app.whenReady().then(() => {
@@ -777,6 +990,13 @@ export const createRemoteHostRouter = () =>
 		 * it restarts. A minute later its panes all try again (markHostUp),
 		 * stopped ones included, instead of each waiting out its own timer.
 		 */
+		/** Whether your AWS role may reboot the host: the board offers Reboot only then. */
+		canRebootHost: publicProcedure
+			.input(z.object({ host: z.string().optional() }).optional())
+			.query(async ({ input }) => {
+				const host = hostNamed(input?.host);
+				return host ? canRebootInstance(host, host.instanceId) : false;
+			}),
 		rebootHost: publicProcedure
 			.input(z.object({ host: z.string().optional() }).optional())
 			.mutation(async ({ input }) => {
@@ -786,22 +1006,33 @@ export const createRemoteHostRouter = () =>
 				setTimeout(() => void markHostUp(host.instanceId), 60_000);
 			}),
 		/** The host sessions start on; `on: false` keeps them on this computer. */
-		get: publicProcedure.query(() => ({
-			host: readOdinConfig().remoteHost ?? null,
-			/** The Linux user this computer's sessions run as on a host. */
-			hostUser: hostUser(),
-			hasClaudeToken: Boolean(claudeToken()),
-			/** Whether sessions there move to the API key at the plan limit. */
-			apiKeyFallback: apiKeyFallbackOn(
-				readOdinConfig().remoteHost?.apiKeyFallback,
-			),
-			/** The last 4 characters of the key saved in Settings; null: ANTHROPIC_API_KEY. */
-			customApiKeyEnd: customApiKey()?.slice(-4) ?? null,
-			/** The connected GitHub accounts and which may go to the host. */
-			githubAccounts: hostGithubAccounts(readOdinConfig()),
-			/** The Claude setup copy under way, if any, and why the last one failed. */
-			claudeSetupSync: claudeSyncStatus(),
-		})),
+		get: publicProcedure.query(() => {
+			// The host and the profile from one read: a launch stamps the session
+			// with this profile, so the two can't come from either side of a switch.
+			const profileId = activeProfileId();
+			return {
+				profileId,
+				host: readProfileConfig(profileId).remoteHost ?? null,
+				/** The cluster's other hosts, by instance id and name. */
+				cluster: clusterExtras().map(({ instanceId, name }) => ({
+					instanceId,
+					name,
+				})),
+				/** The Linux user this computer's sessions run as on a host. */
+				hostUser: hostUser(),
+				hasClaudeToken: Boolean(claudeToken()),
+				/** Whether sessions there move to the API key at the plan limit. */
+				apiKeyFallback: apiKeyFallbackOn(
+					readOdinConfig().remoteHost?.apiKeyFallback,
+				),
+				/** The last 4 characters of the key saved in Settings; null: ANTHROPIC_API_KEY. */
+				customApiKeyEnd: customApiKey()?.slice(-4) ?? null,
+				/** The connected GitHub accounts and which may go to the host. */
+				githubAccounts: hostGithubAccounts(readOdinConfig()),
+				/** The Claude setup copy under way, if any, and why the last one failed. */
+				claudeSetupSync: claudeSyncStatus(),
+			};
+		}),
 		/**
 		 * Whether a launch to the host should wait: `reason` from a remote
 		 * pane's latest memory and load reading, else from one probe, and `at`,
@@ -819,18 +1050,28 @@ export const createRemoteHostRouter = () =>
 					.optional(),
 			)
 			.query(async ({ input }) => {
-				const host = hostNamed(input?.host);
-				const reading = host
-					? await hostLoad(host, undefined, input?.since)
-					: null;
+				// A new session (no host yet) on a cluster: the host it would
+				// start on, waiting only while every host is full.
+				const picked =
+					!input?.host && clusterExtras().length
+						? await pickHost(15_000, input?.since)
+						: null;
+				const host = picked?.host ?? hostNamed(input?.host);
+				const reading = picked
+					? picked.reading
+					: host
+						? await hostLoad(host, undefined, input?.since)
+						: null;
 				return {
-					reason: host
-						? remoteLaunchBlocker(
-								reading,
-								host.name || host.instanceId,
-								Date.now(),
-							)
-						: null,
+					reason: picked
+						? picked.reason
+						: host
+							? remoteLaunchBlocker(
+									reading,
+									host.name || host.instanceId,
+									Date.now(),
+								)
+							: null,
 					/** Set while the host is too short of memory to run its sessions. */
 					frozen: host
 						? remoteFrozenReason(
@@ -869,8 +1110,18 @@ export const createRemoteHostRouter = () =>
 						host.instanceId !== previous?.instanceId,
 				);
 				// `user` from the picker is the instance's login; sessions run as this user's own.
+				// A host picked before gets back the settings it had there.
+				const { host, restored } = pickedHost(
+					{ ...input, user: hostUser(), adminUser: input.user },
+					[previous, ...pastRemoteHosts],
+				);
+				const { clusterHosts = [] } = readOdinConfig();
 				updateOdinConfig({
-					remoteHost: { ...input, user: hostUser(), adminUser: input.user },
+					remoteHost: host,
+					// The new main host is no longer one of its own cluster.
+					clusterHosts: clusterHosts.filter(
+						(extra) => extra.instanceId !== input.instanceId,
+					),
 					// The host left behind keeps its sessions, so they can still find it.
 					pastRemoteHosts:
 						previous && previous.instanceId !== input.instanceId
@@ -878,15 +1129,23 @@ export const createRemoteHostRouter = () =>
 							: kept,
 				});
 				if (input.on) void refreshHostTokens();
+				// The new host's cluster: its other Odin = host instances.
+				void syncAutoCluster();
+				/** Picked before: Settings leaves its connectors and setup as they were. */
+				return { restored };
 			}),
 		setOn: publicProcedure.input(z.boolean()).mutation(async ({ input }) => {
 			const host = readOdinConfig().remoteHost;
 			if (!host) return;
 			if (input) await ensureClaudeToken();
 			updateOdinConfig({ remoteHost: { ...host, on: input } });
-			// Off: no connector tokens stay behind on the host.
+			// Off: no connector tokens stay behind on the hosts.
 			if (!input && host.connectors?.length)
-				await pushHostTokens(host, []).catch(() => {});
+				await Promise.all(
+					clusterHostsNow().map((each) =>
+						pushHostTokens(each, []).catch(() => {}),
+					),
+				);
 			else if (input) void refreshHostTokens();
 		}),
 		/** Settings > Remote > Auto-start new tasks: the sources switched on. */
@@ -974,6 +1233,17 @@ export const createRemoteHostRouter = () =>
 					if (!host) throw new Error("No remote host is set up.");
 					const { dropped } = await withAwsSignIn(host, () =>
 						syncClaudeSetup(host, parts),
+					);
+					// The cluster gets the same copy; one that fails says so in the log.
+					await Promise.all(
+						clusterExtras().map((extra) =>
+							syncClaudeSetup(extra, parts).catch((error) =>
+								console.warn(
+									`[remote-host] Claude setup on ${extra.name}:`,
+									error,
+								),
+							),
+						),
 					);
 					// The host as it is now, so a switch flipped meanwhile stays flipped.
 					updateOdinConfig({
@@ -1190,6 +1460,12 @@ export const createRemoteHostRouter = () =>
 			}),
 		/** A fresh token from `claude setup-token`, replacing the saved one. */
 		renewClaudeToken: publicProcedure.mutation(() => ensureClaudeToken(true)),
+		/**
+		 * Sends the hosts fresh copies of this computer's sign-ins now, rather
+		 * than at the next half-hour push: a host session whose connector lost
+		 * its sign-in restarts on them.
+		 */
+		refreshTokens: publicProcedure.mutation(() => refreshHostTokens()),
 		/** A Claude sign-in for the host waiting on you (Windows): the page Odin opened and whether Claude asks for its code; null when none. */
 		claudeSignIn: publicProcedure.query(() => claudeSignInPrompt()),
 		/** The code the Claude sign-in page showed, typed at Claude's prompt. */
@@ -1199,7 +1475,7 @@ export const createRemoteHostRouter = () =>
 
 		/**
 		 * A session on this computer, moved to the host: its branch goes to
-		 * origin (pushWork) and `note` is what the Claude resumed there is
+		 * origin, and a shared checkout's uncommitted work as a copy (pushWork) and `note` is what the Claude resumed there is
 		 * told first - that it moved, where its work is, and the host note a
 		 * new host session starts with. The pane's Resume on the host sends
 		 * the conversation over.
@@ -1210,15 +1486,17 @@ export const createRemoteHostRouter = () =>
 				const host = readOdinConfig().remoteHost;
 				if (!host) throw new Error("No remote host is set up.");
 				const work = existsSync(input.cwd)
-					? await pushWork(input.cwd)
-					: { branch: null, committed: false, left: false };
+					? await pushWork(input.cwd, input.sessionId)
+					: { branch: null, committed: false, left: false, snapshot: null };
 				const origin =
 					(await originOf(input.cwd)) ??
 					(await originOf(mainCheckoutOf(input.cwd)));
 				const repoName = origin ? repoNameOf(origin) : null;
 				return {
+					/** Shown to the person: the copy carries the shared checkout's other edits too. */
+					warning: work.snapshot ? SHARED_COPY_WARNING : null,
 					note:
-						sentNote(work, input.cwd) +
+						sentNote(work, input.cwd, sessionBranch(input.sessionId)) +
 						hostNote({
 							user: host.user,
 							name: host.name || host.instanceId,
@@ -1230,10 +1508,21 @@ export const createRemoteHostRouter = () =>
 				};
 			}),
 
+		/** A move to the host failed after sendToHost: its copy leaves origin. */
+		dropSent: publicProcedure
+			.input(z.object({ sessionId: z.string().min(1), cwd: z.string() }))
+			.mutation(({ input }) =>
+				existsSync(input.cwd)
+					? dropSnapshot(input.cwd, input.sessionId)
+					: undefined,
+			),
+
 		/**
 		 * A remote session, moved to this computer with its code: the host
 		 * branch, its commits and its uncommitted work land in a worktree of
-		 * this computer's checkout of the same repo, and the conversation
+		 * this computer's checkout of the same repo, named after the branch (a
+		 * branch already pushed is checked out from origin under its own name),
+		 * and the conversation
 		 * resumes there; its tmux session on the host ends. A session on the
 		 * host's default branch (the shared checkout) brings no code and lands
 		 * in this computer's checkout itself. With no such checkout: the folder
@@ -1264,6 +1553,17 @@ export const createRemoteHostRouter = () =>
 						});
 						branch = unpacked.branch;
 						return join(unpacked.dir, work.sub);
+					}
+					// Its own branch, already pushed: check that out, not the checkout's own branch.
+					if (repo && work?.own && work.branch) {
+						const pushed = await checkoutPushed(repo, work.branch).catch(
+							() => null,
+						);
+						if (pushed) {
+							branch = pushed.branch;
+							const sub = join(pushed.dir, work.sub);
+							return existsSync(sub) ? sub : pushed.dir;
+						}
 					}
 					if (repo) {
 						const sub = join(repo, work?.sub ?? "");
@@ -1330,14 +1630,88 @@ export const createRemoteHostRouter = () =>
 			.query(({ input }) => launchPlace(input)),
 
 		/**
+		 * The host a session sent to the remote host runs on, by name. A new one:
+		 * the cluster host with the most free memory. A resume (`sessionId`): the
+		 * host that keeps its conversation, asked of every cluster and past host
+		 * at once; the main host when every cluster host answers that it does
+		 * not. Throws when a cluster host does not answer. Null with no host set up.
+		 */
+		hostFor: publicProcedure
+			.input(z.object({ sessionId: z.string().nullable() }))
+			.query(async ({ input }) => {
+				const main = readOdinConfig().remoteHost;
+				if (!main) return null;
+				const nameOf = (host: { name?: string; instanceId: string }) =>
+					host.name || host.instanceId;
+				const id = input.sessionId;
+				if (!id) return nameOf((await pickHost(3_000))?.host ?? main);
+				if (!/^[\w-]+$/.test(id)) return nameOf(main);
+				const cluster = clusterHostsNow();
+				const hosts = [...cluster, ...(readOdinConfig().pastRemoteHosts ?? [])];
+				const silent = new Set<string>();
+				const keeps = async (host: RemoteHost) => {
+					let out: string;
+					try {
+						// A host that is stopped or out of reach can hold a login
+						// for minutes: 20s without an answer counts as no answer.
+						out = await Promise.race([
+							connectHost(host).then(async (client) => {
+								try {
+									return await runOnHost(
+										client,
+										`ls ~/.claude/projects/*/${id}.jsonl 2>/dev/null | head -1`,
+									);
+								} finally {
+									client.end();
+								}
+							}),
+							new Promise<never>((_, reject) =>
+								setTimeout(() => reject(new Error("late")), 20_000).unref(),
+							),
+						]);
+					} catch (error) {
+						silent.add(nameOf(host));
+						throw error;
+					}
+					if (!out.trim()) throw new Error("not here");
+					return nameOf(host);
+				};
+				try {
+					return await Promise.any(hosts.map(keeps));
+				} catch {
+					// No host has it. Only a cluster host that never answered may
+					// still keep it (with the session's folder): starting it on
+					// the main host then gives a fresh checkout, and the session's
+					// uncommitted files look lost. A past host is gone for good.
+					const missing = cluster
+						.map(nameOf)
+						.filter((name) => silent.has(name));
+					if (missing.length > 0)
+						throw new Error(
+							`${missing.join(", ")} did not answer, so Odin can't tell which host keeps this session - try again in a minute`,
+						);
+					return nameOf(main);
+				}
+			}),
+
+		/**
 		 * A message to a session on the host: the laptop files it names or
 		 * attaches, copied to ~/.odin/files there, and the text and paths
 		 * rewritten to the copies. Unchanged when nothing is a laptop file.
 		 */
 		filesToHost: publicProcedure
-			.input(z.object({ text: z.string(), paths: z.array(z.string()) }))
-			.mutation(async ({ input }) => {
-				const host = readOdinConfig().remoteHost;
+			.input(
+				z.object({
+					text: z.string(),
+					paths: z.array(z.string()),
+					/** The session's host (its pane's odinRemote); the main host when unset. */
+					host: paneHost,
+				}),
+			)
+			.mutation(async ({ input: { host: hostName, ...input } }) => {
+				// The session's own host: in a cluster, the main host's copy is
+				// a path the session can't open.
+				const host = hostNamed(hostName);
 				if (!host) return input;
 				const marker = "\u0000ODIN-PATH\u0000";
 				const { prompt, files } = hostFiles(
@@ -1423,6 +1797,15 @@ export const createRemoteHostRouter = () =>
 		 * view shows a remote session's screenshots from the files here.
 		 */
 		fileSources: publicProcedure.query(() => hostFileSources()),
+
+		/** The renderer's rules, for the host sessions' rule hooks. */
+		setRules: publicProcedure
+			.input(z.array(z.unknown()))
+			.mutation(({ input }) => {
+				hostRules = input.filter(
+					(rule): rule is OdinRule => typeof rule === "object" && rule !== null,
+				);
+			}),
 
 		/** The command a remote session's pane runs. */
 		sessionCommand: publicProcedure
@@ -1538,8 +1921,9 @@ export const createRemoteHostRouter = () =>
 			}),
 
 		/**
-		 * Where a session whose host is down can go instead: the remote host
-		 * new sessions run on, when that is another instance and it is up.
+		 * Where a session whose host is down can go instead: a host new
+		 * sessions run on (the main one or one in its cluster, the one with the
+		 * most free memory first), when that is another instance and it is up.
 		 * Null while the session's own host is up (unless its pane stopped
 		 * reconnecting), when there is no other
 		 * host, or when AWS didn't answer.
@@ -1554,10 +1938,6 @@ export const createRemoteHostRouter = () =>
 				}),
 			)
 			.query(async ({ input }) => {
-				const current = readOdinConfig().remoteHost;
-				if (!current) return null;
-				const name = current.name || current.instanceId;
-				if (name === input.host) return null;
 				const target = (host: RemoteHost) => ({
 					profile: host.profile ?? undefined,
 					region: host.region ?? undefined,
@@ -1568,16 +1948,33 @@ export const createRemoteHostRouter = () =>
 						found && (found.name || found.instanceId) === input.host
 							? found
 							: null;
-					if (own?.instanceId === current.instanceId) return null;
+					// The hosts new sessions go to, less the session's own; with a
+					// cluster, the one with the most free memory first.
+					const others = clusterHostsNow().filter(
+						(host) =>
+							(host.name || host.instanceId) !== input.host &&
+							host.instanceId !== own?.instanceId,
+					);
+					if (!others.length) return null;
 					if (
 						own &&
 						!input.stuck &&
 						(await hostUp(target(own), own.instanceId))
 					)
 						return null;
-					return (await hostUp(target(current), current.instanceId))
-						? name
-						: null;
+					const readings = await Promise.all(
+						others.map((host) => hostLoad(host, 3_000).catch(() => null)),
+					);
+					const ranked = others
+						.map((host, i) => ({
+							host,
+							free: readings[i]?.memAvailableMb ?? -1,
+						}))
+						.sort((a, b) => b.free - a.free);
+					for (const { host } of ranked)
+						if (await hostUp(target(host), host.instanceId))
+							return host.name || host.instanceId;
+					return null;
 				} catch (error) {
 					console.warn("[remote-host] fallback host:", error);
 					return null;
@@ -1834,6 +2231,58 @@ export const createRemoteHostRouter = () =>
 				return { sent: tasks.length };
 			}),
 		/**
+		 * Automations on the host with this computer away (Tasks with the Mac
+		 * closed): each one's session, planned here as its launch would be,
+		 * goes as a template the host's runner starts a run in when this
+		 * computer didn't take it (main/lib/remote-host/away pushSchedules).
+		 */
+		schedulesPush: publicProcedure
+			.input(
+				z.object({
+					schedules: z
+						.array(plannedTask.extend({ at: z.array(z.number()).max(1000) }))
+						.max(50),
+				}),
+			)
+			.mutation(async ({ input }) => {
+				const host = readOdinConfig().remoteHost;
+				if (!host?.on || !host.awayTasks)
+					throw new Error("Tasks with the Mac closed is off.");
+				const files: { local: string; remote: string }[] = [];
+				const schedules: HostSchedule[] = [];
+				for (const run of input.schedules) {
+					// The plan's own session id stands where the host puts a fresh one.
+					const prompt = run.prompt
+						.replaceAll(run.sessionId, NIGHT_PANE_PLACEHOLDER)
+						.replaceAll(
+							run.sessionId.slice(0, 8),
+							NIGHT_PANE_PLACEHOLDER.slice(0, 8),
+						);
+					const template = await sessionTemplate(host, prompt, run.repoPath);
+					files.push(...template.files);
+					schedules.push({
+						key: run.key,
+						title: run.title,
+						script: template.script,
+						prompt: template.prompt,
+						at: run.at,
+					});
+				}
+				await pushSchedules(host, schedules, await sessionSecrets(), files);
+				return { sent: schedules.length };
+			}),
+		/**
+		 * Takes an automation's run on the host before this computer starts it:
+		 * false when the host already started that run while this computer slept.
+		 */
+		claimRun: publicProcedure
+			.input(z.object({ key: z.string().min(1).max(500) }))
+			.mutation(async ({ input }) => {
+				const host = readOdinConfig().remoteHost;
+				if (!host?.on || !host.awayTasks) return { taken: true };
+				return { taken: await claimScheduledRun(host, input.key) };
+			}),
+		/**
 		 * What the phone typed and marked Done on the host with this computer
 		 * away; with `before`, what this computer already took in is dropped.
 		 */
@@ -1862,7 +2311,13 @@ export const createRemoteHostRouter = () =>
 		nightStarted: publicProcedure.query(async () => {
 			const host = readOdinConfig().remoteHost;
 			if (!host?.on)
-				return { started: [], planFrom: null, planUntil: null, missed: [] };
+				return {
+					started: [],
+					planFrom: null,
+					planUntil: null,
+					missed: [],
+					scheduled: [],
+				};
 			const read = await readNightStarted(host);
 			// A message the host picked keeps Slack's raw text (<@U123>): names here,
 			// since the card is titled from it.

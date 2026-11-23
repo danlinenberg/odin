@@ -15,9 +15,9 @@ import { getTerminalHostClient } from "main/lib/terminal-host/client";
 import { getWorkspaceRuntimeRegistry } from "main/lib/workspace-runtime";
 import { z } from "zod";
 import { publicProcedure, router } from "../..";
-import { activeProfileId } from "../odin-config";
 import { assertWorkspaceUsable } from "../workspaces/utils/usability";
 import { awsSsoLogin } from "./aws-sso";
+import { historySearch } from "./history-search";
 import { localRunSize, readLocalRun, startLocalRun } from "./local-run";
 import { resolveTerminalThemeType } from "./theme-type";
 import { getWorkspaceTerminalContext, resolveCwd } from "./utils";
@@ -495,26 +495,14 @@ export const createTerminalRouter = () => {
 					profileId: z.string().optional(),
 				}),
 			)
-			.query(async ({ input }) => {
-				const { cachedBriefs, searchSessions } = await import(
-					"main/lib/claude-sessions"
-				);
-				const { cardTitles } = await import("main/lib/card-titles");
-				const { profileHistory } = await import("./session-people");
-				// The name the board knew it by (a rename, kept after the card
-				// closes), else the brief's title - same order as Insights.
-				const titles: Record<string, string> = {};
-				for (const [id, brief] of await cachedBriefs())
-					if (brief.title) titles[id] = brief.title;
-				Object.assign(titles, cardTitles());
-				return searchSessions({
+			.query(async ({ input }) =>
+				historySearch({
 					query: input.query,
 					limit: input.limit,
 					cursor: input.cursor ?? 0,
-					titles,
-					...profileHistory(input.profileId ?? activeProfileId()),
-				});
-			}),
+					profileId: input.profileId,
+				}),
+			),
 
 		/**
 		 * The conversation behind a session, as readable prose turns. `project` is
@@ -581,9 +569,9 @@ export const createTerminalRouter = () => {
 		pullRequestStates: publicProcedure
 			.input(z.object({ urls: z.array(z.string().url()).max(200) }))
 			.query(async ({ input }) => {
-				const { pullRequestState } = await import("./pr-state");
+				const { sharedPullRequestState } = await import("./pr-state");
 				const states = await Promise.all(
-					input.urls.map((url) => pullRequestState(url)),
+					input.urls.map((url) => sharedPullRequestState(url)),
 				);
 				return Object.fromEntries(
 					input.urls.map((url, index) => [url, states[index]]),
@@ -628,6 +616,45 @@ export const createTerminalRouter = () => {
 			.mutation(async ({ input }) => {
 				const { warmBriefs } = await import("main/lib/claude-sessions");
 				return warmBriefs(input.sessionIds, {}, input.settled);
+			}),
+
+		/**
+		 * The Today overview's plain words: the open sessions grouped into tasks,
+		 * each with what it is and where it stands, and one sentence over all
+		 * of it, written from the cached briefs by `claude -p`.
+		 */
+		todayOverviewLines: publicProcedure
+			.input(
+				z.object({
+					items: z
+						.array(
+							z.object({
+								key: z.string(),
+								sessionId: z.string().nullable(),
+								title: z.string(),
+								group: z.string(),
+								due: z.string().nullable(),
+								priority: z.string().nullable(),
+								waitingOn: z.string().nullable(),
+								from: z.string().nullable().optional(),
+							}),
+						)
+						.max(200),
+					/** Bumped by Refresh: a new answer, not the cached one. */
+					refresh: z.number().optional(),
+				}),
+			)
+			.query(async ({ input }) => {
+				const { writeTodayLines } = await import("main/lib/today-overview");
+				return writeTodayLines(input.items, { fresh: !!input.refresh });
+			}),
+
+		/** Each session's goal from its cached brief - Today's line on what a task is about. */
+		todaySessionGoals: publicProcedure
+			.input(z.object({ sessionIds: z.array(z.string()).max(200) }))
+			.query(async ({ input }) => {
+				const { todayGoals } = await import("main/lib/today-overview");
+				return todayGoals(input.sessionIds);
 			}),
 
 		killAllDaemonSessions: publicProcedure.mutation(async () => {

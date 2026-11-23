@@ -24,7 +24,7 @@ export const SCREENS = [
 	{
 		to: "/settings/connections",
 		label: "Connections",
-		hint: "Profiles, Claude, Slack, GitHub, Jira, Notion, Gmail, ClickUp, Calendar",
+		hint: "Profiles, Claude, Slack, GitHub, Jira, Notion, Gmail, ClickUp, Calendar, Airtable, Determ",
 		icon: LuPlug,
 	},
 	{
@@ -156,6 +156,18 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		keywords: "account sign in connect tasks token",
 	},
 	{
+		label: "Airtable",
+		to: "/settings/connections",
+		section: "Accounts",
+		keywords: "account connect tasks token records views base",
+	},
+	{
+		label: "Determ",
+		to: "/settings/connections",
+		section: "Accounts",
+		keywords: "account connect mentions media monitoring token feed",
+	},
+	{
 		label: "Calendar",
 		to: "/settings/connections",
 		section: "Accounts",
@@ -185,6 +197,19 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		to: "/settings/advanced",
 		section: "Plugins",
 		keywords: "skills plugins marketplace update upgrade latest version sync",
+	},
+	{
+		label: "Today",
+		to: "/settings/advanced",
+		section: "Experimental",
+		keywords:
+			"today daily overview morning summary board view experimental beta",
+	},
+	{
+		label: "GSD Mode",
+		to: "/settings/advanced",
+		section: "Experimental",
+		keywords: "gsd get shit done mode experimental beta auto run",
 	},
 	{
 		label: "Default prompt",
@@ -254,6 +279,13 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		to: "/settings/sessions",
 		section: "On the board",
 		keywords: "auto rename card title name",
+	},
+	{
+		label: "Show Today every morning",
+		to: "/settings/sessions",
+		section: "On the board",
+		keywords:
+			"today daily overview morning summary plain workload deadlines due priority",
 	},
 	{
 		label: "Compact conversations moved to Idle",

@@ -4,6 +4,7 @@ import {
 	PR_SCREENSHOT_RULE,
 	voiceRuleWith,
 } from "../../../shared/constants";
+import { PR_COMMAND, type RuleHooks } from "../../../shared/odin-rules";
 import { tmuxSession } from "../../../shared/remote-reconnect";
 import {
 	SLACK_ALLOW_RULES,
@@ -48,6 +49,19 @@ export interface RemoteSessionSpec {
 	odinPane?: string | null;
 	/** Laptop files the prompt names, copied to the host before Claude starts. */
 	files?: RemoteFile[];
+	/**
+	 * What the rule hooks print (ruleHooks), or null. Claude takes one
+	 * --settings and the host's hooks hold it, so the rules go to files the
+	 * host's own hooks print: every rule on each prompt, the PR rules after
+	 * a PR command.
+	 */
+	rules?: RuleHooks | null;
+	/**
+	 * The SessionStart hook's answer: the host note the launch prompt carries
+	 * (hostNote). The host's SessionStart hook prints it on a resume, /clear
+	 * and a compaction, so the rules outlive the first prompt.
+	 */
+	startNote?: string | null;
 	/** End the session's tmux session first, so Claude starts over (Restart). */
 	fresh?: boolean;
 	/**
@@ -110,6 +124,20 @@ export const hostHome = (user: string) =>
 /** The session's own worktree and branch, named after its conversation. */
 export const sessionBranch = (pane: string) => `odin/${pane.slice(0, 8)}`;
 export const worktreeDir = (pane: string) => `odin-${pane.slice(0, 8)}`;
+/**
+ * The git config key, in the session's repo on the host, that keeps the name
+ * its agent gave the branch: Done removes the worktree, and a Resume gets it
+ * back on that branch rather than on a new placeholder one.
+ */
+export const branchKey = (dir: string) => `odin.${dir}.branch`;
+
+/**
+ * The session's branch starts as a placeholder named after its id; the agent
+ * renames it after the work, so the PR, a move to my computer and an app that
+ * shows its branch all read as the work, not as `odin/1a2b3c4d`.
+ */
+export const BRANCH_RENAME_RULE =
+	"That branch name is only a placeholder: unless you switch to a branch that already has a name for the work, as soon as you know what the work is, and before your first push, rename it to a short name for the work with git branch -m (e.g. fix/login-timeout), and keep working in the same folder.";
 
 /** Single-quote for a POSIX shell. */
 export const sh = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
@@ -300,6 +328,9 @@ export const GITHUB_HELPERS_SCRIPT = [
  * again), during which sessions start on the user's API key. A session on
  * the plan that has a key to fall back to is stopped and named in
  * ~/.odin/resume-<run script pid>, so the run script resumes it on the key.
+ * The other way too: a session on the key whose turn ends after the limit
+ * has passed is resumed on the plan, which brings back the claude.ai
+ * connectors (Gmail and the rest) that the key turns off.
  */
 const TURN_END_HOOK = `import json, os, subprocess, sys, time
 raw = sys.stdin.read()
@@ -311,26 +342,37 @@ stopped = os.path.expanduser("~/.odin/night/stopped")
 os.makedirs(stopped, exist_ok=True)
 if session and "/" not in session:
     open(os.path.join(stopped, session), "w").close()
+def resume():
+    run = os.environ.get("ODIN_RUN_PID", "")
+    if not (run and session and os.environ.get("ODIN_HAS_FALLBACK_KEY")):
+        return
+    pid = os.getppid()
+    while pid > 1:
+        parent = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[1]
+        if parent == run:
+            break
+        pid = int(parent)
+    if pid > 1:
+        open(os.path.expanduser(f"~/.odin/resume-{run}"), "w").write(session)
+        # Claude waits for this hook; stop it once the hook has returned.
+        subprocess.Popen(["sh", "-c", f"sleep 2; kill {pid}"], start_new_session=True)
+state = os.path.expanduser("~/.claude/plan-limit.json")
 if os.environ.get("ODIN_TURN") == "failed" and "limit" in raw.lower():
     # Written whole, then moved into place: the laptop's own plan-limit hook,
     # synced here, writes this file at the same moment, and two open-and-write
     # calls interleave into a file neither side can read afterwards.
-    state = os.path.expanduser("~/.claude/plan-limit.json")
     with open(f"{state}.{os.getpid()}", "w") as f:
         json.dump({"until": time.time() + 5 * 3600}, f)
     os.replace(f"{state}.{os.getpid()}", state)
-    run = os.environ.get("ODIN_RUN_PID", "")
-    if run and session and os.environ.get("ODIN_HAS_FALLBACK_KEY") and not os.environ.get("ANTHROPIC_API_KEY"):
-        pid = os.getppid()
-        while pid > 1:
-            parent = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[1]
-            if parent == run:
-                break
-            pid = int(parent)
-        if pid > 1:
-            open(os.path.expanduser(f"~/.odin/resume-{run}"), "w").write(session)
-            # Claude waits for this hook; stop it once the hook has returned.
-            subprocess.Popen(["sh", "-c", f"sleep 2; kill {pid}"], start_new_session=True)`;
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        resume()
+elif os.environ.get("ANTHROPIC_API_KEY"):
+    try:
+        until = float(json.load(open(state)).get("until", 0))
+    except Exception:
+        until = 0
+    if until <= time.time():
+        resume()`;
 
 /**
  * A Resume of a conversation (argv[1]) whose last reply is Claude's usage-limit
@@ -467,6 +509,13 @@ if k not in r.setdefault("approved", []):
 json.dump(c, open(p, "w"), indent=2)`;
 
 /**
+ * On the key while the plan is limited, on the plan once it isn't: the key
+ * turns off the claude.ai connectors, so a session never stays on it longer
+ * than the limit.
+ */
+const KEY_OR_PLAN = `if [ -n "$fallback" ] && ODIN_FALLBACK_API_KEY="$fallback" python3 -c ${sh(USE_API_KEY_IF_LIMITED)}; then export ANTHROPIC_API_KEY="$fallback"; else unset ANTHROPIC_API_KEY; fi`;
+
+/**
  * Odin's status hook, as on the laptop: it tells the card the session is
  * Working, needs you, or is done, through the host's ODIN_PORT. The laptop's
  * notify.sh goes over with the session's files (HOST_NOTIFY_HOOK). The
@@ -487,7 +536,31 @@ const notify = (matcher?: string) => ({
 
 export const hostSettings = JSON.stringify({
 	hooks: {
-		UserPromptSubmit: [notify()],
+		// The launch prompt has the host note; a resume, /clear or compaction
+		// gets it again here (the laptop's shell-rule.sh needs ODIN_HOME_DIR).
+		SessionStart: [
+			{
+				hooks: [
+					{
+						type: "command",
+						command:
+							'[ -s "$ODIN_RULES_START" ] && ! grep -qE \'"source" *: *"startup"\' && cat "$ODIN_RULES_START"; exit 0',
+					},
+				],
+			},
+		],
+		UserPromptSubmit: [
+			notify(),
+			{
+				hooks: [
+					{
+						type: "command",
+						command:
+							'[ -s "$ODIN_RULES_TURN" ] && cat "$ODIN_RULES_TURN"; exit 0',
+					},
+				],
+			},
+		],
 		Stop: [
 			{ hooks: [{ type: "command", command: "python3 ~/.odin/turn-end.py" }] },
 			notify(),
@@ -503,7 +576,18 @@ export const hostSettings = JSON.stringify({
 			},
 			notify(),
 		],
-		PostToolUse: [notify("*")],
+		PostToolUse: [
+			notify("*"),
+			{
+				matcher: "Bash",
+				hooks: [
+					{
+						type: "command",
+						command: `[ -s "$ODIN_RULES" ] && grep -qE ${sh(PR_COMMAND)} && cat "$ODIN_RULES"; exit 0`,
+					},
+				],
+			},
+		],
 		PostToolUseFailure: [notify("*")],
 		PreToolUse: [notify("AskUserQuestion|ExitPlanMode")],
 		PreCompact: [notify()],
@@ -559,6 +643,21 @@ export const MEMORY_LIMIT_SCRIPT = [
 ].join("\n");
 
 /**
+ * The cap alone does not save a session from itself. Near the cap, with no
+ * swap, the kernel keeps evicting the session's cached files (node, its
+ * node_modules) and reading them back: the session freezes at the disk's read
+ * limit, every session on the host slows with it, and the out-of-memory kill
+ * never comes because each pass frees a little. Every 5 s this reads the
+ * session's memory pressure (the share of time all its processes waited on
+ * memory over the last 10 s) and, at 40% or more, kills its biggest process
+ * and says so in the pane and in the host's journal (tag odin-memory).
+ * Runs only inside a capped scope. ODIN_CGROUP
+ * points it at another cgroup folder (tests).
+ */
+const MEMORY_PRESSURE_PERCENT = 40;
+export const MEMORY_PRESSURE_WATCHER = `cg=\${ODIN_CGROUP:-/sys/fs/cgroup$(cut -d: -f3- /proc/self/cgroup 2>/dev/null)}; [ -r "$cg/memory.pressure" ] && [ "$(cat "$cg/memory.max" 2>/dev/null)" != max ] && ( while sleep 5; do kill -0 $$ 2>/dev/null || exit; f=$(awk '/^full/ { split($2, a, "="); print int(a[2]) }' "$cg/memory.pressure"); [ "\${f:-0}" -ge ${MEMORY_PRESSURE_PERCENT} ] || continue; set -- $(ps -o pid=,rss=,comm= -p "$(paste -sd, "$cg/cgroup.procs")" | sort -k2 -nr | head -1); [ -n "$1" ] && [ "$1" != $$ ] || continue; kill -KILL "$1" && { m="Odin stopped $3 ($(( $2 / 1024 )) MB): this session ran out of memory"; tmux display-message -t "$TMUX_PANE" "$m"; logger -t odin-memory "$m (user $(id -un), pid $1)"; } 2>/dev/null; sleep 30; done ) >/dev/null 2>&1 &`;
+
+/**
  * The host's /etc/environment, for each name the session lacks. PAM reads it
  * only at a login, and a tmux server started without one (a Night Agent run,
  * an SSM start) hands every later session its own environment instead. The
@@ -602,15 +701,26 @@ export const sentConversation = (sessionId: string) =>
 	`.odin/resume-${sessionId}.jsonl`;
 
 /**
+ * Whether this computer's copy (`size` bytes) goes over, given what the host
+ * said of its own: its size, "" for none, anything else when it couldn't say.
+ */
+export function sendsConversation(there: string, size: number): boolean {
+	if (there === "") return true;
+	const hostSize = Number(there.trim());
+	return /^\d+$/.test(there.trim()) && size > hostSize;
+}
+
+/**
  * Files the conversation the pane sent (sentConversation) under the folder
- * Claude starts in, unless this user already has it. A session that ran as
- * another Linux user on the host (before each Odin user got their own) has
- * its conversation in that user's home: Resume got "No conversation found".
+ * Claude starts in, or over this user's copy when the sent one is longer
+ * (newer: it went on on my computer after a move there). A session that ran
+ * as another Linux user on the host (before each Odin user got their own)
+ * has its conversation in that user's home: Resume got "No conversation found".
  */
 function placeConversation(sessionId: string): string {
 	const sent = `"$HOME"/${sh(sentConversation(sessionId))}`;
 	const id = sh(`${sessionId}.jsonl`);
-	return `if [ -f ${sent} ]; then ls "$HOME"/.claude/projects/*/${id} >/dev/null 2>&1 || { d="$HOME/.claude/projects/$(printf %s "$PWD" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$d" && mv -f ${sent} "$d"/${id}; }; rm -f ${sent}; fi`;
+	return `if [ -f ${sent} ]; then f=$(ls "$HOME"/.claude/projects/*/${id} 2>/dev/null | head -1); if [ -z "$f" ]; then d="$HOME/.claude/projects/$(printf %s "$PWD" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$d" && mv -f ${sent} "$d"/${id}; elif [ "$(wc -c < ${sent})" -gt "$(wc -c < "$f")" ]; then mv -f ${sent} "$f"; fi; rm -f ${sent}; fi`;
 }
 
 /** What runs inside tmux: tokens in, file gone, repo ready, Claude on. */
@@ -621,7 +731,8 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 	// a resume finds the same one by name, or, after Done removed it, gets it
 	// back from its branch, which Done keeps.
 	const worktree = `${repo}/.worktrees/${sh(worktreeDir(spec.pane))}`;
-	const addWorktree = `[ -d ${worktree} ] || git -C ${repo} worktree add -q -b ${sh(sessionBranch(spec.pane))} ${worktree} origin/HEAD 2>/dev/null || git -C ${repo} worktree add -q -b ${sh(sessionBranch(spec.pane))} ${worktree} 2>/dev/null || git -C ${repo} worktree add -q ${worktree} ${sh(sessionBranch(spec.pane))} 2>/dev/null || true`;
+	const named = `b=$(git -C ${repo} config --get ${sh(branchKey(worktreeDir(spec.pane)))}) && git -C ${repo} worktree add -q ${worktree} "$b"`;
+	const addWorktree = `[ -d ${worktree} ] || { ${named}; } 2>/dev/null || git -C ${repo} worktree add -q -b ${sh(sessionBranch(spec.pane))} ${worktree} origin/HEAD 2>/dev/null || git -C ${repo} worktree add -q -b ${sh(sessionBranch(spec.pane))} ${worktree} 2>/dev/null || git -C ${repo} worktree add -q ${worktree} ${sh(sessionBranch(spec.pane))} 2>/dev/null || true`;
 	// The prompt as Claude's last argument, in an array so a session with
 	// nothing to say gets no argument at all. A reconnect's attach puts it in
 	// only when the conversation has not taken it. A Resume with nothing to
@@ -642,6 +753,7 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 	return [
 		MEMORY_LIMIT_SCRIPT,
 		hostEnvScript(),
+		MEMORY_PRESSURE_WATCHER,
 		`if [ -f ${sh(secretsDir)}/env ]; then set -a; . ${sh(secretsDir)}/env; set +a; fi`,
 		`rm -rf ${sh(secretsDir)}`,
 		// Sessions starting together take turns at setup: clone, fetch and
@@ -689,21 +801,49 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 		'fallback="$ODIN_FALLBACK_API_KEY"',
 		"unset ODIN_FALLBACK_API_KEY ODIN_PLAN_LIMITED_UNTIL",
 		'export ODIN_RUN_PID=$$; [ -n "$fallback" ] && export ODIN_HAS_FALLBACK_KEY=1',
+		// The rules for the host's hooks; a launch without one clears the old file.
+		`export ODIN_RULES="$HOME/.odin/rules-"${sh(spec.pane)}.json ODIN_RULES_TURN="$HOME/.odin/rules-"${sh(spec.pane)}-turn.json ODIN_RULES_START="$HOME/.odin/rules-"${sh(spec.pane)}-start.json`,
+		ruleFile("ODIN_RULES", spec.rules?.pr),
+		ruleFile("ODIN_RULES_TURN", spec.rules?.turn),
+		ruleFile(
+			"ODIN_RULES_START",
+			spec.startNote &&
+				JSON.stringify({
+					hookSpecificOutput: {
+						hookEventName: "SessionStart",
+						additionalContext: spec.startNote.trim(),
+					},
+				}),
+		),
 		`rm -f ${idleMarker(spec.pane)}`,
 		'[ -n "$TMUX_PANE" ] && command -v pgrep >/dev/null && ' +
 			idleWatcher(spec.pane),
 		`command -v flock >/dev/null && ${pruneLoop(root)}`,
 		...promptLines,
-		`${hostClaude} ${spec.claudeArgs} "\${p[@]}"`,
+		// A resume whose conversation Claude never saved (the connection dropped
+		// before its first turn, a Resume after that) made `claude --resume`
+		// print "No conversation found" and exit: a dead pane. Start it fresh
+		// under the same id instead, with its prompt.
+		resumed
+			? `if ls "$HOME"/.claude/projects/*/${sh(`${resumed}.jsonl`)} >/dev/null 2>&1; then ${hostClaude} ${spec.claudeArgs} "\${p[@]}"; else printf '\\nOdin: Claude never saved this conversation here, so it starts a new one.\\n\\n'; ${hostClaude} ${spec.claudeArgs.replace(/--resume (\S+)/, "--session-id $1")} "\${p[@]}"; fi`
+			: `${hostClaude} ${spec.claudeArgs} "\${p[@]}"`,
 		// Stopped for being idle: the next prompt, typed here or a board reply
 		// (left in idlePrompt), resumes the conversation with it. Enter alone
 		// resumes it as it was.
-		`while [ -e ${idleMarker(spec.pane)} ]; do clear; printf '\\nOdin stopped Claude here after 2 hours with no output, to free memory on this host.\\nType a message to pick the conversation up with it, or press Enter.\\n\\n'; IFS= read -e -r -p '> ' m; rm -f ${idleMarker(spec.pane)};${spec.repoName ? ` [ -d "$PWD" ] || { ${addWorktree}; cd ${worktree} 2>/dev/null || cd ${repo}; };` : ""} if [ -s ${idlePrompt(spec.pane)} ]; then m=$(cat ${idlePrompt(spec.pane)}); fi; rm -f ${idlePrompt(spec.pane)}; if [ -n "$m" ]; then ${hostClaude} --resume ${sh(spec.pane)} "$m"; elif python3 -c ${sh(CUT_OFF_TURN)} ${sh(spec.pane)} 2>/dev/null; then ${hostClaude} --resume ${sh(spec.pane)} Continue; else ${hostClaude} --resume ${sh(spec.pane)}; fi; done`,
-		`if [ -s "$HOME/.odin/resume-$$" ]; then s=$(cat "$HOME/.odin/resume-$$"); rm -f "$HOME/.odin/resume-$$"; ODIN_FALLBACK_API_KEY="$fallback" python3 -c ${sh(USE_API_KEY_IF_LIMITED)}; ANTHROPIC_API_KEY="$fallback" exec ${hostClaude} --resume "$s" "Continue where you left off."; fi`,
+		`while [ -e ${idleMarker(spec.pane)} ]; do clear; printf '\\nOdin stopped Claude here after 2 hours with no output, to free memory on this host.\\nType a message to pick the conversation up with it, or press Enter.\\n\\n'; IFS= read -e -r -p '> ' m; rm -f ${idleMarker(spec.pane)}; ${KEY_OR_PLAN};${spec.repoName ? ` [ -d "$PWD" ] || { ${addWorktree}; cd ${worktree} 2>/dev/null || cd ${repo}; };` : ""} if [ -s ${idlePrompt(spec.pane)} ]; then m=$(cat ${idlePrompt(spec.pane)}); fi; rm -f ${idlePrompt(spec.pane)}; if [ -n "$m" ]; then ${hostClaude} --resume ${sh(spec.pane)} "$m"; elif python3 -c ${sh(CUT_OFF_TURN)} ${sh(spec.pane)} 2>/dev/null; then ${hostClaude} --resume ${sh(spec.pane)} Continue; else ${hostClaude} --resume ${sh(spec.pane)}; fi; done`,
+		// Not exec: the run script stays Claude's parent, so the session can
+		// move between the plan and the key again later.
+		`while [ -s "$HOME/.odin/resume-$$" ]; do s=$(cat "$HOME/.odin/resume-$$"); rm -f "$HOME/.odin/resume-$$"; ${KEY_OR_PLAN}; if [ -n "$ANTHROPIC_API_KEY" ]; then ${hostClaude} --resume "$s" "Continue where you left off."; else ${hostClaude} --resume "$s"; fi; done`,
 	]
 		.filter(Boolean)
 		.join("\n");
 }
+
+/** Writes one rule hook's answer to the file named in `variable`, or clears it. */
+const ruleFile = (variable: string, output: string | null | undefined) =>
+	output
+		? `printf %s ${sh(Buffer.from(output).toString("base64"))} | base64 -d > "$${variable}"`
+		: `rm -f "$${variable}"`;
 
 /** The prompt, base64 so no quoting can break it, decoded in the shell. */
 const promptB64 = (spec: RemoteSessionSpec) =>
@@ -902,6 +1042,8 @@ export function hostNote(spec: {
 	return [
 		"",
 		`You run on ${spec.name}, a Linux server, not on my computer. Odin answers at http://127.0.0.1:$ODIN_PORT as usual, but its worktree action and its Shell work on my computer, so don't use them from here: make worktrees yourself, as below.`,
+		// A host has no claude.ai sign-in for the Slack plugin, and a session sent the user an OAuth link instead.
+		'To search or read Slack, Jira, GitHub or Notion when your own tools for it are missing or not signed in, go through Odin\'s connection, which already holds my sign-in: `curl -s http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=service --data-urlencode service=<slack|jira|github|notion> --data-urlencode "path=<API path, e.g. search.messages?query=...>"`. Never send me a sign-in link for them.',
 		"A fenced block whose first line starts with `!` runs here, on this server, in your session. A command I must run on my computer instead (a login, a file on my Mac, an app there) goes in its own fenced block whose first line starts with `!local `, e.g. `!local open ~/Downloads`: Odin shows a Run on my computer button that runs it in my Shell there. When it ends, its output and exit code come back to you here as my next message.",
 		"A file you made here that I want on my computer (a CSV, a report, a log, an image) goes in its own fenced block whose first line is `!download <absolute path on this server>`, e.g. `!download /home/me/out/users.csv`: Odin shows a Download button that copies it to my Downloads folder. Offer one whenever you hand me a file, and never tell me to copy a file off this server myself.",
 		"An app with a screen that runs here on a virtual X display (an Electron app, say) and that I want to see and use on my computer: share that display with a VNC server on this server's localhost only, with a password, then give me a fenced block whose first line is `!view <port> <password>`: Odin shows a View on my computer button that tunnels to it over my connection and shows it in this session's drawer there.",
@@ -911,9 +1053,9 @@ export function hostNote(spec: {
 		// you instead of Final Review.
 		"A rule step that acts on my computer but doesn't block the work (pulling a checkout there after a merge, cleaning up a folder) is not an action item: say in one line above the section that it is left for my computer, and still end with ACTION ITEMS: none when nothing else needs me.",
 		spec.repoName
-			? `Your worktree of ${spec.repoName} is the folder you start in, on branch ${sessionBranch(spec.pane)}. Push it and open the PR from here with gh. If that folder is not a git repository, clone the repo into ${repos} yourself.`
+			? `Your worktree of ${spec.repoName} is the folder you start in, on branch ${sessionBranch(spec.pane)}. ${BRANCH_RENAME_RULE} Push it and open the PR from here with gh. If that folder is not a git repository, clone the repo into ${repos} yourself.`
 			: [
-					`No repo was picked for this task: pick the one it is about. Clone it with git clone <url> ${repos}/<name> (skip that if it is already there), then git -C ${repos}/<name> worktree add -b ${sessionBranch(spec.pane)} ${repos}/<name>/.worktrees/${worktreeDir(spec.pane)} origin/HEAD, and work there.`,
+					`No repo was picked for this task: pick the one it is about. Clone it with git clone <url> ${repos}/<name> (skip that if it is already there), then git -C ${repos}/<name> worktree add -b ${sessionBranch(spec.pane)} ${repos}/<name>/.worktrees/${worktreeDir(spec.pane)} origin/HEAD, and work there. ${BRANCH_RENAME_RULE}`,
 					...(spec.known?.length
 						? [
 								"The repos on my computer:",

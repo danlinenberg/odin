@@ -17,8 +17,10 @@ import {
 import { useNightAgentIntro } from "../board/NightAgentIntro";
 import { DROP_LABEL } from "../components/DropHint";
 import { useReminders } from "../components/Reminders";
+import { seriesOf, useMeetingActionItems } from "../hooks/meeting-action-items";
 import type { AllItem } from "./all-items";
 import { DropRuleMenu, WAITS } from "./DropRuleMenu";
+import { useManualMerges } from "./manual-merges";
 import type { TaskRows } from "./TaskTable";
 import { dayAfter, type QueuePlace, useTaskMeta } from "./task-meta";
 
@@ -34,6 +36,10 @@ export interface BulkActions {
 	due: (day: string | null) => void;
 	start: () => void;
 	done: () => void;
+	/** Drop every ticked row - Done everywhere, listed under Review's Dropped. */
+	drop: () => void;
+	/** Merge every ticked row into one (only where merged rows show: All). */
+	merge?: () => void;
 	clear: () => void;
 }
 
@@ -87,6 +93,29 @@ export function TaskRowMenu({
 			</DropRuleMenu>
 			{nightIntro.dialog}
 		</>
+	);
+}
+
+/**
+ * A meeting you write action items after: when it ends, "Write action items"
+ * lands on top of Up next. Marks every occurrence of a recurring meeting.
+ */
+function ActionItemsToggle({ item }: { item: AllItem }) {
+	const meetingId = item.key.slice("meeting:".length);
+	const marked = useMeetingActionItems(
+		(s) => s.series[seriesOf(meetingId)] !== undefined,
+	);
+	return (
+		<ContextMenuItem
+			onSelect={() =>
+				useMeetingActionItems.getState().toggle(meetingId, item.title)
+			}
+			className={ITEM}
+		>
+			{marked
+				? "Stop adding action items after it"
+				: "Add a task to write action items after it"}
+		</ContextMenuItem>
 	);
 }
 
@@ -214,6 +243,7 @@ function RowItems({
 					)}
 				</ContextMenuSubContent>
 			</ContextMenuSub>
+			{item.source === "Calendar" && <ActionItemsToggle item={item} />}
 			<ContextMenuSeparator />
 			{canPickForTonight(item) && (
 				<ContextMenuItem
@@ -245,6 +275,15 @@ function RowItems({
 			>
 				Drop it
 			</ContextMenuItem>
+			{item.merged && (
+				<ContextMenuItem
+					onSelect={() => useManualMerges.getState().split(item.key)}
+					title="Back to one row per task, as before the merge"
+					className={ITEM}
+				>
+					Split merged tasks
+				</ContextMenuItem>
+			)}
 		</>
 	);
 }
@@ -263,6 +302,14 @@ function BulkItems({ bulk }: { bulk: BulkActions }) {
 			<ContextMenuItem onSelect={bulk.done} className={ITEM}>
 				Done - {n} tasks
 			</ContextMenuItem>
+			<ContextMenuItem onSelect={bulk.drop} className={ITEM}>
+				Drop {n} tasks
+			</ContextMenuItem>
+			{bulk.merge && (
+				<ContextMenuItem onSelect={bulk.merge} className={ITEM}>
+					Merge {n} into one
+				</ContextMenuItem>
+			)}
 			<ContextMenuSeparator />
 			<ContextMenuItem onSelect={() => bulk.upNext("top")} className={ITEM}>
 				Line {n} up - top of Up next

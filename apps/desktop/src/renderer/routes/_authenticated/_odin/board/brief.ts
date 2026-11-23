@@ -11,6 +11,8 @@ export interface BriefMessage {
 	at: string | null;
 	/** PR urls `gh pr create` printed: this session opened them. */
 	opened?: boolean;
+	/** Branches the session pushed in this turn. */
+	pushed?: string[];
 }
 
 export interface SessionBrief {
@@ -82,8 +84,9 @@ const PR_URL =
  */
 export function pullRequests(messages: BriefMessage[]): PullRequestLink[] {
 	const found = new Map<string, PullRequestLink>();
-	for (const message of messages.filter((m) => m.role === "assistant")) {
-		for (const [, repo, number] of message.text.matchAll(PR_URL)) {
+	for (const message of messages) {
+		if (message.role !== "assistant") continue;
+		for (const [repo, number] of prMatches(message)) {
 			const url = `https://github.com/${repo}/pull/${number}`;
 			// Keyed by url: the same PR is quoted many times in a session. First
 			// mention wins, so a PR keeps the position where it was opened.
@@ -92,6 +95,28 @@ export function pullRequests(messages: BriefMessage[]): PullRequestLink[] {
 		}
 	}
 	return [...found.values()].reverse();
+}
+
+/**
+ * Each message's PR url matches, kept per message object. The board runs
+ * pullRequests over every card's transcript several times per render; the
+ * transcript's message objects stay the same between polls, so the regex runs
+ * once per message instead of once per call. Keyed on the text too, in case
+ * a message object is ever reused with new text.
+ */
+const prMatchCache = new WeakMap<
+	BriefMessage,
+	{ text: string; matches: [string, string][] }
+>();
+
+function prMatches(message: BriefMessage): [string, string][] {
+	const hit = prMatchCache.get(message);
+	if (hit && hit.text === message.text) return hit.matches;
+	const matches = [...message.text.matchAll(PR_URL)].map(
+		([, repo, number]) => [repo, number] as [string, string],
+	);
+	prMatchCache.set(message, { text: message.text, matches });
+	return matches;
 }
 
 /**
@@ -188,17 +213,21 @@ export function notionPage(messages: BriefMessage[]): NotionPageLink | null {
 const ARTIFACT_URL = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[\w-]+/g;
 
 /**
- * The artifact this session published - its deliverable when that's a page
- * rather than a diff or a doc. Newest wins: a session republishes the same url
- * as it iterates, and a second artifact supersedes the first far more often
- * than it sits beside it. Claude's turns only, like pullRequests: one you
- * pasted in is input.
+ * The artifacts this session published - its deliverables when they're pages
+ * rather than a diff or a doc. Newest first, each once: a session republishes
+ * the same url as it iterates, and a session often publishes several pages (a
+ * dashboard, then a list of questions). Claude's turns only, like
+ * pullRequests: one you pasted in is input.
  */
-export function artifactLink(messages: BriefMessage[]): string | null {
-	let found: string | null = null;
+export function artifactLinks(messages: BriefMessage[]): string[] {
+	const found: string[] = [];
 	for (const message of messages.filter((m) => m.role === "assistant"))
-		for (const url of message.text.match(ARTIFACT_URL) ?? []) found = url;
-	return found;
+		for (const url of message.text.match(ARTIFACT_URL) ?? []) {
+			const seen = found.indexOf(url);
+			if (seen !== -1) found.splice(seen, 1);
+			found.push(url);
+		}
+	return found.reverse();
 }
 
 export interface JiraIssueLink {
@@ -874,24 +903,30 @@ export type PrStates = Record<
 		mine?: boolean | null;
 		conflicting?: boolean;
 		base?: string | null;
+		headRef?: string | null;
 	} | null
 >;
 
 /**
- * A PR this session opened is yours, whoever GitHub says wrote it: an agent
- * that opens it with a bot's token (a shared GitHub key) makes the author the
- * bot, and the brief dropped it as a teammate's PR.
+ * A PR this session opened or pushed to is yours, whoever GitHub says wrote
+ * it: an agent that opens it with a bot's token (a shared GitHub key) makes
+ * the author the bot, and a PR another session opened, or one from an account
+ * gh isn't signed in to here, read as a teammate's. Then CI and conflicts on
+ * it never woke the session that was working on it.
  */
 export function claimOpened<T extends PrStates | undefined>(
 	messages: BriefMessage[],
 	states: T,
 ): T {
 	if (!states) return states;
-	const opened = pullRequests(messages.filter((m) => m.opened));
+	const opened = new Set(
+		pullRequests(messages.filter((m) => m.opened)).map((pr) => pr.url),
+	);
+	const pushed = new Set(messages.flatMap((m) => m.pushed ?? []));
 	const claimed = { ...states } as PrStates;
-	for (const { url } of opened) {
-		const pr = claimed[url];
-		if (pr) claimed[url] = { ...pr, mine: true };
+	for (const [url, pr] of Object.entries(claimed)) {
+		if (pr && (opened.has(url) || (!!pr.headRef && pushed.has(pr.headRef))))
+			claimed[url] = { ...pr, mine: true };
 	}
 	return claimed as T;
 }

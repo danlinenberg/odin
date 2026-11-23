@@ -47,7 +47,10 @@ export interface AllItem {
 		| "Notion"
 		| "Email"
 		| "ClickUp"
-		| "Calendar";
+		| "Calendar"
+		| "Airtable"
+		| "Determ"
+		| "Drive";
 	/** The feed this row lives in - clicking the title goes there. */
 	to: FeedPath;
 	title: string;
@@ -90,6 +93,8 @@ export interface AllItem {
 	launch: AllLaunch;
 	/** The same task in other feeds, folded into this row (merge-duplicates). */
 	also?: AllItem[];
+	/** Rows you merged into this one by hand (manual-merges): Split undoes it. */
+	merged?: boolean;
 	/**
 	 * My own tasks only: the sessions started on it. Holds the link when a
 	 * session's name no longer matches the task's - renamed, retitled from its
@@ -103,14 +108,27 @@ export function paneWorksOn(
 	pane: {
 		id?: string;
 		odinPageId?: string;
+		odinSource?: string;
 		odinTaskTitle?: string;
 		odinBrief?: string;
 	},
 	item: AllItem,
 ): boolean {
+	if (pane.id != null && item.paneIds?.includes(pane.id)) return true;
+	if (item.launch.pageId != null && pane.odinPageId === item.launch.pageId)
+		return true;
+	// A session started on another message of the same source belongs to that
+	// message, even when both say the same thing (a bot posting the same text
+	// twice). Title and brief only link sessions that carry no id of this source.
+	const source = (s?: string) => (s === "slack" ? "reactions" : s);
+	if (
+		item.launch.pageId != null &&
+		pane.odinPageId != null &&
+		pane.odinSource != null &&
+		source(pane.odinSource) === source(item.launch.source)
+	)
+		return false;
 	return (
-		(pane.id != null && !!item.paneIds?.includes(pane.id)) ||
-		(item.launch.pageId != null && pane.odinPageId === item.launch.pageId) ||
 		pane.odinTaskTitle === item.launch.title ||
 		pane.odinBrief === item.launch.brief
 	);
@@ -131,6 +149,21 @@ const paneBorn = (id: string) => Number(id.split("-")[1]) || 0;
 export function livePanesOn<P extends RowPane>(panes: P[], item: AllItem): P[] {
 	return panes
 		.filter((pane) => !pane.completed && paneWorksOn(pane, item))
+		.sort((a, b) => paneBorn(b.id) - paneBorn(a.id));
+}
+
+/**
+ * The sessions on this row that have to-dos in My notes, newest first, so the
+ * task's side panel can list them. A finished session still on the board
+ * counts: its to-dos are still there to tick.
+ */
+export function todoPanesOn<P extends RowPane>(
+	panes: P[],
+	item: AllItem,
+	todosByPane: Record<string, readonly unknown[] | undefined>,
+): P[] {
+	return panes
+		.filter((pane) => todosByPane[pane.id]?.length && paneWorksOn(pane, item))
 		.sort((a, b) => paneBorn(b.id) - paneBorn(a.id));
 }
 
@@ -302,6 +335,37 @@ export function allItems(
 		}[];
 		/** Upcoming meetings (main/lib/calendar) - optional, most callers predate it. */
 		meetings?: Meeting[];
+		/** Records in the linked Airtable views - optional, most callers predate it. */
+		airtable?: {
+			id: string;
+			url: string;
+			title: string;
+			status: string | null;
+			table: string | null;
+			created: string | null;
+		}[];
+		/** The last week of mentions in the linked Determ feeds - optional, most callers predate it. */
+		determ?: {
+			id: string;
+			url: string;
+			title: string;
+			text: string | null;
+			author: string | null;
+			type: string | null;
+			sentiment: string | null;
+			feed: string | null;
+			at: string | null;
+		}[];
+		/** Google Drive files shared with me lately - optional, most callers predate it. */
+		drive?: {
+			id: string;
+			url: string;
+			name: string;
+			kind: string;
+			sharedBy: string | null;
+			sharedAt: string | null;
+			modified: string | null;
+		}[];
 	},
 	{ everything = false }: { everything?: boolean } = {},
 ): AllItem[] {
@@ -615,6 +679,106 @@ export function allItems(
 			}),
 		),
 		...(input.meetings ?? []).map(meetingItem),
+		...(input.airtable ?? []).map(
+			(record): AllItem => ({
+				key: `airtable:${record.id}`,
+				source: "Airtable",
+				to: "/airtable",
+				title: record.title,
+				url: record.url,
+				person: null,
+				status: record.status,
+				priority: null,
+				urgency: null,
+				context: record.table,
+				at: ms(record.created),
+				createdAt: ms(record.created),
+				dueDate: null,
+				mention: null,
+				ask: { kind: "assigned", at: ms(record.created) },
+				body: null,
+				details: facts([
+					["Status", record.status],
+					["Table", record.table],
+					["Created", when(record.created)],
+				]),
+				launch: {
+					key: record.id,
+					title: record.title,
+					description: `Airtable record: ${record.title}\n${record.url}`,
+					contact: null,
+					brief: `${record.title}\n${record.url}`,
+				},
+			}),
+		),
+		...(input.determ ?? []).map(
+			(mention): AllItem => ({
+				key: `determ:${mention.id}`,
+				source: "Determ",
+				to: "/determ",
+				title: mention.title,
+				url: mention.url,
+				person: mention.author,
+				status: mention.sentiment,
+				priority: null,
+				urgency: null,
+				context: mention.type,
+				at: ms(mention.at),
+				createdAt: ms(mention.at),
+				dueDate: null,
+				mention: null,
+				ask: { kind: "unread", at: ms(mention.at) },
+				body: mention.text,
+				details: facts([
+					["Source", mention.type],
+					["Author", mention.author],
+					["Sentiment", mention.sentiment],
+					["Feed", mention.feed],
+					["Found", when(mention.at)],
+				]),
+				launch: {
+					key: mention.id,
+					title: mention.title,
+					description: `Determ mention: ${mention.title}\n${mention.url}${mention.text ? `\n\n${mention.text}` : ""}`,
+					contact: mention.author,
+					brief: `${mention.title}\n${mention.url}`,
+				},
+			}),
+		),
+		...(input.drive ?? []).map(
+			(file): AllItem => ({
+				key: `drive:${file.id}`,
+				source: "Drive",
+				to: "/drive",
+				title: file.name,
+				url: file.url,
+				person: file.sharedBy,
+				status: null,
+				priority: null,
+				urgency: null,
+				context: file.kind,
+				at: ms(file.sharedAt),
+				createdAt: ms(file.sharedAt),
+				dueDate: null,
+				mention: null,
+				// Shared with you and not looked at in Odin yet - the same ask as new mail.
+				ask: { kind: "unread", at: ms(file.sharedAt) },
+				body: null,
+				details: facts([
+					["Kind", file.kind],
+					["Shared by", file.sharedBy],
+					["Shared", when(file.sharedAt)],
+					["Modified", when(file.modified)],
+				]),
+				launch: {
+					key: file.id,
+					title: file.name,
+					description: `Google Drive ${file.kind.toLowerCase()} shared by ${file.sharedBy ?? "someone"}: ${file.name}\n${file.url}`,
+					contact: file.sharedBy,
+					brief: `${file.name}\n${file.url}`,
+				},
+			}),
+		),
 	].sort((a, b) => b.at - a.at);
 }
 

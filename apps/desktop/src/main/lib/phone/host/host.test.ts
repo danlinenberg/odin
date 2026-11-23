@@ -17,9 +17,17 @@ import {
 	websocketPipe,
 } from "@odin/channel";
 import { startRelay } from "@odin/relay";
-import { shell } from "./router";
+import { endedTurn, github, hostPhoneRouter, shell } from "./router";
 import { hostFiles, hostLink, pairingLink, startHostServer } from "./server";
-import { hostPaths, hostSessions, hostStatus, procs, tmux } from "./sessions";
+import {
+	hostPaths,
+	hostSessions,
+	hostStatus,
+	parseStars,
+	procs,
+	starMarks,
+	tmux,
+} from "./sessions";
 
 const home = mkdtempSync(join(tmpdir(), "odin-phone-host-"));
 hostPaths.home = home;
@@ -37,6 +45,26 @@ tmux.run = async (args) => {
 	if (args[0] === "capture-pane")
 		return "✻ Cogitating… (5s · esc to interrupt)\n";
 	return "";
+};
+// gh on the host answers for the PR the conversation links.
+const asked: string[] = [];
+github.state = async (url) => {
+	asked.push(url);
+	return {
+		state: "MERGED",
+		isDraft: false,
+		approved: true,
+		pending: [],
+		awaiting: [],
+		failed: [],
+		passed: 3,
+		conflicting: false,
+		base: "main",
+		author: "me",
+		mine: true,
+		title: "Fix the flaky login test",
+		summary: null,
+	};
 };
 const typed: string[] = [];
 shell.run = async (script) => {
@@ -60,7 +88,12 @@ writeFileSync(
 			timestamp: "2026-10-31T08:00:05.000Z",
 			message: {
 				role: "assistant",
-				content: [{ type: "text", text: "Looking at it now." }],
+				content: [
+					{
+						type: "text",
+						text: "Looking at it now. https://github.com/acme/app/pull/12",
+					},
+				],
 				stop_reason: "end_turn",
 			},
 		}),
@@ -167,8 +200,19 @@ test("a paired phone lists the host's sessions, reads one, and replies", async (
 	).result.data.json;
 	expect(session.messages.map((m: { text: string }) => m.text)).toEqual([
 		"Fix the flaky login test",
-		"Looking at it now.",
+		"Looking at it now. https://github.com/acme/app/pull/12",
 	]);
+
+	// Its PR, read from the conversation here, with its state from gh here.
+	const links = decode(
+		(await channel.request(get("links", { paneId: "pane-abc" }))).body,
+	).result.data.json;
+	expect(asked).toEqual(["https://github.com/acme/app/pull/12"]);
+	expect(links.prs).toHaveLength(1);
+	expect(links.prs[0].url).toBe("https://github.com/acme/app/pull/12");
+	expect(links.prs[0].repo).toBe("app");
+	expect(links.prs[0].label).toBe("#12 Fix the flaky login test");
+	expect(links.prs[0].status).toMatchObject({ state: "MERGED", passed: 3 });
 	expect(session.status).toBe("working");
 
 	const reply = await channel.request({
@@ -188,7 +232,33 @@ test("a paired phone lists the host's sessions, reads one, and replies", async (
 	expect(script).toContain(Buffer.from("two\nlines").toString("base64"));
 	expect(script).toMatch(/send-keys -t 'odin-[^']+' Enter/);
 
-	// Files go through the laptop: refused here, nothing typed.
+	// A photo from the phone is kept here, 0600, and a reply names it above the text.
+	const sent = await channel.request({
+		method: "POST",
+		path: "/upload?ext=png",
+		headers: { "content-type": "image/png" },
+		body: new Uint8Array([1, 2, 3]),
+	});
+	expect(sent.status).toBe(200);
+	const photo = decode(sent.body).path as string;
+	expect(photo.startsWith(join(home, ".odin", "attachments"))).toBe(true);
+	expect(statSync(photo).mode & 0o777).toBe(0o600);
+	const withPhoto = await channel.request({
+		method: "POST",
+		path: "/trpc/reply",
+		headers: { "content-type": "application/json" },
+		body: new TextEncoder().encode(
+			JSON.stringify({
+				json: { paneId: "pane-abc", text: "see", paths: [photo] },
+			}),
+		),
+	});
+	expect(withPhoto.status).toBe(200);
+	expect(typed.at(-1)).toContain(
+		Buffer.from(`${photo}\nsee`).toString("base64"),
+	);
+
+	// A file that isn't one the phone uploaded here is refused, nothing typed.
 	const count = typed.length;
 	const files = await channel.request({
 		method: "POST",
@@ -202,6 +272,27 @@ test("a paired phone lists the host's sessions, reads one, and replies", async (
 	});
 	expect(files.status).toBe(412);
 	expect(typed.length).toBe(count);
+	expect(
+		(await channel.request({ ...get("board", null), path: "/upload?ext=sh;x" }))
+			.status,
+	).toBe(400);
+
+	// A star with the Mac away is kept here and shows on this board.
+	const star = await channel.request({
+		method: "POST",
+		path: "/trpc/star",
+		headers: { "content-type": "application/json" },
+		body: new TextEncoder().encode(
+			JSON.stringify({ json: { paneId: "pane-abc", starred: true } }),
+		),
+	});
+	expect(star.status).toBe(200);
+	expect(starMarks().get("pane-abc")).toBe(true);
+	const starredBoard = decode((await channel.request(get("board", null))).body)
+		.result.data.json;
+	expect(
+		starredBoard.sessions.map((s: { starred: boolean }) => s.starred),
+	).toEqual([true, false]);
 
 	// The board's batch beside the profile picker still gets its answer.
 	const batch = await channel.request({
@@ -215,7 +306,7 @@ test("a paired phone lists the host's sessions, reads one, and replies", async (
 
 	// Only the API answers.
 	expect(
-		(await channel.request({ ...get("board", null), path: "/upload?ext=png" }))
+		(await channel.request({ ...get("board", null), path: "/odin?action=x" }))
 			.status,
 	).toBe(404);
 	channel.close();
@@ -246,6 +337,60 @@ test("status: the screen's dialog or spinner wins; at the prompt the laptop's la
 	);
 	expect(hostStatus("? for shortcuts", true, "permission")).toBe("permission");
 	expect(hostStatus("? for shortcuts", true, "working")).toBe("review");
+	const agentsOut = [
+		"─".repeat(40),
+		"❯ ",
+		"─".repeat(40),
+		"  ⏵⏵ bypass permissions on (shift+tab to cycle)",
+		"  ◯ general-purpose  Searching… 1m 2s · ↓ 9.1k tokens",
+	].join("\n");
+	expect(hostStatus(agentsOut, true, "working")).toBe("working");
+	expect(hostStatus(agentsOut, true, "permission")).toBe("permission");
+});
+
+test("status: a turn that ended after the Mac's last board is filed by its own action items", () => {
+	const asks = { asks: true };
+	const none = { asks: false };
+	// At the prompt, a newer turn outranks the Mac's stale word.
+	expect(hostStatus("? for shortcuts", true, "review", asks)).toBe(
+		"permission",
+	);
+	expect(hostStatus("? for shortcuts", true, "working", asks)).toBe(
+		"permission",
+	);
+	expect(hostStatus("? for shortcuts", true, "permission", none)).toBe(
+		"review",
+	);
+	// A Claude stopped here still owes you what it asked.
+	expect(hostStatus("", false, "permission")).toBe("permission");
+	expect(hostStatus("", false, "review", asks)).toBe("permission");
+	expect(hostStatus("", false, "review", none)).toBe("idle");
+});
+
+test("endedTurn: only a reply written after the board was sent counts", () => {
+	const sentAt = Date.parse("2026-01-01T10:00:00Z") / 1000;
+	const reply = (text: string, at: string) => [
+		{ role: "user", text: "go", at },
+		{ role: "assistant", text, at },
+	];
+	const open = "Done.\n\nACTION ITEMS\n1. Merge the PR";
+	expect(endedTurn(reply(open, "2026-01-01T11:00:00Z"), sentAt)).toEqual({
+		asks: true,
+	});
+	expect(
+		endedTurn(
+			reply("Shipped.\n\nACTION ITEMS: none", "2026-01-01T11:00:00Z"),
+			sentAt,
+		),
+	).toEqual({ asks: false });
+	expect(endedTurn(reply(open, "2026-01-01T09:00:00Z"), sentAt)).toBeNull();
+	// Mid-turn: the last message is yours, nothing ended yet.
+	expect(
+		endedTurn(
+			[{ role: "user", text: "go", at: "2026-01-01T11:00:00Z" }],
+			sentAt,
+		),
+	).toBeNull();
 });
 
 test("a session the Mac's board no longer has is left out, unless it started after the board was sent", async () => {
@@ -270,4 +415,58 @@ test("a session the Mac's board no longer has is left out, unless it started aft
 		listed = before;
 		rmSync(board);
 	}
+});
+
+test("a card whose tmux is gone is listed stopped when its conversation is here", async () => {
+	const before = listed;
+	const board = join(hostPaths.dir, "board.json");
+	const GONE = "cccccccc-2222-3333-4444-555555555555";
+	const ELSEWHERE = "dddddddd-2222-3333-4444-555555555555";
+	listed = `odin-${SESSION}\t101\t1000\n`;
+	writeFileSync(join(project, `${GONE}.jsonl`), "");
+	writeFileSync(
+		board,
+		JSON.stringify({
+			sessions: [
+				{ paneId: "pane-abc", sessionId: SESSION },
+				{ paneId: "pane-gone", sessionId: GONE, column: "permission" },
+				// On another cluster host: that host's server lists it.
+				{ paneId: "pane-far", sessionId: ELSEWHERE },
+			],
+		}),
+	);
+	try {
+		const rows = await hostSessions();
+		expect(rows.map((s) => [s.paneId, s.claude])).toEqual([
+			["pane-abc", true],
+			["pane-gone", false],
+		]);
+		expect(hostStatus("", false, rows[1]?.card?.column)).toBe("permission");
+	} finally {
+		listed = before;
+		rmSync(board);
+		rmSync(join(project, `${GONE}.jsonl`));
+	}
+});
+
+test("the last star line for a session stands; a broken line is skipped", () => {
+	const stars = parseStars(
+		'{"paneId":"a","starred":true,"at":1}\nnot json\n{"paneId":"a","starred":false,"at":2}\n{"paneId":"b","starred":true,"at":3}\n',
+	);
+	expect([...stars]).toEqual([
+		["a", false],
+		["b", true],
+	]);
+});
+
+test("a session the phone started here is named after its task, not its opening instructions", async () => {
+	mkdirSync(join(home, ".odin", "night"), { recursive: true });
+	writeFileSync(
+		join(home, ".odin", "night", "ran.jsonl"),
+		`${JSON.stringify({ key: "task:1", sessionId: OTHER, title: "Ship the invoice export", away: true })}\n`,
+	);
+	const board = await hostPhoneRouter.createCaller({}).board();
+	expect(board.sessions.find((s) => s.paneId === OTHER)?.title).toBe(
+		"Ship the invoice export",
+	);
 });

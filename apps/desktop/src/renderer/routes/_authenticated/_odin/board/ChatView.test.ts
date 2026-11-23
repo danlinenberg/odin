@@ -13,6 +13,7 @@ import {
 	bangCommandNotes,
 	bangCommands,
 	bashCommandOf,
+	cantReadSessionFolder,
 	commandItem,
 	commandLabel,
 	currentTurn,
@@ -46,6 +47,8 @@ import {
 	outputTokens,
 	segments,
 	shownTldr,
+	shrankBelow,
+	sitsInBox,
 	slackDraftText,
 	splitActionItems,
 	splitEarlier,
@@ -737,10 +740,25 @@ describe("toolDescription", () => {
 			}),
 		).toBe("Edited ChatView.tsx");
 	});
-	test("a command with no description falls back to the command", () => {
-		expect(toolDescription({ name: "Bash", input: { command: "ls" } })).toBe(
-			"Bash ls",
+	test("a command with no description reads as what it does, in words", () => {
+		const said = (command: string) =>
+			toolDescription({ name: "Bash", input: { command } });
+		expect(said("ls")).toBe("Listed files");
+		expect(
+			said(
+				'cd /a/app && git log --oneline -1 && gh pr list --search "x y" | head',
+			),
+		).toBe("Checked the git history and listed pull requests");
+		expect(
+			said(
+				"sed -n 1,80p src/handler.py; echo ---; sed -n 90,120p src/handler.py",
+			),
+		).toBe("Read handler.py");
+		expect(said('grep -rn "a\\|b" . | grep -v test; ls; git status')).toBe(
+			"Searched the files and listed files, +1 more",
 		);
+		expect(said("FOO=1 bun test src/x.test.ts")).toBe("Ran the tests");
+		expect(said("echo hi")).toBe("Ran a command");
 	});
 });
 
@@ -1459,5 +1477,61 @@ describe("ActionItemRow", () => {
 	test("with a button column, Merged takes the button's place before the number", () => {
 		const html = row(true);
 		expect(html.indexOf("Merged")).toBeLessThan(html.indexOf("2."));
+	});
+});
+
+describe("shrankBelow", () => {
+	test("a file rewritten shorter than the read offset", () => {
+		expect(shrankBelow("1700000000000:500", 900)).toBe(true);
+	});
+	test("a file that only grew, or no revision", () => {
+		expect(shrankBelow("1700000000000:900", 900)).toBe(false);
+		expect(shrankBelow("1700000000000:1200", 900)).toBe(false);
+		expect(shrankBelow(undefined, 900)).toBe(false);
+	});
+});
+
+describe("sitsInBox", () => {
+	const box = (input: string) =>
+		[
+			"● Compacted while idle",
+			"─".repeat(40),
+			`❯ ${input}`,
+			"─".repeat(40),
+			"  ⏵⏵ bypass permissions on (shift+tab to cycle)",
+		].join("\n");
+
+	test("typed but not sent: the text is in Claude's box", () => {
+		expect(sitsInBox(box("post it in #rnd"), "post it in #rnd")).toBe(true);
+	});
+
+	test("sent: the box is empty, the text only in the history above", () => {
+		const screen = `❯ post it in #rnd\n${box("")}`;
+		expect(sitsInBox(screen, "post it in #rnd")).toBe(false);
+	});
+
+	test("no box on screen", () => {
+		expect(sitsInBox("Connecting to i-0abc...", "hi")).toBe(false);
+	});
+});
+
+describe("cantReadSessionFolder", () => {
+	test("matches Claude Code's startup error for a folder macOS blocks", () => {
+		expect(
+			cantReadSessionFolder(
+				"Can't read the current directory (EPERM). Start Claude Code from a different directory.",
+			),
+		).toBe(true);
+		expect(
+			cantReadSessionFolder("Can't read the current directory (EACCES)."),
+		).toBe(true);
+	});
+	test("ignores other output", () => {
+		expect(cantReadSessionFolder("Not logged in · Please run /login")).toBe(
+			false,
+		);
+		expect(cantReadSessionFolder("rm: EPERM: operation not permitted")).toBe(
+			false,
+		);
 	});
 });

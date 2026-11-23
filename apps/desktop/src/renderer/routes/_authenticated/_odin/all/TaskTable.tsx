@@ -38,6 +38,7 @@ import {
 	useReminders,
 } from "../components/Reminders";
 import { TonightButton } from "../components/TonightButton";
+import { guardTaskDone } from "../hooks/done-guard";
 import { useDone } from "../hooks/useDone";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { PANE_STATUS } from "../pane-status";
@@ -114,7 +115,7 @@ export const COL = {
 	person:
 		"flex w-[132px] shrink-0 items-center overflow-hidden @max-[1050px]:hidden",
 	place: "block w-[112px] shrink-0 truncate @max-[1380px]:hidden",
-	date: "flex w-[52px] shrink-0 items-center tabular-nums text-muted-foreground @max-[860px]:hidden",
+	date: "flex w-[96px] shrink-0 items-center overflow-hidden tabular-nums text-muted-foreground @max-[860px]:hidden",
 	acts: "flex w-[154px] shrink-0 items-center justify-end gap-0.5",
 	start: "flex w-[104px] shrink-0 justify-end",
 	done: "flex w-[72px] shrink-0",
@@ -219,7 +220,8 @@ export function useTaskRows(onSlackStarted?: () => void) {
 	const start = useStartAllItem(onSlackStarted);
 	const { markDone, markReading, undo, reading } = useDone();
 	const dropByHand = useDropByHand();
-	const { statuses, types, enqueue, dequeue, waiting, unwait } = useTaskMeta();
+	const { statuses, types, queue, enqueue, dequeue, waiting, unwait } =
+		useTaskMeta();
 	const reminders = useReminders((s) => s.reminders);
 	const readingKeys = useMemo(
 		() => new Set(reading.map((row) => row.key)),
@@ -231,6 +233,8 @@ export function useTaskRows(onSlackStarted?: () => void) {
 		types,
 		reminders,
 		readingKeys,
+		/** On Up next - a feed tab's row has no drag handle to say so. */
+		queued: (key: string) => queue.includes(key),
 		enqueue,
 		dequeue,
 		waiting,
@@ -238,10 +242,11 @@ export function useTaskRows(onSlackStarted?: () => void) {
 		markReading,
 		undo,
 		/** Done, and off Up next too, so an Undo doesn't bring it back there. */
-		finish: (item: AllItem) => {
-			markDone(item);
-			dequeue(item.key);
-		},
+		finish: (item: AllItem) =>
+			guardTaskDone(item, () => {
+				markDone(item);
+				dequeue(item.key);
+			}),
 		/** Drop by hand: Done everywhere and under Review's Dropped. Off Up next too, like Done. */
 		drop: (item: AllItem) => {
 			void dropByHand(item);
@@ -547,7 +552,7 @@ export function TaskRow({
 									<LuHourglass className="size-3.5" aria-hidden />
 								</button>
 							</IconTip>
-						) : drag ? (
+						) : drag || rows.queued(item.key) ? (
 							<IconTip label="Take it off Up next">
 								<button
 									type="button"

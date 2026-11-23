@@ -3,10 +3,12 @@ import stripAnsi from "strip-ansi";
 import {
 	agentOnScreen,
 	awaitsAwsSignIn,
+	backgroundAgentsOnScreen,
 	blockedOnAwsSignIn,
 	escIsHandledOnScreen,
 	inputBoxEmpty,
 	inputBoxRows,
+	missedStart,
 	odinActivity,
 	odinScreenStatus,
 	odinScreenWrite,
@@ -169,6 +171,29 @@ describe("odinScreenStatus", () => {
 // straight to the pane, so every session that had been sitting at its prompt
 // for 20s was stamped Done - including the ones whose last message asked Dan a
 // question. Done filled up and Needs you emptied out.
+// A turn the phone started on the remote host while the Mac slept: its Start
+// hook never reached the Mac, so the open chat view drew a working Claude idle.
+describe("missedStart", () => {
+	it("marks an open session Working once two reads show the spinner", () => {
+		expect(missedStart("working", "review", true, 60_000)).toBe(true);
+		expect(missedStart("working", undefined, true, 60_000)).toBe(true);
+	});
+
+	it("waits for a second read to agree", () => {
+		expect(missedStart("working", "review", false, 60_000)).toBe(false);
+	});
+
+	it("leaves a turn the hooks just ended alone", () => {
+		expect(missedStart("working", "review", true, 2_000)).toBe(false);
+	});
+
+	it("has nothing to do for a card already Working, or a screen at its prompt", () => {
+		expect(missedStart("working", "working", true, 60_000)).toBe(false);
+		expect(missedStart("review", "review", true, 60_000)).toBe(false);
+		expect(missedStart(undefined, "review", true, 60_000)).toBe(false);
+	});
+});
+
 describe("odinScreenWrite", () => {
 	it("never promotes a card into Done off a screen read", () => {
 		expect(odinScreenWrite("review", "permission")).toBeUndefined();
@@ -194,6 +219,41 @@ describe("odinScreenWrite", () => {
 
 	it("says nothing about a screen the classifier didn't recognise", () => {
 		expect(odinScreenWrite(undefined, "working")).toBeUndefined();
+	});
+
+	it("keeps a working card Working while background agents run", () => {
+		expect(odinScreenWrite("review", "working", true)).toBeUndefined();
+		expect(odinScreenWrite("permission", "working", true)).toBe("permission");
+	});
+});
+
+// At its prompt with no spinner, but agents still out under the input box.
+const AGENTS_OUT = [
+	"⏺ Three research agents are running. I'll write it up when they're back.",
+	"─".repeat(60),
+	"❯ ",
+	"─".repeat(60),
+	"  ⏵⏵ bypass permissions on (shift+tab to cycle) · /tasks to see subagents",
+	"  ● main",
+	"  ◯ general-purpose  Searching the docs… 3m 9s · ↓ 143.6k tokens",
+].join("\n");
+
+describe("backgroundAgentsOnScreen", () => {
+	it("sees an agent row under the input box", () => {
+		expect(odinScreenStatus(AGENTS_OUT)).toBe("review");
+		expect(backgroundAgentsOnScreen(AGENTS_OUT)).toBe(true);
+	});
+
+	it("ignores the same text above the box, and a screen with no agents", () => {
+		const above = [
+			"  ◯ general-purpose  Searching… 3m 9s · ↓ 143.6k tokens",
+			"─".repeat(60),
+			"❯ ",
+			"─".repeat(60),
+			"  ⏵⏵ bypass permissions on (shift+tab to cycle)",
+		].join("\n");
+		expect(backgroundAgentsOnScreen(above)).toBe(false);
+		expect(backgroundAgentsOnScreen("? for shortcuts")).toBe(false);
 	});
 });
 

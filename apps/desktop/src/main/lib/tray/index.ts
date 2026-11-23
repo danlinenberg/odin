@@ -11,6 +11,7 @@ import { readOdinConfig } from "lib/trpc/routers/odin-config";
 import {
 	LAUNCH_REACTION,
 	normalizeReaction,
+	QUEUE_REACTION,
 } from "lib/trpc/routers/slack/reactions";
 import { focusMainWindow, quitApp } from "main/index";
 import { appState } from "main/lib/app-state";
@@ -140,14 +141,22 @@ const SECTIONS: { column: PaneStatus; label: string }[] = [
 
 /**
  * What the board shows that lives outside the panes: the tags you added by
- * hand, and the emoji the Auto-started pill wears (your launch reaction).
+ * hand, and the emojis the Auto-started pill wears (your launch reaction, or
+ * your Queue reaction on a session Remote auto-start started).
  */
-export function boardLook(): { customTags?: string[]; launchEmoji: string } {
+export function boardLook(): {
+	customTags?: string[];
+	launchEmoji: string;
+	queueEmoji: string;
+} {
 	const config = readOdinConfig();
 	return {
 		customTags: config.customTags,
 		launchEmoji: emojify(
 			`:${normalizeReaction(config.slackLaunchReaction ?? LAUNCH_REACTION)}:`,
+		),
+		queueEmoji: emojify(
+			`:${normalizeReaction(config.slackReaction ?? QUEUE_REACTION)}:`,
 		),
 	};
 }
@@ -212,6 +221,8 @@ function buildSessionItems(
 	});
 }
 
+let lastMenuSignature = "";
+
 async function updateTrayMenu(): Promise<void> {
 	if (!tray) return;
 
@@ -222,7 +233,7 @@ async function updateTrayMenu(): Promise<void> {
 	const needsYou = sessions.filter((s) => s.column === "permission").length;
 	tray.setTitle(needsYou > 0 ? String(needsYou) : "");
 
-	const menu = Menu.buildFromTemplate([
+	const template: MenuItemConstructorOptions[] = [
 		...buildSessionItems(sessions),
 		{ type: "separator" },
 		{
@@ -258,10 +269,17 @@ async function updateTrayMenu(): Promise<void> {
 				void confirmAndQuitCompletely();
 			},
 		},
-	]);
+	];
 
 	// Swapping the menu while it's open would snap it shut under your cursor.
 	if (menuOpen) return;
+	// The 5s refresh almost always finds the same menu: rebuild only when
+	// what it shows (or which pane a row opens) changed.
+	const signature =
+		JSON.stringify(template) + sessions.map((s) => s.paneId).join(" ");
+	if (signature === lastMenuSignature) return;
+	lastMenuSignature = signature;
+	const menu = Menu.buildFromTemplate(template);
 	menu.on("menu-will-show", () => {
 		menuOpen = true;
 	});
@@ -320,5 +338,6 @@ export function disposeTray(): void {
 	if (tray) {
 		tray.destroy();
 		tray = null;
+		lastMenuSignature = "";
 	}
 }

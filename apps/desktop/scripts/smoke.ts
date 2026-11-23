@@ -443,11 +443,50 @@ for (const [label, line] of SCREENS) {
 	});
 }
 
-await step("the Inbox view opens from the top bar and back", async () => {
-	await click("button", "Inbox view");
-	await waitForText("inbox:");
+await step("the Today view opens from the top bar and back", async () => {
+	const header = `!!document.querySelector('section[aria-label="Today"] h1')`;
+	const todayShown = async (shown: boolean) => {
+		for (const end = Date.now() + 15_000; Date.now() < end; await sleep(200))
+			if ((await page<boolean>(header)) === shown) return;
+		throw new Error(
+			`the Today page ${shown ? "never appeared" : "never went away"}`,
+		);
+	};
+	// Today took the Inbox view's slot: no Inbox button anywhere.
+	if (await page<boolean>(`!!__find("button", "Inbox view")`))
+		throw new Error("an Inbox view button is still in the top bar");
+	// Off by default: no Today button until Settings > Advanced turns it on.
+	if (await page<boolean>(`!!__find("button", "Today view")`))
+		throw new Error("Today view button shown while the setting is off");
+	await rail("Settings");
+	await click("a", "Advanced");
+	await waitForText("adds a today icon");
+	const on = await page<string | null>(`(() => {
+		const e = document.getElementById("today-view");
+		e?.click();
+		return e?.getAttribute("aria-checked") ?? null;
+	})()`);
+	if (!on) throw new Error("no Today switch in Settings > Advanced");
+	await click("a", "Back");
+	await rail("Dev Board");
+	await click("button", "Today view");
+	await todayShown(true);
 	await click("button", "Board view");
-	await waitForText("inbox:", false);
+	await todayShown(false);
+	// Back off, as it ships: on, the board switches to Today by itself once a
+	// day when a session lands, and the steps below click the board's cards.
+	await rail("Settings");
+	await click("a", "Advanced");
+	await waitForText("adds a today icon");
+	await page(`document.getElementById("today-view")?.click()`);
+	if (
+		(await page<string | null>(
+			`document.getElementById("today-view")?.getAttribute("aria-checked") ?? null`,
+		)) !== "false"
+	)
+		throw new Error("the Today switch didn't turn off");
+	await click("a", "Back");
+	await rail("Dev Board");
 	await waitForText("idle");
 });
 
@@ -466,6 +505,7 @@ await step("Tasks: every feed tab opens", async () => {
 		"Email",
 		"ClickUp",
 		"Calendar",
+		"Drive",
 	]) {
 		const found = await page<boolean>(`(() => {
 			const strip = __find("button", "Slack").parentElement;
@@ -499,6 +539,25 @@ for (const [label, line] of [
 			throw new Error(`focus went to ${focused}`);
 	});
 }
+
+await step("Esc closes New task from outside the text box", async () => {
+	await rail("Dev Board");
+	await click("button", "Add task");
+	// Focus on nothing, as after a click on the box itself: Esc used to need
+	// the text box focused.
+	const open = await page<boolean>(`(() => {
+		const dialog = document.querySelector('[role="dialog"][aria-label="New task"]');
+		document.activeElement?.blur();
+		document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+		return !!dialog;
+	})()`);
+	if (!open) throw new Error("New task never opened");
+	await sleep(400);
+	const still = await page<boolean>(
+		`!!document.querySelector('[role="dialog"][aria-label="New task"]')`,
+	);
+	if (still) throw new Error("New task is still open after Esc");
+});
 
 const TASK = `Smoke task ${Date.now()}`;
 await step("a task written down lands in Tasks", async () => {
@@ -1192,6 +1251,28 @@ await step(
 			.find((c) => c.textContent.includes(${JSON.stringify(SESSION)}))
 			?.click()`);
 		await waitForText("the export is ready.", true, 30_000);
+		// GSD Mode is an experiment: no switch until Settings > Advanced turns it on.
+		if (await page<boolean>(`!!__find("button", "GSD (Get-Shit-Done) Mode")`))
+			throw new Error("GSD Mode switch shown while the setting is off");
+		await page(
+			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
+		);
+		await rail("Settings");
+		await click("a", "Advanced");
+		await waitForText("adds the gsd mode switch");
+		const gsdSwitch = await page<string | null>(`(() => {
+			const e = document.getElementById("gsd-mode");
+			e?.click();
+			return e?.getAttribute("aria-checked") ?? null;
+		})()`);
+		if (!gsdSwitch)
+			throw new Error("no GSD Mode switch in Settings > Advanced");
+		await click("a", "Back");
+		await rail("Dev Board");
+		await page(`[...document.querySelectorAll('[role="button"][draggable="true"]')]
+			.find((c) => c.textContent.includes(${JSON.stringify(SESSION)}))
+			?.click()`);
+		await waitForText("the export is ready.", true, 30_000);
 		// The switch shows once the board has read the session as live.
 		await waitForText("gsd mode", true, 30_000);
 		await click("button", "GSD (Get-Shit-Done) Mode");
@@ -1294,7 +1375,7 @@ await step(
 		// card doesn't toggle it shut instead.
 		const drawerOpen = () =>
 			page<boolean>(
-				`!!document.querySelector('button[title="Click to rename this session"]')`,
+				`!!document.querySelector('button[title$="Click to rename this session"]')`,
 			);
 		for (const end = Date.now() + 5_000; await drawerOpen(); await sleep(250)) {
 			await page(
@@ -1433,7 +1514,7 @@ await step(
 		await start(third);
 		const drawerTitle = () =>
 			page<string>(
-				`document.querySelector('button[title="Click to rename this session"]')?.textContent ?? ""`,
+				`document.querySelector('button[title$="Click to rename this session"]')?.textContent ?? ""`,
 			);
 		for (
 			const end = Date.now() + 30_000;
@@ -1508,7 +1589,7 @@ await step(
 		);
 		// Open the session: the drawer's title row gets ⋔ Agents beside ⑂ Diff.
 		await page(`(() => {
-			if (document.querySelector('button[title="Click to rename this session"]')?.textContent.includes(${JSON.stringify(title)})) return;
+			if (document.querySelector('button[title$="Click to rename this session"]')?.textContent.includes(${JSON.stringify(title)})) return;
 			[...document.querySelectorAll('[role="button"][draggable="true"]')]
 				.find((c) => c.textContent.includes(${JSON.stringify(title)}))
 				?.click();

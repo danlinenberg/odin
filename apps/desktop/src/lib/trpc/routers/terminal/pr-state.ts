@@ -51,6 +51,10 @@ export interface PullRequestStatus {
 	headSha?: string | null;
 	/** When the newest failed check finished (ISO), null while none has. */
 	failedAt?: string | null;
+	/** The base branch's commit as GitHub has it: a new one can change a conflict. */
+	baseSha?: string | null;
+	/** The PR's branch: a session that pushed to it is working on the PR. */
+	headRef?: string | null;
 }
 
 /** Injectable so the retry below is testable without a GitHub account. */
@@ -162,6 +166,8 @@ interface PrJson {
 	title?: string;
 	body?: string;
 	headRefOid?: string;
+	baseRefOid?: string;
+	headRefName?: string;
 }
 
 function status(stdout: string): PullRequestStatus | null {
@@ -195,6 +201,8 @@ function statusOf(pr: PrJson): PullRequestStatus | null {
 		summary: firstParagraph(pr.body ?? ""),
 		headSha: pr.headRefOid || null,
 		failedAt: null,
+		baseSha: pr.baseRefOid || null,
+		headRef: pr.headRefName || null,
 	};
 	for (const entry of latestRuns(pr.statusCheckRollup ?? [])) {
 		const name = entry.name ?? entry.context ?? "check";
@@ -307,6 +315,7 @@ export async function closePullRequest(
 	url: string,
 	exec: GhExec = gh,
 ): Promise<{ closed: true } | { closed: false; error: string }> {
+	sharedStates.delete(url);
 	const errors: string[] = [];
 	const closed = await ghAsAnyAccount(
 		["pr", "close", url],
@@ -351,8 +360,8 @@ interface RestPull {
 	title?: string;
 	body?: string | null;
 	user?: { login?: string } | null;
-	head?: { sha?: string };
-	base?: { ref?: string };
+	head?: { sha?: string; ref?: string };
+	base?: { ref?: string; sha?: string };
 	mergeable_state?: string;
 }
 
@@ -411,6 +420,8 @@ async function restPullRequest(
 		title: pull.title,
 		body: pull.body ?? "",
 		headRefOid: pull.head?.sha,
+		baseRefOid: pull.base?.sha,
+		headRefName: pull.head?.ref,
 	});
 }
 
@@ -426,7 +437,7 @@ export async function pullRequestState(
 				"view",
 				url,
 				"--json",
-				"state,isDraft,reviewDecision,latestReviews,statusCheckRollup,mergeable,mergeStateStatus,baseRefName,author,title,body,headRefOid",
+				"state,isDraft,reviewDecision,latestReviews,statusCheckRollup,mergeable,mergeStateStatus,baseRefName,author,title,body,headRefOid,baseRefOid,headRefName",
 			],
 			status,
 			exec,
@@ -434,6 +445,32 @@ export async function pullRequestState(
 	if (!pr?.author) return pr;
 	const accounts = await loggedInAccounts(exec);
 	return { ...pr, mine: accounts.size ? accounts.has(pr.author) : null };
+}
+
+/**
+ * pullRequestState shared for a short while. The board, the brief, the chat
+ * drawer and the diff view each poll the same PRs once a minute, per card, and
+ * every call was one or more `gh` processes. Callers within this window share
+ * one answer, including one still in flight. closePullRequest drops its url.
+ */
+const STATE_SHARE_MS = 20_000;
+const sharedStates = new Map<
+	string,
+	{ at: number; state: Promise<PullRequestStatus | null> }
+>();
+
+export function sharedPullRequestState(
+	url: string,
+): Promise<PullRequestStatus | null> {
+	const hit = sharedStates.get(url);
+	if (hit && Date.now() - hit.at < STATE_SHARE_MS) return hit.state;
+	const state = pullRequestState(url);
+	sharedStates.set(url, { at: Date.now(), state });
+	// A failed lookup is not shared: the next poll asks again.
+	state.catch(() => {
+		if (sharedStates.get(url)?.state === state) sharedStates.delete(url);
+	});
+	return state;
 }
 
 const PR_PARTS = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)$/;

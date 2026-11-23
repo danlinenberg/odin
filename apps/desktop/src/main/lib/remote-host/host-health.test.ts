@@ -27,6 +27,8 @@ function probe(overrides: Partial<HealthProbe> = {}, output = GOOD_OUTPUT) {
 	return {
 		awsSignedIn: async () => true,
 		ssmStatus: async () => "Online",
+		canReboot: async () => true,
+		updateService: async () => {},
 		login: async () => ({
 			run: async (command: string) =>
 				command === HEALTH_SCRIPT ? output : "current",
@@ -109,6 +111,33 @@ test("a stopped host offers Start, a refused key Reboot", async () => {
 	expect(refused.checks.find((c) => c.id === "login")?.fix).toBe("reboot");
 });
 
+test("an AWS role that may not reboot the host gets no Reboot, and is told to ask an administrator", async () => {
+	const refused = await checkHostHealth(
+		host,
+		true,
+		probe({
+			canReboot: async () => false,
+			login: async () => {
+				throw new Error("All configured authentication methods failed");
+			},
+		}),
+	);
+	const login = refused.checks.find((c) => c.id === "login");
+	expect(login?.fix).toBeUndefined();
+	expect(login?.detail).toContain("ask an administrator to reboot it");
+	const low = await checkHostHealth(
+		host,
+		true,
+		probe(
+			{ canReboot: async () => false },
+			GOOD_OUTPUT.replace("mem=4194304", "mem=102400"),
+		),
+	);
+	const room = low.checks.find((c) => c.id === "room");
+	expect(room?.fix).toBeUndefined();
+	expect(room?.detail).toContain("ask an administrator to reboot it");
+});
+
 test("no Claude sign-in fails; missing gh, a down service or low memory only warn", async () => {
 	const output = GOOD_OUTPUT.replace(
 		"gh=/home/odin-dan/.local/bin/gh",
@@ -143,4 +172,37 @@ test("the health script runs in sh and prints every value the check reads", () =
 	for (const key of ["claude", "tmux", "git", "gh", "service", "mem", "disk"])
 		expect(found.has(key)).toBe(true);
 	expect(Number(found.get("disk"))).toBeGreaterThan(0);
+});
+
+test("an out-of-date service is updated during the check, and warns only when that fails", async () => {
+	let updated = false;
+	const login = async () => ({
+		run: async (command: string) =>
+			command === HEALTH_SCRIPT ? GOOD_OUTPUT : updated ? "current" : "",
+		end: () => {},
+	});
+	const fixed = await checkHostHealth(
+		host,
+		true,
+		probe({
+			login,
+			updateService: async () => {
+				updated = true;
+			},
+		}),
+	);
+	expect(states(fixed).service).toBe("ok");
+
+	updated = false;
+	const denied = await checkHostHealth(
+		host,
+		true,
+		probe({
+			login,
+			updateService: async () => {
+				throw new Error("AccessDenied");
+			},
+		}),
+	);
+	expect(states(denied).service).toBe("warn");
 });

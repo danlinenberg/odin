@@ -47,7 +47,10 @@ import { isHotkey, useBinding, useHotkeyDisplay } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { usePersistedDraft } from "renderer/stores/chat-drafts";
-import { CLAUDE_MODELS } from "renderer/stores/claude-command";
+import {
+	CLAUDE_MODELS,
+	useClaudeCommand,
+} from "renderer/stores/claude-command";
 import { useCompacting } from "renderer/stores/compacting";
 import { useDangerMode } from "renderer/stores/danger-mode";
 import {
@@ -56,6 +59,7 @@ import {
 	withDismissals,
 } from "renderer/stores/dismissed-actions";
 import { gsdAllow } from "renderer/stores/gsd-limits";
+import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { type HostEvent, useHostEvents } from "renderer/stores/host-connection";
 import { showHostScreen, useHostView } from "renderer/stores/host-view";
 import { openUrl } from "renderer/stores/in-app-browser";
@@ -78,12 +82,17 @@ import {
 	awaitsAwsSignIn,
 	blockedOnAwsSignIn,
 	claudeDrawn,
+	inputBoxText,
 	reconnectStopped,
 	remoteConnectLine,
 	stoppedParts,
 } from "shared/odin-screen-status";
 import { typedText } from "shared/typed-text";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
+import {
+	announceClaudeSignedIn,
+	useClaudeSignIn,
+} from "../components/ClaudeSignInBanner";
 import { fileToken, insertFile, matchFiles } from "../components/file-picker";
 import {
 	BUILT_IN_COMMANDS,
@@ -136,7 +145,7 @@ import {
 	ScreenDialogCard,
 	ScreenMenuCard,
 } from "./ChatPrompts";
-import { collectRefs, linkify, withSchemes } from "./chat-links";
+import { linkify, refPairs, withSchemes } from "./chat-links";
 import { replyBoxOwnsEsc } from "./drawer-esc";
 import {
 	deliverOnHost,
@@ -354,6 +363,28 @@ function unqueue(line: Line): Line {
  * fills in the tool row it answers - that row gets a new object, the rest keep
  * theirs, so memoized rows don't re-render.
  */
+/**
+ * An item's PR and ticket refs, kept per item object. The drawer rebuilds its
+ * ref map on every new line, and applyLines keeps old items as they were (a
+ * tool result arrives as a new object), so only new items are scanned.
+ */
+const itemRefCache = new WeakMap<Item, [string, string][]>();
+
+function itemRefs(item: Item): [string, string][] {
+	let pairs = itemRefCache.get(item);
+	if (!pairs) {
+		pairs = refPairs(
+			item.kind === "tool"
+				? `${JSON.stringify(item.input)} ${(item.result ?? "").slice(0, 20_000)}`
+				: item.kind === "compact"
+					? ""
+					: item.text,
+		);
+		itemRefCache.set(item, pairs);
+	}
+	return pairs;
+}
+
 export function applyLines(items: Item[], lines: Line[]): Item[] {
 	const next = [...items];
 	const toolIndex = new Map<string, number>();
@@ -541,6 +572,9 @@ const carried = new Map<string, Sent[]>();
  */
 const pendingSetters = new Map<string, Dispatch<SetStateAction<Sent[]>>>();
 
+/** Panes restarted in the last two minutes to resend a message Claude never took. */
+const autoRestarted = new Set<string>();
+
 /** Replies still waiting for the host, by bubble id: a remounted view keeps them. */
 const waitingIds = new Set<number>();
 
@@ -698,6 +732,18 @@ export function splitEarlier(
 }
 
 /**
+ * True when a read's file (its `revision`, "mtimeMs:size") is now shorter
+ * than where the reader stopped: it was rewritten, not appended to.
+ */
+export function shrankBelow(
+	revision: string | undefined,
+	offset: number,
+): boolean {
+	const size = Number(revision?.split(":")[1]);
+	return Number.isFinite(size) && size < offset;
+}
+
+/**
  * The transcript, tailed: one read of the last TAIL_BYTES, then only the bytes
  * appended since. The old full read re-parsed the whole file every poll.
  * `loadEarlier` reads the TAIL_BYTES before what's loaded - a long session's
@@ -722,7 +768,7 @@ function useLiveItems(path: string | null, workspaceId: string) {
 		let offset: number | null = saved?.offset ?? null;
 		let skipFirstLine = saved?.skipFirstLine ?? false;
 		let remainder = saved?.remainder ?? "";
-		const decoder = saved?.decoder ?? new TextDecoder();
+		let decoder = saved?.decoder ?? new TextDecoder();
 		// Where the loaded window starts, and the cut line it starts with: the
 		// earlier chunk ends with that line's first half.
 		let start = saved?.start ?? 0;
@@ -770,6 +816,24 @@ function useLiveItems(path: string | null, workspaceId: string) {
 					maxBytes: TAIL_BYTES,
 				});
 				if (cancelled) return;
+				// The file was rewritten shorter (a remote session's copy here is
+				// written again from the host's after a reconnect): reading on past
+				// its end showed nothing new ever again. Read its tail afresh.
+				if (shrankBelow(read.revision, offset)) {
+					offset = null;
+					skipFirstLine = false;
+					remainder = "";
+					decoder = new TextDecoder();
+					start = 0;
+					head = new Uint8Array(0);
+					shown = [];
+					shownQueue = [];
+					setItems(shown);
+					setQueued(shownQueue);
+					running = false;
+					timer = setTimeout(tick, 0);
+					return;
+				}
 				if (read.byteLength > 0) {
 					offset += read.byteLength;
 					const bytes = readBytes(read);
@@ -2474,7 +2538,7 @@ function ItemDetail({
  * item asking you to tell Claude something gets a reply box, plus a button per
  * choice when Claude listed them.
  */
-function ActionItems({
+export function ActionItems({
 	text,
 	body = "",
 	onDo,
@@ -2682,7 +2746,7 @@ function RunCommands({
 export { commandItem };
 
 /** The reply's notes on its `! commands`, for the Run buttons wherever they sit. */
-const CommandNotes = createContext<Record<string, string>>({});
+export const CommandNotes = createContext<Record<string, string>>({});
 
 /** Moves this remote session to this computer; unset when it already runs here. */
 const MoveHere = createContext<(() => void) | undefined>(undefined);
@@ -2809,11 +2873,16 @@ export function needsClaudeLogin(text: string): boolean {
 export const CLAUDE_SIGNED_IN_RETRY =
 	"I signed in to Claude again. Retry what failed: carry on with my last message.";
 
+export {
+	CLAUDE_SIGNED_IN_EVENT,
+	type ClaudeSignedIn,
+} from "../components/ClaudeSignInBanner";
+
 /**
- * A session whose Claude is signed out. On a remote host: a fresh Claude
- * sign-in for the host (your browser approves it), then Restart session, so
- * Claude starts again with it and picks the failed turn back up. Here: /login
- * in the session.
+ * A session whose Claude is signed out. A fresh Claude sign-in (your browser
+ * approves it) for the host or for this computer, then every session on that
+ * side stuck on Not logged in restarts and picks the failed turn back up. With
+ * your own launch command: /login in this session.
  */
 function ClaudeLogin({
 	paneId,
@@ -2826,31 +2895,100 @@ function ClaudeLogin({
 }) {
 	const remote = useTabsStore((s) => !!s.panes[paneId]?.odinRemote);
 	const renew = electronTrpc.remoteHost.renewClaudeToken.useMutation({
-		onSuccess: () => onRestart?.(CLAUDE_SIGNED_IN_RETRY),
+		onSuccess: () => {
+			onRestart?.(CLAUDE_SIGNED_IN_RETRY);
+			announceClaudeSignedIn({ remote: true, pane: paneId });
+		},
 		onError: (error) => toast.error(`Claude sign-in failed: ${error.message}`),
 	});
-	if (remote ? !onRestart : !onSend) return null;
+	// Your own launch command (Settings → Advanced) may not sign in the way
+	// `claude auth login` does, so it keeps /login in the session.
+	const customCommand = useClaudeCommand((s) => s.commands.length > 0);
+	const local = useClaudeSignIn(false);
+	useEffect(() => {
+		if (local.failed) toast.error(`Claude sign-in failed: ${local.failed}`);
+	}, [local.failed]);
+	if (!remote && customCommand)
+		return onSend ? (
+			<button
+				type="button"
+				onClick={() => onSend("/login")}
+				title="Run /login in this session"
+				className={cn(ACTION_BUTTON, "mt-2")}
+			>
+				Sign in to Claude (/login)
+			</button>
+		) : null;
+	if (remote && !onRestart) return null;
+	const signIn = remote ? renew : local.login;
+	const done = remote ? renew.isSuccess : !!local.login.data?.ok;
 	return (
 		<button
 			type="button"
-			disabled={renew.isPending || renew.isSuccess}
-			onClick={() => (remote ? renew.mutate() : onSend?.("/login"))}
+			disabled={signIn.isPending || done}
+			onClick={() => signIn.mutate()}
 			title={
 				remote
-					? "Sign the host in to your Claude plan - approve it in the browser tab that opens - then restart this session, which retries what failed"
-					: "Run /login in this session"
+					? "Sign the host in to your Claude plan - approve it in the browser tab that opens - then restart this session and every other host session stuck on Not logged in, which retry what failed"
+					: "Sign in to your Claude plan - approve it in the browser tab that opens - then restart every session on this computer stuck on Not logged in, which retry what failed"
 			}
 			className={cn(ACTION_BUTTON, "mt-2")}
 		>
-			{renew.isSuccess
+			{done
 				? "Signed in - restarting and retrying"
-				: renew.isPending
+				: signIn.isPending
 					? "Approve in your browser…"
-					: remote
-						? "Sign in to Claude and restart"
-						: "Sign in to Claude (/login)"}
+					: "Sign in to Claude and restart"}
 		</button>
 	);
+}
+
+/**
+ * Claude Code quits at startup with "Can't read the current directory (EPERM)"
+ * when macOS keeps the session's folder (Documents, Desktop, iCloud Drive)
+ * from Odin, which everything a session runs is charged to.
+ */
+export function cantReadSessionFolder(text: string): boolean {
+	return /Can't read the current directory \((?:EPERM|EACCES)\)/i.test(text);
+}
+
+/**
+ * A session that died before Claude's first reply leaves only its raw output,
+ * so the chat's sign-in button never shows. Say what blocked it and how to
+ * fix it: Full Disk Access for a blocked folder, a Claude sign-in when signed out.
+ */
+export function SessionStartError({
+	paneId,
+	text,
+	onRestart,
+}: {
+	paneId: string;
+	text: string;
+	onRestart?: (prompt?: string) => void;
+}) {
+	const openFda = electronTrpc.permissions.requestFullDiskAccess.useMutation();
+	if (cantReadSessionFolder(text))
+		return (
+			<div className="border-b border-border px-4 py-2 text-xs text-attention">
+				macOS is blocking Odin from this session's folder. Turn Odin on under
+				Full Disk Access, then quit and reopen Odin.
+				<button
+					type="button"
+					onClick={() => openFda.mutate()}
+					className={cn(ACTION_BUTTON, "ml-2")}
+				>
+					Open System Settings
+				</button>
+			</div>
+		);
+	if (needsClaudeLogin(text))
+		return (
+			<div className="border-b border-border px-4 py-2 text-xs text-attention">
+				Claude is signed out. Sign in, then Resume this session.
+				<ClaudeLogin paneId={paneId} onRestart={onRestart} />
+			</div>
+		);
+	return null;
 }
 
 export function needsAwsSsoLogin(text: string): boolean {
@@ -2880,6 +3018,16 @@ const dangerRan = new Set<string>();
 
 /** Sessions GSD Mode already told what it means, since it was last turned on. */
 const gsdBriefed = new Set<string>();
+
+/** Sessions whose Claude still thinks GSD Mode is on: your next message tells it otherwise. */
+const gsdEnded = new Set<string>();
+
+/** Your message, led by the news that GSD Mode went off when Claude hasn't heard it yet. */
+function withGsdOff(paneId: string, text: string): string {
+	return gsdEnded.delete(paneId)
+		? `GSD Mode is off: I'm here again. Stop deciding for me, and leave open action items and questions for me as usual.\n\n${text}`
+		: text;
+}
 
 /** How many times in a row GSD Mode hands a reply's action items back, per session. */
 const gsdPushes = new Map<string, number>();
@@ -3472,19 +3620,7 @@ export function ChatView({
 	const dropRef = useRef<(files: File[]) => void>(undefined);
 	const [dragging, setDragging] = useState(false);
 	// PR and ticket refs this session has URLs for, so "#676" can link.
-	const refs = useMemo(
-		() =>
-			collectRefs(
-				items.map((item) =>
-					item.kind === "tool"
-						? `${JSON.stringify(item.input)} ${(item.result ?? "").slice(0, 20_000)}`
-						: item.kind === "compact"
-							? ""
-							: item.text,
-				),
-			),
-		[items],
-	);
+	const refs = useMemo(() => new Map(items.flatMap(itemRefs)), [items]);
 	const refsKey = [...refs.keys()].join(" ");
 	const write = electronTrpc.terminal.write.useMutation();
 	// A menu answer is a few keys in a row; each needs the TUI to have redrawn
@@ -3727,9 +3863,32 @@ export function ChatView({
 		// instead of waiting on a turn that isn't coming. Not for `onSend` or a
 		// resume, which bring a dead PTY back first, or before a transcript loaded.
 		// A remote session's reply: `deliverOnHost` says, once it's typed.
+		// Lost: quit Claude and reopen the conversation with this message as
+		// its opening one, once per pane in two minutes so a session that
+		// keeps dropping messages doesn't restart in a loop. Not with pasted
+		// attachments: the text alone would drop them. True when it restarted.
+		const autoRestart = (): boolean => {
+			const restart = onRestartRef.current;
+			if (
+				!restart ||
+				previews?.length ||
+				autoRestarted.has(paneId) ||
+				arrived(itemsRef.current, queuedRef.current, { text, seen })
+			)
+				return false;
+			autoRestarted.add(paneId);
+			setTimeout(() => autoRestarted.delete(paneId), 120_000);
+			setPending((list) => list.filter((sent) => sent.id !== id));
+			toast.info(
+				"Claude never took your message - restarting the session to resend it",
+			);
+			restart(text);
+			return true;
+		};
 		if (!onHost && !onSend && !onResumeRef.current)
 			setTimeout(() => {
 				if (itemsRef.current.length === 0) return;
+				if (autoRestart()) return;
 				setPending((list) =>
 					list.map((sent) =>
 						sent.id === id &&
@@ -3753,6 +3912,7 @@ export function ChatView({
 		return {
 			arrived: () =>
 				arrived(itemsRef.current, queuedRef.current, { text, seen }),
+			restart: () => itemsRef.current.length > 0 && autoRestart(),
 			waiting: (on) => {
 				if (on) waitingIds.add(id);
 				else waitingIds.delete(id);
@@ -3791,13 +3951,20 @@ export function ChatView({
 	onSentRef.current = onSent;
 	const onShellDoneRef = useRef(onShellDone);
 	onShellDoneRef.current = onShellDone;
+	// A ref, like onShellDone: the board passes a new function every render,
+	// and as a dependency it remade runCommand, which every reply row takes,
+	// so the whole conversation re-rendered on each board render.
+	const onShellStartedRef = useRef(onShellStarted);
+	onShellStartedRef.current = onShellStarted;
 	// Stable, so the memoized rows don't all re-render on every poll.
 	// A ref, so a fresh arrow from the drawer doesn't re-render every message.
 	const onResumeRef = useRef(onResumeWith);
 	onResumeRef.current = onResumeWith;
+	const onRestartRef = useRef(onRestart);
+	onRestartRef.current = onRestart;
 	const sendToClaude = useCallback(
 		(message: string) => {
-			const text = withDismissals(paneId, message);
+			const text = withGsdOff(paneId, withDismissals(paneId, message));
 			if (isMoving(paneId)) {
 				onSentRef.current(text, undefined, true).holdForMove(text);
 				return;
@@ -3830,14 +3997,8 @@ export function ChatView({
 		},
 		[paneId, write.mutateAsync],
 	);
-	// "!" alone first: it switches Claude's prompt to bash mode, which a paste can't.
 	const runInClaude = useCallback(
-		async (command: string) => {
-			sentAsBash.add(command.trim());
-			await write.mutateAsync({ paneId, data: "!" });
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			await typeIntoClaude(write.mutateAsync, paneId, command);
-		},
+		(command: string) => runInClaudePrompt(write.mutateAsync, paneId, command),
 		[paneId, write.mutateAsync],
 	);
 	// A `!local` block runs on this computer, in the session's Shell, which then
@@ -3847,39 +4008,17 @@ export function ChatView({
 	// with no session to run in says so, rather than the button claiming it
 	// started.
 	const runCommand = useCallback(
-		async (command: string) => {
-			const download = downloadPath(command);
-			if (download) {
-				const { path } =
-					await electronTrpcClient.remoteHost.downloadFromHost.mutate({
-						host: useTabsStore.getState().panes[paneId]?.odinRemote,
-						path: download,
-					});
-				toast.success(`Downloaded to ${path}`);
-				return;
-			}
-			const view = viewTarget(command);
-			if (view) {
-				showHostScreen(paneId, view);
-				return;
-			}
-			const local = localCommand(command);
-			if (!local) return runInClaude(command);
-			const run = await electronTrpcClient.terminal.startLocalRun.mutate({
-				command: local,
-			});
-			if (!(await runInSessionShell(paneId, workspaceId, run.command, "local")))
-				throw new Error(
-					"Odin couldn't find this session to run the command in. Open its Shell and run it there.",
-				);
-			onShellStarted?.("local");
-			void localRunEnd(run.id).then((result) => {
-				if (!result) return;
-				sendToClaude(localRunMessage(local, result));
-				onShellDoneRef.current?.();
-			});
-		},
-		[paneId, workspaceId, runInClaude, onShellStarted, sendToClaude],
+		(command: string) =>
+			runSessionCommand({
+				paneId,
+				workspaceId,
+				command,
+				runInClaude,
+				sendToClaude,
+				onShellStarted: () => onShellStartedRef.current?.("local"),
+				onShellDone: () => onShellDoneRef.current?.(),
+			}),
+		[paneId, workspaceId, runInClaude, sendToClaude],
 	);
 	const doItem = useCallback(
 		(item: string, number: number, approve: boolean, answer?: string) => {
@@ -3911,6 +4050,37 @@ export function ChatView({
 		if (working) setDangerStep((now) => (now?.stopped ? null : now));
 	}, [working]);
 	const lastItemId = items.at(-1)?.id;
+	// Turned off, it stops right away: the turn Odin started is interrupted
+	// and the command it runs gets Ctrl+C. Only once Odin told Claude
+	// something - a turn of your own that it never touched runs on.
+	const onStopRef = useRef(onStop);
+	onStopRef.current = onStop;
+	const dangerStepRef = useRef(dangerStep);
+	dangerStepRef.current = dangerStep;
+	const wasDanger = useRef(danger);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the switch going off is the trigger
+	useEffect(() => {
+		const was = wasDanger.current;
+		wasDanger.current = danger;
+		if (danger) gsdEnded.delete(paneId);
+		if (!was || danger || !onShowTerminal) return;
+		const step = dangerStepRef.current;
+		const shell = useTabsStore.getState().panes[paneId]?.odinNamedShells?.local;
+		if (step && !step.stopped && shell)
+			void electronTrpcClient.terminal.write
+				.mutate({ paneId: shell, data: "\x03" })
+				.catch(() => {});
+		setDangerStep(null);
+		if (!gsdBriefed.has(paneId)) return;
+		gsdEnded.add(paneId);
+		if (onStopRef.current) onStopRef.current();
+		else
+			void interruptClaude(
+				write.mutateAsync,
+				electronTrpcClient.terminal.readScreen.query,
+				paneId,
+			);
+	}, [danger]);
 	useEffect(() => {
 		if (!danger) {
 			gsdBriefed.delete(paneId);
@@ -4078,7 +4248,7 @@ export function ChatView({
 						))
 					)
 						throw new Error("Odin couldn't find this session's Shell.");
-					onShellStarted?.("local");
+					onShellStartedRef.current?.("local");
 					// Nobody is here to answer it: a run that goes quiet gets Ctrl+C,
 					// and its Shell closed if that doesn't end it.
 					const shell = () =>
@@ -4112,6 +4282,8 @@ export function ChatView({
 			}
 			onShellDoneRef.current?.();
 			setDangerStep((now) => (now?.stopped ? now : null));
+			// Turned off during the last command: its output is not sent.
+			if (!useDangerMode.getState().on[paneId]) return;
 			sendToClaude(
 				[
 					...outputs,
@@ -4128,7 +4300,6 @@ export function ChatView({
 		paneId,
 		workspaceId,
 		runCommand,
-		onShellStarted,
 		sendToClaude,
 	]);
 	// A turn that ended with no reply to act on - cut short, or its last step a
@@ -5060,6 +5231,73 @@ async function localRunEnd(
  * input slowly, and text plus Enter caught in one read is taken as a paste:
  * the text sits in the input box and nothing is sent.
  */
+/** "!" alone first: it switches Claude's prompt to bash mode, which a paste can't. */
+export async function runInClaudePrompt(
+	write: (input: { paneId: string; data: string }) => Promise<unknown>,
+	paneId: string,
+	command: string,
+) {
+	sentAsBash.add(command.trim());
+	await write({ paneId, data: "!" });
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	await typeIntoClaude(write, paneId, command);
+}
+
+/**
+ * A reply's `!` command, run the way its Run button does: a download comes
+ * off the host, a view opens the host's screen, a `!local` block runs in the
+ * session's Shell on this computer (its output then goes to Claude), and the
+ * rest go to Claude's own prompt.
+ */
+export async function runSessionCommand({
+	paneId,
+	workspaceId,
+	command,
+	runInClaude,
+	sendToClaude,
+	onShellStarted,
+	onShellDone,
+}: {
+	paneId: string;
+	workspaceId: string;
+	command: string;
+	runInClaude: (command: string) => Promise<void>;
+	sendToClaude: (text: string) => void;
+	onShellStarted?: () => void;
+	onShellDone?: () => void;
+}): Promise<void> {
+	const download = downloadPath(command);
+	if (download) {
+		const { path } =
+			await electronTrpcClient.remoteHost.downloadFromHost.mutate({
+				host: useTabsStore.getState().panes[paneId]?.odinRemote,
+				path: download,
+			});
+		toast.success(`Downloaded to ${path}`);
+		return;
+	}
+	const view = viewTarget(command);
+	if (view) {
+		showHostScreen(paneId, view);
+		return;
+	}
+	const local = localCommand(command);
+	if (!local) return runInClaude(command);
+	const run = await electronTrpcClient.terminal.startLocalRun.mutate({
+		command: local,
+	});
+	if (!(await runInSessionShell(paneId, workspaceId, run.command, "local")))
+		throw new Error(
+			"Odin couldn't find this session to run the command in. Open its Shell and run it there.",
+		);
+	onShellStarted?.();
+	void localRunEnd(run.id).then((result) => {
+		if (!result) return;
+		sendToClaude(localRunMessage(local, result));
+		onShellDone?.();
+	});
+}
+
 export async function typeIntoClaude(
 	write: (input: { paneId: string; data: string }) => Promise<unknown>,
 	paneId: string,
@@ -5075,7 +5313,34 @@ export async function typeIntoClaude(
 		}
 	}
 	await new Promise((resolve) => setTimeout(resolve, 30));
-	await write({ paneId, data: now ? "\x18\x13" : "\r" });
+	const enter = now ? "\x18\x13" : "\r";
+	await write({ paneId, data: enter });
+	// Over a remote host's link Claude can read the text and Enter in one go
+	// and take the Enter as part of the paste: the message sat in its box,
+	// unsent, and read Not delivered. Enter again while it is still there; an
+	// Enter that was only slow lands on an empty box, which does nothing.
+	if (!text) return;
+	for (let tries = 0; tries < 3; tries++) {
+		await new Promise((resolve) => setTimeout(resolve, 1500));
+		if (!(await stillInBox(paneId, text))) return;
+		await write({ paneId, data: enter });
+	}
+}
+
+/** The text is still in Claude's input box, typed but not sent. */
+async function stillInBox(paneId: string, text: string): Promise<boolean> {
+	const screen = await electronTrpcClient.terminal.readScreen
+		.query({ paneId })
+		.catch(() => null);
+	return sitsInBox(screen?.text ?? "", text);
+}
+
+/** `text` (its last characters, wrapping ignored) is what Claude's input box holds. */
+export function sitsInBox(screen: string, text: string): boolean {
+	const squash = (value: string) => value.replace(/\s+/g, "");
+	const tail = squash(text).slice(-24);
+	const box = inputBoxText(screen);
+	return !!tail && !!box && squash(box).endsWith(tail);
 }
 
 /** The live pane `deliverOnHost` reads and waits on. */
@@ -5146,11 +5411,11 @@ async function drawCount(paneId: string, text: string): Promise<number> {
  */
 const hostCopies = new Map<string, Promise<string>>();
 
-function copyToHost(path: string): Promise<string> {
+function copyToHost(path: string, host?: string): Promise<string> {
 	let copy = hostCopies.get(path);
 	if (!copy) {
 		copy = electronTrpcClient.remoteHost.filesToHost
-			.mutate({ text: "", paths: [path] })
+			.mutate({ text: "", paths: [path], host })
 			.then((sent) => sent.paths[0] ?? path);
 		hostCopies.set(path, copy);
 		// A failed copy is tried again at send.
@@ -5160,11 +5425,13 @@ function copyToHost(path: string): Promise<string> {
 }
 
 /** The host copy of each path, copying any not on its way yet; done with them after. */
-async function hostPathsOf(paths: string[]): Promise<string[]> {
+async function hostPathsOf(paths: string[], host?: string): Promise<string[]> {
 	try {
 		return await Promise.all(
 			paths.map((path) =>
-				path ? copyToHost(path).catch(() => copyToHost(path)) : path,
+				path
+					? copyToHost(path, host).catch(() => copyToHost(path, host))
+					: path,
 			),
 		);
 	} finally {
@@ -5183,13 +5450,16 @@ async function hostPathsOf(paths: string[]): Promise<string[]> {
 /** The composer's GSD Mode switch: on, the session's `!` commands run without a click. */
 function DangerModeToggle({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
+	// An experiment, off until Settings > Advanced turns it on.
+	const enabled = useGsdModeEnabled((s) => s.enabled);
+	if (!enabled) return null;
 	return (
 		<button
 			type="button"
 			aria-pressed={on}
 			title={
 				on
-					? "GSD (Get-Shit-Done) Mode is on: Claude makes the calls itself and Odin runs every command this session writes, without asking. Click to turn it off."
+					? "GSD (Get-Shit-Done) Mode is on: Claude makes the calls itself and Odin runs every command this session writes, without asking. Click to turn it off and stop Claude."
 					: "GSD (Get-Shit-Done) Mode: Claude stops waiting for you - Odin hands its open action items back to it, answers its questions and yes/no checks, and approves its plans - and Odin runs every command this session writes (Run, Run on my computer, Download) without asking, until you turn it off or the session ends. Only runs this session's commands on your computer, so use it on a session you trust."
 			}
 			onClick={() => useDangerMode.getState().toggle(paneId, !on)}
@@ -5284,9 +5554,10 @@ function Composer({
 		inputRef.current?.focus();
 		saving.then(
 			(paths) => {
-				if (useTabsStore.getState().panes[paneId]?.odinRemote)
+				const host = useTabsStore.getState().panes[paneId]?.odinRemote;
+				if (host)
 					for (const path of paths)
-						if (path) void copyToHost(path).catch(() => undefined);
+						if (path) void copyToHost(path, host).catch(() => undefined);
 			},
 			(error) => {
 				setAttached((list) => list.filter((item) => !items.includes(item)));
@@ -5386,7 +5657,7 @@ function Composer({
 			? command
 			: bash
 				? `!${body}`
-				: withDismissals(paneId, body);
+				: withGsdOff(paneId, withDismissals(paneId, body));
 		if (!command) {
 			if (bash) sentAsBash.add(body);
 			setDraft("");
@@ -5431,8 +5702,12 @@ function Composer({
 			if (onHost) {
 				// Attachments started copying when pasted; only the text is new.
 				const [sent, hostPaths] = await Promise.all([
-					electronTrpcClient.remoteHost.filesToHost.mutate({ text, paths: [] }),
-					hostPathsOf(paths),
+					electronTrpcClient.remoteHost.filesToHost.mutate({
+						text,
+						paths: [],
+						host: useTabsStore.getState().panes[paneId]?.odinRemote,
+					}),
+					hostPathsOf(paths, useTabsStore.getState().panes[paneId]?.odinRemote),
 				]);
 				// Queued, not typed: the host may be down or Claude restarting.
 				void deliverOnHost(
@@ -5493,7 +5768,7 @@ function Composer({
 											? (el) => el?.scrollIntoView({ block: "nearest" })
 											: undefined
 									}
-									onMouseEnter={() => setSelected(index)}
+									onMouseMove={() => setSelected(index)}
 									// The textarea keeps focus: mousedown fires before blur.
 									onMouseDown={(event) => {
 										event.preventDefault();
@@ -5501,7 +5776,8 @@ function Composer({
 									}}
 									className={cn(
 										"flex w-full items-baseline gap-2 px-3 py-1 text-left",
-										index === activeIndex && "bg-secondary",
+										index === activeIndex &&
+											"bg-primary/15 shadow-[inset_2px_0_0_var(--primary)]",
 									)}
 								>
 									<span className="shrink-0 font-mono text-[12.5px] font-semibold text-foreground">
@@ -5641,7 +5917,7 @@ function Composer({
 						)}
 					/>
 				</div>
-				<div className="mt-1.5 flex items-center gap-2">
+				<div className="mt-1.5 flex items-center gap-2 whitespace-nowrap">
 					{!noTerminal && (
 						<button
 							type="button"
@@ -5683,11 +5959,11 @@ function Composer({
 					)}
 					{!noTerminal && !onResume && <DangerModeToggle paneId={paneId} />}
 					{bash ? (
-						<span className="ml-auto text-[11px] text-pink-500">
+						<span className="ml-auto min-w-0 truncate text-[11px] text-pink-500">
 							Bash mode · Backspace on empty to exit
 						</span>
 					) : (
-						<span className="ml-auto text-right text-[11px] text-faint-foreground">
+						<span className="ml-auto min-w-0 truncate text-right text-[11px] text-faint-foreground">
 							Enter to send · {sendNowKeys} to send now · Shift+Enter for a new
 							line · ! for bash · / for skills
 							{fileCwd && " · @ for files"}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
 	actionItems,
-	artifactLink,
+	artifactLinks,
 	askedPullRequests,
 	type BriefMessage,
 	byRepo,
@@ -588,23 +588,27 @@ describe("nextCronFire", () => {
 	});
 });
 
-describe("artifactLink", () => {
+describe("artifactLinks", () => {
 	const say = (role: "user" | "assistant", text: string): BriefMessage => ({
 		role,
 		text,
 		at: null,
 	});
-	it("returns the newest artifact the agent published, not one you pasted", () => {
+	it("lists the agent's artifacts newest first, each once, not one you pasted", () => {
 		expect(
-			artifactLink([
+			artifactLinks([
 				say("user", "update https://claude.ai/artifact/pasted"),
 				say("assistant", "Published: https://claude.ai/code/artifact/abc-1."),
 				say("assistant", "[Report](https://claude.ai/artifact/def2)"),
+				say("assistant", "Updated https://claude.ai/code/artifact/abc-1 again"),
 			]),
-		).toBe("https://claude.ai/artifact/def2");
-		expect(artifactLink([say("user", "https://claude.ai/artifact/x")])).toBe(
-			null,
-		);
+		).toEqual([
+			"https://claude.ai/code/artifact/abc-1",
+			"https://claude.ai/artifact/def2",
+		]);
+		expect(
+			artifactLinks([say("user", "https://claude.ai/artifact/x")]),
+		).toEqual([]);
 		expect(linkKind("https://claude.ai/artifact/x")).toBe("artifact");
 		expect(linkLabel("https://claude.ai/code/artifact/x")).toBe("Artifact");
 	});
@@ -782,6 +786,25 @@ describe("claimOpened", () => {
 			{
 				[a]: { state: "OPEN", mine: false },
 				[b]: { state: "OPEN", mine: false },
+			} as PrStates,
+		);
+		expect(states[a]?.mine).toBe(true);
+		expect(states[b]?.mine).toBe(false);
+	});
+	it("makes a PR yours when the session pushed to its branch, though another session opened it", () => {
+		const states = claimOpened(
+			[
+				{ role: "user", text: `${a} test failed`, at: null },
+				{
+					role: "assistant",
+					text: `Merged the base into ${a} and ${b} is a teammate's.`,
+					at: null,
+					pushed: ["fix/retry"],
+				},
+			],
+			{
+				[a]: { state: "OPEN", mine: false, headRef: "fix/retry" },
+				[b]: { state: "OPEN", mine: false, headRef: "feat/other" },
 			} as PrStates,
 		);
 		expect(states[a]?.mine).toBe(true);
@@ -1207,4 +1230,15 @@ describe("fixConflictsMessage", () => {
 			"conflicts with the base branch",
 		);
 	});
+});
+
+it("pullRequests sees a message whose text changed after a first read", () => {
+	const message = {
+		role: "assistant" as const,
+		text: "opened https://github.com/acme/app/pull/1",
+		at: null,
+	};
+	expect(pullRequests([message]).map((pr) => pr.number)).toEqual([1]);
+	message.text = "opened https://github.com/acme/app/pull/2";
+	expect(pullRequests([message]).map((pr) => pr.number)).toEqual([2]);
 });

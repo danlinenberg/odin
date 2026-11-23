@@ -1,4 +1,5 @@
 import { Button } from "@odin/ui/button";
+import { Switch } from "@odin/ui/switch";
 import { Textarea } from "@odin/ui/textarea";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
@@ -6,7 +7,9 @@ import { ClaudeCommandPicker } from "renderer/components/ClaudeCommandPicker";
 import { DEFAULT_SESSION_INSTRUCTIONS } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useClaudeCommand } from "renderer/stores/claude-command";
+import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useSessionInstructions } from "renderer/stores/session-instructions";
+import { useTodayOverview } from "renderer/stores/today-overview";
 import {
 	SettingRow,
 	SettingsPage,
@@ -41,7 +44,44 @@ function AdvancedSettingsPage() {
 			>
 				<UpdatePluginsRow />
 			</SettingsSection>
+			<SettingsSection
+				title="Experimental"
+				description="Early features, off until you turn them on."
+			>
+				<TodayViewRow />
+				<GsdModeRow />
+			</SettingsSection>
 		</SettingsPage>
+	);
+}
+
+/** The board's Today view: off by default, the Board is the view. */
+function TodayViewRow() {
+	const enabled = useTodayOverview((s) => s.experiment);
+	const setEnabled = useTodayOverview((s) => s.setExperiment);
+	return (
+		<SettingRow
+			label="Today"
+			htmlFor="today-view"
+			description="Adds a Today icon beside Board view in the top bar: your open work in plain words on a page of its own, grouped by where each piece stands, with due dates."
+		>
+			<Switch id="today-view" checked={enabled} onCheckedChange={setEnabled} />
+		</SettingRow>
+	);
+}
+
+/** GSD Mode: off by default, no switch under the reply box until it is on. */
+function GsdModeRow() {
+	const enabled = useGsdModeEnabled((s) => s.enabled);
+	const setEnabled = useGsdModeEnabled((s) => s.setEnabled);
+	return (
+		<SettingRow
+			label="GSD Mode"
+			htmlFor="gsd-mode"
+			description="Adds the GSD Mode switch under a session's reply box, and its limits to Settings > Sessions. Turning it off ends GSD Mode in every session."
+		>
+			<Switch id="gsd-mode" checked={enabled} onCheckedChange={setEnabled} />
+		</SettingRow>
 	);
 }
 
@@ -109,15 +149,21 @@ function SessionInstructionsRow() {
 			description="Added to the end of every task a session starts with: how to work, where to run things, the ACTION ITEMS section. The board reads ACTION ITEMS from each reply, so keep that part if you want it there."
 			stacked
 		>
-			<Textarea
-				id="session-instructions"
-				value={draft}
-				rows={10}
-				spellCheck={false}
-				className="font-mono text-xs"
-				onChange={(event) => setDraft(event.target.value)}
-				onBlur={save}
-			/>
+			{/* Long, rarely edited: closed until asked for. */}
+			<details>
+				<summary className="cursor-pointer text-xs text-muted-foreground">
+					Show prompt
+				</summary>
+				<Textarea
+					id="session-instructions"
+					value={draft}
+					rows={10}
+					spellCheck={false}
+					className="mt-2 font-mono text-xs"
+					onChange={(event) => setDraft(event.target.value)}
+					onBlur={save}
+				/>
+			</details>
 			<div className="mt-2 flex items-center gap-2">
 				<Button
 					variant="outline"

@@ -146,6 +146,26 @@ export function odinScreenStatus(screen: string): PaneStatus | undefined {
 }
 
 /**
+ * A row Claude draws under its input box for each background agent still
+ * running: "◯ general-purpose  Searching the docs… 3m 9s · ↓ 143.6k tokens".
+ * Its elapsed time and token count are what set it apart from the status line.
+ */
+const AGENT_ROW = /\d+[smh]\b.*·[ \t]*[↑↓][ \t]*[\d.,]+k?[ \t]*tokens/;
+
+/**
+ * Background agents are still running: Claude sits at its prompt with no
+ * spinner, but lists them under the input box. Only rows below the box count,
+ * so transcript text above it can't fake one.
+ */
+export function backgroundAgentsOnScreen(screen: string): boolean {
+	const lines = screen.split(/\r\n|\n|\r/).filter((line) => line.trim());
+	const rules = lines.flatMap((line, i) => (RULE.test(line) ? [i] : []));
+	const boxBottom = rules[rules.length - 1];
+	if (boxBottom === undefined || rules.length < 2) return false;
+	return lines.slice(boxBottom + 1).some((line) => AGENT_ROW.test(line));
+}
+
+/**
  * What to actually write after reading a screen, given what the agent hooks
  * last said. Screen-reading is a repair tool, not an authority, and the idle
  * prompt is the read it's least sure about: it says the turn is over and
@@ -160,14 +180,45 @@ export function odinScreenStatus(screen: string): PaneStatus | undefined {
  * Done existed. A dialog and a spinner are unambiguous and still overrule
  * whatever the hooks said.
  *
+ * Background agents still running (`agentsOut`) mean the turn isn't over
+ * either: the hooks' Working stands until they report back.
+ *
  * Returns undefined to leave the status alone.
  */
 export function odinScreenWrite(
 	read: PaneStatus | undefined,
 	current: PaneStatus | undefined,
+	agentsOut = false,
 ): PaneStatus | undefined {
 	if (read !== "review") return read;
+	if (agentsOut) return undefined;
 	return current === "working" ? "permission" : undefined;
+}
+
+/** How long the hooks must be quiet before the open session's screen may say Working. */
+export const MISSED_START_MS = 10_000;
+
+/**
+ * The open session's screen shows Claude mid-turn while its card says
+ * otherwise: the turn's Start hook never got here. A turn the phone started
+ * on the remote host with this computer asleep is one - the chat view drew
+ * it as idle, its queued replies hanging under a finished-looking answer,
+ * until the board's scan got to it minutes later. `seenBefore` is the read
+ * before this one: two must agree, and the hooks must have been quiet for
+ * MISSED_START_MS, so the spinner's last frame after a Stop doesn't count.
+ */
+export function missedStart(
+	read: PaneStatus | undefined,
+	current: PaneStatus | undefined,
+	seenBefore: boolean,
+	hookQuietMs: number,
+): boolean {
+	return (
+		read === "working" &&
+		current !== "working" &&
+		seenBefore &&
+		hookQuietMs >= MISSED_START_MS
+	);
 }
 
 /**
@@ -194,6 +245,22 @@ export function agentOnScreen(screen: string): boolean {
 		lines.filter((line) => RULE.test(line)).length >= 2 ||
 		lines.some((line) => BTW_EDGE.test(line))
 	);
+}
+
+/**
+ * What sits in Claude's input box: the rows between its two rules, without
+ * the prompt mark. Undefined when no box is drawn.
+ */
+export function inputBoxText(screen: string): string | undefined {
+	const lines = screen.split(/\r\n|\n|\r/);
+	const bottom = lines.findLastIndex((line) => RULE.test(line));
+	const top = lines.findLastIndex((line, at) => at < bottom && RULE.test(line));
+	if (top < 0) return undefined;
+	return lines
+		.slice(top + 1, bottom)
+		.join("\n")
+		.replace(/^\s*❯\s?/, "")
+		.trim();
 }
 
 /** Claude's first-run setup is on screen: what's typed there picks its options. */

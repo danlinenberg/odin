@@ -1,8 +1,23 @@
 import {
+	closestCenter,
+	DndContext,
+	type DragEndEvent,
+	MouseSensor,
+	useSensor,
+	useSensors,
+} from "@dnd-kit/core";
+import {
+	SortableContext,
+	useSortable,
+	verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import {
 	HoverCard,
 	HoverCardContent,
 	HoverCardTrigger,
 } from "@odin/ui/hover-card";
+import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
@@ -26,9 +41,17 @@ import { useTabsStore } from "renderer/stores/tabs/store";
 import { create } from "zustand";
 import type { AllItem } from "../all/all-items";
 import { allItems } from "../all/all-items";
+import { applyManualMerges, useManualMerges } from "../all/manual-merges";
+import { nextSelection, visibleSelection } from "../all/selection";
 import { cleanTitle, TaskDetails } from "../all/TaskDetails";
+import { useTaskMeta } from "../all/task-meta";
 import { useStartAllItem } from "../all/use-start-item";
-import { DROP_LABEL, SweepDrop, useDropByHand } from "../components/DropHint";
+import {
+	DROP_LABEL,
+	SweepDrop,
+	useDropByHand,
+	useDropMany,
+} from "../components/DropHint";
 import { FEED_TABS } from "../components/feed-counts";
 import { BUTTON, PILL } from "../components/pill";
 import {
@@ -37,6 +60,7 @@ import {
 	effectiveDue,
 	useReminders,
 } from "../components/Reminders";
+import { guardTaskDone, guardTasksDone } from "../hooks/done-guard";
 import { slackTaken } from "../hooks/night-send";
 import { useReview } from "../hooks/useBacklogReview";
 import { useDone } from "../hooks/useDone";
@@ -44,6 +68,7 @@ import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useMyTasks } from "../hooks/useOdinTasks";
 import type { SweptRow } from "../review/verdicts";
 import { duplicateOf, type LedgerRow, liveRows } from "./duplicates";
+import { applyManualOrder, movedOrder } from "./manual-order";
 import { useNightAgentIntro } from "./NightAgentIntro";
 
 /**
@@ -82,6 +107,12 @@ const LEDGER_FEED: Record<LedgerRow["source"], string> = {
 const LAST_RANKING_KEY = "odin-next-in-line-last-ranking";
 /** Whether the AI's order and hides are on, or the column is All tasks order. */
 const APPLIED_KEY = "odin-next-in-line-applied";
+/**
+ * Your own order, set by dragging cards: task keys, top first. Bounded by the
+ * tasks waiting (each drag keeps only keys still in the column); cleared by
+ * Sort with AI and by reset.
+ */
+const MANUAL_KEY = "odin-next-in-line-manual-order";
 
 interface Ranking {
 	keys: string[];
@@ -97,6 +128,26 @@ function loadSaved(): Ranking | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+function loadManual(): string[] {
+	try {
+		const saved = JSON.parse(localStorage.getItem(MANUAL_KEY) ?? "null");
+		return Array.isArray(saved)
+			? saved.filter((key): key is string => typeof key === "string")
+			: [];
+	} catch {
+		return [];
+	}
+}
+
+/** Your dragged order, or [] to go back to Newest first / the AI's order. */
+function setManual(order: string[]) {
+	useAiRanking.setState({ manual: order });
+	try {
+		if (order.length) localStorage.setItem(MANUAL_KEY, JSON.stringify(order));
+		else localStorage.removeItem(MANUAL_KEY);
+	} catch {}
 }
 
 function loadApplied(): boolean {
@@ -115,11 +166,14 @@ function loadApplied(): boolean {
 const useAiRanking = create<{
 	ranking: Ranking | undefined;
 	applied: boolean;
+	/** Your dragged order - wins over both until Sort with AI or reset. */
+	manual: string[];
 	startedAt: number | null;
 	error: string | null;
 }>(() => ({
 	ranking: loadSaved(),
 	applied: loadApplied(),
+	manual: loadManual(),
 	startedAt: null,
 	error: null,
 }));
@@ -149,6 +203,8 @@ async function applyAiRanking(input: RankInput) {
 		);
 		useAiRanking.setState({ ranking, startedAt: null });
 		setApplied(true);
+		// Asking the AI again is asking for its order: yours steps aside.
+		setManual([]);
 		try {
 			localStorage.setItem(LAST_RANKING_KEY, JSON.stringify(ranking));
 		} catch {}
@@ -170,16 +226,23 @@ function useNextInLineRows() {
 	// The Review sweep's verdicts go to the model too, so instructions like
 	// "DROPs last" have something to go on.
 	const swept = useReview((review) => review.swept);
+	// Tasks you merged by hand on Tasks are one card here too.
+	const merges = useManualMerges((s) => s.groups);
+	const notes = useTaskMeta((s) => s.notes);
 	const rows = useMemo(
 		() =>
-			allItems({
-				tasks: todos,
-				slack: reactions.data?.rows ?? [],
-				jira: jira.data?.issues ?? [],
-				pulls: pulls.data?.pulls ?? [],
-				notion: notion.data?.rows ?? [],
-			}),
-		[todos, reactions.data, jira.data, pulls.data, notion.data],
+			applyManualMerges(
+				allItems({
+					tasks: todos,
+					slack: reactions.data?.rows ?? [],
+					jira: jira.data?.issues ?? [],
+					pulls: pulls.data?.pulls ?? [],
+					notion: notion.data?.rows ?? [],
+				}),
+				merges,
+				notes,
+			),
+		[todos, reactions.data, jira.data, pulls.data, notion.data, merges, notes],
 	);
 	// Built on click, not per render: in All tasks order (newest activity
 	// first) with real ages, so "same order as All tasks" is something the
@@ -259,7 +322,7 @@ export function useNextInLineQueue(showHidden = false) {
 		slackTaken,
 		refetchSlack,
 	} = useNextInLineRows();
-	const { ranking, applied } = useAiRanking();
+	const { ranking, applied, manual } = useAiRanking();
 	const pinOverdueDays = useNextInLinePrompt((s) => s.pinOverdueDays);
 	const startItem = useStartAllItem(refetchSlack);
 	const { livePaneFor } = startItem;
@@ -319,12 +382,14 @@ export function useNextInLineQueue(showHidden = false) {
 		: waiting.filter((item) => !isAiHidden(item));
 	const order = new Map(applied ? ranking?.keys.map((key, i) => [key, i]) : []);
 	// Stable sort: a row the model hasn't seen yet (arrived since) goes last.
-	const next = order.size
+	const aiNext = order.size
 		? candidates.toSorted(
 				(a, b) =>
 					(order.get(a.key) ?? order.size) - (order.get(b.key) ?? order.size),
 			)
 		: candidates;
+	// Your dragged order wins over both; a task it hasn't seen goes last.
+	const next = applyManualOrder(aiNext, manual);
 	// Anything due, or overdue by up to a month, is pinned above the order,
 	// soonest first - a deadline outranks whatever the model thinks. Older
 	// than that it's a stale ticket's leftover, not a deadline: it stays put.
@@ -360,7 +425,7 @@ export function useNextInLineQueue(showHidden = false) {
 }
 
 export function NextInLine() {
-	const { ranking, applied, startedAt, error } = useAiRanking();
+	const { ranking, applied, manual, startedAt, error } = useAiRanking();
 	const picked = useNextInLinePrompt((s) => s.offHours.picked);
 	const afterPicks = useNextInLinePrompt((s) => s.offHours.afterPicks);
 	const nightAgentOn = useNextInLinePrompt((s) => s.offHours.enabled);
@@ -371,6 +436,7 @@ export function NextInLine() {
 	const [showHidden, setShowHidden] = useState(false);
 	const {
 		start,
+		startMany,
 		isLaunching,
 		launchingKey,
 		reminders,
@@ -393,16 +459,80 @@ export function NextInLine() {
 	const notPicked = (item: AllItem) => !picked.includes(item.key);
 	const pinnedRest = pinned.filter(notPicked);
 	const rest = unpinned.filter(notPicked);
+	// Drag a card in Everything else to put it where you want it. The order
+	// sticks across reloads, and the Night Agent works through it too.
+	const sensors = useSensors(
+		useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+	);
+	const restKeys = rest.map((item) => item.key);
+	const onDragEnd = ({ active, over }: DragEndEvent) => {
+		if (!over || active.id === over.id) return;
+		setManual(
+			movedOrder(
+				restKeys,
+				manual,
+				String(active.id),
+				String(over.id),
+				new Set(waiting.map((item) => item.key)),
+			),
+		);
+	};
 	// Open hands the link to the OS: a Slack permalink goes through Slack's
 	// own hand-off into the desktop app, everything else to the browser.
 	// Same Done as every feed, so a row done here is done there and back.
-	const { markDone } = useDone();
+	const { markDone, set: setDone } = useDone();
 	const doneWithUndo = (item: AllItem) =>
-		markDone({ ...item, title: cleanTitle(item.title) });
+		guardTaskDone(item, () =>
+			markDone({ ...item, title: cleanTitle(item.title) }),
+		);
 	// Drop by hand, same as every row's: the sweep's verdict isn't needed.
 	const dropByHand = useDropByHand();
 	const dropWithUndo = (item: AllItem) =>
 		void dropByHand({ ...item, title: cleanTitle(item.title) });
+	// Ticked cards, for acting on many at once: Start, Done or Drop the lot.
+	// Only cards still in the column count - one started or done elsewhere
+	// drops out of the next action. Shift-click ticks every card between.
+	const [ticked, setTicked] = useState<Set<string>>(() => new Set());
+	const [tickAnchor, setTickAnchor] = useState<string | null>(null);
+	const shown = [...tonight, ...pinnedRest, ...rest];
+	const shownKeys = shown.map((item) => item.key);
+	const picks = visibleSelection(ticked, shownKeys);
+	const pickedItems = shown.filter((item) => ticked.has(item.key));
+	const tick = (key: string, shift: boolean) => {
+		setTicked(nextSelection(ticked, shownKeys, key, shift, tickAnchor));
+		setTickAnchor(key);
+	};
+	const clearTicks = () => setTicked(new Set());
+	// Unticked to-dos in a session on any ticked card ask first, once for all.
+	const doneTicked = () => {
+		const went = pickedItems;
+		guardTasksDone(went, () => finishTicked(went));
+	};
+	const finishTicked = (went: AllItem[]) => {
+		for (const item of went) setDone(item, true);
+		toast.success(
+			`Done - ${went.length} ${went.length === 1 ? "task" : "tasks"}`,
+			{
+				action: {
+					label: "Undo",
+					onClick: () => {
+						for (const item of went) setDone(item, false);
+					},
+				},
+			},
+		);
+		clearTicks();
+	};
+	const dropMany = useDropMany();
+	const dropTicked = () => {
+		void dropMany(
+			pickedItems.map((item) => ({ ...item, title: cleanTitle(item.title) })),
+		);
+		clearTicks();
+	};
+	const startTicked = () => {
+		void startMany(pickedItems).then((went) => went && clearTicks());
+	};
 	const swept = useReview((review) => review.swept);
 	// Every verdict, not just DROPs: the hover says what the sweep found either way.
 	const sweptFor = useMemo(() => {
@@ -461,6 +591,8 @@ export function NextInLine() {
 				startedAt={startedAt}
 				ranked={!!ranking?.keys.length}
 				applied={applied}
+				manual={manual.length > 0}
+				onReset={() => setManual([])}
 				// Everything waiting, hidden rows too: what's hidden is the model's
 				// call as much as the order is.
 				onApply={() => void applyAiRanking(rankInput(waiting))}
@@ -468,6 +600,55 @@ export function NextInLine() {
 				error={error}
 				count={waiting.length}
 			/>
+			{picks.length > 0 && (
+				<div className="mx-2 mb-2 flex flex-wrap items-center gap-1.5 rounded-md border border-primary/40 bg-secondary px-2 py-1.5 text-[11.5px]">
+					<span className="font-semibold text-foreground">
+						{picks.length} selected
+					</span>
+					{picks.length < shownKeys.length && (
+						<button
+							type="button"
+							onClick={() => setTicked(new Set(shownKeys))}
+							className="text-muted-foreground hover:text-foreground"
+						>
+							all {shownKeys.length}
+						</button>
+					)}
+					<span className="flex-1" />
+					<button
+						type="button"
+						onClick={doneTicked}
+						title="Mark them all done - off Next in line"
+						className="whitespace-nowrap rounded-md px-1.5 py-0.5 text-muted-foreground hover:bg-success/15 hover:text-success"
+					>
+						✓ Done
+					</button>
+					<button
+						type="button"
+						onClick={dropTicked}
+						title={DROP_LABEL}
+						className="whitespace-nowrap rounded-md px-1.5 py-0.5 text-muted-foreground hover:bg-danger/15 hover:text-danger"
+					>
+						Drop
+					</button>
+					<button
+						type="button"
+						disabled={isLaunching}
+						onClick={startTicked}
+						title="Start a session on each selected task - pick here or remote once for all"
+						className={`rounded-md px-2 py-0.5 font-semibold disabled:opacity-60 ${BUTTON.primary}`}
+					>
+						▶ Start {picks.length}
+					</button>
+					<button
+						type="button"
+						onClick={clearTicks}
+						className="text-muted-foreground hover:text-foreground"
+					>
+						Clear
+					</button>
+				</div>
+			)}
 			<div className="flex flex-col gap-2 overflow-y-auto px-2 pb-2.5">
 				{next.length + tonight.length === 0 ? (
 					<div className="px-2 py-6 text-center text-xs text-muted-foreground">
@@ -531,7 +712,22 @@ export function NextInLine() {
 									Everything else
 								</div>
 							)}
-						{rest.map((item) => card(item, false))}
+						<DndContext
+							sensors={sensors}
+							collisionDetection={closestCenter}
+							onDragEnd={onDragEnd}
+						>
+							<SortableContext
+								items={restKeys}
+								strategy={verticalListSortingStrategy}
+							>
+								{rest.map((item) => (
+									<SortableCard key={item.key} id={item.key}>
+										{(drag) => card(item, false, drag)}
+									</SortableCard>
+								))}
+							</SortableContext>
+						</DndContext>
 					</>
 				)}
 			</div>
@@ -539,18 +735,26 @@ export function NextInLine() {
 		</div>
 	);
 
-	function card(item: AllItem, due: boolean) {
+	function card(item: AllItem, due: boolean, drag?: CardDrag) {
 		const Icon = ICON[item.to];
 		const meta = [item.person, item.context].filter(Boolean).join(" · ");
 		const duplicate = duplicateFor(item);
 		const pickIndex = picked.indexOf(item.key);
 		const pickFull = pickIndex < 0 && picked.length >= MAX_NIGHT_PICKS;
+		const isTicked = ticked.has(item.key);
 		return (
 			<div
 				key={item.key}
+				ref={drag?.setNodeRef}
+				style={drag?.style}
+				{...drag?.attributes}
+				{...drag?.listeners}
 				className={cn(
 					"group relative flex flex-col gap-1 rounded-[10px] border border-border bg-card px-2.5 py-2 transition-colors hover:border-input hover:bg-secondary",
+					drag && "cursor-grab active:cursor-grabbing",
+					drag?.dragging && "z-10 shadow-lg",
 					(isAiHidden(item) || duplicate) && "opacity-50",
+					isTicked && "border-primary/60 bg-primary/8",
 				)}
 				title={
 					duplicate
@@ -635,6 +839,18 @@ export function NextInLine() {
 						launchingKey === item.launch.key && "visible",
 					)}
 				>
+					<input
+						type="checkbox"
+						aria-label={`Select ${cleanTitle(item.title)}`}
+						title="Select - then Start, Done or Drop them all at once. Shift-click selects a range"
+						checked={isTicked}
+						onChange={() => {}}
+						onClick={(event) => tick(item.key, event.shiftKey)}
+						className={cn(
+							"mr-auto ml-1 size-3.5 cursor-pointer accent-primary",
+							picks.length > 0 && "visible",
+						)}
+					/>
 					<button
 						type="button"
 						onClick={() =>
@@ -756,6 +972,8 @@ function RankStatus({
 	startedAt,
 	ranked,
 	applied,
+	manual,
+	onReset,
 	onApply,
 	onUndo,
 	error,
@@ -764,6 +982,9 @@ function RankStatus({
 	startedAt: number | null;
 	ranked: boolean;
 	applied: boolean;
+	/** Your dragged order is on. */
+	manual: boolean;
+	onReset: () => void;
 	onApply: () => void;
 	onUndo: () => void;
 	error: string | null;
@@ -800,13 +1021,29 @@ function RankStatus({
 			className="ml-auto flex shrink-0 items-center gap-1 rounded-md bg-primary/15 px-2 py-0.5 font-medium text-primary hover:bg-primary/25"
 		>
 			<LuSparkles className="size-3 text-primary" aria-hidden />
-			{applied && ranked ? "Re-sort" : "Sort with AI"}
+			{applied && ranked && !manual ? "Re-sort" : "Sort with AI"}
 		</button>
 	);
 	return (
 		<div className="mx-2 mb-2 px-1 text-[11px] text-muted-foreground">
 			<div className="flex items-center gap-1.5">
-				{applied && ranked ? (
+				{manual ? (
+					<>
+						Your order
+						<button
+							type="button"
+							onClick={onReset}
+							title={
+								applied && ranked
+									? "Back to the AI's order"
+									: "Back to newest first"
+							}
+							className="hover:text-foreground"
+						>
+							· reset
+						</button>
+					</>
+				) : applied && ranked ? (
 					<>
 						<LuSparkles className="size-3 text-primary" aria-hidden />
 						Sorted by AI
@@ -819,7 +1056,9 @@ function RankStatus({
 						</button>
 					</>
 				) : (
-					"Newest first"
+					<span title="Drag a card to put it in your own order">
+						Newest first
+					</span>
 				)}
 				{button}
 			</div>
@@ -860,4 +1099,37 @@ function HiddenToggle({
 			{showing ? "hide" : "show"} hidden ({count})
 		</button>
 	);
+}
+
+type CardDrag = {
+	setNodeRef: (node: HTMLElement | null) => void;
+	style: React.CSSProperties;
+	attributes: ReturnType<typeof useSortable>["attributes"];
+	listeners: ReturnType<typeof useSortable>["listeners"];
+	dragging: boolean;
+};
+
+/** A card you can drag to reorder Everything else. */
+function SortableCard({
+	id,
+	children,
+}: {
+	id: string;
+	children: (drag: CardDrag) => React.ReactNode;
+}) {
+	const {
+		attributes,
+		listeners,
+		setNodeRef,
+		transform,
+		transition,
+		isDragging,
+	} = useSortable({ id });
+	return children({
+		setNodeRef,
+		style: { transform: CSS.Transform.toString(transform), transition },
+		attributes,
+		listeners,
+		dragging: isDragging,
+	});
 }

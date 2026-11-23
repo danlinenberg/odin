@@ -37,6 +37,7 @@ import { CrowButton } from "./components/CrowButton";
 import { FEED_TABS } from "./components/feed-counts";
 import { GettingStarted } from "./components/GettingStarted";
 import { InAppBrowser } from "./components/InAppBrowser";
+import { OpenTodosDialog } from "./components/OpenTodosDialog";
 import { BUTTON, PILL } from "./components/pill";
 import {
 	type UpstreamDue,
@@ -49,6 +50,7 @@ import { SearchAll } from "./components/SearchAll";
 import { SessionContextDialog } from "./components/SessionContextDialog";
 import { QuickAddTask } from "./components/TaskBox";
 import { UpdateBanner } from "./components/UpdateBanner";
+import { useMeetingActionItemsRunner } from "./hooks/meeting-action-items";
 import { useAutomationRunner } from "./hooks/useAutomationRunner";
 import { useAwayTasksSync } from "./hooks/useAwayTasksSync";
 import { usePeriodicSweep } from "./hooks/useBacklogReview";
@@ -57,6 +59,7 @@ import {
 	useBoardCountsByProfile,
 } from "./hooks/useBoardCountsByProfile";
 import { crowPane, useCrow, useCrowDialog } from "./hooks/useCrow";
+import { useHostRulesSync } from "./hooks/useHostRulesSync";
 import { useNightAgentRunner } from "./hooks/useNightAgentRunner";
 import { useOdinFeeds } from "./hooks/useOdinFeeds";
 import { useOdinProfile } from "./hooks/useOdinProfile";
@@ -208,7 +211,13 @@ const ShellRunners = memo(function ShellRunners({
 	// opens - the
 	// shell mounts on boot and on reload - so switching views shows rows
 	// instead of an empty "syncing…".
-	const { jira } = useOdinFeeds();
+	const { jira, meetings } = useOdinFeeds();
+	// Marked meetings add "Write action items" to Up next when they end.
+	useMeetingActionItemsRunner(
+		meetings.data?.meetings,
+		activeProfileId,
+		!isProfileLoading,
+	);
 	// "Drop tasks like this" rules put new matching rows away as they arrive.
 	useApplyDropRules();
 	// Due dates ping from the shell, not from the feed that set them: the feed
@@ -247,6 +256,8 @@ const ShellRunners = memo(function ShellRunners({
 	useAutomationRunner();
 	useNightAgentRunner();
 	useAwayTasksSync();
+	// Host sessions get the rules from main, so main needs the current ones.
+	useHostRulesSync();
 	// And the backlog sweep, on its interval, so Review is already filled in.
 	usePeriodicSweep();
 	// Same reason: tasks held back by the capacity gate wait in Idle → Queued,
@@ -570,23 +581,15 @@ function OdinShell() {
 							onChange={(event) => switchProfile(event.target.value)}
 							className="cursor-pointer rounded-[6px] bg-secondary px-1.5 py-[3px] text-[11px] font-semibold text-muted-foreground outline-none transition-colors hover:text-foreground disabled:opacity-50"
 						>
-							{profiles.map((profile) => {
-								// A native <option> is text and nothing else - no dot, no
-								// badge - so the counts go in the label. Only on the
-								// profiles you're NOT on: the active one's are already on
-								// the board below, and the selected option is what the
-								// closed button shows.
-								return (
-									<option key={profile.id} value={profile.id}>
-										{profile.id === activeProfileId
-											? profile.name
-											: profileLabel(
-													profile.name,
-													boardCountsByProfile.get(profile.id),
-												)}
-									</option>
-								);
-							})}
+							{/* Names only. A native <select> is as wide as its widest
+							    option, so the other profile's counts in its label
+							    resized the picker on every switch. The pill beside it
+							    already shows them. */}
+							{profiles.map((profile) => (
+								<option key={profile.id} value={profile.id}>
+									{profile.name}
+								</option>
+							))}
 						</select>
 					</ZoomStable>
 				)}
@@ -617,10 +620,8 @@ function OdinShell() {
 				{/* The board's Sessions / Board view toggle portals in here: centred
 				    in the free space between two drag fillers, so a narrow window
 				    shrinks the fillers instead of sliding the toggle over the
-				    status badges. It never moves when the session drawer opens.
-				    z-50: above the drawer's full-window backdrop (z-40), or a click
-				    closes the drawer. */}
-				<div className="relative z-50 shrink-0">
+				    status badges. It never moves when the session drawer opens. */}
+				<div className="shrink-0">
 					<ZoomStable enabled={isMac}>
 						<div id="odin-view-toggle" />
 					</ZoomStable>
@@ -711,6 +712,7 @@ function OdinShell() {
 			</div>
 
 			<SessionContextDialog />
+			<OpenTodosDialog />
 			{isQuickAddOpen && <QuickAddTask onClose={closeQuickAdd} />}
 			{isSearchAllOpen && (
 				<SearchAll onClose={() => setIsSearchAllOpen(false)} />

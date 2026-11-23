@@ -16,8 +16,11 @@ import {
 	SLACK_ALLOW_RULES,
 	SLACK_DENY_RULES,
 } from "../agent-setup/slack-tools";
+import { removeWorktreeScript } from "./bring-home";
 import {
 	attachScript,
+	BRANCH_RENAME_RULE,
+	branchKey,
 	CLAUDE_LOGIN_SCRIPT,
 	CONVERSATION_DIR,
 	CUT_OFF_TURN,
@@ -33,6 +36,7 @@ import {
 	issueTicket,
 	linuxUserName,
 	MEMORY_LIMIT_SCRIPT,
+	MEMORY_PRESSURE_WATCHER,
 	mainCheckoutOf,
 	PROMPT_TAKEN,
 	parseClaudeLogin,
@@ -46,6 +50,7 @@ import {
 	runScript,
 	SKIP_FIRST_RUN,
 	secretsFile,
+	sendsConversation,
 	sentConversation,
 	sh,
 	tmuxSession,
@@ -69,11 +74,27 @@ describe("remote session scripts", () => {
 			"/dev/shm/odin.X",
 		);
 		const starts = run.match(/\bclaude --[^\s]+/g) ?? [];
-		// The first start, the idle watcher's three resumes and the plan-limit resume.
-		expect(starts.length).toBe(5);
+		// The first start, its fresh fallback, the idle watcher's three resumes
+		// and the two plan-limit resumes.
+		expect(starts.length).toBe(7);
 		for (const start of starts) {
 			expect(start).toBe("claude --dangerously-skip-permissions");
 		}
+	});
+
+	test("a resume whose conversation the host never saved starts fresh under the same id, with its prompt", () => {
+		const run = runScript(
+			{ ...spec, claudeArgs: "--resume abc" },
+			"/dev/shm/odin.X",
+		);
+		expect(run).toContain(
+			`if ls "$HOME"/.claude/projects/*/'abc.jsonl' >/dev/null 2>&1; then claude --dangerously-skip-permissions --settings ${sh(hostSettings)} --resume abc "\${p[@]}"; else`,
+		);
+		expect(run).toContain(
+			`claude --dangerously-skip-permissions --settings ${sh(hostSettings)} --session-id abc "\${p[@]}"; fi`,
+		);
+		// The prompt is in p before either start.
+		expect(run.indexOf("p=(")).toBeLessThan(run.indexOf("if ls"));
 	});
 
 	test("tokens become sourced KEY='value' lines, quotes escaped, empty ones dropped", () => {
@@ -197,6 +218,33 @@ describe("remote session scripts", () => {
 		}
 	});
 
+	test("a capped session under memory pressure loses its biggest process", () => {
+		expect(runScript(spec, "/d")).toContain(MEMORY_PRESSURE_WATCHER);
+		expect(MEMORY_PRESSURE_WATCHER).toContain("logger -t odin-memory");
+		const dir = mkdtempSync(join(tmpdir(), "odin-psi-"));
+		const big = spawnSync("/bin/sh", [
+			"-c",
+			"sleep 60 >/dev/null 2>&1 & echo $!",
+		])
+			.stdout.toString()
+			.trim();
+		try {
+			writeFileSync(
+				join(dir, "memory.pressure"),
+				"some avg10=97.00 avg60=50.00 avg300=10.00 total=1\nfull avg10=92.31 avg60=40.00 avg300=9.00 total=1\n",
+			);
+			writeFileSync(join(dir, "memory.max"), "1000\n");
+			writeFileSync(join(dir, "cgroup.procs"), `${big}\n`);
+			execFileSync("/bin/bash", ["-c", `${MEMORY_PRESSURE_WATCHER}\nsleep 7`], {
+				env: { PATH: "/usr/bin:/bin", ODIN_CGROUP: dir },
+			});
+			expect(spawnSync("kill", ["-0", big]).status).not.toBe(0);
+		} finally {
+			spawnSync("kill", [big]);
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}, 15000);
+
 	test("the host's /etc/environment fills in what the session lacks, never PATH or a name it has", () => {
 		expect(runScript(spec, "/d")).toContain(
 			`${MEMORY_LIMIT_SCRIPT}\n${hostEnvScript()}\n`,
@@ -258,7 +306,7 @@ describe("remote session scripts", () => {
 		expect(run).toContain(
 			`\np=()\n[ "\${#p[@]}" -eq 0 ] && python3 -c ${sh(CUT_OFF_TURN)} 'abc' 2>/dev/null && p=(Continue)\n`,
 		);
-		expect(run).toContain(`--resume abc "\${p[@]}"\n`);
+		expect(run).toContain(`--resume abc "\${p[@]}"; else`);
 		const home = mkdtempSync(join(tmpdir(), "odin-cut-"));
 		const cutOff = (...entries: object[]) => {
 			mkdirSync(join(home, ".claude/projects/-home-x"), { recursive: true });
@@ -540,6 +588,63 @@ test("a session resumed after Done gets its worktree back on its own branch", ()
 	);
 });
 
+test("a branch the agent renamed comes back on a Resume after Done", () => {
+	const root = mkdtempSync(join(tmpdir(), "session-wt-named-"));
+	const bash = (cwd: string, cmd: string) =>
+		execFileSync("bash", ["-c", cmd], {
+			cwd,
+			encoding: "utf8",
+			env: { ...process.env, HOME: root },
+		});
+	const g = "git -c user.name=t -c user.email=t@t";
+	const origin = join(root, "origin.git");
+	bash(root, `git init -q --bare -b main ${origin}`);
+	bash(
+		root,
+		`git clone -q ${origin} seed 2>/dev/null && cd seed && echo base > a.txt && ${g} add a.txt && ${g} commit -q -m base && git push -q origin main`,
+	);
+	bash(root, `git clone -q ${origin} repos/x`);
+	const worktree = join(root, "repos", "x", ".worktrees", "odin-abcdef12");
+	const line =
+		runScript(
+			{
+				...spec,
+				reposRoot: join(root, "repos"),
+				repoName: "x",
+				pane: "abcdef1234",
+			},
+			"/d",
+		)
+			.split("\n")
+			.find((l) => l.includes("worktree add")) ?? "false";
+	bash(root, line);
+	// The agent names its branch after the work and commits.
+	bash(
+		worktree,
+		`git branch -m fix/login-timeout && echo w > b.txt && ${g} add b.txt && ${g} commit -q -m work`,
+	);
+	bash(root, removeWorktreeScript("abcdef1234", join(root, "repos")));
+	expect(existsSync(worktree)).toBe(false);
+	expect(
+		bash(
+			root,
+			`git -C repos/x config --get ${branchKey("odin-abcdef12")}`,
+		).trim(),
+	).toBe("fix/login-timeout");
+	bash(root, line);
+	expect(bash(worktree, "git branch --show-current").trim()).toBe(
+		"fix/login-timeout",
+	);
+	expect(bash(worktree, "git log -1 --format=%s").trim()).toBe("work");
+});
+
+test("the host note tells the agent to name its placeholder branch after the work", () => {
+	for (const repoName of ["odin", null])
+		expect(
+			hostNote({ user: "ubuntu", name: "h", repoName, pane: "0d202ff3aa" }),
+		).toContain(BRANCH_RENAME_RULE);
+});
+
 test("a Resume starts Claude in the folder its conversation is filed under", () => {
 	const run = runScript({ ...spec, claudeArgs: "--resume abc" }, "/d");
 	const line = `d=$(python3 -c ${sh(CONVERSATION_DIR)} 'abc' 2>/dev/null) && [ -d "$d" ] && cd "$d"; true`;
@@ -571,7 +676,7 @@ test("a Resume starts Claude in the folder its conversation is filed under", () 
 	}
 });
 
-test("a Resume files a conversation sent from this computer where Claude starts, unless the host user has it", () => {
+test("a Resume files a conversation sent from this computer where Claude starts, or over an older copy the host user has", () => {
 	const line =
 		runScript({ ...spec, claudeArgs: "--resume abc" }, "/d")
 			.split("\n")
@@ -598,14 +703,28 @@ test("a Resume files a conversation sent from this computer where Claude starts,
 		run();
 		expect(readFileSync(filed, "utf8")).toBe("sent\n");
 		expect(existsSync(join(home, sentConversation("abc")))).toBe(false);
-		// The host user's own copy stays; the sent one goes.
-		writeFileSync(join(home, sentConversation("abc")), "older\n");
+		// A shorter one is older: the host user's own copy stays, the sent one goes.
+		writeFileSync(join(home, sentConversation("abc")), "old\n");
 		run();
 		expect(readFileSync(filed, "utf8")).toBe("sent\n");
+		expect(existsSync(join(home, sentConversation("abc")))).toBe(false);
+		// A longer one went on on my computer after a move there: it replaces it.
+		writeFileSync(join(home, sentConversation("abc")), "sent\nmore here\n");
+		run();
+		expect(readFileSync(filed, "utf8")).toBe("sent\nmore here\n");
 		expect(existsSync(join(home, sentConversation("abc")))).toBe(false);
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
+});
+
+test("this computer's copy of a conversation goes to the host when the host has none or a shorter one", () => {
+	expect(sendsConversation("", 10)).toBe(true);
+	expect(sendsConversation("5", 10)).toBe(true);
+	expect(sendsConversation("10", 10)).toBe(false);
+	expect(sendsConversation("20", 10)).toBe(false);
+	// The host couldn't say: leave its copy alone.
+	expect(sendsConversation("unknown", 10)).toBe(false);
 });
 
 test("a clone URL names its repo", () => {
@@ -683,15 +802,13 @@ test("the host falls back to the API key only while the plan is limited", () => 
 	expect(run.indexOf("unset ODIN_FALLBACK_API_KEY")).toBeLessThan(
 		run.indexOf("claude --dangerously-skip-permissions --settings"),
 	);
+	// Each resume picks the key or the plan again, and isn't exec'd, so the
+	// session can move back to the plan later.
 	expect(run).toContain(
-		'ANTHROPIC_API_KEY="$fallback" exec claude --dangerously-skip-permissions --settings',
+		"then claude --dangerously-skip-permissions --settings",
 	);
-	// The limit note lands whole: the laptop's plan-limit hook, synced to the
-	// host, writes the same file at the same moment.
-	const hook = run.match(
-		/printf %s '([^']+)' \| base64 -d > "\$HOME\/\.odin\/turn-end\.py\.\$\$"/,
-	);
-	const turnEnd = Buffer.from(hook?.[1] ?? "", "base64").toString();
+	expect(run).not.toContain("exec claude");
+	const turnEnd = turnEndHook(run);
 	expect(turnEnd).toContain("os.replace(");
 	expect(turnEnd).not.toContain('plan-limit.json"), "w")');
 	const hooks = JSON.parse(hostSettings).hooks;
@@ -701,12 +818,112 @@ test("the host falls back to the API key only while the plan is limited", () => 
 	);
 });
 
+function turnEndHook(run: string): string {
+	const hook = run.match(
+		/printf %s '([^']+)' \| base64 -d > "\$HOME\/\.odin\/turn-end\.py\.\$\$"/,
+	);
+	return Buffer.from(hook?.[1] ?? "", "base64").toString();
+}
+
+// The hook walks /proc, which only the Linux host has.
+test.skipIf(!existsSync("/proc/self/stat"))(
+	"a session on the API key moves back to the plan once the limit has passed",
+	() => {
+		const hook = turnEndHook(runScript(spec, "/d"));
+		const home = mkdtempSync(join(tmpdir(), "odin-back-to-plan-"));
+		mkdirSync(join(home, ".claude"));
+		mkdirSync(join(home, ".odin"));
+		// The outer bash is the run script, the inner one stands in for Claude and,
+		// like Claude, is still running when the hook stops it.
+		const turnEnds = (until: number, env: Record<string, string>) => {
+			writeFileSync(
+				join(home, ".claude", "plan-limit.json"),
+				JSON.stringify({ until }),
+			);
+			const out = execFileSync(
+				"bash",
+				[
+					"-c",
+					`export ODIN_RUN_PID=$$; bash -c 'echo "$IN" | python3 -c "$HOOK"; [ -e "$HOME/.odin/resume-$ODIN_RUN_PID" ] && exec sleep 10; true'; echo $$`,
+				],
+				{
+					env: {
+						PATH: process.env.PATH,
+						HOME: home,
+						HOOK: hook,
+						IN: '{"session_id":"s1"}',
+						ODIN_HAS_FALLBACK_KEY: "1",
+						...env,
+					},
+				},
+			)
+				.toString()
+				.trim();
+			const file = join(home, ".odin", `resume-${out}`);
+			try {
+				return readFileSync(file, "utf8");
+			} catch {
+				return null;
+			}
+		};
+		const now = Date.now() / 1000;
+		expect(turnEnds(now + 3600, { ANTHROPIC_API_KEY: "k" })).toBeNull();
+		expect(turnEnds(now - 60, {})).toBeNull();
+		expect(turnEnds(now - 60, { ANTHROPIC_API_KEY: "k" })).toBe("s1");
+	},
+);
+
 test("the host reports Working and Done to the card through Odin's notify hook", () => {
 	const hooks = JSON.parse(hostSettings).hooks;
 	expect(hooks.UserPromptSubmit[0].hooks[0].command).toContain(
 		`$HOME/${HOST_NOTIFY_HOOK}`,
 	);
 	expect(hooks.Stop[1].hooks[0].command).toContain(`$HOME/${HOST_NOTIFY_HOOK}`);
+});
+
+test("a remote session's rules reach Claude through the host's hooks", () => {
+	const pr = '{"hookSpecificOutput":{"additionalContext":"run /land-pr"}}';
+	const turn = '{"hookSpecificOutput":{"additionalContext":"every rule"}}';
+	// The run script writes each answer where its hook reads it.
+	const run = runScript({ ...spec, pane: "abc", rules: { pr, turn } }, "/s");
+	const written = (variable: string) =>
+		Buffer.from(
+			run.match(
+				new RegExp(`printf %s '([^']+)' \\| base64 -d > "\\$${variable}"`),
+			)?.[1] ?? "",
+			"base64",
+		).toString();
+	expect(written("ODIN_RULES")).toBe(pr);
+	expect(written("ODIN_RULES_TURN")).toBe(turn);
+	const none = runScript({ ...spec, pane: "abc" }, "/s");
+	expect(none).toContain('rm -f "$ODIN_RULES"');
+	expect(none).toContain('rm -f "$ODIN_RULES_TURN"');
+
+	const dir = mkdtempSync(join(tmpdir(), "rules-"));
+	const prFile = join(dir, "pr.json");
+	const turnFile = join(dir, "turn.json");
+	writeFileSync(prFile, pr);
+	writeFileSync(turnFile, turn);
+	const { hooks } = JSON.parse(hostSettings);
+	const fire = (command: string, input: string, env: Record<string, string>) =>
+		spawnSync("sh", ["-c", command], {
+			input,
+			env: { PATH: "/usr/bin:/bin", ...env },
+		}).stdout.toString();
+	const onPush = hooks.PostToolUse.find(
+		(h: { matcher?: string }) => h.matcher === "Bash",
+	).hooks[0].command;
+	const bash = (cmd: string) =>
+		JSON.stringify({ tool_input: { command: cmd } });
+	expect(fire(onPush, bash("gh pr create"), { ODIN_RULES: prFile })).toBe(pr);
+	expect(fire(onPush, bash("ls"), { ODIN_RULES: prFile })).toBe("");
+	expect(fire(onPush, bash("git push"), { ODIN_RULES: join(dir, "x") })).toBe(
+		"",
+	);
+	const onPrompt = hooks.UserPromptSubmit[1].hooks[0].command;
+	expect(fire(onPrompt, "{}", { ODIN_RULES_TURN: turnFile })).toBe(turn);
+	expect(fire(onPrompt, "{}", { ODIN_RULES_TURN: join(dir, "x") })).toBe("");
+	rmSync(dir, { recursive: true });
 });
 
 test("files sent later get a prefix, so they never overwrite earlier copies", () => {
@@ -994,4 +1211,35 @@ test("the host's prune pass runs the script once per repo with worktrees, at mos
 	rmSync(join(home, ".odin", "pruned-at"));
 	bash(prunePass('"$HOME"/repos'));
 	expect(ran().slice(2)).toEqual([a]);
+});
+
+test("a host session gets the host note back after a compaction, a resume or /clear", () => {
+	const run = runScript(
+		{ ...spec, pane: "abc", startNote: "\nhost rules" },
+		"/s",
+	);
+	const b64 = run.match(
+		/printf %s '([^']+)' \| base64 -d > "\$ODIN_RULES_START"/,
+	)?.[1];
+	const file = join(mkdtempSync(join(tmpdir(), "start-")), "start.json");
+	writeFileSync(file, Buffer.from(b64 ?? "", "base64"));
+	expect(JSON.parse(readFileSync(file, "utf8")).hookSpecificOutput).toEqual({
+		hookEventName: "SessionStart",
+		additionalContext: "host rules",
+	});
+	const hook = JSON.parse(hostSettings).hooks.SessionStart[0].hooks[0].command;
+	const fire = (source: string) =>
+		execFileSync("bash", ["-c", hook], {
+			input: JSON.stringify({ session_id: "abc", source }),
+			env: { PATH: process.env.PATH, ODIN_RULES_START: file },
+		}).toString();
+	// The launch prompt already carries it.
+	expect(fire("startup")).toBe("");
+	for (const source of ["compact", "resume", "clear"])
+		expect(JSON.parse(fire(source)).hookSpecificOutput.additionalContext).toBe(
+			"host rules",
+		);
+	expect(runScript({ ...spec, pane: "abc" }, "/s")).toContain(
+		'rm -f "$ODIN_RULES_START"',
+	);
 });

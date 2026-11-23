@@ -4,10 +4,13 @@ import { toast } from "@odin/ui/sonner";
 import { Switch } from "@odin/ui/switch";
 import { createFileRoute } from "@tanstack/react-router";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useCiWake } from "renderer/routes/_authenticated/_odin/board/ci-wake";
 import { useGsdLimits } from "renderer/stores/gsd-limits";
+import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useIdleClose } from "renderer/stores/idle-close";
 import { useIdleCompact } from "renderer/stores/idle-compact";
 import { useLaunchLimits } from "renderer/stores/launch-limits";
+import { useTodayOverview } from "renderer/stores/today-overview";
 import type { LaunchLimits } from "shared/machine-load";
 import {
 	NumberSetting,
@@ -27,6 +30,7 @@ export const Route = createFileRoute("/_authenticated/settings/sessions/")({
  * its drafts sound is Settings > Personalization.
  */
 function SessionsSettingsPage() {
+	const gsdEnabled = useGsdModeEnabled((s) => s.enabled);
 	return (
 		<SettingsPage
 			title="Sessions"
@@ -89,29 +93,40 @@ function SessionsSettingsPage() {
 				description="What the board does with a session once it is running."
 			>
 				<AutoRenameRow />
+				<TodayOverviewRow />
 				<IdleCompactRow />
 				<IdleCloseRow />
+				<FixConflictsRow />
 			</SettingsSection>
 
+			{gsdEnabled && (
+				<SettingsSection
+					title="GSD Mode"
+					description="What a session in GSD Mode may do with nobody there. Odin won't run a command of a kind that is off, or answer Yes to a check for one: it stays in the reply with its button, for you. A second model also reviews each reply's commands against these before they run, and holds what is too risky. Never allowed, whatever is on here: deleting your home or root folder, force-pushing main or master, running a download as a script, and wiping a disk."
+				>
+					<GsdLimitRow
+						kind="merge"
+						label="Merge pull requests"
+						description="Off: a merge, or a push to main or master, waits for you, and an action item asking for a merge is not handed back to Claude."
+					/>
+					<GsdLimitRow
+						kind="destructive"
+						label="Delete and overwrite"
+						description="Off: commands that delete or overwrite wait for you - rm -r, git reset --hard, a force push, closing a PR, dropping or deleting data, kubectl delete, terraform apply, deleting cloud resources, killing processes."
+					/>
+					<GsdLimitRow
+						kind="sensitive"
+						label="Touch credentials and permissions"
+						description="Off: commands that touch secrets or protections wait for you - sudo, chmod and chown, reading .env or key files, gh auth and secrets, cloud IAM and secret stores, skipping checks with --no-verify, publishing a package."
+					/>
+				</SettingsSection>
+			)}
+
 			<SettingsSection
-				title="GSD Mode"
-				description="What a session in GSD Mode may do with nobody there. Odin won't run a command of a kind that is off, or answer Yes to a check for one: it stays in the reply with its button, for you. A second model also reviews each reply's commands against these before they run, and holds what is too risky. Never allowed, whatever is on here: deleting your home or root folder, force-pushing main or master, running a download as a script, and wiping a disk."
+				title="From your browser"
+				description="Find the sessions that worked on the page you have open: a design file, an email campaign, a doc, a chat thread, an issue."
 			>
-				<GsdLimitRow
-					kind="merge"
-					label="Merge pull requests"
-					description="Off: a merge, or a push to main or master, waits for you, and an action item asking for a merge is not handed back to Claude."
-				/>
-				<GsdLimitRow
-					kind="destructive"
-					label="Delete and overwrite"
-					description="Off: commands that delete or overwrite wait for you - rm -r, git reset --hard, a force push, closing a PR, dropping or deleting data, kubectl delete, terraform apply, deleting cloud resources, killing processes."
-				/>
-				<GsdLimitRow
-					kind="sensitive"
-					label="Touch credentials and permissions"
-					description="Off: commands that touch secrets or protections wait for you - sudo, chmod and chown, reading .env or key files, gh auth and secrets, cloud IAM and secret stores, skipping checks with --no-verify, publishing a package."
-				/>
+				<ChromeExtensionRow />
 			</SettingsSection>
 
 			<SettingsSection title="When they won't start">
@@ -211,6 +226,36 @@ function FullDiskAccessRow() {
 					Open System Settings
 				</Button>
 			)}
+		</SettingRow>
+	);
+}
+
+/**
+ * The Odin extension for Chrome (main/lib/chrome-extension.ts): its folder is
+ * written and shown, and Chrome loads it with Load unpacked.
+ */
+function ChromeExtensionRow() {
+	const get = electronTrpc.external.getChromeExtension.useMutation({
+		onSuccess: () =>
+			toast.success(
+				"In Chrome, open chrome://extensions, turn on Developer mode, click Load unpacked and pick the chrome-extension folder.",
+				{ duration: 15_000 },
+			),
+		onError: (error) => toast.error(error.message),
+	});
+	return (
+		<SettingRow
+			label="Chrome extension"
+			description="Its icon counts the sessions that worked on the page you're on, and lists them: pick one to open it in Session History. Load it in Chrome from the folder this shows (chrome://extensions, Developer mode, Load unpacked). Pasting a page's link into Session History finds the same sessions without it."
+		>
+			<Button
+				variant="outline"
+				size="sm"
+				className="h-8"
+				onClick={() => get.mutate()}
+			>
+				Get the extension
+			</Button>
 		</SettingRow>
 	);
 }
@@ -332,6 +377,25 @@ function AutoRenameRow() {
 	);
 }
 
+/** The board sends a session the merge-conflict prompt by itself. */
+function FixConflictsRow() {
+	const enabled = useCiWake((s) => s.fixConflicts !== false);
+	const setFixConflicts = useCiWake((s) => s.setFixConflicts);
+	return (
+		<SettingRow
+			label="Fix merge conflicts automatically"
+			htmlFor="fix-conflicts"
+			description="When one of a session's open PRs conflicts with its base, Odin asks the session to merge the base in, resolve and push, as Fix merge conflicts does. Once per new conflict; after 3 tries on the same PR the card goes to Needs you with Conflicts still open."
+		>
+			<Switch
+				id="fix-conflicts"
+				checked={enabled}
+				onCheckedChange={setFixConflicts}
+			/>
+		</SettingRow>
+	);
+}
+
 /** When the board closes a session that's sat idle. Next minute's sweep. */
 function IdleCloseRow() {
 	const hours = useIdleClose((s) => s.hours);
@@ -398,6 +462,25 @@ function IdleCompactRow() {
 		>
 			<Switch
 				id="idle-compact"
+				checked={enabled}
+				onCheckedChange={(checked) => setEnabled(checked)}
+			/>
+		</SettingRow>
+	);
+}
+
+/** The Today overview opening by itself once a day. */
+function TodayOverviewRow() {
+	const enabled = useTodayOverview((s) => s.enabled);
+	const setEnabled = useTodayOverview((s) => s.setEnabled);
+	return (
+		<SettingRow
+			label="Show Today every morning"
+			htmlFor="today-overview"
+			description="The first time the board opens each day with sessions on it, it switches to the Today view: your open work in plain words - what needs you, what is almost done, what is running, what waits on someone, and what is due. Off, it only opens from the Today view icon in the top bar."
+		>
+			<Switch
+				id="today-overview"
 				checked={enabled}
 				onCheckedChange={(checked) => setEnabled(checked)}
 			/>

@@ -190,6 +190,13 @@ export const HOTKEYS_REGISTRY = {
 		category: "Navigation",
 		description: "Send a task, prompt or note from its text box",
 	},
+	// Save in the Diff tab's Edit.
+	SAVE_FILE: {
+		key: { mac: L("meta+s"), windows: L("ctrl+s"), linux: L("ctrl+s") },
+		label: "Save file",
+		category: "Navigation",
+		description: "Save the file you are editing in a session's Diff tab",
+	},
 	// Claude Code's own Ctrl+Enter: cut into the running turn instead of queueing.
 	CHAT_SEND_NOW: {
 		key: { mac: "ctrl+enter", windows: "ctrl+enter", linux: "ctrl+enter" },
@@ -359,26 +366,23 @@ export const HOTKEYS_REGISTRY = {
 		category: "Navigation",
 		description: "Open the session below in the drawer's session list",
 	},
-	// Catch up: one key per card. Only while Catch up is open, and never in a
-	// text box, so Enter and E still type. E is Done, as in Gmail: D is the
-	// Dev Board's rail key.
-	CATCH_UP_ACCEPT: {
+	TODAY_NEXT: {
+		key: { mac: "down", windows: "down", linux: "down" },
+		label: "Today: Next Task",
+		category: "Navigation",
+		description: "Pick the next task on the Today page",
+	},
+	TODAY_PREV: {
+		key: { mac: "up", windows: "up", linux: "up" },
+		label: "Today: Previous Task",
+		category: "Navigation",
+		description: "Pick the previous task on the Today page",
+	},
+	TODAY_OPEN: {
 		key: { mac: "enter", windows: "enter", linux: "enter" },
-		label: "Catch up: Take Suggestion",
+		label: "Today: Open Task",
 		category: "Navigation",
-		description: "Do what Catch up suggests for this card",
-	},
-	CATCH_UP_SKIP: {
-		key: { mac: "right", windows: "right", linux: "right" },
-		label: "Catch up: Skip",
-		category: "Navigation",
-		description: "Leave this card on the board and go to the next one",
-	},
-	CATCH_UP_DONE: {
-		key: { mac: L("e"), windows: L("e"), linux: L("e") },
-		label: "Catch up: Done",
-		category: "Navigation",
-		description: "Mark this card Done and go to the next one",
+		description: "Open the picked task's session on the Today page",
 	},
 	CLOSE_WORKSPACE: {
 		key: {

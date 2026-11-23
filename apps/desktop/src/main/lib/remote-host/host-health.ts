@@ -1,10 +1,10 @@
 import { SSMClient } from "@aws-sdk/client-ssm";
 import { awsSignInNeeded } from "shared/host-setup";
 import type { Client } from "ssh2";
-import { SSM_UNSEEN, ssmPing } from "./aws-instances";
+import { canRebootInstance, SSM_UNSEEN, ssmPing } from "./aws-instances";
 import { awsProfileFor } from "./aws-profile";
 import { HOST_SERVICE_PY } from "./host-service";
-import { SERVICE_CURRENT_SCRIPT } from "./host-tokens";
+import { SERVICE_CURRENT_SCRIPT, updateHostService } from "./host-tokens";
 import { connectHost, type HostLogin, runOnHost } from "./ssh";
 import { awsClientConfig, hostLabel, keyRefused, userMissing } from "./ssm";
 
@@ -44,6 +44,10 @@ export interface HealthProbe {
 	awsSignedIn(): Promise<boolean>;
 	/** SSM's ping status for the instance, or null when SSM has never seen it. */
 	ssmStatus(): Promise<string | null>;
+	/** Whether this AWS role may reboot the host: only then is Reboot offered. */
+	canReboot(): Promise<boolean>;
+	/** Brings the user's service up to date (an administrator's AWS role only); throws when it can't. */
+	updateService(): Promise<void>;
 	/** Logs in as the host user and runs `command` there, `input` on its stdin. */
 	login(): Promise<{
 		run(command: string, input?: string): Promise<string>;
@@ -143,6 +147,11 @@ export async function checkHostHealth(
 		return done();
 	}
 	set("aws", "ok", `Signed in with the ${profile} profile.`);
+	// Asked only when a check wants a reboot: most checks never do.
+	const reboot = async () =>
+		(await probe.canReboot().catch(() => false))
+			? { how: "reboot it", fix: "reboot" as const }
+			: { how: "ask an administrator to reboot it", fix: undefined };
 
 	const ping = await probe.ssmStatus().catch(() => "error");
 	if (ping !== "Online") {
@@ -184,13 +193,16 @@ export async function checkHostHealth(
 				"ok",
 				`${host.user} may exist; the login did not get far enough to tell.`,
 			);
+			const { how, fix } = keyRefused(err)
+				? await reboot()
+				: { how: "", fix: undefined };
 			set(
 				"login",
 				"fail",
 				keyRefused(err)
-					? "The host refused Odin's one-time key. A host out of memory does this: reboot it. If it keeps happening, your user may be missing its setup."
+					? `The host refused Odin's one-time key. A host out of memory does this: ${how}. If it keeps happening, your user may be missing its setup.`
 					: `Could not log in: ${firstLine(err)}`,
-				keyRefused(err) ? "reboot" : undefined,
+				fix,
 			);
 		}
 		return done();
@@ -219,9 +231,19 @@ export async function checkHostHealth(
 			);
 		else set("tools", "ok", "All installed.");
 
-		const current = await session
-			.run(SERVICE_CURRENT_SCRIPT(host.user), HOST_SERVICE_PY)
-			.catch(() => "");
+		const isCurrent = () =>
+			session
+				.run(SERVICE_CURRENT_SCRIPT(host.user), HOST_SERVICE_PY)
+				.then((out) => out === "current")
+				.catch(() => false);
+		// Out of date: update it here, so the warning only stays when that fails.
+		const current =
+			(await isCurrent()) ||
+			((await probe.updateService().then(
+				() => true,
+				() => false,
+			)) &&
+				(await isCurrent()));
 		const up = found.get("service") === "up";
 		if (!up)
 			set(
@@ -230,11 +252,11 @@ export async function checkHostHealth(
 				`Not answering, so connectors and GitHub tokens don't reach sessions there and they can't reach Odin here. ${ADMIN_FIX}`,
 				"setup",
 			);
-		else if (current !== "current")
+		else if (!current)
 			set(
 				"service",
 				"warn",
-				"Out of date. It updates on its own the next time an administrator's Odin syncs tokens to the host. To update it now, click Set up. If that fails, ask an administrator to give your AWS role ssm:SendCommand on the host.",
+				"Out of date, and Odin could not update it: your AWS role needs ssm:SendCommand on the host. It updates on its own the next time an administrator's Odin syncs tokens to the host, or ask an administrator to add that permission.",
 				"setup",
 			);
 		else set("service", "ok", "Running, and up to date.");
@@ -246,14 +268,15 @@ export async function checkHostHealth(
 			memMb < 500 ? `${memMb} MB memory free` : "",
 			diskGb < 2 ? `${diskGb} GB disk free` : "",
 		].filter(Boolean);
-		if (low.length)
+		if (low.length) {
+			const { how, fix } = await reboot();
 			set(
 				"room",
 				"warn",
-				`Only ${low.join(" and ")}: new sessions may stall. End sessions you're done with, or reboot the host.`,
-				"reboot",
+				`Only ${low.join(" and ")}: new sessions may stall. End sessions you're done with, or ${how}.`,
+				fix,
 			);
-		else set("room", "ok", `${memMb} MB memory and ${diskGb} GB disk free.`);
+		} else set("room", "ok", `${memMb} MB memory and ${diskGb} GB disk free.`);
 	} catch (err) {
 		set(
 			"tools",
@@ -292,6 +315,8 @@ export function hostProbe(host: HostLogin): HealthProbe {
 				() => true,
 				() => false,
 			),
+		canReboot: () => canRebootInstance(host, host.instanceId),
+		updateService: () => within(120_000, "The update", updateHostService(host)),
 		ssmStatus: async () =>
 			(await ssmPing(new SSMClient(config), [host.instanceId])).get(
 				host.instanceId,

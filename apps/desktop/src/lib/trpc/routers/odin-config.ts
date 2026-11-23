@@ -59,6 +59,18 @@ export interface OdinFileConfig {
 	 * running on the host it started on, and its pane finds it here by name.
 	 */
 	pastRemoteHosts?: NonNullable<OdinFileConfig["remoteHost"]>[];
+	/**
+	 * More instances new sessions may start on beside `remoteHost`, its
+	 * cluster: a launch picks the one with the most free memory. Each runs
+	 * with the main host's settings (main/lib/remote-host/host-by-name).
+	 */
+	clusterHosts?: {
+		instanceId: string;
+		name: string;
+		profile?: string;
+		region?: string;
+		adminUser?: string;
+	}[];
 	/** The EC2 host new sessions run on, reached through SSM, while `on` is true. */
 	remoteHost?: {
 		on: boolean;
@@ -191,6 +203,26 @@ export interface OdinFileConfig {
 	 * ClickUp's OAuth needs a registered app per workspace. Read by /read only.
 	 */
 	clickupToken?: string;
+
+	/**
+	 * Airtable OAuth connection (data.records:read, schema.bases:read). Access
+	 * tokens last an hour; refresh tokens last 60 days and rotate on use.
+	 */
+	airtableAccessToken?: string;
+	airtableRefreshToken?: string;
+	airtableTokenExpiresAt?: number;
+	/** The view links whose records are the Airtable feed. */
+	airtableViews?: string[];
+	airtableClientId?: string;
+	airtableClientSecret?: string;
+	airtableRedirectUrl?: string;
+
+	/**
+	 * Determ API token (Settings → Account Settings in Determ) and the feed
+	 * links whose mentions are the Determ feed.
+	 */
+	determToken?: string;
+	determFeeds?: string[];
 
 	/**
 	 * The calendar's secret iCal address (Google: Settings → your calendar →
@@ -329,6 +361,9 @@ const SHARED_KEYS = [
 	"calendarClientId",
 	"calendarClientSecret",
 	"calendarRedirectUrl",
+	"airtableClientId",
+	"airtableClientSecret",
+	"airtableRedirectUrl",
 	"githubClientId",
 ] as const;
 
@@ -467,6 +502,13 @@ export function updateOdinConfig(patch: OdinFileConfig): OdinFileConfig {
 	active.config = config as OdinFileConfig;
 	writeRoot({ ...root, shared: shared as OdinFileConfig });
 	return { ...shared, ...config } as OdinFileConfig;
+}
+
+/** A profile's config as `readOdinConfig` gives the active one's; {} for an id Odin doesn't know. */
+export function readProfileConfig(id: string): OdinFileConfig {
+	const root = readRoot();
+	const profile = root.profiles.find((p) => p.id === id);
+	return profile ? { ...root.shared, ...profile.config } : {};
 }
 
 export function activeProfileId(): string {
@@ -732,6 +774,28 @@ export function resolveCalendarOAuthApp(): CalendarOAuthApp | null {
 	const redirectUrl =
 		appValue(["ODIN_CALENDAR_REDIRECT_URL"], file.calendarRedirectUrl) ||
 		process.env.ODIN_CALENDAR_REDIRECT_URL_BAKED;
+	if (!clientId || !clientSecret || !redirectUrl) return null;
+	return { clientId, clientSecret, redirectUrl };
+}
+
+export interface AirtableOAuthApp {
+	clientId: string;
+	clientSecret: string;
+	redirectUrl: string;
+}
+
+/** The Airtable OAuth integration, if one is configured. All three parts are required. */
+export function resolveAirtableOAuthApp(): AirtableOAuthApp | null {
+	const file = readOdinConfig();
+	const clientId =
+		appValue(["ODIN_AIRTABLE_CLIENT_ID"], file.airtableClientId) ||
+		process.env.ODIN_AIRTABLE_CLIENT_ID_BAKED;
+	const clientSecret =
+		appValue(["ODIN_AIRTABLE_CLIENT_SECRET"], file.airtableClientSecret) ||
+		process.env.ODIN_AIRTABLE_CLIENT_SECRET_BAKED;
+	const redirectUrl =
+		appValue(["ODIN_AIRTABLE_REDIRECT_URL"], file.airtableRedirectUrl) ||
+		process.env.ODIN_AIRTABLE_REDIRECT_URL_BAKED;
 	if (!clientId || !clientSecret || !redirectUrl) return null;
 	return { clientId, clientSecret, redirectUrl };
 }

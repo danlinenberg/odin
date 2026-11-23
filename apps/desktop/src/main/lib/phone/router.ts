@@ -5,6 +5,7 @@ import {
 	activeProfileId,
 	listProfiles,
 	readOdinConfig,
+	readProfileConfig,
 } from "lib/trpc/routers/odin-config";
 import type { PullRequestStatus } from "lib/trpc/routers/terminal/pr-state";
 import { appState } from "main/lib/app-state";
@@ -17,6 +18,7 @@ import {
 } from "main/lib/claude-sessions";
 import { askRenderer } from "main/lib/notifications/server";
 import { appCaller } from "main/lib/odin-api";
+import { hostFileSources } from "main/lib/remote-host/host-files";
 import { boardLook, loadSessions } from "main/lib/tray";
 import { getWorkspaceRuntimeRegistry } from "main/lib/workspace-runtime";
 import { NATIVE_API } from "renderer/mobile/native-api";
@@ -32,13 +34,18 @@ import {
 	pullRequests,
 	slackThread,
 } from "renderer/routes/_authenticated/_odin/board/brief";
+import {
+	launchFiles,
+	markdownImages,
+} from "renderer/routes/_authenticated/_odin/board/launch-request";
 import { parseScreenMenu } from "renderer/routes/_authenticated/_odin/board/screen-menu";
 import type { PhoneNight } from "renderer/routes/_authenticated/_odin/night-agent/night-log";
 import { boardSection } from "shared/board-section";
 import { withDismissalNote } from "shared/dismissed-match";
+import { getImageMimeType } from "shared/file-types";
 import { interruptClaude } from "shared/interrupt-claude";
 import { odinScreenStatus } from "shared/odin-screen-status";
-import { boardTags } from "shared/odin-tags";
+import { boardTags, QUEUE_STARTED_TAG } from "shared/odin-tags";
 import type { PaneStatus } from "shared/tabs-types";
 import stripAnsi from "strip-ansi";
 import superjson from "superjson";
@@ -46,7 +53,8 @@ import { z } from "zod";
 import { typedText } from "../../../shared/typed-text";
 import { attachments } from "./attachments";
 import { forSession } from "./host-files";
-import { hostLinkFor } from "./host-link";
+import { hostLinkFor, hostLinksFor } from "./host-link";
+import { namedMessages } from "./mention-names";
 import { readableTitle, readableTitles } from "./readable-title";
 import { readScreens } from "./screens";
 import { rememberFromPhone } from "./sent";
@@ -171,6 +179,41 @@ async function thumbnail(dataUrl: string): Promise<string> {
 	return thumb;
 }
 
+/**
+ * A message's images, as thumbnails: a launch prompt's "Attached files" and
+ * the ![](path) images a task's notes embed. A remote host's copy is read from
+ * the file it was copied from here; one this Mac can't read is left to the
+ * bubble's file names. By
+ * path, so the phone's polls don't read the files again.
+ */
+const attachedThumbs = new Map<string, string | null>();
+async function attachedImages(text: string): Promise<string[]> {
+	const paths = [...new Set([...launchFiles(text), ...markdownImages(text)])]
+		.filter(getImageMimeType)
+		.slice(0, 4);
+	if (!paths.length) return [];
+	// A remote session's prompt names the host's copies: read the file here.
+	const sources = await hostFileSources();
+	const thumbsOf = await Promise.all(
+		paths.map(async (path) => {
+			if (!attachedThumbs.has(path)) {
+				const thumb = await readFile(sources[path] ?? path)
+					.then((data) =>
+						thumbnail(
+							`data:${getImageMimeType(path)};base64,${data.toString("base64")}`,
+						),
+					)
+					.catch(() => null);
+				// Cleared at 200, as thumbs is.
+				if (attachedThumbs.size > 200) attachedThumbs.clear();
+				attachedThumbs.set(path, thumb);
+			}
+			return attachedThumbs.get(path) ?? null;
+		}),
+	);
+	return thumbsOf.filter((url): url is string => url !== null);
+}
+
 /** Enter, Tab, Esc and the arrows: what a menu takes besides numbers. */
 const MENU_KEYS = new Set(["\r", "\t", "\x1b", "\x1b[A", "\x1b[B"]);
 
@@ -239,6 +282,7 @@ async function typeIntoClaude(
 async function filesToHost(message: {
 	text: string;
 	paths: string[];
+	host?: string;
 }): Promise<{ text: string; paths: string[] }> {
 	// The app router is untyped from here; filesToHost answers the rewritten message.
 	const caller = appCaller() as
@@ -247,6 +291,7 @@ async function filesToHost(message: {
 					filesToHost: (input: {
 						text: string;
 						paths: string[];
+						host?: string;
 					}) => Promise<{ text: string; paths: string[] }>;
 				};
 		  }
@@ -276,7 +321,7 @@ export const phoneRouter = t.router({
 	 * read the link from it.
 	 */
 	hostLink: t.procedure.query(() =>
-		hostLinkFor(readOdinConfig().remoteHost?.instanceId),
+		hostLinkFor(readOdinConfig().remoteHost?.instanceId, activeProfileId()),
 	),
 
 	/** Running sessions (Needs you first) and the backlog not started yet. */
@@ -297,6 +342,10 @@ export const phoneRouter = t.router({
 				started: boolean;
 				ran?: boolean;
 				repo?: string;
+				notes?: string;
+				due?: string;
+				upNext?: number;
+				priority?: number;
 			}[],
 		);
 		const [sessionRows, backlogRows, doneRows] = await Promise.all([
@@ -329,15 +378,20 @@ export const phoneRouter = t.router({
 				.catch(() => undefined),
 		]);
 		const readAt = Date.now();
-		const messages = await Promise.all(
-			tail.map(async (message) =>
-				message.images
-					? {
-							...message,
-							images: await Promise.all(message.images.map(thumbnail)),
-						}
-					: message,
-			),
+		const withImages = await Promise.all(
+			tail.map(async (message) => {
+				const images = [
+					...(await Promise.all((message.images ?? []).map(thumbnail))),
+					...(message.role === "user"
+						? await attachedImages(message.text)
+						: []),
+				];
+				return images.length ? { ...message, images } : message;
+			}),
+		);
+		// A draft's <@U123> reads "@Name", as the desktop's draft card shows it.
+		const messages = await namedMessages(withImages, async (id) =>
+			(await import("lib/trpc/routers/slack")).slackUserNameById(id),
 		);
 		const fullScreen = stripAnsi(rawScreen ?? "");
 		// What the board's chat answers in cards: Claude's question or plan,
@@ -381,7 +435,9 @@ export const phoneRouter = t.router({
 				connected,
 				tags: boardTags(pane.odinTags, boardLook().customTags),
 				launchEmoji: pane.odinTags?.includes("auto-started")
-					? boardLook().launchEmoji
+					? pane.odinTags.includes(QUEUE_STARTED_TAG)
+						? boardLook().queueEmoji
+						: boardLook().launchEmoji
 					: undefined,
 				repo:
 					(pane.cwd ?? pane.initialCwd)?.split("/").filter(Boolean).pop() ??
@@ -542,10 +598,11 @@ export const phoneRouter = t.router({
 				.refine((input) => input.text.trim() || input.paths.length),
 		)
 		.mutation(async ({ input }) => {
+			const pane = appState.data.tabsState.panes?.[input.paneId];
 			const sent = await forSession(
-				appState.data.tabsState.panes?.[input.paneId],
+				pane,
 				{ text: input.text.trim(), paths: input.paths },
-				(message) => filesToHost(message),
+				(message) => filesToHost({ ...message, host: pane?.odinRemote }),
 			);
 			// As a reply from the board: it carries the items you dismissed since.
 			const untold: string[] = await board("dismissed", {
@@ -828,10 +885,28 @@ export const phoneRouter = t.router({
 				: {};
 		}),
 
-	/** Odin's profiles, and the one it's in. */
+	/**
+	 * Odin's profiles, and the one it's in. Each with its remote host's link
+	 * (hostLink above), which the phone keeps: with the Mac away it switches
+	 * to a profile that has one, and greys out the rest. `clusterLinks` are
+	 * the profile's other cluster hosts, which the phone asks beside it.
+	 */
 	profiles: t.procedure.query(() => ({
 		activeId: activeProfileId(),
-		profiles: listProfiles().map(({ id, name }) => ({ id, name })),
+		profiles: listProfiles().map(({ id, name }) => {
+			const config = readProfileConfig(id);
+			return {
+				id,
+				name,
+				hostLink: hostLinkFor(config.remoteHost?.instanceId, id),
+				clusterLinks: config.remoteHost
+					? hostLinksFor(
+							(config.clusterHosts ?? []).map((host) => host.instanceId),
+							id,
+						)
+					: [],
+			};
+		}),
 	})),
 
 	/** Switches Odin's profile, as the desktop's profile menu does. */
@@ -866,6 +941,15 @@ export const phoneRouter = t.router({
 	done: t.procedure
 		.input(paneInput)
 		.mutation(({ input }) => board("done", { paneId: input.paneId })),
+
+	/** A backlog task's Done, as the desktop row's: off Tasks, back from All tasks' Done list. */
+	drop: t.procedure
+		.input(z.object({ id: z.string().min(1) }))
+		.mutation(async ({ input }) => {
+			const answer = await board("drop", { ids: input.id });
+			if (!answer.startsWith("Dropped"))
+				throw new TRPCError({ code: "NOT_FOUND", message: answer });
+		}),
 
 	/** Remind me: off the board now, back on `day` (YYYY-MM-DD), as the board's bell. */
 	remind: t.procedure

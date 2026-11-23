@@ -1,3 +1,5 @@
+import type { SessionGroup } from "./session-group";
+import type { SessionPriority } from "./session-priority";
 /**
  * Shared types for tabs/panes used by both main and renderer processes.
  * Renderer extends these with MosaicNode layout specifics.
@@ -177,6 +179,12 @@ export interface Pane {
 	odinLocalWhy?: string;
 	/** Starred from the card's ★ button or right-click menu: pinned to the top section. */
 	odinStarred?: boolean;
+	/** "Keep awake" from the card's right-click menu: idle close never closes it. */
+	odinKeepAwake?: boolean;
+	/** High, Medium or Low from the card's right-click menu: sorts the card inside its section. */
+	odinPriority?: SessionPriority;
+	/** The session group it sits in, from the card's right-click menu: a named, coloured set of sessions, optionally with a leader. */
+	odinGroup?: SessionGroup;
 	/**
 	 * The generated tags have been applied to this card once. Set so a tag you
 	 * deleted stays deleted - without it, the next brief puts it straight back.

@@ -1,6 +1,7 @@
 import { Button } from "@odin/ui/button";
 import { Input } from "@odin/ui/input";
 import { toast } from "@odin/ui/sonner";
+import { Textarea } from "@odin/ui/textarea";
 import { cn } from "@odin/ui/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -17,7 +18,7 @@ import { resetOdinFeeds } from "renderer/routes/_authenticated/_odin/hooks/useOd
  * whole story, and it lives wherever a missing connection is noticed - the
  * Connections screen and, through `ConnectNotice`, the empty feed itself.
  *
- * Slack, Jira, Notion and Google Calendar run the browser consent flow: the
+ * Slack, Jira, Notion, Google Calendar and Google Drive run the browser consent flow: the
  * token comes back through a deep link into the main process, so this polls
  * for the result rather than awaiting a response. GitHub runs the device flow, which shows a
  * code instead.
@@ -30,7 +31,9 @@ export type Provider =
 	| "notion"
 	| "gmail"
 	| "clickup"
-	| "calendar";
+	| "calendar"
+	| "airtable"
+	| "determ";
 
 export const PROVIDER_NAME: Record<Provider, string> = {
 	slack: "Slack",
@@ -40,9 +43,14 @@ export const PROVIDER_NAME: Record<Provider, string> = {
 	gmail: "Gmail",
 	clickup: "ClickUp",
 	calendar: "Calendar",
+	airtable: "Airtable",
+	determ: "Determ",
 };
 
-type OAuthProvider = Exclude<Provider, "github" | "gmail" | "clickup">;
+type OAuthProvider = Exclude<
+	Provider,
+	"github" | "gmail" | "clickup" | "determ"
+>;
 
 /** Whose account the sign-in button opens, where it isn't the provider's own. */
 const SIGN_IN_NAME: Partial<Record<OAuthProvider, string>> = {
@@ -61,6 +69,10 @@ const SCOPE_BLURB: Record<Provider, string> = {
 		"A personal API token - lets sessions read the ClickUp tasks they're given.",
 	calendar:
 		"Opens Google in your browser. Read-only, so your meetings show up as things to prepare for.",
+	airtable:
+		"Opens Airtable in your browser, where you pick the bases Odin may read. Read-only.",
+	determ:
+		"An API token and the feeds to read - each mention from the last week is a row.",
 };
 
 export function ConnectProvider({
@@ -89,6 +101,17 @@ export function ConnectProvider({
 		<GmailConnect onDone={done} />
 	) : provider === "clickup" ? (
 		<ClickupConnect onDone={done} />
+	) : provider === "determ" ? (
+		<LinkedConnect
+			name="Determ"
+			tokenUrl="https://app.determ.com"
+			tokenHelp="Settings → Account Settings → API token (only on plans with API access). Then paste it."
+			tokenPlaceholder="API token"
+			linksHelp="One feed link per line, copied from the address bar (app.determ.com/…/feed/q/…)."
+			linksPlaceholder="https://app.determ.com/…/feed/q/…"
+			save={electronTrpc.connections.saveDeterm.useMutation}
+			onDone={done}
+		/>
 	) : provider === "calendar" ? (
 		<CalendarConnect onDone={done} />
 	) : (
@@ -212,8 +235,7 @@ function OAuthAppForm({
 	provider: OAuthProvider;
 	onSaved: () => void;
 }) {
-	const name =
-		provider === "calendar" ? "Google Calendar" : PROVIDER_NAME[provider];
+	const name = provider === "calendar" ? "Google" : PROVIDER_NAME[provider];
 	const [app, setApp] = useState({
 		clientId: "",
 		clientSecret: "",
@@ -519,6 +541,78 @@ function ClickupConnect({ onDone }: { onDone: () => void }) {
 }
 
 /**
+ * Determ has no OAuth, so a pasted token, plus the feed links whose
+ * mentions are the feed.
+ */
+function LinkedConnect({
+	name,
+	tokenUrl,
+	tokenHelp,
+	tokenPlaceholder,
+	linksHelp,
+	linksPlaceholder,
+	save: useSave,
+	onDone,
+}: {
+	name: string;
+	tokenUrl: string;
+	tokenHelp: string;
+	tokenPlaceholder: string;
+	linksHelp: string;
+	linksPlaceholder: string;
+	save: typeof electronTrpc.connections.saveDeterm.useMutation;
+	onDone: () => void;
+}) {
+	const [token, setToken] = useState("");
+	const [links, setLinks] = useState("");
+	const openUrl = electronTrpc.external.openUrl.useMutation();
+	const save = useSave({
+		onSuccess: () => {
+			toast.success(`${name} connected`);
+			onDone();
+		},
+		onError: (error) => toast.error(error.message),
+	});
+	return (
+		<form
+			className="space-y-2"
+			onSubmit={(event) => {
+				event.preventDefault();
+				save.mutate({ token, links: links.split("\n") });
+			}}
+		>
+			<button
+				type="button"
+				className={GMAIL_CTA}
+				onClick={() => openUrl.mutate(tokenUrl)}
+			>
+				1. Get an API token ↗
+			</button>
+			<p className="text-xs text-muted-foreground">{tokenHelp}</p>
+			<Input
+				type="password"
+				placeholder={tokenPlaceholder}
+				value={token}
+				onChange={(event) => setToken(event.target.value)}
+			/>
+			<p className="text-xs text-muted-foreground">{linksHelp}</p>
+			<Textarea
+				placeholder={linksPlaceholder}
+				value={links}
+				onChange={(event) => setLinks(event.target.value)}
+			/>
+			<button
+				type="submit"
+				className={GMAIL_CTA}
+				disabled={!token || !links.trim() || save.isPending}
+			>
+				{save.isPending ? "Checking…" : `2. Connect ${name}`}
+			</button>
+		</form>
+	);
+}
+
+/**
  * Google signs in like the other OAuth rows. Outlook and iCloud have no app
  * here, so their secret iCal address stays a way in - and it is the only one
  * in a build that has no Google app yet.
@@ -543,7 +637,10 @@ function CalendarConnect({ onDone }: { onDone: () => void }) {
 		return (
 			<div className="space-y-2">
 				<OAuthConnect provider="calendar" onDone={onDone} />
-				{toggle("ical", "Outlook or iCloud? Paste a secret iCal address")}
+				{toggle(
+					"ical",
+					"No Google sign-in? Paste your calendar's secret iCal address instead",
+				)}
 				{other === "ical" && <ICalConnect onDone={onDone} />}
 			</div>
 		);
@@ -590,10 +687,19 @@ function ICalConnect({ onDone }: { onDone: () => void }) {
 			>
 				1. Copy your secret iCal address ↗
 			</button>
+			<ol className="list-decimal space-y-0.5 pl-4 text-xs text-muted-foreground">
+				<li>
+					In Google Calendar's settings, click your calendar under Settings for
+					my calendars.
+				</li>
+				<li>
+					Scroll to Integrate calendar and copy Secret address in iCal format.
+				</li>
+				<li>Paste it below. It works like a password: keep it private.</li>
+			</ol>
 			<p className="text-xs text-muted-foreground">
-				Google Calendar: your calendar under Settings for my calendars →
-				Integrate calendar → Secret address in iCal format. Outlook and iCloud
-				share links work too.
+				No secret address there? Your Google Workspace admin turned it off.
+				Outlook and iCloud share links work too.
 			</p>
 			<Input
 				type="password"

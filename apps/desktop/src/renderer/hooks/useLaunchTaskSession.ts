@@ -45,6 +45,10 @@ export const GUIDELINES_HEADER =
  */
 export const DEFAULT_SESSION_INSTRUCTIONS = [
 	"Work in the current workspace. Investigate, make the changes, and verify them when practical.",
+	// A task can wait on the list for weeks while another session does the
+	// same work, and Odin can't know: the task was never started, so it looks
+	// new. Seen here building a second backlog next to the one already built.
+	"A task can wait on my list for weeks, and another session may have done it meanwhile. Before you build anything, look for what it would produce (the page, PR, ticket or rows). If it is already done, change nothing: say so with its link and end with ACTION ITEMS: none.",
 	// A subagent or a background Bash runs it where nobody can see it; the
 	// card's Shell is where I'd look for it.
 	"",
@@ -65,7 +69,10 @@ export const DEFAULT_SESSION_INSTRUCTIONS = [
 	// the list keeps only what can't move without me - however many that is.
 	// Each bracketed choice is a button I click, so "[I scaffold it now |
 	// you, on the weekend]" read backwards: the agent's "I" was on my button.
-	'Finish every reply with a section headed "ACTION ITEMS": a numbered list of only the critical things I - the human reviewing this - must do before the work can move on (decide something, run something only I can, unblock you). List only the most important ones, as many as that takes and no more: merge steps that go together into one, do yourself anything you can, and leave out nice-to-haves, optional checks and follow-ups - mention those above the section if they matter. Anything you left open that needs me is an item: a PR not merged, a change not live yet, a question you are asking me. Shipped work is not: no "review this" for something already merged, and no cleanup after it (pulling a checkout, deleting a branch or worktree), even one only I can run - any item puts the card in Needs you instead of Final Review. Give that in one line above the section. Before you list an item again from an earlier reply, check its live state now (the PR, its review and checks, the deploy, the ticket): drop it if it is done or someone else already did it, and say so in one line above. One line per item, an imperative of about 12 words or fewer - no background, reasons or option lists (those belong above the section). When an item asks me to choose, end it with the choices in brackets, like "Tell me the export format [CSV | shareable page]". Each choice becomes a button I click, so word it as my answer: "I" in a choice always means me, and you are "Odin", never "Claude", "I" or "you" - like "[Odin builds it now | I build it on the weekend]". When an item tells me to open, check or watch something - a page, PR, file or app - put its link in the item. End an item with "(you only)" when you cannot do it yourself even once I say so - no access, or the rules forbid it. A step held back only until I say go (a merge, a post, a send a permission check stopped because I had not asked for it) is not "(you only)": make it an item that asks for the go-ahead, and do it when I give it. If there is nothing for me to do, end the reply with what the work produced (the link, PR or file), then a last line "ACTION ITEMS: none": Odin reads it as done and shows no card for it.',
+	// "Finish every reply" read as an order a later "stop showing action
+	// items" couldn't override, so the agent dropped the section only some
+	// of the time: the rule now says the opt-out wins, and keeps winning.
+	'Finish every reply with a section headed "ACTION ITEMS": a numbered list of only the critical things I - the human reviewing this - must do before the work can move on (decide something, run something only I can, unblock you). List only the most important ones, as many as that takes and no more: merge steps that go together into one, do yourself anything you can, and leave out nice-to-haves, optional checks and follow-ups - mention those above the section if they matter. Anything you left open that needs me is an item: a PR not merged, a change not live yet, a question you are asking me. Shipped work is not: no "review this" for something already merged, and no cleanup after it (pulling a checkout, deleting a branch or worktree), even one only I can run - any item puts the card in Needs you instead of Final Review. Give that in one line above the section. Before you list an item again from an earlier reply, check its live state now (the PR, its review and checks, the deploy, the ticket): drop it if it is done or someone else already did it, and say so in one line above. One line per item, an imperative of about 12 words or fewer - no background, reasons or option lists (those belong above the section). When an item asks me to choose, end it with the choices in brackets, like "Tell me the export format [CSV | shareable page]". Each choice becomes a button I click, so word it as my answer: "I" in a choice always means me, and you are "Odin", never "Claude", "I" or "you" - like "[Odin builds it now | I build it on the weekend]". When an item tells me to open, check or watch something - a page, PR, file or app - put its link in the item. End an item with "(you only)" when you cannot do it yourself even once I say so - no access, or the rules forbid it. A step held back only until I say go (a merge, a post, a send a permission check stopped because I had not asked for it) is not "(you only)": make it an item that asks for the go-ahead, and do it when I give it. If there is nothing for me to do, end the reply with what the work produced (the link, PR or file), then a last line "ACTION ITEMS: none": Odin reads it as done and shows no card for it. If I tell you in this session to stop showing action items, that wins over this rule: leave the section out of every reply after it, even after the conversation is summarized, until I ask for it back.',
 ].join("\n");
 
 export function buildPrompt(
@@ -434,14 +441,37 @@ export function useLaunchTaskSession() {
 										: "here",
 							)
 					: null;
-			const remote =
-				(planOnly || onHost || savedOn === "host") && host
+			// A profile with no host set up never runs one there, whatever the
+			// phone's Where pick or a launch check from before a profile switch said.
+			// Sent to the remote host: a new session to the cluster host with
+			// the most free memory, a resume to the host that keeps it.
+			const clusterHost = async (sessionId: string | null) =>
+				(await utils.client.remoteHost?.hostFor
+					.query({ sessionId })
+					.catch((error) => {
+						// A cluster host that did not answer may keep the session's
+						// folder: the main host would resume it without its files.
+						if (String(error).includes("did not answer")) throw error;
+						return null;
+					})) ??
+				host?.name ??
+				host?.instanceId ??
+				null;
+			const remote = !host
+				? null
+				: planOnly
 					? host.name || host.instanceId
-					: onHost === false || savedOn === "here"
-						? null
-						: target !== undefined
-							? target
-							: await launchTarget();
+					: savedOn === "host"
+						? await clusterHost(resumeSessionId ?? null)
+						: onHost
+							? // A resume goes to the cluster host that keeps the
+								// conversation: the freest one has no transcript of it.
+								await clusterHost(resumeSessionId ?? null)
+							: onHost === false || savedOn === "here"
+								? null
+								: target !== undefined
+									? target
+									: await launchTarget();
 			// A pinned --session-id is not proof Claude ever wrote the
 			// conversation: a card Done'd or snoozed before Claude took its prompt
 			// has none, and `claude --resume` then prints "No conversation found"
@@ -479,7 +509,9 @@ export function useLaunchTaskSession() {
 			// board it is starting rather than ended. A plan starts nothing.
 			const { addTab, setTabAutoTitle, setPaneAutoTitle, setPaneStatus } =
 				useTabsStore.getState();
-			const odinProfile = profiles?.activeId;
+			// The profile read with the host above, so a remote session lands
+			// on the profile whose host it runs on.
+			const odinProfile = hostConfig?.profileId ?? profiles?.activeId;
 			if (!planOnly) {
 				// The worktree's path comes later; the repo picked at launch
 				// stands in until then.
@@ -710,6 +742,9 @@ export function useLaunchTaskSession() {
 				? await utils.client.remoteHost.sessionCommand.mutate({
 						...remoteLaunch,
 						odinPane: paneId,
+						// The cluster host picked above. Without it the main process
+						// takes the main host: the card said one host, Claude ran on another.
+						host: remote,
 					})
 				: `cd ${quote(sessionCwd)} && ${claudeLaunch(title, claudeArgs, paneId)}`;
 			// Held back: the pane stays process-less and the command rides on it

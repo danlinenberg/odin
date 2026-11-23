@@ -1,3 +1,4 @@
+import { Toaster, toast } from "@odin/ui/sonner";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { httpBatchLink, httpLink, splitLink } from "@trpc/client";
 import { createTRPCReact } from "@trpc/react-query";
@@ -20,6 +21,7 @@ import {
 	LuChevronRight,
 	LuCornerDownLeft,
 	LuFileText,
+	LuListTodo,
 	LuLoaderCircle,
 	LuMonitor,
 	LuMoon,
@@ -45,6 +47,18 @@ import {
 	UploadChips,
 	useUploads,
 } from "./attach";
+import {
+	awayClusterLinks,
+	awayLink,
+	awayLinkOf,
+	awayProfileId,
+	forgetAwayLink,
+	forgetProfiles,
+	HOST_PAIRING_KEY,
+	knownProfiles,
+	pickAwayProfile,
+	rememberProfiles,
+} from "./away-profiles";
 import { BriefCard, PrStrip } from "./brief-card";
 import {
 	boardSections,
@@ -62,6 +76,7 @@ import { NATIVE_API } from "./native-api";
 import { NightPage } from "./night";
 import {
 	channelFetch,
+	clusterFetch,
 	hostOnlyFetch,
 	type OdinFetch,
 	routedFetch,
@@ -90,6 +105,7 @@ import {
 	useActionButton,
 	useSpeech,
 } from "./speech";
+import { dueText, type PhoneTask, taskSections } from "./tasks";
 import { Thumbnails, Transcript } from "./transcript";
 import { registerPush, updateWidget } from "./widget";
 import { WorkingCard } from "./working";
@@ -115,11 +131,6 @@ const native = (window as { Capacitor?: { Plugins?: { App?: AppPlugin } } })
 	.Capacitor;
 
 const PAIRING_KEY = "odin-phone-pairing";
-/**
- * The remote host's own pairing (main/lib/phone/host), beside the Mac's: it
- * answers for the sessions on the host while the Mac is away.
- */
-const HOST_PAIRING_KEY = "odin-phone-host-pairing";
 
 /**
  * Dev only: a token in the page's URL (`bun run dev`, or sim.sh --live) talks
@@ -153,11 +164,48 @@ function pairWith(link: string): boolean {
 function resetPairing() {
 	localStorage.removeItem(PAIRING_KEY);
 	localStorage.removeItem(HOST_PAIRING_KEY);
+	forgetProfiles(localStorage);
 	location.reload();
 }
 
 /** The remote host refused this phone: forget its link; the Mac sends it again once it's back. */
-const forgetHostPairing = () => localStorage.removeItem(HOST_PAIRING_KEY);
+const forgetHostPairing = () => forgetAwayLink(localStorage);
+
+const hostFetches = new Map<string, OdinFetch>();
+/** One remote host's channel, by its link; null for a link that doesn't parse. */
+function hostFetch(link: string): OdinFetch | null {
+	let fetch = hostFetches.get(link);
+	if (!fetch) {
+		const pairing = parsePairLink(link);
+		if (!pairing) return null;
+		fetch = channelFetch(pairing);
+		hostFetches.set(link, fetch);
+	}
+	return fetch;
+}
+
+const clusterFetches = new Map<string, OdinFetch>();
+/**
+ * The remote host that answers with the Mac away: the one of the profile
+ * picked on the phone, else of the profile the Mac was last in, with the
+ * other hosts of its cluster beside it (clusterFetch). Null with no host to ask.
+ */
+function awayHost(): OdinFetch | null {
+	const link = awayLink(localStorage);
+	const main = link ? hostFetch(link) : null;
+	if (!link || !main) return null;
+	const others = awayClusterLinks(localStorage).filter((l) => l !== link);
+	const key = [link, ...others].join(" ");
+	let fetch = clusterFetches.get(key);
+	if (!fetch) {
+		fetch = clusterFetch(
+			main,
+			others.flatMap((l) => hostFetch(l) ?? []),
+		);
+		clusterFetches.set(key, fetch);
+	}
+	return fetch;
+}
 
 /** "Try the demo": sample sessions inside the app, no Odin behind it. */
 const DEMO = "demo";
@@ -189,11 +237,7 @@ const hostPairing = devToken || demo ? null : savedHostPairing();
  * sessions while the Mac is away), the demo's samples, or fake-odin in dev.
  */
 const odinFetch: OdinFetch = pairing
-	? routedFetch(
-			channelFetch(pairing),
-			hostPairing ? channelFetch(hostPairing) : null,
-			forgetHostPairing,
-		)
+	? routedFetch(channelFetch(pairing), awayHost, forgetHostPairing)
 	: hostPairing
 		? hostOnlyFetch(channelFetch(hostPairing))
 		: demo
@@ -296,13 +340,14 @@ if (native?.Plugins?.App) {
 
 const POLL = 3_000;
 
-/** The screen the hash names: a session (#/s/<paneId>), the Night Agent, Recently ended, or the board. */
+/** The screen the hash names: a session (#/s/<paneId>), the Night Agent, Recently ended, Tasks, or the board. */
 const screenInHash = () => {
 	const paneId = location.hash.match(/^#\/s\/(.+)$/)?.[1] ?? null;
 	return {
 		paneId,
 		night: location.hash === "#/night",
 		ended: location.hash === "#/ended",
+		tasks: location.hash === "#/tasks",
 	};
 };
 
@@ -367,11 +412,14 @@ function ErrorLine({ error }: { error: { message: string } | null }) {
 }
 
 /**
- * Sessions marked Done in the last 10 seconds. The card leaves on tap; until
- * the Mac's board stops listing it, a poll must not bring it back.
+ * Sessions marked Done: the card leaves on tap and stays off through the Undo
+ * window, then for 10 seconds after Odin is told, so a poll that lands before
+ * the Mac's board drops it can't bring it back.
  */
 const pendingDone = new Map<string, number>();
 const DONE_HOLD_MS = 10_000;
+/** How long the Done toast offers Undo before Odin is told. */
+const UNDO_MS = 5_000;
 
 /** Takes the card off now: held against polls, and out of the cached board. */
 function holdDone(utils: ReturnType<typeof phone.useUtils>, paneId: string) {
@@ -389,14 +437,51 @@ function holdDone(utils: ReturnType<typeof phone.useUtils>, paneId: string) {
 	);
 }
 
+/**
+ * Done with Undo, as the desktop's: the card goes at once, a toast offers
+ * Undo, and Odin is told only once the toast is gone. Told through the
+ * client, not a mutation hook, so leaving the screen doesn't drop it.
+ */
+function usePutAway() {
+	const utils = phone.useUtils();
+	return (paneId: string, title?: string) => {
+		holdDone(utils, paneId);
+		const timer = setTimeout(() => {
+			pendingDone.set(paneId, Date.now());
+			utils.client.done.mutate({ paneId }).then(
+				() => {
+					void utils.board.invalidate();
+					// A search hit's Done: the hit shows it left the board.
+					void utils.search.invalidate();
+				},
+				(error: unknown) => {
+					pendingDone.delete(paneId);
+					void utils.board.invalidate();
+					toast.error(error instanceof Error ? error.message : String(error));
+				},
+			);
+		}, UNDO_MS);
+		toast.success(title ? `Done - ${title.slice(0, 60)}` : "Done", {
+			duration: UNDO_MS,
+			action: {
+				label: "Undo",
+				onClick: () => {
+					clearTimeout(timer);
+					pendingDone.delete(paneId);
+					void utils.board.invalidate();
+				},
+			},
+		});
+	};
+}
+
 function withoutHeldDone<T extends { paneId: string }>(sessions: T[]): T[] {
 	const now = Date.now();
+	// Expired by time only: holdDone takes the card out of the cached board
+	// itself, so "the board no longer lists it" is true at once and would drop
+	// the hold before the Mac had done it, letting the next poll bring it back.
 	for (const [paneId, at] of pendingDone)
-		if (
-			now - at > DONE_HOLD_MS ||
-			!sessions.some((session) => session.paneId === paneId)
-		)
-			pendingDone.delete(paneId);
+		if (now - at > DONE_HOLD_MS + UNDO_MS) pendingDone.delete(paneId);
 	return pendingDone.size
 		? sessions.filter((session) => !pendingDone.has(session.paneId))
 		: sessions;
@@ -440,20 +525,52 @@ function withHeldStars<T extends { paneId: string; starred?: boolean }>(
  * Odin's profile, and a switch to another: the iPhone's own picker over a
  * pill. Hidden with one profile. Switching moves the Mac's Odin too, as its
  * profile menu does - one Odin, one profile at a time.
+ *
+ * With the Mac away the remote host lists no profiles: the picker shows the
+ * ones the Mac last listed (away-profiles.ts). Picking one asks that
+ * profile's own user on the host, on this phone only; a profile with
+ * nothing on a host is greyed out. The Mac's profile stands again once it
+ * answers.
  */
-function ProfilePicker() {
+function ProfilePicker({ macAway }: { macAway: boolean }) {
 	const utils = phone.useUtils();
 	const profiles = phone.profiles.useQuery();
+	const refetch = profiles.refetch;
+	// The Mac left or came back: the list is the other one's now.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: asked again when the Mac leaves or comes back
+	useEffect(() => void refetch(), [macAway, refetch]);
+	const [awayId, setAwayId] = useState(() => awayProfileId(localStorage));
+	const fromMac = profiles.data?.profiles.length ? profiles.data : null;
+	useEffect(() => {
+		if (!fromMac || !pairing) return;
+		rememberProfiles(localStorage, fromMac);
+		setAwayId(fromMac.activeId);
+	}, [fromMac]);
+	const pickAway = (id: string) => {
+		pickAwayProfile(localStorage, id);
+		setAwayId(id);
+		// Spinner, not the other profile's board, until its host answers.
+		void utils.invalidate();
+		void utils.board.reset();
+	};
 	const switchTo = phone.setProfile.useMutation({
 		onSuccess: async () => {
 			await profiles.refetch();
+			// New task's Where picker offers the new profile's host, or none.
+			void utils.host.invalidate();
 			// Spinner, not the old profile's board, until the new one lands.
 			await utils.board.reset();
 		},
 	});
-	const list = profiles.data?.profiles ?? [];
+	// The remote host answered, with its empty list.
+	const away = !!pairing && !!profiles.data && !fromMac;
+	const list = away
+		? knownProfiles(localStorage).profiles
+		: (profiles.data?.profiles ?? []);
 	if (list.length < 2) return null;
-	const activeId = switchTo.variables?.id ?? profiles.data?.activeId;
+	const activeId = away
+		? awayId
+		: (switchTo.variables?.id ?? profiles.data?.activeId);
 	const name = list.find((p) => p.id === activeId)?.name ?? "Profile";
 	return (
 		<label className="relative flex min-w-0 items-center gap-1.5 rounded-full bg-secondary px-3 py-1.5 text-sm font-medium">
@@ -468,14 +585,21 @@ function ProfilePicker() {
 				aria-label="Profile"
 				value={activeId}
 				disabled={switchTo.isPending}
-				onChange={(event) => switchTo.mutate({ id: event.target.value })}
+				onChange={(event) =>
+					away
+						? pickAway(event.target.value)
+						: switchTo.mutate({ id: event.target.value })
+				}
 				className="absolute inset-0 opacity-0"
 			>
-				{list.map((profile) => (
-					<option key={profile.id} value={profile.id}>
-						{profile.name}
-					</option>
-				))}
+				{list.map((profile) => {
+					const needsMac = away && !awayLinkOf(localStorage, profile.id);
+					return (
+						<option key={profile.id} value={profile.id} disabled={needsMac}>
+							{needsMac ? `${profile.name} - needs your Mac` : profile.name}
+						</option>
+					);
+				})}
 			</select>
 		</label>
 	);
@@ -559,19 +683,8 @@ function Home() {
 			utils.board.setData(undefined, context?.before);
 		},
 	});
-	// Done leaves the board on tap; the Mac's answer only confirms it (or brings it back).
-	const doneCard = phone.done.useMutation({
-		onMutate: ({ paneId }) => holdDone(utils, paneId),
-		onError: (_error, { paneId }) => {
-			pendingDone.delete(paneId);
-			void board.refetch();
-		},
-		onSuccess: () => {
-			void board.refetch();
-			// A search hit's Done: the hit shows it left the board.
-			void utils.search.invalidate();
-		},
-	});
+	// Done leaves the board on tap, with Undo on its toast.
+	const putAway = usePutAway();
 	// A card's other swipe actions; the board reads again once Odin did them.
 	const remindCard = phone.remind.useMutation({
 		onSuccess: () => void board.refetch(),
@@ -592,16 +705,25 @@ function Home() {
 		addEventListener(NEW_TASK_EVENT, open);
 		return () => removeEventListener(NEW_TASK_EVENT, open);
 	}, []);
-	const sessions = board.data?.sessions ?? [];
 	// Answered by the remote host: the Mac is away.
 	const away =
 		(board.data as { via?: { host: string } } | undefined)?.via ?? null;
+	// The host lists every profile's sessions: the phone shows the picked
+	// profile's, and the ones started on the host since, which have none.
+	const awayProfile = away && awayProfileId(localStorage);
+	const sessions = (board.data?.sessions ?? []).filter((row) => {
+		const profile = (row as { profile?: string | null }).profile;
+		return !awayProfile || !profile || profile === awayProfile;
+	});
 	if (board.data && !away) lastMacSessions = board.data.sessions;
-	const onMacOnly = away
-		? lastMacSessions.filter(
-				(row) => !row.remote && !sessions.some((s) => s.paneId === row.paneId),
-			)
-		: [];
+	// The Mac's last board is its own profile's: not another one picked here.
+	const onMacOnly =
+		away && awayProfileId(localStorage) === knownProfiles(localStorage).activeId
+			? lastMacSessions.filter(
+					(row) =>
+						!row.remote && !sessions.some((s) => s.paneId === row.paneId),
+				)
+			: [];
 	// Every session's conversation, searched on the Mac as the desktop's ⌘F does.
 	const [query, setQuery] = useState("");
 	const [folded, fold] = useFolded();
@@ -632,12 +754,12 @@ function Home() {
 								<span
 									className={`size-1.5 rounded-full ${away ? "bg-muted-foreground" : "bg-success"}`}
 								/>
-								{away ? "Mac away" : "Mac awake"}
+								{away ? "Mac Offline" : "Mac Online"}
 							</span>
 						)}
 					</div>
 					<div className="flex min-w-0 items-center gap-2">
-						<ProfilePicker />
+						<ProfilePicker macAway={!!away} />
 						<a
 							href="#/night"
 							aria-label="Night Agent"
@@ -689,19 +811,15 @@ function Home() {
 					resuming={
 						resume.isPending ? (resume.variables?.sessionId ?? null) : null
 					}
-					onDone={(paneId) => doneCard.mutate({ paneId })}
-					finishing={
-						doneCard.isPending ? (doneCard.variables?.paneId ?? null) : null
+					onDone={(paneId) =>
+						putAway(paneId, hits.find((hit) => hit.paneId === paneId)?.title)
 					}
+					finishing={null}
 				/>
 			)}
 			<ErrorLine
 				error={
-					search.error ??
-					resume.error ??
-					doneCard.error ??
-					remindCard.error ??
-					stopCard.error
+					search.error ?? resume.error ?? remindCard.error ?? stopCard.error
 				}
 			/>
 			{(board.data && !searching ? boardSections(sessions) : []).map(
@@ -737,7 +855,7 @@ function Home() {
 									onRemind={(day) =>
 										remindCard.mutate({ paneId: session.paneId, day })
 									}
-									onDone={() => doneCard.mutate({ paneId: session.paneId })}
+									onDone={() => putAway(session.paneId, session.title)}
 									onStop={() => stopCard.mutate({ paneId: session.paneId })}
 								/>
 							))
@@ -760,43 +878,18 @@ function Home() {
 					))}
 				</section>
 			)}
-			{!!board.data?.backlog.length && (
-				<section>
-					<h2>
-						<button
-							type="button"
-							aria-expanded={!folded.includes("backlog")}
-							onClick={() => fold("backlog")}
-							className="flex w-full items-center gap-1 px-4 pt-4 pb-1 text-left text-[11px] font-semibold uppercase tracking-wide text-faint-foreground"
-						>
-							{folded.includes("backlog") ? (
-								<LuChevronRight className="size-3.5" />
-							) : (
-								<LuChevronDown className="size-3.5" />
-							)}
-							Backlog · {board.data.backlog.length}
-						</button>
-					</h2>
-					{!folded.includes("backlog") &&
-						board.data.backlog.map((task) => (
-							<div
-								key={task.id}
-								className="mx-3 my-1.5 flex items-center gap-3 rounded-[10px] border border-border bg-card px-3 py-2.5"
-							>
-								<span className="min-w-0 flex-1 truncate text-[15px]">
-									{task.title}
-								</span>
-								<button
-									type="button"
-									disabled={start.isPending}
-									onClick={() => start.mutate({ id: task.id })}
-									className="h-9 shrink-0 rounded-full bg-secondary px-4 text-sm font-semibold text-primary"
-								>
-									Start
-								</button>
-							</div>
-						))}
-				</section>
+			{!!board.data?.backlog.length && !searching && (
+				<a
+					href="#/tasks"
+					className="mx-3 mt-4 flex items-center gap-2 rounded-[10px] border border-border bg-card px-3 py-2.5 text-[15px]"
+				>
+					<LuListTodo className="size-[18px] text-primary" />
+					<span className="flex-1">Tasks</span>
+					<span className="text-muted-foreground">
+						{board.data.backlog.length}
+					</span>
+					<LuChevronRight className="size-4 text-muted-foreground" />
+				</a>
 			)}
 			<DoneShelf rows={board.data?.done ?? []} />
 			<button
@@ -1157,17 +1250,8 @@ function Session({ paneId }: { paneId: string }) {
 			void utils.board.invalidate();
 		},
 	});
-	// Back to the board on tap, the card already gone; a failure brings it back.
-	const done = phone.done.useMutation({
-		onMutate: () => {
-			holdDone(utils, paneId);
-			location.hash = "";
-		},
-		onError: () => {
-			pendingDone.delete(paneId);
-			void utils.board.invalidate();
-		},
-	});
+	// Back to the board on tap, the card already gone, with Undo on its toast.
+	const putAway = usePutAway();
 	const [text, setTextState] = useState(() => draftByPane.get(paneId) ?? "");
 	const setText = (next: string | ((typed: string) => string)) =>
 		setTextState((typed) => {
@@ -1176,7 +1260,7 @@ function Session({ paneId }: { paneId: string }) {
 			else draftByPane.delete(paneId);
 			return value;
 		});
-	const uploads = useUploads(odinFetch);
+	const uploads = useUploads(odinFetch, paneId);
 	useSharedFiles(uploads.add);
 	const speech = useSpeech((words) =>
 		setText((typed) => appendWords(typed, words)),
@@ -1225,15 +1309,19 @@ function Session({ paneId }: { paneId: string }) {
 	};
 	const bottom = useRef<HTMLDivElement>(null);
 	const scroller = useRef<HTMLElement>(null);
-	// Follow new messages only while you're at the bottom; reading further up,
-	// the ↓ button brings you back.
+	// Follow new messages only while you're at the bottom; scroll up even a
+	// little and it stops until you're back at the bottom or tap ↓.
 	const [atBottom, setAtBottom] = useState(true);
 	const following = useRef(true);
+	// A finger on the chat: the 1.5s refresh must not pull it back down.
+	const touching = useRef(false);
+	const lastTop = useRef(0);
 	// Pinned to the bottom unless you scrolled up: after every refresh, and
 	// when an image finishes loading and pushes the rest down.
 	const stick = () => {
 		const el = scroller.current;
-		if (following.current && el) el.scrollTop = el.scrollHeight;
+		if (following.current && !touching.current && el)
+			el.scrollTop = el.scrollHeight;
 	};
 	// Every render: no deps on purpose.
 	useEffect(stick);
@@ -1314,8 +1402,10 @@ function Session({ paneId }: { paneId: string }) {
 						</button>
 						<button
 							type="button"
-							disabled={done.isPending}
-							onClick={() => done.mutate({ paneId })}
+							onClick={() => {
+								putAway(paneId, session.data?.title);
+								location.hash = "";
+							}}
 							className="-mr-1 flex items-center gap-1 px-1 py-1.5 text-[15px] text-muted-foreground"
 						>
 							<LuCheck className="size-4" />
@@ -1352,14 +1442,28 @@ function Session({ paneId }: { paneId: string }) {
 				ref={scroller}
 				onLoadCapture={stick}
 				className="relative flex-1 overflow-y-auto px-2.5 py-2"
+				onTouchStart={() => {
+					touching.current = true;
+				}}
+				onTouchEnd={() => {
+					touching.current = false;
+				}}
+				onTouchCancel={() => {
+					touching.current = false;
+				}}
 				onScroll={(event) => {
 					const el = event.currentTarget;
-					const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-					following.current = near;
-					setAtBottom(near);
+					const left = el.scrollHeight - el.scrollTop - el.clientHeight;
+					const up = el.scrollTop < lastTop.current;
+					lastTop.current = el.scrollTop;
+					// Any move up stops following, even a few pixels from the
+					// bottom: only reaching the bottom again starts it.
+					if (left < 4) following.current = true;
+					else if (up) following.current = false;
+					setAtBottom(following.current);
 				}}
 			>
-				<ErrorLine error={session.error ?? done.error ?? startQueued.error} />
+				<ErrorLine error={session.error ?? startQueued.error} />
 				<Transcript
 					messages={data?.messages ?? []}
 					brief={
@@ -1640,6 +1744,176 @@ function NightAgent() {
  * The lock screen widget's tap: the sessions whose turn ended in the last
  * hour and still wait on you, newest first - what the widget counts.
  */
+const PRIORITY_DOT: Record<number, string> = {
+	1: "bg-muted-foreground/50",
+	2: "bg-primary",
+	3: "bg-danger",
+};
+
+/** Your tasks no session was started on yet: Up next in its order, then by priority. */
+function Tasks() {
+	const board = phone.board.useQuery(undefined, {
+		refetchInterval: POLL,
+		select: heldBoard,
+	});
+	const start = phone.start.useMutation({
+		onSuccess: ({ paneId }) => {
+			void board.refetch();
+			if (paneId) location.hash = `#/s/${paneId}`;
+		},
+	});
+	const utils = phone.useUtils();
+	const [open, setOpen] = useState<string | null>(null);
+	const [adding, setAdding] = useState(false);
+	// Done with Undo, as a session card's: the row goes at once, Odin is told once the toast is gone.
+	const [hidden, setHidden] = useState<string[]>([]);
+	const unhide = (id: string) =>
+		setHidden((ids) => ids.filter((other) => other !== id));
+	const markDone = (task: PhoneTask) => {
+		setHidden((ids) => [...ids, task.id]);
+		const timer = setTimeout(() => {
+			utils.client.drop.mutate({ id: task.id }).then(
+				() => board.refetch().then(() => unhide(task.id)),
+				(error: unknown) => {
+					unhide(task.id);
+					toast.error(error instanceof Error ? error.message : String(error));
+				},
+			);
+		}, UNDO_MS);
+		toast.success(`Done - ${task.title.slice(0, 60)}`, {
+			duration: UNDO_MS,
+			action: {
+				label: "Undo",
+				onClick: () => {
+					clearTimeout(timer);
+					unhide(task.id);
+				},
+			},
+		});
+	};
+	const rows = ((board.data?.backlog ?? []) as PhoneTask[]).filter(
+		(task) => !hidden.includes(task.id),
+	);
+	const now = Date.now();
+	return (
+		<div className="min-h-dvh pb-24">
+			<header className="sticky top-0 z-10 border-b border-border bg-background/95 px-3.5 pt-[calc(env(safe-area-inset-top)+10px)] pb-2 backdrop-blur">
+				<a
+					href="#/"
+					className="-ml-1.5 flex w-fit items-center px-1 py-1.5 text-[15px] text-primary"
+				>
+					<LuChevronLeft className="size-5" />
+					Board
+				</a>
+				<h1 className="mt-1 text-2xl font-bold">Tasks</h1>
+				<div className="text-[13px] text-muted-foreground">
+					Not started yet. Tap one for its notes, ✓ to mark it done.
+				</div>
+			</header>
+			<ErrorLine error={board.error ?? start.error} />
+			{board.isLoading && (
+				<div className="flex justify-center py-10">
+					<LuLoaderCircle className="size-8 animate-spin text-primary" />
+				</div>
+			)}
+			{board.data && rows.length === 0 && (
+				<div className="mx-3 my-3 rounded-[10px] border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
+					No tasks waiting.
+				</div>
+			)}
+			{taskSections(rows).map((section) => (
+				<section key={section.key}>
+					<h2 className="px-4 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wide text-faint-foreground">
+						{section.label} · {section.rows.length}
+					</h2>
+					{section.rows.map((task) => {
+						const due = task.due ? dueText(task.due, now) : null;
+						const expanded = open === task.id;
+						return (
+							<div
+								key={task.id}
+								className="mx-3 my-1.5 rounded-[10px] border border-border bg-card px-3 py-2.5"
+							>
+								<div className="flex items-center gap-3">
+									<button
+										type="button"
+										aria-expanded={expanded}
+										onClick={() => setOpen(expanded ? null : task.id)}
+										className="min-w-0 flex-1 text-left"
+									>
+										<div className="flex items-center gap-2">
+											{task.priority !== undefined && (
+												<span
+													className={`size-2 shrink-0 rounded-full ${PRIORITY_DOT[task.priority] ?? PRIORITY_DOT[2]}`}
+												/>
+											)}
+											<span
+												className={`min-w-0 text-[15px] ${expanded ? "" : "truncate"}`}
+											>
+												{task.title}
+											</span>
+										</div>
+										{(due || task.repo) && (
+											<div className="mt-0.5 flex gap-2 text-xs text-muted-foreground">
+												{due && (
+													<span className={due.late ? "text-danger" : ""}>
+														{due.text}
+													</span>
+												)}
+												{task.repo && (
+													<span className="truncate">{task.repo}</span>
+												)}
+											</div>
+										)}
+									</button>
+									<button
+										type="button"
+										aria-label="Done"
+										onClick={() => markDone(task)}
+										className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-success"
+									>
+										<LuCheck className="size-5" />
+									</button>
+									<button
+										type="button"
+										disabled={start.isPending}
+										onClick={() => start.mutate({ id: task.id })}
+										className="h-9 shrink-0 rounded-full bg-secondary px-4 text-sm font-semibold text-primary"
+									>
+										Start
+									</button>
+								</div>
+								{expanded && task.notes && (
+									<div className="mt-2 text-sm whitespace-pre-wrap text-muted-foreground select-text">
+										{task.notes}
+									</div>
+								)}
+							</div>
+						);
+					})}
+				</section>
+			))}
+			<button
+				type="button"
+				aria-label="New task"
+				onClick={() => setAdding(true)}
+				className="fixed right-5 flex size-14 items-center justify-center rounded-full bg-(--brand) text-primary-foreground shadow-lg"
+				style={{ bottom: "calc(env(safe-area-inset-bottom) + 20px)" }}
+			>
+				<LuPlus className="size-7" />
+			</button>
+			{adding && (
+				<NewTask
+					onClose={() => {
+						setAdding(false);
+						void board.refetch();
+					}}
+				/>
+			)}
+		</div>
+	);
+}
+
 function RecentlyEnded() {
 	const board = phone.board.useQuery(undefined, {
 		refetchInterval: POLL,
@@ -1649,14 +1923,7 @@ function RecentlyEnded() {
 	const star = phone.star.useMutation({
 		onSuccess: () => void utils.board.invalidate(),
 	});
-	const doneCard = phone.done.useMutation({
-		onMutate: ({ paneId }) => holdDone(utils, paneId),
-		onError: (_error, { paneId }) => {
-			pendingDone.delete(paneId);
-			void board.refetch();
-		},
-		onSuccess: () => void board.refetch(),
-	});
+	const putAway = usePutAway();
 	const rows = recentlyEnded(board.data?.sessions ?? []);
 	return (
 		<div className="min-h-dvh pb-12">
@@ -1673,7 +1940,7 @@ function RecentlyEnded() {
 					Ended in the last hour, waiting on you
 				</div>
 			</header>
-			<ErrorLine error={board.error ?? star.error ?? doneCard.error} />
+			<ErrorLine error={board.error ?? star.error} />
 			{board.isLoading && (
 				<div className="flex justify-center py-10">
 					<LuLoaderCircle className="size-8 animate-spin text-primary" />
@@ -1689,7 +1956,7 @@ function RecentlyEnded() {
 					key={session.paneId}
 					session={session}
 					onStar={(starred) => star.mutate({ paneId: session.paneId, starred })}
-					onDone={() => doneCard.mutate({ paneId: session.paneId })}
+					onDone={() => putAway(session.paneId, session.title)}
 				/>
 			))}
 		</div>
@@ -1727,7 +1994,7 @@ function HostLinkSync() {
 }
 
 function App() {
-	const { paneId, night, ended } = useScreenFromHash();
+	const { paneId, night, ended, tasks } = useScreenFromHash();
 	// Drawn: screens Odin sent this phone worked, so boot.ts keeps them.
 	useEffect(markStarted, []);
 	if (!pairing && !hostPairing && !devToken && !demo)
@@ -1746,6 +2013,8 @@ function App() {
 				<NightAgent />
 			) : ended ? (
 				<RecentlyEnded />
+			) : tasks ? (
+				<Tasks />
 			) : (
 				<Home />
 			)}
@@ -1754,6 +2023,10 @@ function App() {
 			{native && pairing && <ScreensUpdate />}
 			{native && pairing && <AppUpdate />}
 			{pairing && <HostLinkSync />}
+			<Toaster
+				position="bottom-center"
+				mobileOffset={{ bottom: "calc(env(safe-area-inset-bottom) + 88px)" }}
+			/>
 		</>
 	);
 }

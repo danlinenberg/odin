@@ -37,6 +37,12 @@ import {
 	spacesForCursorForward,
 } from "shared/odin-screen-status";
 import { CROW_TAG } from "shared/odin-tags";
+import {
+	ledByLine,
+	memberNoteTarget,
+	withGroup,
+	withLeadGroup,
+} from "shared/session-group";
 import stripAnsi from "strip-ansi";
 import { create } from "zustand";
 import { type AllItem, rowFinishedWith } from "../all/all-items";
@@ -51,7 +57,9 @@ import { useReminders } from "../components/Reminders";
 import { unreadPing, useReplyWatch } from "../components/ReplyWatch";
 import { phoneNights } from "../night-agent/night-log";
 import { addSchedule } from "./crow-schedule";
+import { readSettings, writeSetting } from "./crow-settings";
 import { readState, runAction, writeState } from "./crow-state";
+import { launchUnstarted } from "./launch-unstarted";
 import { endSession, useDone } from "./useDone";
 import { useOdinProfile } from "./useOdinProfile";
 import { taskPrompt, useMyTasks, useOdinTasks } from "./useOdinTasks";
@@ -537,6 +545,7 @@ export function useCrow() {
 		launch,
 		ensureWorkspace,
 		router,
+		utils,
 	};
 	const latest = useRef(deps);
 	latest.current = deps;
@@ -621,7 +630,10 @@ async function launchTask(
 	onHost?: boolean,
 	/** Why it failed, for a caller that answers someone not looking at the toast. */
 	onFailed?: (error: string) => void,
+	/** The session that asked for it (`from=`): the new one joins its group. */
+	from?: string,
 ): Promise<string | null> {
+	const lead = from ? leadGroup(from) : undefined;
 	const ensured = await deps.ensureWorkspace(null, { askForFolder: false });
 	if (!ensured.ok) {
 		toast.error(ensured.error);
@@ -637,7 +649,14 @@ async function launchTask(
 		skill: task.skill,
 		repoPath: task.repo,
 		onHost,
-		onCreated: onCreated && ((created) => onCreated(created.paneId)),
+		...(lead && { guidelines: ledByLine(lead.title, lead.group) }),
+		onCreated: (created) => {
+			if (lead)
+				useTabsStore.setState((state) => ({
+					panes: withGroup(state.panes, created.paneId, lead.group),
+				}));
+			onCreated?.(created.paneId);
+		},
 	});
 	if (!result.ok) {
 		toast.error(`${task.title}: ${result.error}`);
@@ -646,6 +665,29 @@ async function launchTask(
 	}
 	deps.setPane(task.id, result.paneId);
 	return result.paneId;
+}
+
+/**
+ * The open session `paneId` puts what it starts with: in its group (made now
+ * when it has none, led by it), and that group's leader's title for the new
+ * sessions' prompts. Undefined for a pane that isn't an open session.
+ */
+function leadGroup(
+	paneId: string,
+): { group: string; title: string } | undefined {
+	const starter = useTabsStore.getState().panes[paneId];
+	if (!starter || starter.completed) return undefined;
+	useTabsStore.setState((state) => ({
+		panes: withLeadGroup(state.panes, paneId),
+	}));
+	const panes = useTabsStore.getState().panes;
+	const group = panes[paneId]?.odinGroup?.name;
+	if (!group) return undefined;
+	const leader = panes[memberNoteTarget(panes, paneId) ?? paneId];
+	return {
+		group,
+		title: leader?.userTitle ?? leader?.odinTaskTitle ?? leader?.name ?? group,
+	};
 }
 
 /**
@@ -683,6 +725,8 @@ type CrowDeps = {
 	launch: ReturnType<typeof useLaunchTaskSession>["launch"];
 	ensureWorkspace: ReturnType<typeof useOdinWorkspace>["ensureWorkspace"];
 	router: ReturnType<typeof useRouter>;
+	/** Main's calls, and the window's caches of them, for action=setting. */
+	utils: ReturnType<typeof electronTrpc.useUtils>;
 };
 
 /**
@@ -710,11 +754,19 @@ function runOdinAction(
 	/** Why a started task hasn't run yet - the launch gate holds it. */
 	const queued = (paneId?: string) =>
 		paneId ? panes[paneId]?.odinQueued?.reason : undefined;
-	if (action === "tasks")
+	if (action === "tasks") {
+		const { queue } = useTaskMeta.getState();
+		const { reminders } = useReminders.getState();
 		return JSON.stringify(
 			backlogOf(deps).map((task) => ({
 				id: task.id,
 				title: task.title,
+				notes: task.notes || undefined,
+				due: reminders[`task:${task.id}`]?.due,
+				// Its place on Up next, 0 first; absent when it isn't lined up.
+				upNext: queue.includes(`task:${task.id}`)
+					? queue.indexOf(`task:${task.id}`)
+					: undefined,
 				priority: task.priority || 2,
 				skill: task.skill,
 				repo: task.repo,
@@ -724,6 +776,7 @@ function runOdinAction(
 				queued: queued(task.paneId),
 			})),
 		);
+	}
 	if (action === "sessions")
 		return JSON.stringify(
 			Object.values(panes)
@@ -768,7 +821,7 @@ function runOdinAction(
 		const onHost = args.host ? args.host === "true" : undefined;
 		if (args.open === "true") return openedPane(task, deps, onHost);
 		// Not awaited: a launch can sit behind the machine's capacity gate.
-		void launchTask(task, deps, undefined, onHost);
+		void launchTask(task, deps, undefined, onHost, undefined, args.from);
 		return `Added "${title}"${lined} and started it on the board.`;
 	}
 	if (action === "schedule") return addSchedule(args, deps.add);
@@ -846,23 +899,23 @@ function runOdinAction(
 		// A task that already has an open session (Remote auto-start may have
 		// started it a moment ago) gets no second one: Start another session
 		// on the board is how you ask for that.
-		const open = Object.values(useTabsStore.getState().panes).filter(
-			(pane) => !pane.completed,
-		);
+		// Read live each time: Auto-start may start one of these mid-loop.
 		const running = (task: (typeof tasks)[number]) =>
-			open.some(
+			Object.values(useTabsStore.getState().panes).some(
 				(pane) =>
-					pane.id === task.paneId ||
-					!!task.paneIds?.includes(pane.id) ||
-					pane.odinTaskTitle === task.title ||
-					pane.odinBrief === taskPrompt(task),
+					!pane.completed &&
+					(pane.id === task.paneId ||
+						!!task.paneIds?.includes(pane.id) ||
+						pane.odinTaskTitle === task.title ||
+						pane.odinBrief === taskPrompt(task)),
 			);
 		const todo = tasks.filter((task) => !running(task));
 		const skipped = tasks.filter(running);
 		// Not awaited: a launch can sit behind the machine's capacity gate.
-		void (async () => {
-			for (const task of todo) await launchTask(task, deps);
-		})();
+		// from: the session that asked joins the group and leads it.
+		void launchUnstarted(todo, running, (task) =>
+			launchTask(task, deps, undefined, undefined, undefined, args.from),
+		);
 		return [
 			todo.length
 				? `Starting ${todo.length} on the board: ${todo.map((task) => task.title).join("; ")}`
@@ -897,23 +950,38 @@ function runOdinAction(
 		const max = args.max ? Number(args.max) : undefined;
 		if (max !== undefined && !(Number.isInteger(max) && max > 0))
 			return "max must be a whole number above 0.";
-		if (args.on === "true" || args.on === "false")
-			setOffHours({
-				enabled: args.on === "true",
-				...(args.start && { start: args.start }),
-				...(args.end && { end: args.end }),
-				...(max && { maxSessions: max }),
-			});
-		const { offHours: now, nightLog } = useNextInLinePrompt.getState();
-		const status = now.enabled
-			? `Night Agent is on: ${now.start} to ${now.end}, at most ${now.maxSessions} sessions, one at a time from the top of Next in line.`
-			: "Night Agent is off.";
-		const log = nightLog
-			.slice(-60)
-			.map((entry) => `${new Date(entry.at).toLocaleString()}  ${entry.event}`);
-		return log.length
-			? `${status}\n\nWhat it did, newest last:\n${log.join("\n")}`
-			: `${status}\n\nNo night has run yet.`;
+		const report = (refused?: string) => {
+			if (args.on === "true" || args.on === "false")
+				setOffHours({
+					...(args.on === "false" && { enabled: false }),
+					...(args.start && { start: args.start }),
+					...(args.end && { end: args.end }),
+					...(max && { maxSessions: max }),
+				});
+			const { offHours: now, nightLog } = useNextInLinePrompt.getState();
+			const status = now.enabled
+				? `Night Agent is on: ${now.start} to ${now.end}, at most ${now.maxSessions} sessions, one at a time from the top of Next in line.`
+				: "Night Agent is off.";
+			const log = nightLog
+				.slice(-60)
+				.map(
+					(entry) => `${new Date(entry.at).toLocaleString()}  ${entry.event}`,
+				);
+			return `${refused ? `${refused}\n\n` : ""}${
+				log.length
+					? `${status}\n\nWhat it did, newest last:\n${log.join("\n")}`
+					: `${status}\n\nNo night has run yet.`
+			}`;
+		};
+		// Turning it on asks in the window first, the same as action=setting.
+		if (args.on === "true" && !useNextInLinePrompt.getState().offHours.enabled)
+			return writeSetting(deps.utils, {
+				name: "Work the backlog overnight",
+				value: "on",
+			}).then((reply) =>
+				report(reply.startsWith("Changed") ? undefined : reply),
+			);
+		return report();
 	}
 	if (action === "night-page") {
 		// The phone's Night Agent page: the schedule, tonight's count, the nights.
@@ -938,6 +1006,8 @@ function runOdinAction(
 	if (action === "state") return readState(args);
 	if (action === "set") return writeState(args);
 	if (action === "run") return runAction(args);
+	if (action === "settings") return readSettings(deps.utils, args);
+	if (action === "setting") return writeSetting(deps.utils, args);
 	if (action === "open") {
 		const screens = Object.keys(deps.router.routesByPath).filter(
 			(path) => !path.includes("$"),
@@ -1054,5 +1124,5 @@ function runOdinAction(
 		endSessionAndRow(pane, deps);
 		return `Reminding you ${args.day} - ${title}.`;
 	}
-	return `Unknown action "${action}" - use guide, tasks, start, add, star, sessions, night, done, remind, resume, state, set, open, api or call.`;
+	return `Unknown action "${action}" - use guide, tasks, start, add, star, sessions, night, done, remind, resume, settings, setting, state, set, open, api or call.`;
 }

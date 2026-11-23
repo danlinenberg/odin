@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { TRPCError } from "@trpc/server";
+import { airtableAccessToken, hasAirtableOAuth } from "main/lib/airtable-oauth";
 import { isInternalBuild } from "main/lib/build-channel";
 import {
 	fetchCalendar,
@@ -11,10 +12,19 @@ import {
 } from "main/lib/calendar";
 import { calendarAccessToken, hasCalendarOAuth } from "main/lib/calendar-token";
 import {
+	type AirtableRecordRow,
 	adfToText,
+	airtableFetch,
+	airtableRecords,
 	type ClickupTaskRow,
 	clickupDate,
 	clickupTasks,
+	type DetermMentionRow,
+	DRIVE_SHARE_SEARCH,
+	type DriveFileRow,
+	determFetch,
+	determMentions,
+	driveShareRows,
 	feedError,
 	type GithubSearchResponse,
 	type JiraIssueRow,
@@ -24,14 +34,17 @@ import {
 	pullRequests,
 } from "main/lib/feeds";
 import { githubAccessToken, githubApiFetch } from "main/lib/github-token";
+import { searchGmail } from "main/lib/gmail-imap";
 import { hasJiraOAuth, jiraRequestContext } from "main/lib/jira-token";
 import { clickupFetch } from "main/lib/read-link";
 import { z } from "zod";
 
 export {
+	type AirtableRecordRow,
 	adfToText,
 	type ClickupTaskRow,
 	currentSprint,
+	type DetermMentionRow,
 	epicOf,
 	feedError,
 	type JiraIssueRow,
@@ -307,8 +320,13 @@ export const createWorkRouter = () => {
 			hasJira: hasJiraOAuth(),
 			hasGithub: githubToken() !== null,
 			hasGmail: gmailCredentials() !== null,
+			/** This profile's Gmail address - which remembered mail is its own. */
+			gmailAddress: gmailCredentials()?.address ?? null,
 			hasClickup: !!readOdinConfig().clickupToken,
+			hasAirtable: hasAirtableOAuth(),
+			hasDeterm: !!readOdinConfig().determToken,
 			hasCalendar: hasCalendarOAuth() || !!readOdinConfig().calendarUrl,
+			hasDrive: gmailCredentials() !== null,
 			/**
 			 * Odin's own checkout: gates self-update, and is where "Work on Odin"
 			 * sessions launch so the agent starts in the right repo instead of
@@ -701,6 +719,46 @@ export const createWorkRouter = () => {
 				}
 			}),
 
+		/** The records in the Airtable views linked in Settings → Connections. */
+		airtableRecords: publicProcedure.query(
+			async (): Promise<{ records: AirtableRecordRow[] }> => {
+				const token = await airtableAccessToken();
+				if (!token) {
+					throw new TRPCError({
+						code: "PRECONDITION_FAILED",
+						message:
+							"Airtable isn't connected - add it in Settings → Connections.",
+					});
+				}
+				return {
+					records: await airtableRecords(
+						(path) => airtableFetch(path, token),
+						readOdinConfig().airtableViews ?? [],
+					),
+				};
+			},
+		),
+
+		/** The last week of mentions in the Determ feeds linked in Settings → Connections. */
+		determMentions: publicProcedure.query(
+			async (): Promise<{ mentions: DetermMentionRow[] }> => {
+				const { determToken, determFeeds } = readOdinConfig();
+				if (!determToken) {
+					throw new TRPCError({
+						code: "PRECONDITION_FAILED",
+						message:
+							"Determ isn't connected - add it in Settings → Connections.",
+					});
+				}
+				return {
+					mentions: await determMentions(
+						(path, init) => determFetch(path, determToken, init),
+						determFeeds ?? [],
+					),
+				};
+			},
+		),
+
 		/** Open tasks assigned to me, across every ClickUp workspace the token reaches. */
 		myClickupTasks: publicProcedure.query(
 			async (): Promise<{ tasks: ClickupTaskRow[] }> => {
@@ -715,6 +773,34 @@ export const createWorkRouter = () => {
 				return {
 					tasks: await clickupTasks((path) => clickupFetch(path, token)),
 				};
+			},
+		),
+
+		/** Google Drive files shared with me lately (DRIVE_SHARED_DAYS), from Drive's share emails in Gmail. */
+		myDriveFiles: publicProcedure.query(
+			async (): Promise<{ files: DriveFileRow[] }> => {
+				const credentials = gmailCredentials();
+				if (!credentials) {
+					throw new TRPCError({
+						code: "PRECONDITION_FAILED",
+						message:
+							"Gmail isn't connected - Drive's share emails are how this tab finds files. Add Gmail in Settings → Connections.",
+					});
+				}
+				try {
+					return {
+						files: driveShareRows(
+							await searchGmail(credentials, DRIVE_SHARE_SEARCH),
+						),
+					};
+				} catch (error) {
+					const text = error instanceof Error ? error.message : String(error);
+					throw feedError(
+						"Gmail",
+						/AUTHENTICATIONFAILED|Invalid credentials/i.test(text) ? 401 : 502,
+						text,
+					);
+				}
 			},
 		),
 

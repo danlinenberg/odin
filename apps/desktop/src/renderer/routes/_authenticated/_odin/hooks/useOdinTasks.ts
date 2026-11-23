@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { isOnce } from "shared/cron";
 import { profileOf } from "shared/odin-profile";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -121,6 +122,7 @@ export const useOdinTasks = create<{
 	setCron: (id: string, cron: string | null) => void;
 	setPaused: (id: string, paused: boolean) => void;
 	setHere: (id: string, here: boolean) => void;
+	setKeep: (id: string, keep: boolean) => void;
 	/** The board tags an automation watches; empty clears them. */
 	setTags: (id: string, tags: string[]) => void;
 	/** Stamp the minute an automation fired. */
@@ -230,6 +232,12 @@ export const useOdinTasks = create<{
 						t.id === id ? { ...t, here: here || undefined } : t,
 					),
 				})),
+			setKeep: (id, keep) =>
+				set((s) => ({
+					tasks: s.tasks.map((t) =>
+						t.id === id ? { ...t, keep: keep || undefined } : t,
+					),
+				})),
 			setTags: (id, tags) =>
 				set((s) => ({
 					tasks: s.tasks.map((t) =>
@@ -239,7 +247,15 @@ export const useOdinTasks = create<{
 			markRun: (id, at) =>
 				set((s) => ({
 					tasks: s.tasks.map((t) =>
-						t.id === id ? { ...t, lastRunAt: at } : t,
+						// A once schedule has had its one run: pause it so the same
+						// date next year doesn't start it again.
+						t.id === id
+							? {
+									...t,
+									lastRunAt: at,
+									...(isOnce(t.cron ?? "") && { paused: true }),
+								}
+							: t,
 					),
 				})),
 			installBuiltins: (profileId, builtins) =>

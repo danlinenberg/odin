@@ -1,27 +1,57 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { initTRPC, TRPCError } from "@trpc/server";
+import {
+	createNameLookup,
+	type SlackUser,
+	slackUserName,
+} from "lib/trpc/routers/slack/name-lookup";
+import {
+	type GhExec,
+	type PullRequestStatus,
+	pullRequestState,
+} from "lib/trpc/routers/terminal/pr-state";
+import { hostPorts } from "main/lib/remote-host/host-service";
 import { hostReplyScript } from "main/lib/remote-host/session";
+import {
+	noActionItems,
+	splitActionItems,
+} from "renderer/routes/_authenticated/_odin/board/action-items";
+import {
+	jiraIssue,
+	notionPage,
+	prLabel,
+	pullRequests,
+	slackThread,
+} from "renderer/routes/_authenticated/_odin/board/brief";
 import { parseScreenMenu } from "renderer/routes/_authenticated/_odin/board/screen-menu";
 import superjson from "superjson";
 import { z } from "zod";
 import {
+	readTranscript,
 	tailPrompt,
 	tailTurn,
 	transcriptTail,
 } from "../../claude-sessions/claude-sessions";
-import { hostRows } from "./feeds";
+import { namedMessages, namedText } from "../mention-names";
+import { hostRows, serviceCall } from "./feeds";
 import { addTask, doneMarks, markDone } from "./inbox";
 import {
 	awayBacklog,
+	type EndedTurn,
 	findSession,
 	type HostSession,
 	hostPaths,
 	hostSessions,
 	hostStatus,
+	markStar,
 	ranRows,
 	readAway,
 	readScreen,
 	readSnapshot,
+	snapshotSentAt,
+	starMarks,
 	tmux,
 } from "./sessions";
 
@@ -41,6 +71,44 @@ const hostName = () => readSnapshot().host || "the remote host";
 
 /** The runner the laptop sent with its task list (remote-host/away). */
 const RUNNER = () => `${hostPaths.home}/.odin/night/runner.py`;
+
+/**
+ * gh signed in as the account that owns `owner`'s repos. The host service
+ * keeps the token and answers with the Mac closed. Its gh wrapper picks the
+ * account from the folder's git remote, and this server's folder has none,
+ * so the real gh runs here with the owner's token.
+ */
+async function ghFor(owner: string): Promise<GhExec> {
+	const token = await fetch(
+		`http://127.0.0.1:${hostPorts(process.getuid?.() ?? 0).service}/token?service=github&owner=${encodeURIComponent(owner)}`,
+		{ signal: AbortSignal.timeout(10_000) },
+	)
+		.then((answer) => (answer.ok ? answer.text() : ""))
+		.then((text) => text.trim())
+		.catch(() => "");
+	const real = join(hostPaths.odin, "bin", "gh");
+	const bin = existsSync(real) ? real : "gh";
+	return (args, extra) =>
+		new Promise((done, fail) =>
+			execFile(
+				bin,
+				args,
+				{
+					env: { ...process.env, ...(token && { GH_TOKEN: token }), ...extra },
+					maxBuffer: 10 * 1024 * 1024,
+				},
+				(error, stdout) => (error ? fail(error) : done({ stdout })),
+			),
+		);
+}
+
+/** A PR's state and CI, as the Mac asks gh for it. Swapped in tests. */
+export const github = {
+	state: async (url: string): Promise<PullRequestStatus | null> => {
+		const owner = url.match(/^https:\/\/github\.com\/([\w.-]+)\//)?.[1] ?? "";
+		return pullRequestState(url, await ghFor(owner)).catch(() => null);
+	},
+};
 
 /** Runs a shell script as this user; resolves with its exit code. */
 export const shell = {
@@ -69,22 +137,63 @@ export const shell = {
 		}),
 };
 
+const hostNames = createNameLookup();
+/** A Slack user's name, through the host service's own Slack connection. */
+const slackName = (id: string): Promise<string | null> =>
+	hostNames.get(id, async () => {
+		const answer = await serviceCall("slack")(
+			`users.info?user=${encodeURIComponent(id)}`,
+		);
+		const body = (await answer.json()) as { ok?: boolean; user?: SlackUser };
+		return body.ok ? slackUserName(body.user) : null;
+	});
+
 const tail = (sessionId: string) =>
 	transcriptTail({ sessionId, root: hostPaths.projects }).catch(() => []);
 
-/** A title for a session the laptop's board never showed this host: its first words. */
+/**
+ * A title for a session the laptop's board never showed this host: the task
+ * it was started on here (the runner's ledger), as the phone's Backlog named
+ * it; else its first words. A session started here opens with the session
+ * template's instructions, so its first words name nothing.
+ */
 async function titleOf(session: HostSession): Promise<string> {
 	if (session.card?.title) return session.card.title;
+	const ran = ranRows().find((row) => row.sessionId === session.sessionId);
+	if (ran?.title) return ran.title.slice(0, 200);
 	const first = (await tail(session.sessionId)).find((m) => m.role === "user");
 	const words = first?.text.replace(/\s+/g, " ").trim() ?? "";
 	return words ? words.slice(0, 80) : "Session on the remote host";
 }
 
+/**
+ * The turn that ended here after the laptop last sent its board, if any: its
+ * reply asks you something when it left open ACTION ITEMS.
+ */
+export function endedTurn(
+	messages: { role: string; text: string; at: string | null }[],
+	sentAt: number,
+): EndedTurn {
+	const last = messages.at(-1);
+	if (last?.role !== "assistant" || !last.at) return null;
+	if (Date.parse(last.at) / 1000 <= sentAt) return null;
+	const { actions } = splitActionItems(last.text);
+	return { asks: !!actions && !noActionItems(actions) };
+}
+
 async function statusOf(session: HostSession) {
-	const screen = await readScreen(session.tmux);
+	const [screen, messages] = await Promise.all([
+		readScreen(session.tmux),
+		tail(session.sessionId),
+	]);
 	return {
 		screen,
-		status: hostStatus(screen, session.claude, session.card?.column),
+		status: hostStatus(
+			screen,
+			session.claude,
+			session.card?.column,
+			endedTurn(messages, snapshotSentAt()),
+		),
 	};
 }
 
@@ -130,13 +239,14 @@ export const hostPhoneRouter = t.router({
 	 * fetched itself (feeds.ts); else none: it lives on the laptop.
 	 */
 	board: t.procedure.query(async () => {
+		const stars = starMarks();
 		const sessions = await Promise.all(
 			(await hostSessions()).map(async (session) => {
 				const { status } = await statusOf(session);
 				const card = session.card;
 				return {
 					paneId: session.paneId,
-					title: await titleOf(session),
+					title: await namedText(await titleOf(session), slackName),
 					source: card?.source ?? "other",
 					column: status,
 					contact: card?.contact ?? null,
@@ -144,9 +254,12 @@ export const hostPhoneRouter = t.router({
 					remote: card?.remote ?? hostName(),
 					connected: true,
 					repo: card?.repo ?? null,
-					starred: card?.starred ?? false,
+					starred: stars.get(session.paneId) ?? card?.starred ?? false,
 					statusAt: card?.statusAt ?? null,
 					night: card?.night,
+					// The laptop's profile it belongs to; null for one started
+					// here since, which every profile lists.
+					profile: card?.profile ?? null,
 				};
 			}),
 		);
@@ -172,16 +285,19 @@ export const hostPhoneRouter = t.router({
 	session: t.procedure.input(paneInput).query(async ({ input }) => {
 		const session = await sessionOrThrow(input.paneId);
 		// The laptop shrinks pasted images first; here they stay out.
-		const messages = (await tail(session.sessionId)).map(
-			({ images: _images, ...message }) => message,
+		const messages = await namedMessages(
+			(await tail(session.sessionId)).map(
+				({ images: _images, ...message }) => message,
+			),
+			slackName,
 		);
 		const { screen: fullScreen, status } = await statusOf(session);
 		const prompt = tailPrompt(session.sessionId);
 		const card = session.card;
 		return {
-			title: await titleOf(session),
+			title: await namedText(await titleOf(session), slackName),
 			status,
-			starred: card?.starred ?? false,
+			starred: starMarks().get(session.paneId) ?? card?.starred ?? false,
 			details: {
 				contact: card?.contact ?? null,
 				source: card?.source ?? "other",
@@ -206,8 +322,9 @@ export const hostPhoneRouter = t.router({
 
 	/**
 	 * A reply, typed into the session's Claude here as the laptop types a
-	 * board reply into a host session. Text only: the phone's files go to
-	 * the laptop.
+	 * board reply into a host session. Its photos and files are the ones the
+	 * phone uploaded here (server.ts): named on their own lines above the
+	 * text, as the board's chat box names them.
 	 */
 	reply: t.procedure
 		.input(
@@ -218,13 +335,21 @@ export const hostPhoneRouter = t.router({
 			}),
 		)
 		.mutation(async ({ input }) => {
-			if (input.paths.length)
+			// Only what the phone uploaded here: a file sent to the laptop
+			// before it went away isn't on this host.
+			if (
+				input.paths.some(
+					(path) => !resolve(path).startsWith(`${hostPaths.attachments}${sep}`),
+				)
+			)
 				throw new TRPCError({
 					code: "PRECONDITION_FAILED",
 					message:
-						"Files go through your Mac, which is asleep. Send the text alone, or send them once it's back.",
+						"That file went to your Mac, which is away now. Attach it again and send.",
 				});
-			const text = input.text.trim();
+			const text = [...input.paths, input.text.trim()]
+				.filter(Boolean)
+				.join("\n");
 			if (!text) throw new TRPCError({ code: "BAD_REQUEST" });
 			const session = await sessionOrThrow(input.paneId);
 			const code = await shell.run(
@@ -241,6 +366,18 @@ export const hostPhoneRouter = t.router({
 					code: "INTERNAL_SERVER_ERROR",
 					message: "The remote host couldn't type it in.",
 				});
+			return { via: { host: hostName() } };
+		}),
+
+	/**
+	 * A star with the Mac away: kept here, shown on this board, and put on
+	 * the Mac's board when it next syncs with this host.
+	 */
+	star: t.procedure
+		.input(paneInput.extend({ starred: z.boolean() }))
+		.mutation(async ({ input }) => {
+			const session = await sessionOrThrow(input.paneId);
+			markStar(session.paneId, input.starred);
 			return { via: { host: hostName() } };
 		}),
 
@@ -306,22 +443,73 @@ export const hostPhoneRouter = t.router({
 		markDone({
 			key: ran?.key ?? null,
 			sessionId: session.sessionId,
-			title: await titleOf(session),
+			title: await namedText(await titleOf(session), slackName),
 			at: Date.now(),
 		});
 		await tmux.run(["kill-session", "-t", session.tmux]).catch(() => "");
 		return { via: { host: hostName() } };
 	}),
 
-	/** The laptop writes briefs and reads links; with it away, there are none. */
+	/**
+	 * Done on a task here with the Mac away: off this backlog now, and the
+	 * Mac marks it done when it wakes (inbox.ts).
+	 */
+	drop: t.procedure
+		.input(z.object({ id: z.string().min(1) }))
+		.mutation(async ({ input }) => {
+			if (!readAway())
+				throw new TRPCError({
+					code: "PRECONDITION_FAILED",
+					message:
+						"Your Mac is away and Tasks with the Mac closed is off. Open Odin on your Mac to mark it done.",
+				});
+			const task = awayBacklog(Date.now(), await hostRows()).find(
+				(row) => row.id === input.id,
+			);
+			if (!task)
+				throw new TRPCError({ code: "NOT_FOUND", message: "No such task." });
+			markDone({
+				key: task.id,
+				sessionId: "",
+				title: task.title,
+				at: Date.now(),
+			});
+			return { via: { host: hostName() } };
+		}),
+
+	/** The laptop writes briefs; with it away, there is none. */
 	brief: t.procedure.input(paneInput).query(() => null),
-	links: t.procedure.input(paneInput).query(() => ({
-		prs: [],
-		jira: null,
-		slack: null,
-		notion: null,
-		hidden: [] as string[],
-	})),
+	/**
+	 * The session's PRs, ticket, thread and page, read from its conversation
+	 * here as the laptop reads them. Each PR's state and CI come from gh on
+	 * this host, as the laptop gets them; one gh can't read shows as a plain
+	 * link. The Jira status stays the laptop's to ask.
+	 */
+	links: t.procedure.input(paneInput).query(async ({ input }) => {
+		const session = await findSession(input.paneId);
+		const transcript = session
+			? await readTranscript({
+					sessionId: session.sessionId,
+					root: hostPaths.projects,
+				}).catch(() => null)
+			: null;
+		const source = transcript ? (transcript.links ?? transcript.messages) : [];
+		const issue = jiraIssue(source);
+		const prs = pullRequests(source).slice(-8);
+		const states = await Promise.all(prs.map((pr) => github.state(pr.url)));
+		return {
+			prs: prs.map((pr, i) => ({
+				url: pr.url,
+				label: prLabel(pr, states[i]?.title),
+				repo: pr.repo.split("/").pop() ?? pr.repo,
+				status: states[i],
+			})),
+			jira: issue && { ...issue, status: null },
+			slack: slackThread(source),
+			notion: notionPage(source),
+			hidden: [] as string[],
+		};
+	}),
 	dismissed: t.procedure.input(paneInput).query((): string[] => []),
 	/**
 	 * Asked beside the board and on New task, in one batch with what the host

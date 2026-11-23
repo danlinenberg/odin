@@ -12,10 +12,10 @@ import { connect } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { EC2Client, RebootInstancesCommand } from "@aws-sdk/client-ec2";
-import { Client, type SFTPWrapper, utils } from "ssh2";
+import { Client, type SFTPWrapper } from "ssh2";
 import { HOST_LOAD_COMMAND, parseHostLoad } from "../../shared/host-load";
 import { ODIN_HOME_DIR } from "../lib/app-environment";
-import { setUpHost } from "../lib/remote-host/aws-instances";
+import { canRebootInstance, setUpHost } from "../lib/remote-host/aws-instances";
 import { hostPorts } from "../lib/remote-host/host-service";
 import { hostUpSince, markHostUp } from "../lib/remote-host/host-up";
 import {
@@ -23,12 +23,16 @@ import {
 	type RemoteFile,
 	type RemoteSessionSpec,
 	reconnectSpec,
+	sendsConversation,
 	sentConversation,
 	sh,
 	stashScript,
 } from "../lib/remote-host/session";
+import { loginKeyPair } from "../lib/remote-host/ssh";
 import {
+	AWS_DOWN_MESSAGE,
 	accessDenied,
+	awsAnsweredHtml,
 	awsClientConfig,
 	hostLabel,
 	keyRefused,
@@ -40,6 +44,7 @@ import {
 	keepAttached,
 	LEAVE_TMUX_SCREEN,
 	LOGIN_TIMEOUT_MS,
+	retryCopy,
 	type StuckChoice,
 	settleWithin,
 	untilReady,
@@ -131,14 +136,25 @@ const sftpOf = (client: Client) =>
 		client.sftp((err, sftp) => (err ? reject(err) : resolve(sftp))),
 	);
 
-/** The prompt's laptop files, to where the prompt now says they are. */
-async function upload(sftp: SFTPWrapper, files: RemoteFile[]): Promise<void> {
+/**
+ * The prompt's laptop files, to where the prompt now says they are. With
+ * `tries` (how many times they were sent, this one included) a copy that
+ * failed rejects while a new connection may get it there (retryCopy).
+ */
+async function upload(
+	sftp: SFTPWrapper,
+	files: RemoteFile[],
+	tries?: number,
+): Promise<void> {
 	for (const dir of [".odin", ".odin/files"])
 		await new Promise<void>((resolve) => sftp.mkdir(dir, () => resolve()));
 	for (const file of files)
-		await new Promise<void>((resolve) =>
+		await new Promise<void>((resolve, reject) =>
 			sftp.fastPut(file.local, file.remote, (err) => {
-				if (err) say(`could not copy ${file.local}: ${err.message}`);
+				if (!err) return resolve();
+				const failure = `could not copy ${file.local}: ${err.message}`;
+				if (tries && retryCopy(err, tries)) return reject(new Error(failure));
+				say(`${failure} - going on without it`);
 				resolve();
 			}),
 		);
@@ -161,9 +177,12 @@ async function localConversation(sessionId: string): Promise<string | null> {
 }
 
 /**
- * A resumed conversation the host user doesn't have (it ran there as another
- * Linux user, or on another host) goes over from its copy here; the run
- * script files it where Claude starts (placeConversation).
+ * A resumed conversation goes over from its copy here when the host user
+ * doesn't have it (it ran there as another Linux user, or on another host),
+ * or has an older one: a session moved here, continued, then moved back
+ * found the host's copy from before the move and resumed without everything
+ * said here since. Conversations only grow, so the longer copy is the newer.
+ * The run script files it (placeConversation).
  */
 async function sendConversation(
 	client: Client,
@@ -172,15 +191,20 @@ async function sendConversation(
 ): Promise<void> {
 	const sessionId = spec.claudeArgs.match(/--resume (\S+)/)?.[1];
 	if (!sessionId) return;
+	// The host copy's size in bytes, "" when it has none.
 	const there = await exec(
 		client,
-		`ls "$HOME"/.claude/projects/*/${sh(`${sessionId}.jsonl`)} 2>/dev/null | head -1; true`,
+		`f=$(ls "$HOME"/.claude/projects/*/${sh(`${sessionId}.jsonl`)} 2>/dev/null | head -1); [ -n "$f" ] && wc -c < "$f"; true`,
 		"",
 	).catch(() => "unknown");
-	if (there) return;
 	const local = await localConversation(sessionId);
-	if (local)
-		await upload(sftp, [{ local, remote: sentConversation(sessionId) }]);
+	if (!local) return;
+	const size = await stat(local).then(
+		(st) => st.size,
+		() => 0,
+	);
+	if (!sendsConversation(there, size)) return;
+	await upload(sftp, [{ local, remote: sentConversation(sessionId) }]);
 }
 
 /**
@@ -216,7 +240,13 @@ async function forwardOdin(client: Client): Promise<void> {
 	bind();
 }
 
-/** Longest one mirror pass may take before it is given up. */
+/**
+ * Longest one mirror pass may go without a byte before it is given up. Not a
+ * cap on the whole pass: a long transcript read again from the start (the
+ * copy here was missing or longer than the host's) took more than 30s over a
+ * slow connection, every pass was given up and started over, and the chat
+ * showed no new messages - and read a message Claude took as Not delivered.
+ */
 const PASS_MS = 30_000;
 
 /**
@@ -226,9 +256,12 @@ const PASS_MS = 30_000;
  */
 function mirrorTranscript(
 	client: Client,
-	sftp: SFTPWrapper,
+	first: SFTPWrapper,
 	spec: RemoteSessionSpec,
 ): () => void {
+	let sftp = first;
+	// Set by each pass: a chunk read pushes its time limit back.
+	let progress = () => {};
 	// Claude files a conversation under its start folder's name; the chat view
 	// looks it up by that name, so the copy goes in the same-named folder here.
 	let local = "";
@@ -252,9 +285,21 @@ function mirrorTranscript(
 			basename(dirname(remote)),
 			`${spec.pane}.jsonl`,
 		);
-		const size = await new Promise<number>((resolve) =>
-			sftp.stat(remote as string, (err, st) => resolve(err ? 0 : st.size)),
+		const size = await new Promise<number | null>((resolve) =>
+			sftp.stat(remote as string, (err, st) =>
+				// 2 is SFTP's "no such file"; any other failure is the channel.
+				resolve(
+					err ? ((err as { code?: number }).code === 2 ? 0 : null) : st.size,
+				),
+			),
 		);
+		// The SFTP channel closed while the terminal's stayed up: every stat
+		// failed, read as an empty file, and the copy here stopped growing for
+		// good. Open a new channel on the same connection for the next pass.
+		if (size === null) {
+			sftp = await sftpOf(client);
+			return;
+		}
 		const have = await stat(local).then(
 			(st) => st.size,
 			() => -1,
@@ -267,7 +312,10 @@ function mirrorTranscript(
 		await new Promise<void>((resolve) => {
 			const stream = sftp
 				.createReadStream(remote as string, { start, end: size - 1 })
-				.on("data", (chunk: Buffer) => chunks.push(chunk))
+				.on("data", (chunk: Buffer) => {
+					chunks.push(chunk);
+					progress();
+				})
 				.on("error", () => resolve())
 				.on("close", () => resolve());
 			reading = stream;
@@ -288,13 +336,18 @@ function mirrorTranscript(
 		Promise.race([
 			tick(mine),
 			new Promise<void>((resolve) => {
-				timer = setTimeout(() => {
+				const giveUp = () => {
 					pass++;
 					reading?.destroy();
 					reading = null;
 					resolve();
-				}, PASS_MS);
-				timer.unref();
+				};
+				progress = () => {
+					clearTimeout(timer);
+					timer = setTimeout(giveUp, PASS_MS);
+					timer.unref();
+				};
+				progress();
 			}),
 		])
 			.catch(() => {})
@@ -306,6 +359,12 @@ function mirrorTranscript(
 	loop();
 	return () => {
 		stopped = true;
+		// A pass still reading must not append once a new connection's mirror
+		// has started: the same lines twice made the copy longer than the
+		// host's, and the next pass wrote it over from the start.
+		pass++;
+		reading?.destroy();
+		reading = null;
 	};
 }
 
@@ -499,7 +558,7 @@ async function login(
 	spec: RemoteSessionSpec,
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<Client> {
-	const key = utils.generateKeyPairSync("ed25519");
+	const key = loginKeyPair();
 	// An Instance Connect key lasts 60s: pushed before a slow SSM session
 	// start, it ran out before the handshake, and every retry did the same
 	// ("All configured authentication methods failed"). So it goes once the
@@ -565,6 +624,7 @@ async function connectOnce(
 ): Promise<Client> {
 	return loginWithin(spec, target).catch(async (err: unknown) => {
 		if (accessDenied(err)) throw new NoAccess(spec, err);
+		if (awsAnsweredHtml(err)) throw new Error(AWS_DOWN_MESSAGE);
 		if (keyRefused(err) && !keyOverSsm) {
 			keyOverSsm = true;
 			// Again in full: the SSM key push can find the user missing.
@@ -580,8 +640,16 @@ async function connectOnce(
 	});
 }
 
-/** The prompt's files reached the host. */
+/** The prompt's files reached the host, or were given up on. */
 let filesSent = false;
+/** Times the prompt's files were sent. */
+let fileTries = 0;
+/**
+ * The session's terminal opened on the host once. Until then nothing started
+ * Claude there, so the next try starts the session, not a reconnect to it:
+ * resuming a conversation that never began ended the pane.
+ */
+let opened = false;
 
 /**
  * Attaches this terminal to the session's tmux on the host. Resolves false
@@ -611,7 +679,13 @@ async function attach(
 	await sendConversation(client, sftp, spec);
 	// Once: a try that ended before this point has them still to send.
 	if (!filesSent && spec.files?.length) {
-		await upload(sftp, spec.files);
+		// A copy cut off (the connection or its SFTP channel closed) left the
+		// session starting on a prompt that names a file the host never got.
+		// It fails this try instead, and the next connection sends them again.
+		await upload(sftp, spec.files, ++fileTries).catch((err: unknown) => {
+			client.end();
+			throw err;
+		});
 		filesSent = true;
 	}
 	const stopMirror = mirrorTranscript(client, sftp, spec);
@@ -633,6 +707,7 @@ async function attach(
 			(err, stream) => {
 				clearTimeout(opening);
 				if (err) return reject(err);
+				opened = true;
 				// Only a command that finished sends an exit status; a dropped
 				// connection doesn't, and a killed tmux exits non-zero or by signal.
 				let exited = false;
@@ -703,7 +778,7 @@ const waitOrR = (ms: number, back: () => boolean, keys: boolean) =>
  * The key you pressed once the pane stopped reconnecting, "retry" once
  * `back()` says another pane got into the host, or "auto" when `ms` passed.
  */
-const stuckChoice = (ms: number, back: () => boolean) =>
+const stuckChoice = (ms: number, back: () => boolean, mayReboot: boolean) =>
 	new Promise<StuckChoice>((resolve) => {
 		const { stdin } = process;
 		const done = (pick: StuckChoice) => {
@@ -722,7 +797,7 @@ const stuckChoice = (ms: number, back: () => boolean) =>
 					? "retry"
 					: key[0] === 0x66 || key[0] === 0x46
 						? "fresh"
-						: key[0] === 0x72 || key[0] === 0x52
+						: mayReboot && (key[0] === 0x72 || key[0] === 0x52)
 							? "reboot"
 							: null;
 			if (pick) done(pick);
@@ -761,12 +836,10 @@ async function main(): Promise<void> {
 				void markHostUp(spec.instanceId);
 				return client;
 			},
-			attach: (client, first, fresh) =>
-				attach(
-					client,
-					fresh ? { ...(first ? spec : again), fresh } : first ? spec : again,
-					env,
-				),
+			attach: (client, _first, fresh) => {
+				const now = opened ? again : spec;
+				return attach(client, fresh ? { ...now, fresh } : now, env);
+			},
 			pause: (ms, offerReboot) => {
 				waitingSince = Date.now();
 				return waitOrR(ms, back, offerReboot);
@@ -779,7 +852,8 @@ async function main(): Promise<void> {
 				// Its sessions restart there and resume; give it time to boot.
 				await new Promise((resolve) => setTimeout(resolve, 60_000));
 			},
-			stuck: (reason, tries, retryInMs) => {
+			mayReboot: () => canRebootInstance(target, spec.instanceId),
+			stuck: (reason, tries, retryInMs, mayReboot) => {
 				const at = new Date(Date.now() + retryInMs).toLocaleTimeString([], {
 					hour: "2-digit",
 					minute: "2-digit",
@@ -790,10 +864,10 @@ async function main(): Promise<void> {
 					),
 				);
 				process.stderr.write(
-					"  Press Enter to try again, F to start Claude over on the host (it resumes this conversation), or R to reboot the host.\r\n",
+					`  Press Enter to try again${mayReboot ? "," : " or"} F to start Claude over on the host (it resumes this conversation)${mayReboot ? ", or R to reboot the host" : ""}.\r\n`,
 				);
 				waitingSince = Date.now();
-				return stuckChoice(retryInMs, back);
+				return stuckChoice(retryInMs, back, mayReboot);
 			},
 			say,
 			fatal: (err) => err instanceof NoAccess,

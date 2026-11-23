@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import express from "express";
 import { readOdinConfig } from "lib/trpc/routers/odin-config";
 import { awsSsoLogin } from "lib/trpc/routers/terminal/aws-sso";
-import { NOTIFICATION_EVENTS } from "shared/constants";
+import { NOTIFICATION_EVENTS, PROTOCOL_SCHEME } from "shared/constants";
 import { env } from "shared/env.shared";
 import { parseHostLoad } from "shared/host-load";
 import type {
@@ -201,17 +201,23 @@ export function replyToOdinAction(id: string, text: string): void {
  * state, so the request goes to it and the response waits for its reply.
  * Changes the board, so browsers are refused like /shell/run.
  */
+const ODIN_ACTIONS =
+	"Need action: guide, tasks, start, add, schedule, sessions, night, settings, setting, state, set, run, open, done, api, call, service or worktree.\n";
+
+// A GET used to 404, and a session read that as "Odin has no such API".
+app.get("/odin", (_req, res) => {
+	res.send(
+		`POST it: curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=guide\n${ODIN_ACTIONS}`,
+	);
+});
+
 app.post("/odin", express.urlencoded({ extended: false }), async (req, res) => {
 	if (req.headers.origin) {
 		return res.status(403).send("Not from a browser.\n");
 	}
 	const { action, ...rest } = req.body ?? {};
 	if (typeof action !== "string" || !action) {
-		return res
-			.status(400)
-			.send(
-				"Need action: guide, tasks, start, add, schedule, sessions, night, state, set, run, open, done, api, call, service or worktree.\n",
-			);
+		return res.status(400).send(ODIN_ACTIONS);
 	}
 	// Main's own operations answer here; the board's state is the renderer's.
 	if (action === "api") return res.send(`${listProcedures(rest.q ?? "")}\n`);
@@ -304,6 +310,86 @@ app.get("/read", async (req, res) => {
 		res.status(502).send(`${error instanceof Error ? error.message : error}\n`);
 	}
 });
+
+/**
+ * The sessions that worked on the page a browser has open, for the Odin
+ * extension for Chrome (resources/chrome-extension): the ids in its URL
+ * matched against what each session's MCP calls and links named. Session
+ * titles are private, so web pages are refused; only an extension (its
+ * `chrome-extension://` origin) or a tool with no origin gets an answer.
+ *
+ * `curl -sfG http://127.0.0.1:$ODIN_PORT/sessions/for-url --data-urlencode url=<page>`
+ */
+let forUrlQueue: Promise<unknown> = Promise.resolve();
+app.get("/sessions/for-url", async (req, res) => {
+	const origin = req.headers.origin;
+	if (origin && !origin.startsWith("chrome-extension://")) {
+		return res.status(403).send("Not from a web page.\n");
+	}
+	const { url } = req.query;
+	if (typeof url !== "string" || !/^https?:\/\//.test(url)) {
+		return res.status(400).send("Need url: the page's http(s) address.\n");
+	}
+	// No ids in the URL (a home page, a search) means nothing to match, and
+	// the keyword fallback would list every session that mentioned a link.
+	const { idsInUrl } = await import("../claude-sessions/asset-ids");
+	if (idsInUrl(url).length === 0) return res.json({ sessions: [] });
+	const { historySearch } = await import(
+		"lib/trpc/routers/terminal/history-search"
+	);
+	// One search at a time: Chrome asks for every tab it loads, and the first
+	// search reads each transcript from disk. Run side by side, a burst of tabs
+	// reads them all once per tab; in a line, only the first one pays.
+	const search = forUrlQueue.then(() =>
+		historySearch({ query: url, limit: 10 }),
+	);
+	forUrlQueue = search.catch(() => undefined);
+	const { sessions } = await search;
+	res.json({
+		sessions: sessions.map((session) => ({
+			sessionId: session.sessionId,
+			title: session.title,
+			updatedAt: session.updatedAt,
+			// Session History with this URL searched and the session open.
+			open: `${PROTOCOL_SCHEME}://sessions?${new URLSearchParams({
+				q: url,
+				open: session.sessionId,
+			})}`,
+		})),
+	});
+});
+
+/**
+ * Opens a session from the extension's list in the Odin that answered, with
+ * Session History searched for the page. An `odin://` link would go to
+ * whichever Odin macOS registered for it, which is never a dev build.
+ */
+app.post(
+	"/sessions/open",
+	express.urlencoded({ extended: false }),
+	async (req, res) => {
+		const origin = req.headers.origin;
+		if (origin && !origin.startsWith("chrome-extension://")) {
+			return res.status(403).send("Not from a web page.\n");
+		}
+		const { id, url } = req.body ?? {};
+		if (typeof id !== "string" || !id) {
+			return res.status(400).send("Need id: the session to open.\n");
+		}
+		const { BrowserWindow } = await import("electron");
+		const [window] = BrowserWindow.getAllWindows();
+		if (!window) return res.status(503).send("No Odin window open.\n");
+		if (window.isMinimized()) window.restore();
+		window.show();
+		window.focus();
+		const query = new URLSearchParams({
+			q: typeof url === "string" ? url : "",
+			open: id,
+		});
+		window.webContents.send("deep-link-navigate", `/sessions?${query}`);
+		res.send("Opened.\n");
+	},
+);
 
 /**
  * How I write (main/lib/voice-profile.ts), for a session drafting a message I

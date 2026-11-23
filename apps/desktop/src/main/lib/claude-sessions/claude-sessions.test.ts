@@ -3,6 +3,7 @@ import {
 	copyFileSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
@@ -12,9 +13,11 @@ import { PR_RULES_HEADER } from "shared/odin-rules";
 import {
 	activeLoop,
 	clip,
+	firstPrompt,
 	opensPr,
 	parseTranscript,
 	pendingPrompt,
+	pushedBranches,
 	queryTerms,
 	ranHere,
 	readTranscript,
@@ -316,6 +319,42 @@ describe("summarizeTranscript", () => {
 });
 
 describe("searchSessions", () => {
+	test("a session started with a skill lists, found by its prompt", async () => {
+		const root = fixtureRoot();
+		const id = "cccc1111-2222-3333-4444-555566667777";
+		writeFileSync(
+			join(root, "-Users-dan-dev-private-odin", `${id}.jsonl`),
+			[
+				// Claude Code files `/skill <task>` as its command wrapper, with no
+				// promptSource, then the skill body as meta.
+				JSON.stringify({
+					type: "user",
+					cwd: "/home/me/repos",
+					message: {
+						role: "user",
+						content:
+							"<command-message>ship-release</command-message>\n<command-name>/ship-release</command-name>\n<command-args>cut the release\n\nWork in the current workspace.</command-args>",
+					},
+				}),
+				injected("Base directory for this skill: /home/me/.claude/skills/x"),
+				assistant("Bumped to 1.1.6 on release/1.1.6."),
+				JSON.stringify({ type: "ai-title", aiTitle: "Ship the release" }),
+			].join("\n"),
+		);
+		for (const query of ["", "1.1.6", "cut the release"]) {
+			const { sessions } = await searchSessions({ root, query });
+			expect(sessions.map((s) => s.sessionId)).toContain(id);
+		}
+		expect(
+			firstPrompt(
+				readFileSync(
+					join(root, "-Users-dan-dev-private-odin", `${id}.jsonl`),
+					"utf-8",
+				),
+			),
+		).toBeTruthy();
+	});
+
 	test("a transcript that changed is read again, not answered from the last search", async () => {
 		const root = fixtureRoot();
 		const file = join(
@@ -728,6 +767,26 @@ describe("parseTranscript / readTranscript", () => {
 			{
 				role: "assistant",
 				text: "https://github.com/acme/app/pull/9",
+				at: null,
+			},
+		]);
+	});
+
+	test("links in the rules and voice samples Odin adds to a launch prompt are not the task's", () => {
+		const opening = [
+			"Task: find the thread",
+			"Standing rules - follow each one whenever its situation comes up during this session, without being asked:\n- rule",
+			"My real messages:\n- see (https://acme.atlassian.net/browse/SHIP-9)\n- https://acme.slack.com/archives/C0123/p1",
+		].join("\n\n");
+		const jsonl = [
+			user(opening),
+			assistant("Found https://acme.slack.com/archives/C0456/p2"),
+		].join("\n");
+
+		expect(transcriptLinks(jsonl)).toEqual([
+			{
+				role: "assistant",
+				text: "Found https://acme.slack.com/archives/C0456/p2",
 				at: null,
 			},
 		]);
@@ -1629,4 +1688,58 @@ describe("turnSteps - what Claude ran since your last message", () => {
 	test("no message of yours in the log: no turn", () => {
 		expect(turnSteps(call("a", "Read", { file_path: "/x" }))).toBeNull();
 	});
+});
+
+test("pushedBranches reads the branch each git push sends to", () => {
+	expect(
+		pushedBranches("git push -q origin HEAD:fix/retry 2>&1 | tail -2"),
+	).toEqual(["fix/retry"]);
+	expect(
+		pushedBranches("git add a && git commit -m x && git push -u origin feat/x"),
+	).toEqual(["feat/x"]);
+	expect(
+		pushedBranches(
+			"git -c credential.helper= push https://github.com/a/b.git feat/y:feat/y",
+		),
+	).toEqual(["feat/y"]);
+	expect(
+		pushedBranches("git push --force-with-lease origin +refs/heads/z"),
+	).toEqual(["z"]);
+	expect(pushedBranches("git push")).toEqual([]);
+	expect(pushedBranches("git log --grep push")).toEqual([]);
+});
+
+test("a push is kept on the transcript's latest message", () => {
+	const jsonl = [
+		JSON.stringify({
+			type: "assistant",
+			message: { content: [{ type: "text", text: "Merging the base in." }] },
+			timestamp: "2026-10-21T10:00:00Z",
+		}),
+		JSON.stringify({
+			type: "assistant",
+			message: {
+				content: [
+					{
+						type: "tool_use",
+						id: "t1",
+						name: "Bash",
+						input: {
+							command:
+								"git merge origin/main && git push -q origin HEAD:fix/retry",
+						},
+					},
+				],
+			},
+			timestamp: "2026-10-21T10:01:00Z",
+		}),
+	].join("\n");
+	expect(parseTranscript(jsonl)).toEqual([
+		{
+			role: "assistant",
+			text: "Merging the base in.",
+			at: "2026-10-21T10:00:00Z",
+			pushed: ["fix/retry"],
+		},
+	]);
 });

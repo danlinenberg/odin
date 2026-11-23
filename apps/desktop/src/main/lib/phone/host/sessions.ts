@@ -1,10 +1,19 @@
 import { execFile } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import {
+	appendFileSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { ActiveSession } from "shared/active-sessions";
-import { odinScreenStatus } from "shared/odin-screen-status";
+import {
+	backgroundAgentsOnScreen,
+	odinScreenStatus,
+} from "shared/odin-screen-status";
 import type { PaneStatus } from "shared/tabs-types";
 
 /**
@@ -24,14 +33,21 @@ export const hostPaths = {
 	get dir() {
 		return join(this.odin, "phone-host");
 	},
+	/** The phone's photos and files sent with the laptop away, as its own ~/.odin/attachments. */
+	get attachments() {
+		return join(this.odin, "attachments");
+	},
 	/** Claude's transcripts, as claude-sessions' projectsRoot on this host. */
 	get projects() {
 		return join(this.home, ".claude", "projects");
 	},
 };
 
-/** A card as the laptop's board last showed it, with its Claude session. */
-export type SnapshotCard = ActiveSession & { sessionId: string };
+/** A card as the laptop's board last showed it, with its Claude session and its profile. */
+export type SnapshotCard = ActiveSession & {
+	sessionId: string;
+	profile?: string;
+};
 
 /** What the laptop sends: its remote cards on this host, and the host's name. */
 export type BoardSnapshot = { host?: string; sessions?: SnapshotCard[] };
@@ -44,6 +60,43 @@ export function readSnapshot(): BoardSnapshot {
 		return parsed && typeof parsed === "object" ? parsed : {};
 	} catch {
 		return {};
+	}
+}
+
+/**
+ * Stars the phone set or took off here with the laptop away, one JSON line
+ * each: the board here shows them, and the laptop puts them on its own board
+ * at its next sync and clears the file (remote-host/phone-host-sync).
+ */
+export const STARS_FILE = "stars.jsonl";
+
+export function markStar(paneId: string, starred: boolean): void {
+	mkdirSync(hostPaths.dir, { recursive: true, mode: 0o700 });
+	appendFileSync(
+		join(hostPaths.dir, STARS_FILE),
+		`${JSON.stringify({ paneId, starred, at: Date.now() })}\n`,
+		{ mode: 0o600 },
+	);
+}
+
+/** Each star line's session and what it was set to, in order: the last one for a session stands. */
+export function parseStars(text: string): Map<string, boolean> {
+	const stars = new Map<string, boolean>();
+	for (const line of text.split("\n")) {
+		try {
+			const mark = JSON.parse(line);
+			if (typeof mark.paneId === "string" && typeof mark.starred === "boolean")
+				stars.set(mark.paneId, mark.starred);
+		} catch {}
+	}
+	return stars;
+}
+
+export function starMarks(): Map<string, boolean> {
+	try {
+		return parseStars(readFileSync(join(hostPaths.dir, STARS_FILE), "utf8"));
+	} catch {
+		return new Map();
 	}
 }
 
@@ -139,7 +192,7 @@ export type HostSession = {
 const NEW_CARD_SECONDS = 600;
 
 /** When the laptop last sent its board (epoch seconds); 0 when it never did. */
-function snapshotSentAt(): number {
+export function snapshotSentAt(): number {
 	try {
 		return statSync(join(hostPaths.dir, "board.json")).mtimeMs / 1000;
 	} catch {
@@ -152,14 +205,15 @@ function snapshotSentAt(): number {
  * Done on the laptop takes the card off its board and leaves the tmux
  * session, so one with no card on the board the laptop sent is listed only
  * when it started after that board: the runner's, or one the laptop started
- * since. A host the laptop never sent a board lists them all.
+ * since. A host the laptop never sent a board lists them all. The board's
+ * cards with a conversation here but no tmux any more come after, stopped.
  */
 export async function hostSessions(): Promise<HostSession[]> {
 	const live = await liveSessions();
 	const files = readPaneFiles();
 	const cards = readSnapshot().sessions;
 	const sentAt = snapshotSentAt();
-	return live.flatMap((session) => {
+	const rows: HostSession[] = live.flatMap((session) => {
 		const card =
 			cards?.find((c) => c.sessionId === session.sessionId) ??
 			cards?.find((c) => c.paneId === files.get(session.name)) ??
@@ -174,6 +228,39 @@ export async function hostSessions(): Promise<HostSession[]> {
 			card,
 		};
 	});
+	// A card whose tmux is gone (the host restarted, or Claude ended) still
+	// sits on the laptop's board: listed from its conversation here, stopped,
+	// so the phone shows what the laptop shows. A reply says to resume it there.
+	const listed = new Set(rows.map((row) => row.sessionId));
+	const here = transcriptIds();
+	for (const card of cards ?? [])
+		if (!listed.has(card.sessionId) && here.has(card.sessionId))
+			rows.push({
+				paneId: card.paneId,
+				sessionId: card.sessionId,
+				tmux: `odin-${card.sessionId}`,
+				claude: false,
+				card,
+			});
+	return rows;
+}
+
+/** The session ids with a conversation on this host. */
+function transcriptIds(): Set<string> {
+	const ids = new Set<string>();
+	let dirs: string[] = [];
+	try {
+		dirs = readdirSync(hostPaths.projects);
+	} catch {
+		return ids;
+	}
+	for (const dir of dirs) {
+		try {
+			for (const name of readdirSync(join(hostPaths.projects, dir)))
+				if (name.endsWith(".jsonl")) ids.add(name.slice(0, -6));
+		} catch {}
+	}
+	return ids;
 }
 
 /** The host session the phone names by its laptop card's id (or its session id). */
@@ -186,19 +273,36 @@ export async function findSession(paneId: string): Promise<HostSession | null> {
 }
 
 /**
+ * The turn that ended here since the laptop last sent its board: whether its
+ * reply left you open ACTION ITEMS. Null when no turn ended since, so the
+ * laptop's last word still stands.
+ */
+export type EndedTurn = { asks: boolean } | null;
+
+/**
  * Where the board files it, from its screen: a dialog or a spinner says so
  * plainly. At its prompt, the laptop's last word stands (a question asked in
- * prose looks the same as a finished turn), unless that said Working.
- * A Claude that isn't running (stopped for being idle) is Idle.
+ * prose looks the same as a finished turn), unless that said Working or a
+ * turn ended here after it: then open action items in that reply are Needs
+ * you, as on the laptop's board, and none is Final Review.
+ * A Claude that isn't running (stopped for being idle) is Idle, unless it
+ * was left asking you something: that still needs you, as on the laptop.
  */
 export function hostStatus(
 	screen: string,
 	claude: boolean,
 	last: PaneStatus | undefined,
+	ended: EndedTurn = null,
 ): PaneStatus {
-	if (!claude) return "idle";
+	if (!claude)
+		return last === "permission" || ended?.asks ? "permission" : "idle";
 	const read = odinScreenStatus(screen);
-	if (read === "review") return last && last !== "working" ? last : "review";
+	if (read === "review") {
+		if (!ended && last && last !== "working") return last;
+		// At its prompt with background agents still out: not done yet.
+		if (backgroundAgentsOnScreen(screen)) return "working";
+		return ended?.asks ? "permission" : "review";
+	}
 	return read ?? last ?? "idle";
 }
 
@@ -231,7 +335,11 @@ export function readAway(now = Date.now()): AwayList | null {
 }
 
 /** What the runner started here (its ledger). */
-export function ranRows(): { key: string; sessionId: string }[] {
+export function ranRows(): {
+	key: string;
+	sessionId: string;
+	title?: string;
+}[] {
 	try {
 		return readFileSync(join(hostPaths.odin, "night", "ran.jsonl"), "utf8")
 			.split("\n")

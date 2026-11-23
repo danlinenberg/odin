@@ -10,7 +10,6 @@ import {
 	SortableContext,
 	verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
@@ -24,17 +23,12 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { usePersistedDraft } from "renderer/stores/chat-drafts";
 import { openUrl } from "renderer/stores/in-app-browser";
-import { DoneButton } from "../components/DoneButton";
-import { DROP_LABEL, SweepDrop } from "../components/DropHint";
 import {
 	FEED_ROW,
 	FeedDivider,
 	FeedHeader,
 	FeedSearch,
 	FeedSelect,
-	ROW_LINK_BUTTON,
-	ROW_LIVE_BUTTON,
-	ROW_START_BUTTON,
 	SECTION_HINT,
 	SECTION_LABEL,
 	SyncButton,
@@ -47,7 +41,6 @@ import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import {
 	PRIORITY_LABELS,
 	parseTask,
-	priorityOf,
 	useMyTasks,
 	useOdinTasks,
 } from "../hooks/useOdinTasks";
@@ -60,14 +53,14 @@ import {
 	NO_STATUS,
 	type Urgency,
 } from "./all-items";
+import { useBulkTicks } from "./BulkBar";
 import { ruleLabel, useDropRules } from "./drop-rules";
 import { droppedWhy, putAwayWhy } from "./graveyard";
+import { useMetaOptions } from "./MetaOptionSelect";
 import { applyNewTaskFields, NO_NEW_TASK_FIELDS } from "./new-task-fields";
 import { revealRow, rowPlace } from "./reveal-row";
-import { nextSelection, visibleSelection } from "./selection";
-import { TaskDescription } from "./TaskDescription";
-import { TaskDetails } from "./TaskDetails";
-import type { BulkActions } from "./TaskRowMenu";
+import { TaskBoard, TaskViewSwitch } from "./TaskBoard";
+import { TaskSidePanel } from "./TaskSidePanel";
 import {
 	type SortableBits,
 	SortableRow,
@@ -76,20 +69,10 @@ import {
 	TaskTableHeader,
 	useTaskRows,
 } from "./TaskTable";
-import {
-	dayAfter,
-	TASK_STATUSES,
-	TASK_TYPES,
-	type TaskStatus,
-	type TaskType,
-	typeOf,
-	useTaskMeta,
-	WAIT_DAYS,
-	type Waiting,
-} from "./task-meta";
+import { groupTasks, useTaskView } from "./task-board";
+import { type TaskStatus, type TaskType, useTaskMeta } from "./task-meta";
 import { useTitleOverrides } from "./title-overrides";
 import { useAllItems, useSearchableItems } from "./use-all-items";
-import { START_ANOTHER_TIP, START_SESSION_TIP } from "./use-start-item";
 
 /** `open`: a row key whose details to open - how Search all lands on a row. */
 type AllSearch = { open?: string };
@@ -133,6 +116,9 @@ const SOURCES = [
 	"Email",
 	"ClickUp",
 	"Calendar",
+	"Airtable",
+	"Determ",
+	"Drive",
 ] as const;
 
 /** The urgency filter's options - "none" is the rows their source never rated. */
@@ -143,11 +129,8 @@ const URGENCIES: { id: Exclude<Urgency, null> | "none"; label: string }[] = [
 	{ id: "none", label: "Unrated" },
 ];
 
-/** The status filter: Odin's own statuses, plus Waiting on you, which every row starts as. */
-const STATUS_FILTERS: { id: string; label: string }[] = [
-	{ id: "waiting", label: "Waiting on you" },
-	...TASK_STATUSES,
-];
+/** The status filter's first choice: Waiting on you, which every row starts as. Odin's own statuses follow. */
+const WAITING_FILTER = { id: "waiting", label: "Waiting on you" };
 
 /** The bands, top to bottom, and what each one says it holds. */
 const BANDS: { id: Band; label: string; hint: string }[] = [
@@ -173,6 +156,8 @@ function readStatusFilter(): string {
 function AllFeedPage() {
 	const { reactions, syncAll, isSyncing } = useOdinFeeds();
 	const navigate = useNavigate();
+	const taskStatuses = useMetaOptions("status");
+	const statusFilters = [WAITING_FILTER, ...taskStatuses];
 	// The ways to cut the list. Local state: All is the "what now" view, and it
 	// should open saying everything, every time.
 	const [source, setSource] = useState<AllItem["source"] | "">("");
@@ -195,13 +180,7 @@ function AllFeedPage() {
 	const needle = search.trim().toLowerCase();
 	const reminders = useReminders((s) => s.reminders);
 	const rows = useTaskRows(() => void reactions.refetch());
-	const {
-		start: handleStart,
-		startMany,
-		livePaneFor,
-		isLaunching,
-		launchingKey,
-	} = rows;
+	const { livePaneFor } = rows;
 	const goToPane = (paneId: string) => {
 		usePendingFocus.getState().focus(paneId);
 		navigate({ to: "/board" });
@@ -211,14 +190,7 @@ function AllFeedPage() {
 	// waiting on you. They're one click away under Done, with Undo.
 	// Reading material is the same put-away, for rows with nothing left to do
 	// but worth keeping: off every queue and the Night Agent, listed in Later.
-	const {
-		markDone,
-		markReading,
-		undo,
-		recent,
-		reading,
-		set: setDone,
-	} = useDone();
+	const { undo, recent, reading } = useDone();
 	const [shelf, setShelf] = useState(false);
 	// Work closed in Jira, GitHub or ClickUp itself never reached a feed, so
 	// the Done list asks those sources too - only while it's on.
@@ -255,18 +227,11 @@ function AllFeedPage() {
 	const {
 		statuses,
 		types,
-		notes: rowNotes,
 		queue,
 		setStatus: setRowStatus,
 		setType: setRowType,
-		setNote: setRowNote,
-		enqueue,
-		enqueueAt,
-		dequeue,
 		move,
 		waiting: parkedBy,
-		wait,
-		unwait,
 	} = useTaskMeta();
 	const statusOf = useCallback(
 		(item: AllItem): string =>
@@ -276,9 +241,8 @@ function AllFeedPage() {
 	// The compose box, same as Mine's - a task written here lands on this list.
 	const { add } = useMyTasks();
 	const tasks = useOdinTasks((s) => s.tasks);
-	const { setPriority, setNotes } = useOdinTasks.getState();
+	const { setPriority } = useOdinTasks.getState();
 	// Slack, Jira and the rest: your level over the source's, kept in Odin.
-	const priorityOverrides = useTitleOverrides((s) => s.priorities);
 	const setRowPriority = useTitleOverrides((s) => s.setPriority);
 	const [draft, setDraft, markSent] = usePersistedDraft("all-tasks-box");
 	const [draftRepo, setDraftRepo] = useState("");
@@ -420,10 +384,8 @@ function AllFeedPage() {
 		[allRows, parkedBy],
 	);
 	// A finished row leaves Up next too, so an Undo doesn't bring it back there.
-	const finish = (item: AllItem) => {
-		markDone(item);
-		dequeue(item.key);
-	};
+	// List or Board, kept. The board lays out the same rows the list shows.
+	const { view, groupBy, setView, setGroupBy } = useTaskView();
 	const onDragEnd = ({ active, over }: DragEndEvent) => {
 		if (over) move(String(active.id), String(over.id));
 	};
@@ -472,70 +434,36 @@ function AllFeedPage() {
 		return out;
 	}, [items, reminders, readingKeys, now]);
 
-	// Ticked rows, for acting on many at once. Only rows still on screen count:
-	// a filter or a Done that hides a ticked row takes it out of the next action.
-	const [selected, setSelected] = useState<Set<string>>(() => new Set());
-	const [anchor, setAnchor] = useState<string | null>(null);
-	const visibleKeys = items.map((item) => item.key);
-	const picked = visibleSelection(selected, visibleKeys);
-	const tick = (key: string, shift: boolean) => {
-		setSelected(nextSelection(selected, visibleKeys, key, shift, anchor));
-		setAnchor(key);
-	};
-	const clearPicked = () => setSelected(new Set());
-	// One toast for the lot, and one Undo that brings every row back.
-	const finishPicked = () => {
-		const rows = items.filter((item) => selected.has(item.key));
-		for (const item of rows) {
-			setDone(item, true);
-			dequeue(item.key);
+	// Odin's own status, so a Read later row keeps the column its status says.
+	const boardColumns = useMemo(
+		() =>
+			groupTasks([...queued, ...parked, ...items], groupBy, {
+				types,
+				statusOf: (item) => statuses[item.key] ?? "waiting",
+			}),
+		[queued, parked, items, groupBy, types, statuses],
+	);
+	// A card dragged to another column takes that column's value.
+	const moveCard = (item: AllItem, to: string) => {
+		if (groupBy === "type") setRowType(item.key, (to as TaskType) || null);
+		else if (groupBy === "status")
+			setRowStatus(item.key, to === "waiting" ? null : (to as TaskStatus));
+		else {
+			const own = tasks.find((task) => `task:${task.id}` === item.key);
+			const label = to ? to[0].toUpperCase() + to.slice(1) : "";
+			if (!own) setRowPriority(item.key, label);
+			else if (label)
+				setPriority(
+					own.id,
+					PRIORITY_LABELS.indexOf(label as (typeof PRIORITY_LABELS)[number]),
+				);
 		}
-		toast.success(
-			`Done - ${rows.length} ${rows.length === 1 ? "task" : "tasks"}`,
-			{
-				action: {
-					label: "Undo",
-					onClick: () => {
-						for (const item of rows) setDone(item, false);
-					},
-				},
-			},
-		);
-		clearPicked();
 	};
+	const board = view === "board" && !showDone;
 
-	// The bar's other buttons, named so a ticked row's right-click runs the
-	// very same ones (TaskRowMenu).
-	const pickedRows = () => items.filter((item) => selected.has(item.key));
-	const upNextPicked = (place: "top" | "end" = "end") => {
-		// Placed at the top one by one, the last lands first: go bottom-up.
-		const keys = place === "top" ? [...picked].reverse() : picked;
-		for (const key of keys) enqueueAt(key, place);
-		clearPicked();
-	};
-	const waitPicked = (days = WAIT_DAYS) => {
-		const until = dayAfter(Date.now(), days);
-		for (const item of pickedRows()) wait(item.key, "", until, item.title);
-		clearPicked();
-	};
-	const startPicked = () => {
-		void startMany(pickedRows()).then((went) => went && clearPicked());
-	};
-	const duePicked = (day: string | null) => {
-		const { setDue, clear } = useReminders.getState();
-		for (const item of pickedRows())
-			day ? setDue(item.key, day, item.title) : clear(item.key);
-		clearPicked();
-	};
-	const bulk: BulkActions = {
-		count: picked.length,
-		upNext: upNextPicked,
-		wait: waitPicked,
-		due: duePicked,
-		start: startPicked,
-		done: finishPicked,
-		clear: clearPicked,
-	};
+	// Ticked rows, for acting on many at once - the bar over the list and a
+	// ticked row's right-click.
+	const ticks = useBulkTicks(items, rows, { merge: true });
 
 	// From every row, not the filtered ones: narrowing the list shouldn't shut
 	// the panel you're reading. Marking it done does. Search all can open a row
@@ -543,7 +471,6 @@ function AllFeedPage() {
 	const openItem =
 		allRows.find((item) => item.key === openKey) ??
 		everyRow.find((item) => item.key === openKey);
-	const openTask = tasks.find((task) => `task:${task.id}` === openItem?.key);
 	// Where the open row is, so the panel can say when it isn't beside it.
 	const listedKeys = useMemo(
 		() => new Set([...items, ...queued, ...parked].map((item) => item.key)),
@@ -573,7 +500,7 @@ function AllFeedPage() {
 	}, [reveal, openKey, openItem]);
 
 	const statusFilterLabel = statusFilter.startsWith("odin:")
-		? STATUS_FILTERS.find(({ id }) => id === statusFilter.slice(5))?.label
+		? statusFilters.find(({ id }) => id === statusFilter.slice(5))?.label
 		: statusFilter.startsWith("hide:")
 			? `Hide ${statusFilter.slice(5)}`
 			: statusFilter.slice(5);
@@ -635,13 +562,9 @@ function AllFeedPage() {
 			now={now}
 			created={sortBy === "created"}
 			drag={drag}
-			select={{
-				checked: selected.has(item.key),
-				onTick: (shift) => tick(item.key, shift),
-			}}
+			{...ticks.rowProps(item)}
 			open={item.key === openKey}
 			onOpen={() => setOpenKey(item.key === openKey ? null : item.key)}
-			bulk={picked.length > 1 && picked.includes(item.key) ? bulk : undefined}
 		/>
 	);
 
@@ -717,7 +640,7 @@ function AllFeedPage() {
 							>
 								<option value="">Any status</option>
 								<optgroup label="Odin">
-									{STATUS_FILTERS.map(({ id, label }) => (
+									{statusFilters.map(({ id, label }) => (
 										<option key={id} value={`odin:${id}`}>
 											{label} ({statusCounts.get(id) ?? 0})
 										</option>
@@ -778,6 +701,12 @@ function AllFeedPage() {
 						<option value="updated">Newest activity</option>
 						<option value="created">Created at</option>
 					</FeedSelect>
+					<TaskViewSwitch
+						view={view}
+						groupBy={groupBy}
+						onView={setView}
+						onGroupBy={setGroupBy}
+					/>
 					<SyncButton isSyncing={isSyncing} onClick={() => void syncAll()} />
 				</div>
 			</FeedHeader>
@@ -840,83 +769,21 @@ function AllFeedPage() {
 			</div>
 
 			<div className="flex min-h-0 flex-1">
-				<div className={TABLE_LIST}>
+				{board && (
+					<TaskBoard
+						columns={boardColumns}
+						openKey={openKey}
+						onOpen={(key) => setOpenKey(key === openKey ? null : key)}
+						onMove={moveCard}
+					/>
+				)}
+				<div className={cn(TABLE_LIST, board && "hidden")}>
 					{!showDone && items.length + queued.length + parked.length > 0 && (
 						<TaskTableHeader
 							date={sortBy === "created" ? "Created" : "Updated"}
 						/>
 					)}
-					{!showDone && picked.length > 0 && (
-						<div className="sticky top-0 z-10 mb-1 flex items-center gap-2 rounded-md border border-primary/40 bg-secondary px-3 py-1.5 text-[12px]">
-							<span className="font-semibold text-foreground">
-								{picked.length} selected
-							</span>
-							{picked.length < visibleKeys.length && (
-								<button
-									type="button"
-									onClick={() => setSelected(new Set(visibleKeys))}
-									className={ROW_LINK_BUTTON}
-								>
-									Select all {visibleKeys.length}
-								</button>
-							)}
-							<span className="flex-1" />
-							<FeedSelect
-								value=""
-								onChange={(value) => {
-									for (const key of picked)
-										setRowStatus(
-											key,
-											value === "waiting" ? null : (value as TaskStatus),
-										);
-								}}
-								title="Set the status of every selected row"
-							>
-								<option value="" disabled>
-									Set status
-								</option>
-								<option value="waiting">Waiting on you</option>
-								{TASK_STATUSES.map(({ id, label }) => (
-									<option key={id} value={id}>
-										{label}
-									</option>
-								))}
-							</FeedSelect>
-							<button
-								type="button"
-								onClick={() => upNextPicked()}
-								title="Line them all up - Up next, above the list"
-								className={ROW_LINK_BUTTON}
-							>
-								Up next
-							</button>
-							<button
-								type="button"
-								onClick={() => waitPicked()}
-								title={`Waiting on someone else - back on Up next in ${WAIT_DAYS} days`}
-								className={ROW_LINK_BUTTON}
-							>
-								Waiting
-							</button>
-							<button
-								type="button"
-								disabled={isLaunching}
-								onClick={startPicked}
-								title="Start a session on each selected row - pick here or remote once for all"
-								className={ROW_START_BUTTON}
-							>
-								Start {picked.length}
-							</button>
-							<DoneButton onClick={finishPicked} />
-							<button
-								type="button"
-								onClick={clearPicked}
-								className={ROW_LINK_BUTTON}
-							>
-								Clear
-							</button>
-						</div>
-					)}
+					{!showDone && ticks.bar}
 					{!showDone && queued.length > 0 && (
 						<>
 							<div className={SECTION_LABEL}>
@@ -1002,10 +869,12 @@ function AllFeedPage() {
 						)}
 				</div>
 				{openItem && (
-					<DetailsPanel
+					<TaskSidePanel
 						item={openItem}
+						onGoTo={goToPane}
 						onClose={() => setOpenKey(null)}
 						onOpenFeed={() => navigate({ to: openItem.to })}
+						onSlackStarted={() => void reactions.refetch()}
 						notice={
 							openPlace === "filtered" ? (
 								<>
@@ -1027,95 +896,7 @@ function AllFeedPage() {
 								`Not in the list - it lives on the ${openItem.source} tab.`
 							) : null
 						}
-						fields={
-							<TaskFields
-								status={statuses[openItem.key] ?? ""}
-								type={typeOf(openItem, types) ?? ""}
-								priority={
-									openTask
-										? String(priorityOf(openTask))
-										: (priorityOverrides[openItem.key] ?? "")
-								}
-								priorityOptions={
-									openTask
-										? OWN_PRIORITIES
-										: [
-												[
-													"",
-													`${(openItem.sourcePriority !== undefined ? openItem.sourcePriority : openItem.priority) ?? "No priority"} (from ${openItem.source})`,
-												],
-												...SOURCE_PRIORITIES,
-											]
-								}
-								queued={queue.includes(openItem.key)}
-								waiting={parkedBy[openItem.key]}
-								person={openItem.person}
-								onWait={(on, until) =>
-									wait(openItem.key, on, until, openItem.title)
-								}
-								onUnwait={() => unwait(openItem.key, true)}
-								onStatus={(value) =>
-									setRowStatus(openItem.key, (value as TaskStatus) || null)
-								}
-								onType={(value) =>
-									setRowType(openItem.key, (value as TaskType) || null)
-								}
-								onPriority={(value) =>
-									openTask
-										? setPriority(openTask.id, Number(value))
-										: setRowPriority(openItem.key, value)
-								}
-								onQueue={() =>
-									queue.includes(openItem.key)
-										? dequeue(openItem.key)
-										: enqueue(openItem.key)
-								}
-							/>
-						}
-						description={
-							openTask && (
-								<TaskDescription
-									key={openTask.id}
-									notes={openTask.notes}
-									onSave={(notes) => setNotes(openTask.id, notes)}
-								/>
-							)
-						}
-						notes={
-							// Slack, Jira and the rest keep their own text as the body;
-							// yours goes under it, kept in Odin only.
-							!openTask && (
-								<TaskDescription
-									key={openItem.key}
-									notes={rowNotes[openItem.key] ?? ""}
-									onSave={(notes) => setRowNote(openItem.key, notes)}
-								/>
-							)
-						}
-					>
-						<DetailsActions
-							activePaneId={livePaneFor(openItem)}
-							sessionCount={rows.livePanesFor(openItem).length}
-							isLaunching={isLaunching}
-							launching={launchingKey === openItem.launch.key}
-							onStart={() => void handleStart(openItem)}
-							onGoTo={goToPane}
-							reading={readingKeys.has(openItem.key)}
-							onReadLater={() =>
-								readingKeys.has(openItem.key)
-									? undo(openItem)
-									: markReading(openItem)
-							}
-							onDone={() => {
-								finish(openItem);
-								setOpenKey(null);
-							}}
-							onDrop={() => {
-								rows.drop(openItem);
-								setOpenKey(null);
-							}}
-						/>
-					</DetailsPanel>
+					/>
 				)}
 			</div>
 		</div>
@@ -1241,398 +1022,6 @@ function Toggle({
 			/>
 			{label}
 		</label>
-	);
-}
-
-/**
- * One row in full, beside the list - so reading a task doesn't cost you your
- * place in it. Its own feed and its upstream page stay one click away.
- */
-function DetailsPanel({
-	item,
-	onClose,
-	onOpenFeed,
-	notice,
-	fields,
-	description,
-	notes,
-	children,
-}: {
-	item: AllItem;
-	onClose: () => void;
-	onOpenFeed: () => void;
-	/** Why the row isn't in the list beside the panel, when it isn't. */
-	notice?: ReactNode;
-	fields: ReactNode;
-	description: ReactNode;
-	/** Your notes on another source's row, under its own text. */
-	notes?: ReactNode;
-	children: ReactNode;
-}) {
-	const url = item.url;
-	const rename = useTitleOverrides((s) => s.rename);
-	return (
-		<aside
-			data-task-panel
-			className="flex w-[380px] shrink-0 flex-col border-l border-border"
-		>
-			<div className="flex shrink-0 items-center gap-2 px-3.5 pt-2 pb-1.5">
-				<button
-					type="button"
-					onClick={onOpenFeed}
-					className="text-[12px] font-semibold text-muted-foreground hover:text-foreground"
-				>
-					{item.source} feed →
-				</button>
-				{url && (
-					<button
-						type="button"
-						title={url}
-						onClick={() => openUrl(url)}
-						className="text-[12px] font-semibold text-muted-foreground hover:text-foreground"
-					>
-						Open ↗
-					</button>
-				)}
-				<button
-					type="button"
-					onClick={onClose}
-					aria-label="Close details"
-					className="ml-auto rounded-[7px] px-2 py-0.5 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground"
-				>
-					✕
-				</button>
-			</div>
-			{notice && (
-				<div className="px-3.5 pb-1.5 text-[11px] text-muted-foreground">
-					{notice}
-				</div>
-			)}
-			<div className="min-h-0 flex-1 overflow-y-auto px-3.5 pb-[18px]">
-				{fields}
-				<div className="mb-2 empty:hidden">
-					<SweepDrop itemKey={item.key} url={item.url} inline={false} />
-				</div>
-				<TaskDetails item={item} onRename={rename} description={description}>
-					{notes && (
-						<div>
-							<div
-								className={PANEL_LABEL}
-								title="Kept in Odin only - nothing goes back to the source. Start session adds them to the brief."
-							>
-								Notes
-							</div>
-							{notes}
-						</div>
-					)}
-				</TaskDetails>
-			</div>
-			{children}
-		</aside>
-	);
-}
-
-/** The row's own buttons, so a task read in the panel is acted on there. */
-function DetailsActions({
-	activePaneId,
-	sessionCount,
-	isLaunching,
-	launching,
-	onStart,
-	onGoTo,
-	reading,
-	onReadLater,
-	onDone,
-	onDrop,
-}: {
-	activePaneId: string | null;
-	/** Sessions open on this task; Go to session opens the newest. */
-	sessionCount: number;
-	isLaunching: boolean;
-	launching: boolean;
-	onStart: () => void;
-	onGoTo: (paneId: string) => void;
-	reading: boolean;
-	onReadLater: () => void;
-	onDone: () => void;
-	onDrop: () => void;
-}) {
-	return (
-		<div className="flex shrink-0 items-center gap-2 border-t border-border px-3.5 py-2.5">
-			{activePaneId ? (
-				<>
-					<button
-						type="button"
-						onClick={() => onGoTo(activePaneId)}
-						title={
-							sessionCount > 1
-								? `${sessionCount} sessions on this task - this opens the newest`
-								: undefined
-						}
-						className={ROW_LIVE_BUTTON}
-					>
-						Go to session →
-					</button>
-					<button
-						type="button"
-						disabled={isLaunching}
-						onClick={onStart}
-						title={START_ANOTHER_TIP}
-						className={ROW_LINK_BUTTON}
-					>
-						{launching ? "Starting…" : "Start another session"}
-					</button>
-				</>
-			) : (
-				<button
-					type="button"
-					disabled={isLaunching}
-					onClick={onStart}
-					aria-label="Start session"
-					title={START_SESSION_TIP}
-					className={ROW_START_BUTTON}
-				>
-					{launching ? "Starting…" : "Start session"}
-				</button>
-			)}
-			<ReadLaterButton on={reading} onClick={onReadLater} />
-			<button
-				type="button"
-				onClick={onDrop}
-				title={DROP_LABEL}
-				className={cn(ROW_LINK_BUTTON, "hover:text-danger")}
-			>
-				Drop
-			</button>
-			<span className="ml-auto">
-				<DoneButton onClick={onDone} />
-			</span>
-		</div>
-	);
-}
-
-/** Read later, or back from it. Read later moves the row to Docs. */
-function ReadLaterButton({
-	on,
-	onClick,
-}: {
-	on: boolean;
-	onClick: () => void;
-}) {
-	return (
-		<button
-			type="button"
-			onClick={onClick}
-			title={
-				on ? "Back to Waiting on you" : "Mark it Read later - it moves to Docs"
-			}
-			className={ROW_LINK_BUTTON}
-		>
-			{on ? "↺ Read later" : "Read later"}
-		</button>
-	);
-}
-
-const OWN_PRIORITIES: [string, string][] = [3, 2, 1].map((level) => [
-	String(level),
-	PRIORITY_LABELS[level],
-]);
-/** Another source's row: your level, kept in Odin - nothing goes upstream. */
-const SOURCE_PRIORITIES: [string, string][] = ["High", "Medium", "Low"].map(
-	(label) => [label, label],
-);
-
-/**
- * Status, type, priority and Up next for any row. Priority on another
- * source's row is yours only - Jira and Slack keep their own.
- */
-function TaskFields({
-	status,
-	type,
-	priority,
-	priorityOptions,
-	queued,
-	onStatus,
-	onType,
-	onPriority,
-	onQueue,
-	waiting,
-	person,
-	onWait,
-	onUnwait,
-}: {
-	status: string;
-	type: string;
-	priority: string;
-	priorityOptions: [string, string][];
-	queued: boolean;
-	onStatus: (value: string) => void;
-	onType: (value: string) => void;
-	onPriority: (value: string) => void;
-	onQueue: () => void;
-	waiting: Waiting | undefined;
-	person: string | null;
-	onWait: (on: string, until: string) => void;
-	onUnwait: () => void;
-}) {
-	return (
-		<>
-			<div className="mb-2.5 flex flex-wrap items-end gap-1.5">
-				<PanelField label="Status">
-					<FeedSelect value={status} onChange={onStatus} title="Status">
-						<option value="">Waiting on you</option>
-						{TASK_STATUSES.map(({ id, label }) => (
-							<option key={id} value={id}>
-								{label}
-							</option>
-						))}
-					</FeedSelect>
-				</PanelField>
-				<PanelField label="Type">
-					<FeedSelect value={type} onChange={onType} title="Task type">
-						<option value="">No type</option>
-						{TASK_TYPES.map(({ id, label }) => (
-							<option key={id} value={id}>
-								{label}
-							</option>
-						))}
-					</FeedSelect>
-				</PanelField>
-				<PanelField label="Priority">
-					<FeedSelect value={priority} onChange={onPriority} title="Priority">
-						{priorityOptions.map(([value, label]) => (
-							<option key={value} value={value}>
-								{label}
-							</option>
-						))}
-					</FeedSelect>
-				</PanelField>
-				<button
-					type="button"
-					onClick={onQueue}
-					className={cn(ROW_LINK_BUTTON, queued && "text-foreground")}
-				>
-					{queued ? "✓ Up next" : "+ Up next"}
-				</button>
-			</div>
-			<WaitField
-				waiting={waiting}
-				person={person}
-				onWait={onWait}
-				onUnwait={onUnwait}
-			/>
-		</>
-	);
-}
-
-/**
- * Waiting on someone else: who or what, and the day to look again - not the
- * due date. Parking it takes it off Up next; on that day it goes back on top.
- */
-function WaitField({
-	waiting,
-	person,
-	onWait,
-	onUnwait,
-}: {
-	waiting: Waiting | undefined;
-	person: string | null;
-	onWait: (on: string, until: string) => void;
-	onUnwait: () => void;
-}) {
-	const [on, setOn] = useState(waiting?.on ?? "");
-	const [until, setUntil] = useState(
-		() => waiting?.until ?? dayAfter(Date.now(), WAIT_DAYS),
-	);
-	// Another row opened in the panel, or the wait changed elsewhere.
-	useEffect(() => {
-		setOn(waiting?.on ?? "");
-		setUntil(waiting?.until ?? dayAfter(Date.now(), WAIT_DAYS));
-	}, [waiting]);
-	const today = dayAfter(Date.now(), 0);
-	// The task's own person first, then everyone in Slack. Free text still
-	// goes in: a PR or a date is a fine thing to wait on.
-	const { data: slackPeople } = electronTrpc.slack.people.useQuery(undefined, {
-		staleTime: 60 * 60_000,
-	});
-	const people = [
-		...new Set([...(person ? [person] : []), ...(slackPeople ?? [])]),
-	];
-	return (
-		<div className="mb-2.5 flex flex-wrap items-center gap-1.5 text-[12px]">
-			<datalist id="odin-wait-people">
-				{people.map((name) => (
-					<option key={name} value={name} />
-				))}
-			</datalist>
-			<span className="text-muted-foreground">Waiting on</span>
-			<input
-				value={on}
-				onChange={(e) => setOn(e.target.value)}
-				onBlur={() => waiting && on.trim() !== waiting.on && onWait(on, until)}
-				placeholder="a teammate, a PR, a date..."
-				aria-label="Waiting on"
-				list="odin-wait-people"
-				className="h-7 min-w-0 flex-1 rounded-[6px] border border-border bg-transparent px-2 text-[12px] text-foreground placeholder:text-muted-foreground"
-			/>
-			<span className="text-muted-foreground">back on Up next</span>
-			<input
-				type="date"
-				value={until}
-				min={dayAfter(Date.now(), 1)}
-				onChange={(e) => {
-					const day = e.target.value;
-					if (!day) return;
-					setUntil(day);
-					if (waiting && day > today) onWait(on, day);
-				}}
-				aria-label="Back on Up next on"
-				title="The day you expect it to move - not its due date. On that day it goes back on top of Up next."
-				style={{ colorScheme: "dark" }}
-				className="h-7 rounded-[6px] border border-border bg-transparent px-1.5 text-[12px] text-foreground"
-			/>
-			{waiting ? (
-				<button
-					type="button"
-					onClick={onUnwait}
-					title="Back on top of Up next now"
-					className={ROW_LINK_BUTTON}
-				>
-					Stop waiting
-				</button>
-			) : (
-				<button
-					type="button"
-					onClick={() =>
-						onWait(on, until > today ? until : dayAfter(Date.now(), WAIT_DAYS))
-					}
-					title="Park it off Up next until that day"
-					className={ROW_LINK_BUTTON}
-				>
-					Wait
-				</button>
-			)}
-		</div>
-	);
-}
-
-/** The small name over a side panel field. */
-const PANEL_LABEL =
-	"mb-0.5 select-none text-[10.5px] font-medium text-muted-foreground";
-
-/** A side panel field with its name above it, so the dropdowns tell apart. */
-function PanelField({
-	label,
-	children,
-}: {
-	label: string;
-	children: ReactNode;
-}) {
-	return (
-		<div className="flex flex-col">
-			<span className={PANEL_LABEL}>{label}</span>
-			{children}
-		</div>
 	);
 }
 

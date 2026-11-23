@@ -60,6 +60,10 @@ export function connectedSites(): LinkSiteId[] {
 		gmail: config.gmailAddress,
 		clickup: config.clickupToken,
 		calendar: config.calendarRefreshToken ?? config.calendarUrl,
+		airtable: config.airtableRefreshToken,
+		determ: config.determToken,
+		// Drive's tab reads its share emails through Gmail.
+		drive: config.gmailAddress,
 	};
 	return (Object.keys(signedIn) as LinkSiteId[]).filter((id) => signedIn[id]);
 }

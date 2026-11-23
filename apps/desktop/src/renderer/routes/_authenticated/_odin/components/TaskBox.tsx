@@ -17,17 +17,12 @@ import { usePersistedDraft } from "renderer/stores/chat-drafts";
 import { useClaudeCommand } from "renderer/stores/claude-command";
 import { describeCron, nextRun } from "shared/cron";
 import { getImageMimeType, isVideoFile } from "shared/file-types";
+import { MetaOptionSelect } from "../all/MetaOptionSelect";
 import {
 	applyNewTaskFields,
 	type NewTaskFields,
 	NO_NEW_TASK_FIELDS,
 } from "../all/new-task-fields";
-import {
-	TASK_STATUSES,
-	TASK_TYPES,
-	type TaskStatus,
-	type TaskType,
-} from "../all/task-meta";
 import {
 	ATTACHMENT_URL,
 	PRIORITY_LABELS,
@@ -756,7 +751,7 @@ function SkillMenu({
 				<button
 					key={skill.name}
 					type="button"
-					onMouseEnter={() => onHover(index)}
+					onMouseMove={() => onHover(index)}
 					// The box keeps focus: mousedown fires before blur, so the pick
 					// lands instead of the blur closing or committing the search.
 					onMouseDown={(event) => {
@@ -765,7 +760,8 @@ function SkillMenu({
 					}}
 					className={cn(
 						"flex w-full items-baseline gap-2 px-2.5 py-1 text-left",
-						index === active && "bg-secondary",
+						index === active &&
+							"bg-primary/15 shadow-[inset_2px_0_0_var(--primary)]",
 					)}
 				>
 					<span className="shrink-0 font-mono text-[11px] font-semibold text-foreground">
@@ -1042,42 +1038,46 @@ export function NewTaskFieldsPicker({
 					className={cn(FIELD_SELECT, "text-foreground")}
 				/>
 			</label>
-			<label className={FIELD}>
+			<div className={FIELD}>
 				<span className={FIELD_LABEL}>Status</span>
-				<select
-					aria-label="Status"
+				<MetaOptionSelect
+					kind="status"
 					value={value.status}
-					onChange={(event) =>
-						onChange({ ...value, status: event.target.value as TaskStatus })
-					}
-					className={cn(FIELD_SELECT, "text-foreground")}
-				>
-					<option value="">Waiting on you</option>
-					{TASK_STATUSES.map(({ id, label }) => (
-						<option key={id} value={id}>
-							{label}
-						</option>
-					))}
-				</select>
-			</label>
-			<label className={FIELD}>
+					onChange={(status) => onChange({ ...value, status })}
+					empty={<option value="">Waiting on you</option>}
+					inputClassName={cn(FIELD_INPUT, "w-[140px] text-foreground")}
+					select={(current, pick, options) => (
+						<select
+							aria-label="Status"
+							value={current}
+							onChange={(event) => pick(event.target.value)}
+							className={cn(FIELD_SELECT, "text-foreground")}
+						>
+							{options}
+						</select>
+					)}
+				/>
+			</div>
+			<div className={FIELD}>
 				<span className={FIELD_LABEL}>Type</span>
-				<select
-					aria-label="Type"
+				<MetaOptionSelect
+					kind="type"
 					value={value.type}
-					onChange={(event) =>
-						onChange({ ...value, type: event.target.value as TaskType })
-					}
-					className={cn(FIELD_SELECT, "text-foreground")}
-				>
-					<option value="">No type</option>
-					{TASK_TYPES.map(({ id, label }) => (
-						<option key={id} value={id}>
-							{label}
-						</option>
-					))}
-				</select>
-			</label>
+					onChange={(type) => onChange({ ...value, type })}
+					empty={<option value="">No type</option>}
+					inputClassName={cn(FIELD_INPUT, "w-[140px] text-foreground")}
+					select={(current, pick, options) => (
+						<select
+							aria-label="Type"
+							value={current}
+							onChange={(event) => pick(event.target.value)}
+							className={cn(FIELD_SELECT, "text-foreground")}
+						>
+							{options}
+						</select>
+					)}
+				/>
+			</div>
 		</>
 	);
 }
@@ -1172,6 +1172,17 @@ export function QuickAddTask({ onClose }: { onClose: () => void }) {
 		return () => watch.disconnect();
 	}, [grow]);
 
+	// Escape closes the box wherever the focus is - a menu, the Start now
+	// switch, or nothing at all after a click on the box itself. On the
+	// document, so a Skill menu that stops its own Escape still keeps it.
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key === "Escape" && !event.defaultPrevented) onClose();
+		};
+		document.addEventListener("keydown", onKey);
+		return () => document.removeEventListener("keydown", onKey);
+	}, [onClose]);
+
 	const save = () => {
 		// Same rule the store uses - no title, no task, so don't claim one. A
 		// pasted screenshot on its own counts: its path is the title.
@@ -1235,7 +1246,6 @@ export function QuickAddTask({ onClose }: { onClose: () => void }) {
 						placeholder="What needs doing?"
 						onChange={setDraft}
 						onSubmit={save}
-						onCancel={onClose}
 						extraFields={
 							<NewTaskFieldsPicker value={fields} onChange={setFields} />
 						}
@@ -1264,13 +1274,7 @@ export function QuickAddTask({ onClose }: { onClose: () => void }) {
 					</label>
 					{/* Only with Start now: a task added to the list is asked where
 					    to run when its row is started, so a pick here would be lost. */}
-					{startNow && (
-						<WherePicker
-							value={onHost}
-							onChange={setOnHost}
-							className={cn(FIELD_MENU, "text-foreground")}
-						/>
-					)}
+					{startNow && <WherePicker value={onHost} onChange={setOnHost} />}
 					<span className="ml-auto text-[11px] text-faint-foreground">
 						esc to cancel
 					</span>
