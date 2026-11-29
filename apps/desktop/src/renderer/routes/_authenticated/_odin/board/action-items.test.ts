@@ -367,3 +367,13 @@ test("a command written on the fence line, with an empty block, is a button", ()
 	expect(bangCommands(text)).toEqual(["download /home/me/kit.md"]);
 	expect(withoutButtonBlocks(text, () => true)).toBe("\n\nDone.");
 });
+
+test("GSD Mode leaves architecture decisions for the user", () => {
+	const reply =
+		"Done.\n\nACTION ITEMS\n1. Architecture decision: store threads in SQLite or a JSON file? I'd pick JSON.\n2. Architecture decision: add a sync service (you only)";
+	expect(gsdPush(reply)).toBeNull();
+	expect(gsdYouOnly(reply)).toEqual([]);
+	expect(gsdPush(`${reply}\n3. Pick a name for the flag`)).toContain(
+		"Pick a name for the flag",
+	);
+});

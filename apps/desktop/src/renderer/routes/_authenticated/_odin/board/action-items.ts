@@ -275,6 +275,15 @@ export function autoRunCommands(text: string): string[] {
 }
 
 /**
+ * An item Claude left for a major architecture decision (a new service or
+ * storage, how parts talk, a new dependency, anything costly to undo): GSD
+ * Mode never decides it for you, so it is neither handed back nor questioned.
+ */
+export function isArchitectureItem(item: string): boolean {
+	return /\barchitecture decision\b/i.test(item);
+}
+
+/**
  * The items a reply left for you alone - "(you only)", or a move to your
  * computer - that GSD Mode may still question: not a merge while it may not
  * merge.
@@ -288,6 +297,7 @@ export function gsdYouOnly(
 	return actionItemList(actions).filter(
 		(item) =>
 			(isYouOnly(item) || isMoveHereItem(item)) &&
+			!isArchitectureItem(item) &&
 			(allow.merge || !isMergeItem(item)) &&
 			!isSendItem(item),
 	);
@@ -299,7 +309,7 @@ export function gsdYouOnly(
  * ones it left for you alone are questioned once each (`asked` says which
  * already were): does the job need it, and is there a way around it. Null
  * when nothing is left to send - no items, "none", merges while GSD Mode may
- * not merge, or only items it already questioned.
+ * not merge, architecture decisions, or only items it already questioned.
  */
 export function gsdPush(
 	text: string,
@@ -312,6 +322,7 @@ export function gsdPush(
 		(item) =>
 			!isYouOnly(item) &&
 			!isMoveHereItem(item) &&
+			!isArchitectureItem(item) &&
 			(allow.merge || !isMergeItem(item)) &&
 			!isSendItem(item),
 	);
