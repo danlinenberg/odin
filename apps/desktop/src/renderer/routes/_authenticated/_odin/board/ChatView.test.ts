@@ -208,6 +208,37 @@ describe("ChatView transcript", () => {
 		]);
 	});
 
+	test("your /compact and its output fold into the compaction row", () => {
+		const items = applyLines(
+			[],
+			[
+				{ type: "system", subtype: "compact_boundary", uuid: "b" },
+				{
+					type: "user",
+					uuid: "c",
+					message: {
+						content:
+							"<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>",
+					},
+				},
+				{
+					type: "user",
+					uuid: "o",
+					message: {
+						content:
+							"<local-command-stdout>\x1b[2mCompacted (ctrl+o to see full summary)\x1b[22m\nPreCompact [x] completed successfully</local-command-stdout>",
+					},
+				},
+				{
+					type: "user",
+					uuid: "n",
+					message: { content: "<command-name>/cost</command-name>" },
+				},
+			],
+		);
+		expect(items.map((item) => item.kind)).toEqual(["compact", "user"]);
+	});
+
 	test("a compaction is one row with its summary folded in, not a message", () => {
 		const items = applyLines(
 			[],
