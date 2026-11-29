@@ -7,7 +7,11 @@ import {
 	askSessionContext,
 	type SessionContext,
 } from "../components/SessionContextDialog";
-import { ATTACHMENT_URL, useMyTasks } from "../hooks/useOdinTasks";
+import {
+	ATTACHMENT_URL,
+	useMyTasks,
+	useOdinTasks,
+} from "../hooks/useOdinTasks";
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { usePendingFocus } from "../hooks/usePendingFocus";
@@ -38,6 +42,14 @@ export type StartResult =
  * Your notes on a Slack, Jira or other row, for its session; your own tasks'
  * notes are already their brief (launch.description).
  */
+/** Where a task of mine was set to run in the New task box, if it was. */
+function taskOnHost(item: AllItem): boolean | undefined {
+	if (item.source !== "Tasks") return undefined;
+	return useOdinTasks
+		.getState()
+		.tasks.find((task) => task.id === item.launch.key)?.onHost;
+}
+
 function myNotes(item: AllItem): string | null {
 	const note = useTaskMeta.getState().notes[item.key];
 	return note
@@ -114,7 +126,10 @@ export function useStartAllItem(onSlackStarted?: () => void) {
 	): Promise<StartResult> => {
 		// Nobody is there to answer at night. A bulk start asked once already.
 		const context =
-			picked ?? (offHours ? {} : await askSessionContext(item.launch.title));
+			picked ??
+			(offHours
+				? {}
+				: await askSessionContext(item.launch.title, taskOnHost(item)));
 		if (!context) return { ok: false, error: "Cancelled" };
 		const ensured = await ensureWorkspace();
 		if (!ensured.ok) {
