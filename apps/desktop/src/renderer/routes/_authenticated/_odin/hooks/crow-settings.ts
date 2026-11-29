@@ -77,6 +77,15 @@ const gsdLimit = (
 	shown: () => useGsdModeEnabled.getState().enabled,
 });
 
+const gsdGlobal: HuginnSetting = {
+	label: "GSD Mode for every session",
+	kind: { type: "switch" },
+	read: () => useGsdModeEnabled.getState().global,
+	write: (value) => useGsdModeEnabled.getState().setGlobal(value as boolean),
+	asksFirst: true,
+	shown: () => useGsdModeEnabled.getState().enabled,
+};
+
 /**
  * The settings Huginn may change, by their label in Settings. Each one writes
  * through the same store or call its row's control uses, and refreshes what
@@ -221,6 +230,7 @@ export function huginnSettings(utils: Utils): HuginnSetting[] {
 			read: () => useIdleClose.getState().hours,
 			write: (value) => useIdleClose.getState().setHours(value as number),
 		},
+		gsdGlobal,
 		gsdLimit("Merge pull requests", "merge"),
 		gsdLimit("Delete and overwrite", "destructive"),
 		gsdLimit("Touch credentials and permissions", "sensitive"),

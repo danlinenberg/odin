@@ -307,6 +307,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		keywords: "idle timeout hours close card",
 	},
 	{
+		label: "GSD Mode for every session",
+		to: "/settings/sessions",
+		section: "GSD Mode",
+		keywords: "gsd get shit done mode global all sessions default always on",
+	},
+	{
 		label: "Merge pull requests",
 		to: "/settings/sessions",
 		section: "GSD Mode",
