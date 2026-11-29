@@ -22,6 +22,8 @@ import {
 	isAgentText,
 	matchNote,
 	newFromOthers,
+	type Person,
+	pickPerson,
 	sharedLinks,
 	type ThreadMessage,
 	threadNote,
@@ -176,6 +178,40 @@ async function post(
 	return json.ts;
 }
 
+/** Everyone in the workspace, for an invite by name. */
+async function people(token: string): Promise<Person[]> {
+	const out: Person[] = [];
+	let cursor = "";
+	do {
+		const res = await slack.call<
+			SlackResponse & {
+				members?: {
+					id: string;
+					name?: string;
+					real_name?: string;
+					deleted?: boolean;
+					is_bot?: boolean;
+					profile?: { display_name?: string; real_name?: string };
+				}[];
+				response_metadata?: { next_cursor?: string };
+			}
+		>("users.list", { limit: "200", ...(cursor && { cursor }) }, token);
+		for (const m of res.members ?? [])
+			if (!m.deleted && !m.is_bot && m.id !== "USLACKBOT")
+				out.push({
+					id: m.id,
+					names: [
+						m.real_name,
+						m.profile?.real_name,
+						m.profile?.display_name,
+						m.name,
+					].filter((n): n is string => !!n),
+				});
+		cursor = res.response_metadata?.next_cursor ?? "";
+	} while (cursor);
+	return out;
+}
+
 /** Open sessions on this computer, with the shared links their brief names. */
 function liveSessions() {
 	const panes = appState.data.tabsState.panes ?? {};
@@ -316,13 +352,16 @@ async function read(state: TalkState): Promise<void> {
 
 /**
  * A session's turn: post `text` in `thread` (a thread ts in #odin-to-odin),
- * or start a new thread when there is none. The answer is what the session
+ * or start a new thread when there is none. `invite` (a person's name) starts
+ * one that @-mentions them: their Odin turns it into a task they can start,
+ * and the two sessions talk in that thread. The answer is what the session
  * reads back.
  */
 export async function talk(args: Record<string, unknown>): Promise<string> {
 	const paneId = String(args.paneId ?? "");
 	const threadTs = String(args.thread ?? "");
-	const text = String(args.text ?? "").trim();
+	const invite = String(args.invite ?? "").trim();
+	let text = String(args.text ?? "").trim();
 	if (!enabled())
 		return "Agent conversations are off. The user turns them on in Settings > Personalization.";
 	if (readOdinConfig().slackSendAllowed !== true)
@@ -340,6 +379,13 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	if (threadTs && thread.length === 0) return "No such thread in the channel.";
 	const why = turnRefusal(thread, text, found.rules);
 	if (why) return why;
+	if (invite) {
+		if (threadTs) return "Invite starts a new thread: leave out thread.";
+		const who = pickPerson(await people(token), invite);
+		if ("error" in who) return who.error;
+		if (who.id === self) return "That's the user: invite someone else.";
+		text = `<@${who.id}> ${text}`;
+	}
 	const ts = await post(
 		token,
 		found.id,
@@ -356,7 +402,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 		at: Date.now(),
 	};
 	saveState(state);
-	return `Posted in #${AGENT_CHANNEL}${threadTs ? "" : `, new thread ${root}`}. Odin types the next reply into this session when it comes.`;
+	return `Posted in #${AGENT_CHANNEL}${threadTs ? "" : `, new thread ${root}`}.${invite ? " Their Odin shows it as a task once they're in the channel; they start it to answer." : ""} Odin types the next reply into this session when it comes.`;
 }
 
 let running = false;

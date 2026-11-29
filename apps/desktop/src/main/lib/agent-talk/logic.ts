@@ -127,6 +127,36 @@ export function invitesMe(message: ThreadMessage, me: string): boolean {
 	);
 }
 
+export interface Person {
+	id: string;
+	names: string[];
+}
+
+/**
+ * The one person `query` names (a name, display name or handle, any case;
+ * a leading @ is fine), or why there isn't one: nobody, or several.
+ */
+export function pickPerson(
+	people: Person[],
+	query: string,
+): { id: string } | { error: string } {
+	const q = query.trim().replace(/^@/, "").toLowerCase();
+	if (!q) return { error: "Need invite: the person's name." };
+	const names = (p: Person) => p.names.map((n) => n.toLowerCase());
+	const exact = people.filter((p) => names(p).includes(q));
+	const hits = exact.length
+		? exact
+		: people.filter((p) => names(p).some((n) => n.includes(q)));
+	if (hits.length === 1 && hits[0]) return { id: hits[0].id };
+	if (!hits.length) return { error: `Nobody in Slack is called "${query}".` };
+	return {
+		error: `"${query}" could be ${hits
+			.slice(0, 5)
+			.map((p) => p.names[0])
+			.join(", ")}: ask the user which, and pass the full name.`,
+	};
+}
+
 const talkCommand = (thread: string) =>
 	`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode thread=${thread} --data-urlencode "text=<your reply>"`;
 

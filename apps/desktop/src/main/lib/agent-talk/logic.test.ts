@@ -7,6 +7,7 @@ import {
 	invitesMe,
 	MAX_TURNS,
 	newFromOthers,
+	pickPerson,
 	secretIn,
 	sharedLinks,
 	turnRefusal,
@@ -117,4 +118,16 @@ describe("invitesMe", () => {
 			),
 		).toBe(false);
 	});
+});
+
+test("pickPerson finds one person by name, or says why not", () => {
+	const people = [
+		{ id: "U1", names: ["Alex Smith", "alex"] },
+		{ id: "U2", names: ["Alexa Jones", "alexa"] },
+		{ id: "U3", names: ["Riley Jones", "riley"] },
+	];
+	expect(pickPerson(people, "@alex")).toEqual({ id: "U1" });
+	expect(pickPerson(people, "riley j")).toEqual({ id: "U3" });
+	expect(pickPerson(people, "jones")).toHaveProperty("error");
+	expect(pickPerson(people, "sam")).toHaveProperty("error");
 });
