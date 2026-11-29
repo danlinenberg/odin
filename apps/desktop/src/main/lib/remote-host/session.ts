@@ -365,8 +365,9 @@ export const GITHUB_HELPERS_SCRIPT = [
  * the plan that has a key to fall back to is stopped and named in
  * ~/.odin/resume-<run script pid>, so the run script resumes it on the key.
  * The other way too: a session on the key whose turn ends after the limit
- * has passed is resumed on the plan, which brings back the claude.ai
- * connectors (Gmail and the rest) that the key turns off.
+ * has passed, or whose turn failed with "Invalid API key", is resumed on the
+ * plan, which brings back the claude.ai connectors (Gmail and the rest) that
+ * the key turns off.
  */
 const TURN_END_HOOK = `import json, os, subprocess, sys, time
 raw = sys.stdin.read()
@@ -407,7 +408,7 @@ elif os.environ.get("ANTHROPIC_API_KEY"):
         until = float(json.load(open(state)).get("until", 0))
     except Exception:
         until = 0
-    if until <= time.time():
+    if until <= time.time() or "invalid api key" in raw.lower():
         resume()`;
 
 /**
@@ -517,7 +518,9 @@ sys.exit(1)`;
  * On the API key while the plan is limited, with the key pre-approved. A
  * limit the laptop recorded (ODIN_PLAN_LIMITED_UNTIL) is kept here too, so the
  * host starts on the key as claude-auto does there, instead of failing its
- * first turn on the plan to find out.
+ * first turn on the plan to find out. A key the API turns away (401) stays
+ * on the plan, so a stale key never fails a session with "Invalid API key";
+ * no answer keeps the key.
  */
 export const USE_API_KEY_IF_LIMITED = `import json, os, sys, time
 state = os.path.expanduser("~/.claude/plan-limit.json")
@@ -533,6 +536,17 @@ if laptop > max(until, time.time()):
     os.replace(f"{state}.{os.getpid()}", state)
 if until <= time.time():
     sys.exit(1)
+import urllib.error, urllib.request
+try:
+    urllib.request.urlopen(urllib.request.Request(
+        (os.environ.get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com").rstrip("/") + "/v1/models",
+        headers={"x-api-key": os.environ["ODIN_FALLBACK_API_KEY"], "anthropic-version": "2023-06-01"},
+    ), timeout=5)
+except urllib.error.HTTPError as e:
+    if e.code == 401:
+        sys.exit(1)
+except Exception:
+    pass
 p = os.path.expanduser("~/.claude.json")
 try:
     c = json.load(open(p))
