@@ -383,3 +383,9 @@ test("GSD Mode leaves a merge to you unless its settings allow merging", () => {
 	expect(allowed).not.toContain("limits");
 	expect(gsdPush("ACTION ITEMS\n1. Merge PR #12")).toBeNull();
 });
+
+test("a command written on the fence line, with an empty block, is a button", () => {
+	const text = "The kit:\n\n```!download /home/me/kit.md\n```\n\nDone.";
+	expect(bangCommands(text)).toEqual(["download /home/me/kit.md"]);
+	expect(withoutButtonBlocks(text, () => true)).toBe("\n\nDone.");
+});
