@@ -1344,6 +1344,8 @@ export function QuickAddTask({
 							onChange={(event) => setModel(event.target.value)}
 							className={cn(
 								FIELD_MENU,
+								// Gives way first when the footer is tight, never the button.
+								"min-w-0 max-w-[120px]",
 								model ? "text-foreground" : "text-muted-foreground",
 							)}
 						>
@@ -1354,7 +1356,7 @@ export function QuickAddTask({
 							))}
 						</select>
 					)}
-					<span className="ml-auto text-[11px] text-faint-foreground">
+					<span className="ml-auto min-w-0 truncate whitespace-nowrap text-[11px] text-faint-foreground">
 						esc to cancel
 					</span>
 					<button
@@ -1364,7 +1366,7 @@ export function QuickAddTask({
 						// The name without the shortcut glyphs beside it.
 						aria-label={startNow ? "Start task" : "Add task"}
 						className={cn(
-							"flex h-7 items-center gap-2 rounded-[7px] px-3 text-xs font-semibold disabled:cursor-default disabled:opacity-40 disabled:shadow-none",
+							"flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-[7px] px-3 text-xs font-semibold disabled:cursor-default disabled:opacity-40 disabled:shadow-none",
 							BUTTON.primary,
 						)}
 					>
