@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -83,6 +83,8 @@ test("a host session starts on the key while this computer's plan is out", () =>
 				HOME: home,
 				ODIN_FALLBACK_API_KEY: "sk-ant-test-0123456789abcdefghij",
 				ODIN_PLAN_LIMITED_UNTIL: String(laptopUntil),
+				// No answer from the API keeps the key.
+				ANTHROPIC_BASE_URL: "http://127.0.0.1:9",
 			},
 		}).status;
 	expect(run(0)).toBe(1);
@@ -94,4 +96,33 @@ test("a host session starts on the key while this computer's plan is out", () =>
 		JSON.parse(readFileSync(join(home, ".claude", "plan-limit.json"), "utf8"))
 			.until,
 	).toBe(until);
+}, 30_000);
+
+test("a host session stays on the plan when the API turns the key away", async () => {
+	const home = mkdtempSync(join(tmpdir(), "odin-limit-"));
+	mkdirSync(join(home, ".claude"));
+	writeFileSync(
+		join(home, ".claude", "plan-limit.json"),
+		JSON.stringify({ until: Date.now() / 1000 + 3600 }),
+	);
+	let status = 401;
+	const server = Bun.serve({
+		port: 0,
+		fetch: () => new Response("", { status }),
+	});
+	const run = async () =>
+		Bun.spawn(["python3", "-c", USE_API_KEY_IF_LIMITED], {
+			env: {
+				HOME: home,
+				ODIN_FALLBACK_API_KEY: "sk-ant-test-0123456789abcdefghij",
+				ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.port}`,
+			},
+		}).exited;
+	try {
+		expect(await run()).toBe(1);
+		status = 200;
+		expect(await run()).toBe(0);
+	} finally {
+		server.stop(true);
+	}
 }, 30_000);
