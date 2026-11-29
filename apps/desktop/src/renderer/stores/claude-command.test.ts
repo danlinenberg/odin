@@ -10,6 +10,11 @@ import {
 	useClaudeCommand,
 } from "./claude-command";
 
+/** remoteControlEnv's 401 check, on every launch whatever Remote Control is. */
+const DROP =
+	// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell expansion, not a JS placeholder
+	"[ -z $ANTHROPIC_API_KEY ] || [ 0$(curl -s -m 5 -o /dev/null -w %{http_code} -H x-api-key:$ANTHROPIC_API_KEY -H anthropic-version:2023-06-01 ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}/v1/models 2>/dev/null) != 0401 ] || unset ANTHROPIC_API_KEY; ";
+
 test("pickClaudeCommand", () => {
 	expect(pickClaudeCommand([], "")).toBe("claude");
 	expect(pickClaudeCommand(["claude-me", "claude-work"], "")).toBe("claude-me");
@@ -42,7 +47,10 @@ test("remoteControlFlag: always named [Odin] <task>", () => {
 });
 
 test("remoteControlEnv", () => {
-	expect(remoteControlEnv(false)).toBe("");
+	expect(remoteControlEnv(false)).toBe(
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell expansion, not a JS placeholder
+		"[ -z $ANTHROPIC_API_KEY ] || [ 0$(curl -s -m 5 -o /dev/null -w %{http_code} -H x-api-key:$ANTHROPIC_API_KEY -H anthropic-version:2023-06-01 ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}/v1/models 2>/dev/null) != 0401 ] || unset ANTHROPIC_API_KEY; ",
+	);
 	expect(remoteControlEnv(true)).toBe(
 		// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell expansion, not a JS placeholder
 		"unset CLAUDE_CODE_OAUTH_TOKEN; [ 0$(tr -cs 0-9 _ 2>/dev/null <~/.claude/plan-limit.json | cut -d_ -f2) -gt 0$(date +%s) ] || unset ANTHROPIC_API_KEY; [ -z $ANTHROPIC_API_KEY ] || [ 0$(curl -s -m 5 -o /dev/null -w %{http_code} -H x-api-key:$ANTHROPIC_API_KEY -H anthropic-version:2023-06-01 ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}/v1/models 2>/dev/null) != 0401 ] || unset ANTHROPIC_API_KEY; ",
@@ -57,7 +65,8 @@ test("claudeLaunch: a resume gets Remote Control like a new session", () => {
 	);
 	useClaudeCommand.setState({ remoteControl: "off" });
 	expect(claudeLaunch("Fix it", "--resume abc")).toBe(
-		"claude --dangerously-skip-permissions --resume abc",
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell expansion, not a JS placeholder
+		"[ -z $ANTHROPIC_API_KEY ] || [ 0$(curl -s -m 5 -o /dev/null -w %{http_code} -H x-api-key:$ANTHROPIC_API_KEY -H anthropic-version:2023-06-01 ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}/v1/models 2>/dev/null) != 0401 ] || unset ANTHROPIC_API_KEY; claude --dangerously-skip-permissions --resume abc",
 	);
 });
 
@@ -103,7 +112,7 @@ test("claudeLaunch: a shell wrapper hands the flags through to claude", () => {
 	expect(
 		claudeLaunch("Fix it", `--session-id abc "$(cat '/w/.odin/task-fix.md')"`),
 	).toBe(
-		`zsh -ic 'claude "$@"' zsh --dangerously-skip-permissions --session-id abc "$(cat '/w/.odin/task-fix.md')"`,
+		`zsh -ic '[ -z $ANTHROPIC_API_KEY ] || [ 0$(curl -s -m 5 -o /dev/null -w %{http_code} -H x-api-key:$ANTHROPIC_API_KEY -H anthropic-version:2023-06-01 \${ANTHROPIC_BASE_URL:-https://api.anthropic.com}/v1/models 2>/dev/null) != 0401 ] || unset ANTHROPIC_API_KEY; claude "$@"' zsh --dangerously-skip-permissions --session-id abc "$(cat '/w/.odin/task-fix.md')"`,
 	);
 	// Remote Control's unset runs inside the wrapper: its rc file would put
 	// the token right back.
@@ -117,12 +126,12 @@ test("claudeLaunch: a shell wrapper hands the flags through to claude", () => {
 		remoteControl: "off",
 	});
 	expect(claudeLaunch("Fix it", "--resume abc")).toBe(
-		`bash -lc "claude --enable-auto-mode \\"\\$@\\"" bash --dangerously-skip-permissions --resume abc`,
+		`bash -lc "[ -z $ANTHROPIC_API_KEY ] || [ 0$(curl -s -m 5 -o /dev/null -w %{http_code} -H x-api-key:$ANTHROPIC_API_KEY -H anthropic-version:2023-06-01 \${ANTHROPIC_BASE_URL:-https://api.anthropic.com}/v1/models 2>/dev/null) != 0401 ] || unset ANTHROPIC_API_KEY; claude --enable-auto-mode \\"\\$@\\"" bash --dangerously-skip-permissions --resume abc`,
 	);
 	// No quotes, and a path to the shell.
 	useClaudeCommand.setState({ commands: ["/bin/zsh -i -c claude"] });
 	expect(claudeLaunch("Fix it", "--resume abc")).toBe(
-		`/bin/zsh -i -c 'claude "$@"' /bin/zsh --dangerously-skip-permissions --resume abc`,
+		`/bin/zsh -i -c '${DROP}claude "$@"' /bin/zsh --dangerously-skip-permissions --resume abc`,
 	);
 	// A plain command, an alias, a path: as before.
 	for (const command of [
@@ -132,7 +141,7 @@ test("claudeLaunch: a shell wrapper hands the flags through to claude", () => {
 	]) {
 		useClaudeCommand.setState({ commands: [command] });
 		expect(claudeLaunch("Fix it", "--resume abc")).toBe(
-			`${command} --dangerously-skip-permissions --resume abc`,
+			`${DROP}${command} --dangerously-skip-permissions --resume abc`,
 		);
 	}
 	useClaudeCommand.setState({ commands: [] });

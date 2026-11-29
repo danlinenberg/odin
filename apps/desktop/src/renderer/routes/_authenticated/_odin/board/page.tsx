@@ -335,6 +335,7 @@ import {
 import { BOARD_COLUMN_MIN_W, NextInLine, TonightCount } from "./NextInLine";
 import { NightAgentLive } from "./NightAgentLive";
 import {
+	invalidKeyResumeKey,
 	PLAN_LIMIT_OPENING,
 	planLimitEnds,
 	planLimitNotice,
@@ -7084,6 +7085,18 @@ function DevBoardPage() {
 						until,
 						Date.now() / 1000,
 					);
+					// A stale key: restart, and the launch drops it for the plan.
+					const badKey = key
+						? null
+						: invalidKeyResumeKey(card.pane.id, transcript.messages.at(-1));
+					if (badKey && !planLimitResumedRef.current.has(badKey)) {
+						planLimitResumedRef.current.add(badKey);
+						toast.info("Invalid API key - continuing on your plan", {
+							description: taskName(card),
+						});
+						await resumeCardRef.current(card, true, PLAN_LIMIT_OPENING, true);
+						return;
+					}
 					// Not the plan's limit but an API error that passes on its
 					// own (a Cloudflare challenge, a 5xx, overloaded): wait a bit
 					// and send the turn again, a few times at most.

@@ -160,6 +160,9 @@ export function remoteControlName(name: string): string {
 /** Written by claude-auto's hook while the plan's usage limit is in effect. */
 const PLAN_LIMIT_FILE = "~/.claude/plan-limit.json";
 
+/** Unsets ANTHROPIC_API_KEY when the API turns it away (401). */
+const DROP_REJECTED_KEY = `[ -z $ANTHROPIC_API_KEY ] || [ 0$(curl -s -m 5 -o /dev/null -w %{http_code} -H x-api-key:$ANTHROPIC_API_KEY -H anthropic-version:2023-06-01 \${ANTHROPIC_BASE_URL:-https://api.anthropic.com}/v1/models 2>/dev/null) != 0401 ] || unset ANTHROPIC_API_KEY; `;
+
 /**
  * Remote Control needs your claude.ai login. A `claude setup-token` token or an
  * API key in the environment (often exported from ~/.zshenv) wins over it, and
@@ -175,9 +178,9 @@ const PLAN_LIMIT_FILE = "~/.claude/plan-limit.json";
  * included.
  */
 export function remoteControlEnv(on: boolean): string {
-	return on
-		? `unset CLAUDE_CODE_OAUTH_TOKEN; [ 0$(tr -cs 0-9 _ 2>/dev/null <${PLAN_LIMIT_FILE} | cut -d_ -f2) -gt 0$(date +%s) ] || unset ANTHROPIC_API_KEY; [ -z $ANTHROPIC_API_KEY ] || [ 0$(curl -s -m 5 -o /dev/null -w %{http_code} -H x-api-key:$ANTHROPIC_API_KEY -H anthropic-version:2023-06-01 \${ANTHROPIC_BASE_URL:-https://api.anthropic.com}/v1/models 2>/dev/null) != 0401 ] || unset ANTHROPIC_API_KEY; `
-		: "";
+	// The 401 check runs with Remote Control off too: a stale key failed every
+	// session there, since only the plan-limit gate depends on the login.
+	return `${on ? `unset CLAUDE_CODE_OAUTH_TOKEN; [ 0$(tr -cs 0-9 _ 2>/dev/null <${PLAN_LIMIT_FILE} | cut -d_ -f2) -gt 0$(date +%s) ] || unset ANTHROPIC_API_KEY; ` : ""}${DROP_REJECTED_KEY}`;
 }
 
 /**
