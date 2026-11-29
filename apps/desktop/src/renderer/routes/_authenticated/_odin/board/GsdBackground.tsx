@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useDangerMode, useOpenChats } from "renderer/stores/danger-mode";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useTabsStore } from "renderer/stores/tabs/store";
@@ -34,13 +35,31 @@ function useGsdForEverySession() {
 	const metaIds = usePaneMeta((state) => state.sessionIdByPane);
 	const on = useDangerMode((state) => state.on);
 	const off = useDangerMode((state) => state.off);
+	// The board's own poll of live terminals, so both agree on what is live.
+	const { data: daemonSessions } =
+		electronTrpc.terminal.listDaemonSessions.useQuery(undefined, {
+			refetchInterval: 5_000,
+			enabled: global,
+		});
+	const added = useRef(new Set<string>());
 	useEffect(() => {
-		if (!global) return;
-		const add = Object.keys(panes).filter(
-			(paneId) =>
-				(panes[paneId]?.claudeSessionId || metaIds[paneId]) &&
-				!on[paneId] &&
-				!off[paneId],
+		if (!global) {
+			added.current.clear();
+			return;
+		}
+		if (!daemonSessions) return;
+		const add = gsdToSwitchOn(
+			Object.keys(panes).filter(
+				(paneId) => panes[paneId]?.claudeSessionId || metaIds[paneId],
+			),
+			new Set(
+				daemonSessions.sessions
+					.filter((session) => session.isAlive)
+					.map((session) => session.sessionId),
+			),
+			on,
+			off,
+			added.current,
 		);
 		if (!add.length) return;
 		useDangerMode.setState((state) => ({
@@ -49,7 +68,29 @@ function useGsdForEverySession() {
 				...Object.fromEntries(add.map((id) => [id, true as const])),
 			},
 		}));
-	}, [global, panes, metaIds, on, off]);
+	}, [global, panes, metaIds, on, off, daemonSessions]);
+}
+
+/**
+ * The sessions GSD Mode for every session switches on now: live ones not on
+ * yet, not switched off by hand, and not already switched on since their
+ * terminal came up. So a session that ended goes on again when it is resumed,
+ * and one whose terminal outlives Claude is not switched back on in a loop.
+ */
+export function gsdToSwitchOn(
+	sessions: string[],
+	alive: Set<string>,
+	on: Record<string, true>,
+	off: Record<string, true>,
+	added: Set<string>,
+): string[] {
+	for (const paneId of added) if (!alive.has(paneId)) added.delete(paneId);
+	const add = sessions.filter(
+		(paneId) =>
+			alive.has(paneId) && !on[paneId] && !off[paneId] && !added.has(paneId),
+	);
+	for (const paneId of add) added.add(paneId);
+	return add;
 }
 
 function GsdRunner({ paneId }: { paneId: string }) {

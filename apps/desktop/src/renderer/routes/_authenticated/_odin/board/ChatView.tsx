@@ -4456,8 +4456,7 @@ export function ChatView({
 	}, [danger, paneId, prompt, screenMenu]);
 	// It goes off with the session.
 	useEffect(() => {
-		if (danger && !onShowTerminal)
-			useDangerMode.getState().toggle(paneId, false);
+		if (danger && !onShowTerminal) useDangerMode.getState().end(paneId);
 	}, [danger, onShowTerminal, paneId]);
 	const lastTextId = lastText?.id;
 	// The brief's TL;DR of the latest reply. Asked for once the turn is over -
