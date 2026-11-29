@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import {
 	GSD_ALLOW_NOTHING,
-	gsdHeld,
 	GSD_NEVER_SEND,
+	gsdHeld,
 	gsdLimitsLine,
 	isMergeItem,
 } from "./gsd-policy";
