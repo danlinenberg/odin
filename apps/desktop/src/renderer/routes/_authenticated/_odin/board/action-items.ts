@@ -177,6 +177,9 @@ function bangBlocks(text: string): BangBlock[] {
 			label: labels.filter(Boolean).join(" ") || undefined,
 		});
 	}
+	// And sometimes the whole command sits on the fence line with nothing inside (```!download /x/y.md): same intent.
+	for (const match of text.matchAll(/```!(\S[^\n]*)\n[ \t]*```/g))
+		blocks.push({ command: match[1]?.trim() ?? "", index: match.index ?? 0 });
 	return blocks
 		.filter((block) => block.command)
 		.sort((a, b) => a.index - b.index);
@@ -716,7 +719,8 @@ export function withoutButtonBlocks(
 	hasButton: (command: string) => boolean,
 ): string {
 	return text.replace(
-		/(?:^[^\n]*:[ \t]*\n(?:[ \t]*\n)*)?^[ \t]*```[^\n]*\n\s*!([\s\S]*?)\n?[ \t]*```/gm,
-		(block, command: string) => (hasButton(command.trim()) ? "" : block),
+		/(?:^[^\n]*:[ \t]*\n(?:[ \t]*\n)*)?^[ \t]*```(?:!(\S[^\n]*)\n[ \t]*|[^\n]*\n\s*!([\s\S]*?)\n?[ \t]*)```/gm,
+		(block, onFence?: string, inside?: string) =>
+			hasButton((onFence ?? inside ?? "").trim()) ? "" : block,
 	);
 }
