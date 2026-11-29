@@ -1398,6 +1398,26 @@ export const createSlackRouter = () => {
 				return input.allowed;
 			}),
 
+		/** Settings > Personalization > Agent conversations (main/lib/agent-talk). */
+		agentTalk: publicProcedure.query(() => ({
+			on: readOdinConfig().agentTalk?.on === true,
+			announce: readOdinConfig().agentTalk?.announce === true,
+		})),
+		setAgentTalk: publicProcedure
+			.input(z.object({ on: z.boolean(), announce: z.boolean() }))
+			.mutation(({ input }) => {
+				updateOdinConfig({
+					agentTalk:
+						input.on || input.announce
+							? {
+									on: input.on || undefined,
+									announce: input.announce || undefined,
+								}
+							: undefined,
+				});
+				return input;
+			}),
+
 		/** Local-only handled marker - Slack is never written to. */
 		setDone: publicProcedure
 			.input(z.object({ id: z.string(), done: z.boolean() }))

@@ -310,6 +310,12 @@ export interface OdinFileConfig {
 	 */
 	slackSendAllowed?: boolean;
 	/**
+	 * Settings > Personalization > Agent conversations: sessions talk with
+	 * other people's Odin sessions in #odin-to-odin (main/lib/agent-talk).
+	 * `announce` also posts the ticket or PR each session works on there.
+	 */
+	agentTalk?: { on?: boolean; announce?: boolean };
+	/**
 	 * Settings > Remote > Auto-start: the sources (AUTO_START_SOURCES) whose
 	 * new tasks start a session on their own while the remote host is on.
 	 */

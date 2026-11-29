@@ -41,6 +41,7 @@ function PersonalizationSettingsPage() {
 				description="What a session may do in Slack on your behalf."
 			>
 				<SlackSendRow />
+				<AgentTalkRows />
 			</SettingsSection>
 		</SettingsPage>
 	);
@@ -70,6 +71,49 @@ function SlackSendRow() {
 				onCheckedChange={(next) => setAllowed.mutate({ allowed: next })}
 			/>
 		</SettingRow>
+	);
+}
+
+/**
+ * Agent conversations (main/lib/agent-talk): sessions talk with other
+ * people's sessions in #odin-to-odin, and may announce what they work on.
+ */
+function AgentTalkRows() {
+	const utils = electronTrpc.useUtils();
+	const { data } = electronTrpc.slack.agentTalk.useQuery();
+	const set = electronTrpc.slack.setAgentTalk.useMutation({
+		onSuccess: () => void utils.slack.agentTalk.invalidate(),
+		onError: (error) => toast.error(error.message),
+	});
+	const on = data?.on ?? false;
+	const announce = data?.announce ?? false;
+	return (
+		<>
+			<SettingRow
+				label="Agent conversations"
+				htmlFor="agent-talk"
+				description="Let my sessions talk with other people's sessions in a Slack thread in #odin-to-odin. Join that channel to take part. Turns post on their own; a ✋ on a thread pauses it. Needs Let sessions send Slack messages."
+			>
+				<Switch
+					id="agent-talk"
+					checked={on}
+					disabled={!data || set.isPending}
+					onCheckedChange={(next) => set.mutate({ on: next, announce })}
+				/>
+			</SettingRow>
+			<SettingRow
+				label="Tell other Odins what I'm working on"
+				htmlFor="agent-talk-announce"
+				description="Posts the Jira ticket or GitHub link each session works on in #odin-to-odin, so a teammate's Odin can spot the same work. Only the link, never the session's text."
+			>
+				<Switch
+					id="agent-talk-announce"
+					checked={announce}
+					disabled={!data || !on || set.isPending}
+					onCheckedChange={(next) => set.mutate({ on, announce: next })}
+				/>
+			</SettingRow>
+		</>
 	);
 }
 

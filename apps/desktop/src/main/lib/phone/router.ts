@@ -278,6 +278,21 @@ async function typeIntoClaude(
 	write(now ? "\x18\x13" : "\r");
 }
 
+/**
+ * A message from Odin itself into a session, as the phone's reply goes: an
+ * exited session resumes with it, a running one gets it typed in.
+ */
+export async function deliverToSession(
+	paneId: string,
+	text: string,
+): Promise<void> {
+	const answer = await askRenderer("phone-reply", { paneId, text }).catch(
+		() => null,
+	);
+	if (answer !== "resumed" && answer !== "delivered")
+		await typeIntoClaude(paneId, text, []);
+}
+
 /** The remote host's copy of a message's files, from the board's own procedure. */
 async function filesToHost(message: {
 	text: string;

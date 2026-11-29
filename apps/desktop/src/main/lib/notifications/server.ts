@@ -204,7 +204,7 @@ export function replyToOdinAction(id: string, text: string): void {
  * Changes the board, so browsers are refused like /shell/run.
  */
 const ODIN_ACTIONS =
-	"Need action: guide, tasks, start, add, schedule, sessions, night, settings, setting, state, set, run, open, done, api, call, service or worktree.\n";
+	"Need action: guide, tasks, start, add, schedule, sessions, night, settings, setting, state, set, run, open, done, api, call, service, talk or worktree.\n";
 
 // GSD Mode's guard: the PreToolUse hook (GSD_GUARD_HOOK_COMMAND) posts each
 // Bash, WebFetch and MCP call here and prints the answer. An empty answer
@@ -256,6 +256,12 @@ app.post("/odin", express.urlencoded({ extended: false }), async (req, res) => {
 					rest.body,
 				).catch((error) => `Failed: ${error.message ?? error}`),
 			)}\n`,
+		);
+	if (action === "talk")
+		return res.send(
+			`${await import("main/lib/agent-talk")
+				.then(({ talk }) => talk(rest))
+				.catch((error) => `Failed: ${error.message ?? error}`)}\n`,
 		);
 	if (action === "worktree") {
 		if (typeof rest.repo !== "string" || !rest.repo)

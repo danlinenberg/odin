@@ -18,6 +18,7 @@ import {
 } from "shared/constants";
 import { setupAgentIntegrations } from "./lib/agent-setup";
 import { bundledClaudePath } from "./lib/agent-setup/bundled-claude";
+import { startAgentTalk } from "./lib/agent-talk";
 import {
 	completeAirtableOAuth,
 	isAirtableOAuthCallback,
@@ -564,6 +565,7 @@ if (!gotTheLock) {
 		startMemoryGuard();
 		startMainStallLog();
 		startPhone();
+		startAgentTalk();
 
 		try {
 			setupAgentIntegrations();
