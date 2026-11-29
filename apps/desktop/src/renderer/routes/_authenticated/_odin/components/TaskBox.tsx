@@ -1209,7 +1209,9 @@ export function QuickAddTask({
 		const content = body.current?.firstElementChild;
 		const text = box?.querySelector("textarea");
 		if (!box || !content || !text) return;
-		if (box.style.height !== grown.current) picked.current = box.offsetHeight;
+		// No stored size yet: both heights are "", so read the class default.
+		if (!picked.current || box.style.height !== grown.current)
+			picked.current = box.offsetHeight;
 		box.style.height = `${picked.current}px`;
 		const overflow =
 			Math.max(0, text.scrollHeight - text.clientHeight) +
