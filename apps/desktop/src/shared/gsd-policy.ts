@@ -95,7 +95,14 @@ export function isMergeItem(item: string): boolean {
 	return /\b(?:merge|land|ship)\b/i.test(item);
 }
 
-/** The limits in words, for what Odin tells Claude in GSD Mode. Empty when all are lifted. */
+/**
+ * Off whatever the settings say: nothing goes out in my name while I'm away.
+ * A recommended answer to "can they record the talk?" is not my go-ahead to submit the form.
+ */
+export const GSD_NEVER_SEND =
+	"Whatever GSD Mode's settings, never send or submit anything to other people or outside services on my behalf: no form, application, sign-up, email, Slack or chat message, post or comment in my name. Get it ready, then leave sending it as an action item for me. Pull requests, and comments on them, in my own repos are not this.";
+
+/** The limits in words, for what Odin tells Claude in GSD Mode. */
 export function gsdLimitsLine(allow: GsdAllow): string {
 	const off = [
 		!allow.merge && "merge a pull request or push to the default branch",
@@ -104,7 +111,11 @@ export function gsdLimitsLine(allow: GsdAllow): string {
 		!allow.sensitive &&
 			"touch credentials, secrets, permissions or protections",
 	].filter(Boolean);
-	return off.length
-		? `GSD Mode's limits, which I set: don't ${off.join("; don't ")}. That holds for your own tools too, not only \`!\` blocks - Odin won't run such a command or approve such a check. Leave each of those as an action item for me and do the rest.`
-		: "";
+	return [
+		GSD_NEVER_SEND,
+		off.length &&
+			`GSD Mode's limits, which I set: don't ${off.join("; don't ")}. That holds for your own tools too, not only \`!\` blocks - Odin won't run such a command or approve such a check. Leave each of those as an action item for me and do the rest.`,
+	]
+		.filter(Boolean)
+		.join(" ");
 }
