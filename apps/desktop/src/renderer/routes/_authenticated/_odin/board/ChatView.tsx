@@ -426,12 +426,17 @@ export function applyLines(items: Item[], lines: Line[]): Item[] {
 		const at = line.timestamp ? Date.parse(line.timestamp) : undefined;
 		if (line.type === "user") {
 			if (typeof content === "string") {
+				// Claude logs your /compact and its "Compacted ..." output after
+				// the boundary: the compaction row already says both.
+				const compacted = next.at(-1)?.kind === "compact";
 				const shell = parseShell(content);
 				if (shell) {
+					if (compacted && shell.stdout.startsWith("Compacted")) return;
 					pushShell(next, shell, id, at);
 					return;
 				}
 				const text = userText(content);
+				if (compacted && text === "/compact") return;
 				if (text) next.push({ kind: "user", id, text, at });
 				return;
 			}
