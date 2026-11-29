@@ -767,6 +767,7 @@ function usePilotBrief(sessionId: string | null | undefined) {
 			todo,
 			tldr,
 			move,
+			goal: written?.goal?.trim() || null,
 			settled,
 			reason: dropped ?? move,
 			links,
@@ -805,6 +806,8 @@ function PilotCard({
 	const brief = usePilotBrief(task.items[0].sessionId);
 	const { todo, tldr, settled, reason, links } = brief;
 	const stands = standing(task);
+	// The headline: what the session is about, so the ask has its context.
+	const about = task.about?.trim() || brief.goal;
 	const ask = settled
 		? "Nothing needed from you"
 		: todayTitle(task, todo[0], brief.move);
@@ -839,6 +842,15 @@ function PilotCard({
 				)}
 				<TaskMarks task={task} now={now} />
 			</div>
+			{about && (
+				<p
+					data-testid="pilot-about"
+					title={about}
+					className="-mt-2 line-clamp-2 select-text cursor-text text-[15px] leading-snug text-foreground/80"
+				>
+					{sentence(about)}
+				</p>
+			)}
 			<div className="flex flex-col gap-1.5">
 				<h2
 					title={ask}
@@ -852,10 +864,10 @@ function PilotCard({
 					</p>
 				)}
 			</div>
-			{(tldr || stands || task.about) && (
+			{(tldr || stands) && (
 				<div className="select-text cursor-text rounded-lg border border-border bg-background/60 px-4 py-3 text-[14px] leading-relaxed">
 					<p className={cn(LABEL, "flex items-center gap-2")}>
-						{tldr ? "Latest reply" : stands ? "Where it stands" : "What it is"}
+						{tldr ? "Latest reply" : "Where it stands"}
 						{tldr?.urgency && (
 							<span
 								className={cn(
@@ -869,9 +881,7 @@ function PilotCard({
 							</span>
 						)}
 					</p>
-					<p className="text-foreground/90">
-						{tldr ? tldr.last : (stands ?? sentence(task.about))}
-					</p>
+					<p className="text-foreground/90">{tldr ? tldr.last : stands}</p>
 				</div>
 			)}
 			{links.length > 0 && (
@@ -1867,7 +1877,17 @@ function AutoPilot({
 	useEffect(() => {
 		if (pick) setChosen(pick);
 	}, [pick]);
-	const task = queued.find((t) => t.id === pick) ?? null;
+	const top = queued.find((t) => t.id === pick) ?? null;
+	// A session open beside the card that isn't the top card's (one from
+	// Moving without you, or one already answered): its card shows instead, so
+	// the card and the session beside it are always the same task.
+	const viewing =
+		openPaneId && !top?.items.some((item) => item.key === openPaneId)
+			? ([...queued, ...others].find((t) =>
+					t.items.some((item) => item.key === openPaneId),
+				) ?? null)
+			: null;
+	const task = viewing ?? top;
 	const left = ids.filter((id) => !handled.has(id)).length;
 	// The card's session is open beside it, the same view as opening it from
 	// the board (its chat and its own prompt line), and follows the card.
@@ -1875,7 +1895,7 @@ function AutoPilot({
 	const peeking = !!task?.items.some((item) => item.key === openPaneId);
 	const [shut, setShut] = useState(false);
 	const opened = useRef<string | null>(null);
-	const taskPane = task?.items[0].key ?? null;
+	const taskPane = top?.items[0].key ?? null;
 	useEffect(() => {
 		if (!taskPane) {
 			// Queue empty: close the session this opened for the last card.
@@ -1913,12 +1933,25 @@ function AutoPilot({
 			actions.onOpen(task.items[0].key);
 		}
 	};
+	// Back from a card off the queue to the top card and its session.
+	const back = () => {
+		if (!top) return actions.onClose?.();
+		opened.current = top.items[0].key;
+		if (!shut) actions.onOpen(top.items[0].key);
+		else actions.onClose?.();
+	};
 	const acted = (id: string) => {
+		if (viewing?.id === id) {
+			back();
+			setHandoff("Sent. Odin is on it.");
+			return;
+		}
 		setHandled((old) => new Set(old).add(id));
 		if (chosen === id) setChosen(null);
 		setHandoff("Sent. Odin is on it.");
 	};
 	const skip = (id: string) => {
+		if (viewing?.id === id) return back();
 		setSkipped((old) => [...old.filter((s) => s !== id), id]);
 		if (chosen === id) setChosen(null);
 		setHandoff("Next one. That one comes back at the end.");
@@ -2045,7 +2078,9 @@ function AutoPilot({
 							{task && (
 								<p className="flex justify-between px-1 text-[12px] text-muted-foreground tabular-nums">
 									<span>
-										{queue.indexOf(task.id) + 1} of {left}
+										{viewing
+											? `Open beside: not in the queue (${left} waiting)`
+											: `${queue.indexOf(task.id) + 1} of ${left}`}
 									</span>
 									{skipped.includes(task.id) && <span>skipped once</span>}
 								</p>
