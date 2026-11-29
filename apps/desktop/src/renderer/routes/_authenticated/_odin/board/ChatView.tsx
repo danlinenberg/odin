@@ -5469,7 +5469,10 @@ function copyToHost(path: string, host?: string): Promise<string> {
 }
 
 /** The host copy of each path, copying any not on its way yet; done with them after. */
-async function hostPathsOf(paths: string[], host?: string): Promise<string[]> {
+export async function hostPathsOf(
+	paths: string[],
+	host?: string,
+): Promise<string[]> {
 	try {
 		return await Promise.all(
 			paths.map((path) =>
@@ -5685,7 +5688,12 @@ function Composer({
 		setDraft(option.insert);
 		setSelected(0);
 	};
-	useEffect(() => inputRef.current?.focus(), []);
+	// Beside Auto pilot the keys belong to the card (X, Space, R): the box
+	// waits for a click instead of taking every keystroke.
+	useEffect(() => {
+		if (!document.querySelector('[data-testid="auto-pilot"]'))
+			inputRef.current?.focus();
+	}, []);
 	// The picker's choice until a reply on the new model shows it.
 	const [pickedModel, setPickedModel] = useState<string | null>(null);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new reply's model is the trigger
