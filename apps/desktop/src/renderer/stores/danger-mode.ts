@@ -2,17 +2,25 @@ import { create } from "zustand";
 
 /**
  * The sessions in GSD Mode: their replies' `!` commands run without a
- * click. In memory only, so it is off again when Odin restarts.
+ * click. `off` is the sessions you switched off by hand, so GSD Mode for
+ * every session (Settings > Sessions) leaves them off. In memory only, so
+ * both reset when Odin restarts.
  */
 export const useDangerMode = create<{
 	on: Record<string, true>;
+	off: Record<string, true>;
 	toggle: (paneId: string, on: boolean) => void;
 }>()((set) => ({
 	on: {},
+	off: {},
 	toggle: (paneId, on) =>
 		set((state) => {
 			const { [paneId]: _, ...rest } = state.on;
-			return { on: on ? { ...rest, [paneId]: true } : rest };
+			const { [paneId]: __, ...offRest } = state.off;
+			return {
+				on: on ? { ...rest, [paneId]: true } : rest,
+				off: on ? offRest : { ...offRest, [paneId]: true },
+			};
 		}),
 }));
 

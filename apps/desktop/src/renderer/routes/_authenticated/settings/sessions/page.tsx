@@ -104,6 +104,7 @@ function SessionsSettingsPage() {
 					title="GSD Mode"
 					description="What a session in GSD Mode may do with nobody there. Odin won't run a command of a kind that is off, or answer Yes to a check for one: it stays in the reply with its button, for you. A second model also reviews each reply's commands against these before they run, and holds what is too risky. Never allowed, whatever is on here: deleting your home or root folder, force-pushing main or master, running a download as a script, and wiping a disk."
 				>
+					<GsdGlobalRow />
 					<GsdLimitRow
 						kind="merge"
 						label="Merge pull requests"
@@ -424,6 +425,21 @@ function IdleCloseRow() {
  * into Idle, so the conversation is summarized while Claude's cache of it is
  * still warm.
  */
+/** GSD Mode for every session, on until you switch a session off by hand. */
+function GsdGlobalRow() {
+	const global = useGsdModeEnabled((s) => s.global);
+	const setGlobal = useGsdModeEnabled((s) => s.setGlobal);
+	return (
+		<SettingRow
+			label="GSD Mode for every session"
+			htmlFor="gsd-global"
+			description="Every session, open now or started later, goes into GSD Mode by itself. Switch it off under a session's reply box and that session stays off. Turning this off ends GSD Mode in every session."
+		>
+			<Switch id="gsd-global" checked={global} onCheckedChange={setGlobal} />
+		</SettingRow>
+	);
+}
+
 /** One kind of thing GSD Mode may do by itself; all off until you turn them on. */
 function GsdLimitRow({
 	kind,
