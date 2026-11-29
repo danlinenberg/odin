@@ -812,7 +812,8 @@ function PilotCard({
 		<article
 			data-today-task={task.id}
 			className={cn(
-				"@container flex flex-col gap-4 rounded-xl border bg-card px-5 py-5 shadow-[0_8px_30px_-12px_color-mix(in_oklab,var(--primary)_35%,transparent)] @xl:px-7 @xl:py-6",
+				// A new card slides in, so moving on to the next session shows.
+				"@container flex flex-col gap-4 rounded-xl border bg-card px-5 py-5 animate-in fade-in slide-in-from-right-8 duration-300 ease-out shadow-[0_8px_30px_-12px_color-mix(in_oklab,var(--primary)_35%,transparent)] @xl:px-7 @xl:py-6",
 				open ? "border-primary/50" : "border-border",
 			)}
 		>
@@ -1656,8 +1657,10 @@ function ComingUp({
 
 /**
  * Auto pilot: a reply to the card's session in your own words, for a session
- * that asks something without an action item to answer. Enter sends it and the
- * next card comes up; Shift+Enter is a new line, Escape leaves the box.
+ * that asks something without an action item to answer. Paste or drop
+ * screenshots, videos and files and they go with it, as from the session's own
+ * box. Enter sends it and the next card comes up; Shift+Enter is a new line,
+ * Escape leaves the box.
  */
 function PilotReply({
 	paneId,
@@ -1670,62 +1673,112 @@ function PilotReply({
 }) {
 	const send = useSendToSession();
 	const [text, setText] = useState("");
+	const [files, setFiles] = useState<File[]>([]);
 	const [sending, setSending] = useState(false);
-	const submit = () => {
-		const said = text.trim();
-		if (!said || sending) return;
-		setSending(true);
-		send(paneId, said)
-			.then(() => {
-				setText("");
-				inputRef.current?.blur();
-				onSent();
-			})
-			.catch((error) =>
-				toast.error("Couldn't send it", {
-					description: error instanceof Error ? error.message : String(error),
-				}),
-			)
-			.finally(() => setSending(false));
+	const attach = (list: FileList) => {
+		if (!list.length) return false;
+		setFiles((had) => [...had, ...list]);
+		return true;
 	};
+	const submit = async () => {
+		const said = text.trim();
+		if ((!said && !files.length) || sending) return;
+		setSending(true);
+		try {
+			const { attachmentPaths } = await import("../components/TaskBox");
+			let paths = await attachmentPaths(files);
+			// A session on the remote host reads copies there.
+			const host = useTabsStore.getState().panes[paneId]?.odinRemote;
+			if (host && paths.length) {
+				const { hostPathsOf } = await import("./ChatView");
+				paths = await hostPathsOf(paths, host);
+			}
+			await send(paneId, [said, ...paths].filter(Boolean).join(" "));
+			setText("");
+			setFiles([]);
+			inputRef.current?.blur();
+			onSent();
+		} catch (error) {
+			toast.error("Couldn't send it", {
+				description: error instanceof Error ? error.message : String(error),
+			});
+		} finally {
+			setSending(false);
+		}
+	};
+	const ready = !!text.trim() || files.length > 0;
 	return (
 		<form
-			className="flex items-end gap-2"
+			className="flex flex-col gap-2"
 			onSubmit={(event) => {
 				event.preventDefault();
-				submit();
+				void submit();
+			}}
+			onDragOver={(event) => event.preventDefault()}
+			onDrop={(event) => {
+				if (attach(event.dataTransfer.files)) event.preventDefault();
 			}}
 		>
-			<textarea
-				ref={inputRef}
-				data-testid="pilot-reply"
-				value={text}
-				rows={2}
-				onChange={(event) => setText(event.target.value)}
-				onKeyDown={(event) => {
-					if (event.key === "Escape") event.currentTarget.blur();
-					if (
-						event.key === "Enter" &&
-						!event.shiftKey &&
-						!event.nativeEvent.isComposing
-					) {
-						event.preventDefault();
-						submit();
-					}
-				}}
-				placeholder="Reply to the session - Enter sends it and the next one comes up"
-				className="min-h-[44px] min-w-0 flex-1 resize-y rounded-lg border border-border bg-background/60 px-3 py-2 text-[14px] leading-snug focus:border-primary/60 focus:outline-none"
-			/>
-			<button
-				type="submit"
-				disabled={!text.trim() || sending}
-				className={cn(
-					"rounded-[7px] px-3 py-1.5 text-[13px] font-semibold disabled:opacity-50",
-					text.trim() ? BUTTON.primary : BUTTON.secondary,
-				)}
-			>
-				Send
-			</button>
+			<div className="flex items-end gap-2">
+				<textarea
+					ref={inputRef}
+					data-testid="pilot-reply"
+					value={text}
+					rows={2}
+					onChange={(event) => setText(event.target.value)}
+					onPaste={(event) => {
+						if (attach(event.clipboardData.files)) event.preventDefault();
+					}}
+					onKeyDown={(event) => {
+						if (event.key === "Escape") event.currentTarget.blur();
+						if (
+							event.key === "Enter" &&
+							!event.shiftKey &&
+							!event.nativeEvent.isComposing
+						) {
+							event.preventDefault();
+							void submit();
+						}
+					}}
+					placeholder="Reply to the session (paste screenshots or videos) - Enter sends it and the next one comes up"
+					className="min-h-[44px] min-w-0 flex-1 resize-y rounded-lg border border-border bg-background/60 px-3 py-2 text-[14px] leading-snug focus:border-primary/60 focus:outline-none"
+				/>
+				<button
+					type="submit"
+					disabled={!ready || sending}
+					className={cn(
+						"rounded-[7px] px-3 py-1.5 text-[13px] font-semibold disabled:opacity-50",
+						ready ? BUTTON.primary : BUTTON.secondary,
+					)}
+				>
+					Send
+				</button>
+			</div>
+			{files.length > 0 && (
+				<ul className="flex flex-wrap gap-2" data-testid="pilot-attachments">
+					{files.map((file, index) => (
+						<li
+							// biome-ignore lint/suspicious/noArrayIndexKey: pasted screenshots share a name
+							key={index}
+							className="flex items-center gap-1.5 rounded-md border border-border bg-background/60 py-1 pl-2 pr-1 text-[12px]"
+						>
+							<span className="max-w-[200px] truncate">
+								{file.name || "screenshot"}
+							</span>
+							<button
+								type="button"
+								aria-label={`Remove ${file.name || "screenshot"}`}
+								onClick={() =>
+									setFiles((had) => had.filter((_, at) => at !== index))
+								}
+								className="rounded px-1 text-muted-foreground hover:text-foreground"
+							>
+								×
+							</button>
+						</li>
+					))}
+				</ul>
+			)}
 		</form>
 	);
 }
