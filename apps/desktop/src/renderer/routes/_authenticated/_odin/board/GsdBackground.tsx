@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useDangerMode, useOpenChats } from "renderer/stores/danger-mode";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useTabsStore } from "renderer/stores/tabs/store";
@@ -16,6 +17,13 @@ export function GsdBackground() {
 	const open = useOpenChats((state) => state.count);
 	const ids = Object.keys(on).filter((paneId) => !open[paneId]);
 	useGsdForEverySession();
+	// The guard on sessions' own tool calls runs in main: tell it who is in GSD Mode.
+	const gsdPanes = Object.keys(on).sort().join("\n");
+	useEffect(() => {
+		electronTrpcClient.terminal.setGsdPanes
+			.mutate({ paneIds: gsdPanes ? gsdPanes.split("\n") : [] })
+			.catch(() => {});
+	}, [gsdPanes]);
 	return (
 		<>
 			{ids.map((paneId) => (

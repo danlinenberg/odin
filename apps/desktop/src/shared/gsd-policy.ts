@@ -102,6 +102,17 @@ export function isMergeItem(item: string): boolean {
 export const GSD_NEVER_SEND =
 	"Whatever GSD Mode's settings, never send or submit anything to other people or outside services on my behalf: no form, application, sign-up, email, Slack or chat message, post or comment in my name. Get it ready, then leave sending it as an action item for me. Pull requests, and comments on them, in my own repos are not this.";
 
+/**
+ * An action item asking to send or submit something in my name: GSD Mode's
+ * "take the answer you'd recommend" is never consent to that, so it is not
+ * handed back to Claude.
+ */
+export function isSendItem(item: string): boolean {
+	return /\b(?:submit|send|post|publish|email|reply|respond|sign\s?up|register|invite|apply)\b/i.test(
+		item,
+	);
+}
+
 /** The limits in words, for what Odin tells Claude in GSD Mode. */
 export function gsdLimitsLine(allow: GsdAllow): string {
 	const off = [

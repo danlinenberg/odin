@@ -3,6 +3,7 @@ import {
 	type GsdAllow,
 	gsdLimitsLine,
 	isMergeItem,
+	isSendItem,
 } from "shared/gsd-policy";
 import {
 	actionItemEntries,
@@ -287,7 +288,8 @@ export function gsdYouOnly(
 	return actionItemList(actions).filter(
 		(item) =>
 			(isYouOnly(item) || isMoveHereItem(item)) &&
-			(allow.merge || !isMergeItem(item)),
+			(allow.merge || !isMergeItem(item)) &&
+			!isSendItem(item),
 	);
 }
 
@@ -310,7 +312,8 @@ export function gsdPush(
 		(item) =>
 			!isYouOnly(item) &&
 			!isMoveHereItem(item) &&
-			(allow.merge || !isMergeItem(item)),
+			(allow.merge || !isMergeItem(item)) &&
+			!isSendItem(item),
 	);
 	const mine = gsdYouOnly(text, allow).filter((item) => !asked(item));
 	if (!open.length && !mine.length) return null;

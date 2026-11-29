@@ -1137,7 +1137,11 @@ describe("agent-wrappers claude settings.json", () => {
 		const parsed = JSON.parse(readFileSync(claudeSettingsPath, "utf-8"));
 		expect(
 			parsed.hooks.PreToolUse.map((def: { matcher: string }) => def.matcher),
-		).toEqual(["AskUserQuestion|ExitPlanMode", "Agent|Task"]);
+		).toEqual([
+			"AskUserQuestion|ExitPlanMode",
+			"Bash|WebFetch|mcp__.*",
+			"Agent|Task",
+		]);
 		expect(parsed.hooks.SubagentStop).toBeUndefined();
 		expect(JSON.stringify(parsed.hooks.SessionEnd)).not.toContain(
 			"subagent-cap",

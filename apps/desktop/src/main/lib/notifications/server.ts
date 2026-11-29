@@ -54,7 +54,9 @@ const app = express();
 // screenshots: this one's 100kb default would refuse them first.
 const json = express.json();
 app.use((req, res, next) =>
-	req.path === "/github/attach" ? next() : json(req, res, next),
+	req.path === "/github/attach" || req.path === "/gsd/guard"
+		? next()
+		: json(req, res, next),
 );
 
 // CORS
@@ -203,6 +205,25 @@ export function replyToOdinAction(id: string, text: string): void {
  */
 const ODIN_ACTIONS =
 	"Need action: guide, tasks, start, add, schedule, sessions, night, settings, setting, state, set, run, open, done, api, call, service or worktree.\n";
+
+// GSD Mode's guard: the PreToolUse hook (GSD_GUARD_HOOK_COMMAND) posts each
+// Bash, WebFetch and MCP call here and prints the answer. An empty answer
+// lets the call run; a session not in GSD Mode always gets one.
+// Its own parser: a large MCP call refused at 100kb would fail the hook open.
+app.post("/gsd/guard", express.json({ limit: "10mb" }), async (req, res) => {
+	if (req.headers.origin) return res.status(403).send("Not from a browser.\n");
+	const paneId = typeof req.query.pane === "string" ? req.query.pane : "";
+	const body = (req.body ?? {}) as Record<string, unknown>;
+	if (!paneId || typeof body.tool_name !== "string") return res.send("");
+	const { guardToolCall } = await import("../gsd-guard");
+	res.send(
+		await guardToolCall(paneId, {
+			tool_name: body.tool_name,
+			tool_input: body.tool_input,
+			cwd: typeof body.cwd === "string" ? body.cwd : undefined,
+		}),
+	);
+});
 
 // A GET used to 404, and a session read that as "Odin has no such API".
 app.get("/odin", (_req, res) => {

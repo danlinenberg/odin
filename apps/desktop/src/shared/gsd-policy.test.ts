@@ -5,6 +5,7 @@ import {
 	gsdHeld,
 	gsdLimitsLine,
 	isMergeItem,
+	isSendItem,
 } from "./gsd-policy";
 
 const all = { merge: true, destructive: true, sensitive: true };
@@ -67,4 +68,10 @@ test("the limits are told in words, and nothing when all are lifted", () => {
 	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain("never send or submit");
 	expect(isMergeItem("Merge PR #12")).toBe(true);
 	expect(isMergeItem("Tell me the export format [CSV | page]")).toBe(false);
+});
+
+test("an action item asking to send or submit is not GSD Mode's to answer", () => {
+	expect(isSendItem("Submit the talk to the conference form")).toBe(true);
+	expect(isSendItem("Send the draft reply to the customer")).toBe(true);
+	expect(isSendItem("Pick the export format [CSV | page]")).toBe(false);
 });

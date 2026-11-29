@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readOdinConfig } from "lib/trpc/routers/odin-config";
+import { GSD_GUARD_HOOK_COMMAND } from "shared/gsd-guard";
 import {
 	buildWrapperScript,
 	createWrapper,
@@ -95,7 +96,8 @@ function isManagedClaudeHookCommand(
 		command?.includes(CLAUDE_DYNAMIC_NOTIFY_PATH_MARKER) ||
 		isOdinManagedHookCommand(command, NOTIFY_SCRIPT_NAME) ||
 		!!command?.includes(`/hooks/${SUBAGENT_CAP_SCRIPT_NAME}`) ||
-		!!command?.includes(`/hooks/${SHELL_RULE_SCRIPT_NAME}`)
+		!!command?.includes(`/hooks/${SHELL_RULE_SCRIPT_NAME}`) ||
+		!!command?.includes("/gsd/guard?pane=")
 	);
 }
 
@@ -263,6 +265,18 @@ export function getClaudeGlobalSettingsJsonContent(
 			// silent until the summary lands.
 			eventName: "PreCompact",
 			definition: { hooks: [{ type: "command", command: managedHookCommand }] },
+		},
+		// GSD Mode's guard on a session's own tool calls (shared/gsd-guard.ts):
+		// Odin answers at once for a session not in GSD Mode. The reviewer can
+		// take a minute, so the hook gets two.
+		{
+			eventName: "PreToolUse",
+			definition: {
+				matcher: "Bash|WebFetch|mcp__.*",
+				hooks: [
+					{ type: "command", command: GSD_GUARD_HOOK_COMMAND, timeout: 120 },
+				],
+			},
 		},
 		// Machine-wide cap on concurrent subagents (templates/subagent-cap.template.sh).
 		{
