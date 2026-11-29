@@ -43,3 +43,21 @@ export function planLimitNotice(until: number, timeZone?: string): string {
 export function restartedOnKey(until: number, timeZone?: string): string {
 	return `Restarted · on API key until ${planLimitEnds(until, timeZone)} (plan limit)`;
 }
+
+/**
+ * Whether a local session whose turn failed with "Invalid API key" (a stale
+ * ANTHROPIC_API_KEY it started on) should restart: the restart's launch drops
+ * a key the API turns away, so it comes back on the plan. Once per pane, so a
+ * key the check can't reach (offline) never restarts it in a loop.
+ */
+export function invalidKeyResumeKey(
+	paneId: string,
+	lastReply: { role: string; text: string } | undefined,
+): string | null {
+	if (
+		lastReply?.role !== "assistant" ||
+		!/invalid api key/i.test(lastReply.text)
+	)
+		return null;
+	return `${paneId}:invalid-key`;
+}
