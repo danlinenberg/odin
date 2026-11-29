@@ -1109,7 +1109,7 @@ export function QuickAddTask({
 	    the box opens, and only fills a repo you haven't picked yet. */
 	defaultRepo?: string;
 }) {
-	const { add } = useMyTasks();
+	const { add, setOnHost: setTaskOnHost } = useMyTasks();
 	const { startTask } = useStartTask();
 	const startNow = useClaudeCommand((state) => state.startNow);
 	const setStartNow = useClaudeCommand((state) => state.setStartNow);
@@ -1206,6 +1206,8 @@ export function QuickAddTask({
 		if (!parseTask(draft).title) return onClose();
 		const id = add(draft, undefined, repo);
 		if (id) applyNewTaskFields(`task:${id}`, parseTask(draft).title, fields);
+		// Kept on the task: its Start dialog opens on this pick later.
+		if (id && !startNow && onHost !== undefined) setTaskOnHost(id, onHost);
 		markSent();
 		if (repo) addRecentRepo(repo);
 		onClose();
@@ -1292,9 +1294,9 @@ export function QuickAddTask({
 						/>
 						Start now
 					</label>
-					{/* Only with Start now: a task added to the list is asked where
-					    to run when its row is started, so a pick here would be lost. */}
-					{startNow && <WherePicker value={onHost} onChange={setOnHost} />}
+					{/* With Start now it's where the session starts; without, the
+					    task keeps it and its Start dialog opens on it. */}
+					<WherePicker value={onHost} onChange={setOnHost} />
 					{/* The pick sticks for every later launch. */}
 					{startNow && (
 						<select
