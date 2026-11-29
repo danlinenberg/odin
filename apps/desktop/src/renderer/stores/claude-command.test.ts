@@ -44,6 +44,7 @@ test("remoteControlFlag: always named [Odin] <task>", () => {
 test("remoteControlEnv", () => {
 	expect(remoteControlEnv(false)).toBe("");
 	expect(remoteControlEnv(true)).toBe(
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell expansion, not a JS placeholder
 		"unset CLAUDE_CODE_OAUTH_TOKEN; [ 0$(tr -cs 0-9 _ 2>/dev/null <~/.claude/plan-limit.json | cut -d_ -f2) -gt 0$(date +%s) ] || unset ANTHROPIC_API_KEY; [ -z $ANTHROPIC_API_KEY ] || [ 0$(curl -s -m 5 -o /dev/null -w %{http_code} -H x-api-key:$ANTHROPIC_API_KEY -H anthropic-version:2023-06-01 ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}/v1/models 2>/dev/null) != 0401 ] || unset ANTHROPIC_API_KEY; ",
 	);
 });
@@ -51,6 +52,7 @@ test("remoteControlEnv", () => {
 test("claudeLaunch: a resume gets Remote Control like a new session", () => {
 	useClaudeCommand.setState({ commands: [], model: "", remoteControl: "all" });
 	expect(claudeLaunch("Fix it", "--resume abc")).toBe(
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell expansion, not a JS placeholder
 		"unset CLAUDE_CODE_OAUTH_TOKEN; [ 0$(tr -cs 0-9 _ 2>/dev/null <~/.claude/plan-limit.json | cut -d_ -f2) -gt 0$(date +%s) ] || unset ANTHROPIC_API_KEY; [ -z $ANTHROPIC_API_KEY ] || [ 0$(curl -s -m 5 -o /dev/null -w %{http_code} -H x-api-key:$ANTHROPIC_API_KEY -H anthropic-version:2023-06-01 ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}/v1/models 2>/dev/null) != 0401 ] || unset ANTHROPIC_API_KEY; claude --dangerously-skip-permissions --remote-control '[Odin] Fix it' --resume abc",
 	);
 	useClaudeCommand.setState({ remoteControl: "off" });
@@ -67,6 +69,7 @@ test("remoteControlOn: selected sessions only", () => {
 	expect(remoteControlOn("p2")).toBe(false);
 	expect(remoteControlOn()).toBe(false);
 	expect(claudeLaunch("Fix it", "--resume abc", "p2")).toBe(
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: a shell expansion, not a JS placeholder
 		"unset CLAUDE_CODE_OAUTH_TOKEN; [ 0$(tr -cs 0-9 _ 2>/dev/null <~/.claude/plan-limit.json | cut -d_ -f2) -gt 0$(date +%s) ] || unset ANTHROPIC_API_KEY; [ -z $ANTHROPIC_API_KEY ] || [ 0$(curl -s -m 5 -o /dev/null -w %{http_code} -H x-api-key:$ANTHROPIC_API_KEY -H anthropic-version:2023-06-01 ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}/v1/models 2>/dev/null) != 0401 ] || unset ANTHROPIC_API_KEY; claude --dangerously-skip-permissions --resume abc",
 	);
 	useClaudeCommand.getState().toggleRemotePane("p1");
