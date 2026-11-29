@@ -7057,7 +7057,6 @@ function DevBoardPage() {
 			.filter(
 				(c) =>
 					c.pane.status === "failed" &&
-					!c.pane.odinRemote &&
 					!c.pane.odinQueued &&
 					agentPaneIds.has(c.pane.id) &&
 					!planLimitCheckingRef.current.has(c.pane.id),
@@ -7072,19 +7071,27 @@ function DevBoardPage() {
 				try {
 					// claude-auto's hook and Odin's run side by side on the same
 					// StopFailure: give it a moment to write the limit.
-					await new Promise((done) => setTimeout(done, 3000));
+					// A host session's transcript reaches this Mac through its
+					// mirror: give that longer.
+					const remote = !!card.pane.odinRemote;
+					await new Promise((done) => setTimeout(done, remote ? 10_000 : 3000));
 					const [until, transcript] = await Promise.all([
 						electronTrpcClient.remoteHost.planLimitedUntil.query(),
 						electronTrpcClient.terminal.readClaudeTranscript.query({
 							sessionId,
 						}),
 					]);
-					const key = planLimitResumeKey(
-						card.pane.id,
-						transcript.messages.at(-1),
-						until,
-						Date.now() / 1000,
-					);
+					// The host has its own plan-limit switch: only the stale key
+					// is handled here for its sessions. The restart there runs
+					// the host's launch again, with its 401 check on the key.
+					const key = remote
+						? null
+						: planLimitResumeKey(
+								card.pane.id,
+								transcript.messages.at(-1),
+								until,
+								Date.now() / 1000,
+							);
 					// A stale key: restart, and the launch drops it for the plan.
 					const badKey = key
 						? null
@@ -7097,6 +7104,7 @@ function DevBoardPage() {
 						await resumeCardRef.current(card, true, PLAN_LIMIT_OPENING, true);
 						return;
 					}
+					if (remote) return;
 					// Not the plan's limit but an API error that passes on its
 					// own (a Cloudflare challenge, a 5xx, overloaded): wait a bit
 					// and send the turn again, a few times at most.
