@@ -10,7 +10,14 @@ export const useDangerMode = create<{
 	on: Record<string, true>;
 	off: Record<string, true>;
 	toggle: (paneId: string, on: boolean) => void;
+	/** The session ended: off, but not by hand, so it goes on again when resumed. */
+	end: (paneId: string) => void;
 }>()((set) => ({
+	end: (paneId) =>
+		set((state) => {
+			const { [paneId]: _, ...on } = state.on;
+			return { on };
+		}),
 	on: {},
 	off: {},
 	toggle: (paneId, on) =>
