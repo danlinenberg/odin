@@ -357,6 +357,15 @@ export const createTerminalRouter = () => {
 				startLocalRun(input.command, undefined, input.unattended),
 			),
 
+		// Odin fork: which sessions are in GSD Mode, for the guard on their own
+		// tool calls (main/lib/gsd-guard.ts). The renderer sends it on every change.
+		setGsdPanes: publicProcedure
+			.input(z.object({ paneIds: z.array(z.string()).max(1000) }))
+			.mutation(async ({ input }) => {
+				const { setGsdPanes } = await import("main/lib/gsd-guard");
+				setGsdPanes(input.paneIds);
+			}),
+
 		// Odin fork: GSD Mode's reviewer - a second model says which of the
 		// commands Odin is about to run by itself must wait for you instead.
 		judgeGsdCommands: publicProcedure
