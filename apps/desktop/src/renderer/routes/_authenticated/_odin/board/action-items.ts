@@ -338,23 +338,6 @@ export function gsdPush(
 }
 
 /**
- * What GSD Mode is about to do with a reply, one line per command in the
- * order it runs: Claude's note above the block, or what the command reads as.
- */
-export function dangerPlan(
-	text: string,
-	runs: (command: string) => boolean = () => true,
-): string[] {
-	const notes = bangCommandNotes(text);
-	return autoRunCommands(text)
-		.filter(runs)
-		.map((command) => {
-			const note = notes[command];
-			return note ? commandLabel(note) : describeCommand(command);
-		});
-}
-
-/**
  * What goes back to Claude once a `!local` command ran on this computer: the
  * command, its output and its exit code, fenced past any backticks inside.
  */

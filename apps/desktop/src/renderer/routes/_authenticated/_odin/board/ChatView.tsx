@@ -120,7 +120,6 @@ import {
 	commandItem,
 	commandLabel,
 	commandScore,
-	dangerPlan,
 	describeCommand,
 	downloadPath,
 	gsdPush,
@@ -3021,29 +3020,8 @@ export function needsAwsSsoLogin(text: string): boolean {
 	return /run 'aws sso login'/i.test(text);
 }
 
-/** How long GSD Mode shows what it's about to run before it runs it. */
-const DANGER_WARN_MS = 30_000;
-
-/** The GSD Mode warning's title, counting down to the run each second. */
-function DangerCountdown({ count }: { count: number }) {
-	const [left, setLeft] = useState(DANGER_WARN_MS / 1000);
-	useEffect(() => {
-		const timer = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000);
-		return () => clearInterval(timer);
-	}, []);
-	return (
-		<>
-			GSD Mode runs {count === 1 ? "a command" : `${count} commands`} in{" "}
-			<span className="tabular-nums">{left}s</span>
-		</>
-	);
-}
-
 /** Replies GSD Mode already ran (`paneId:replyId`), so a remount doesn't run them twice. */
 const dangerRan = new Set<string>();
-
-/** Sessions that already saw GSD Mode's countdown: later commands run without it. */
-const gsdWarned = new Set<string>();
 
 /** Sessions GSD Mode already told what it means, since it was last turned on. */
 const gsdBriefed = new Set<string>();
@@ -4179,47 +4157,13 @@ export function ChatView({
 		}
 		gsdPushes.delete(paneId);
 		void (async () => {
-			// The first run in a session says what's about to run before it does,
-			// with a few seconds to stop it. Later runs go straight to the reviewer.
-			const warn = !gsdWarned.has(paneId);
-			gsdWarned.add(paneId);
-			const stop = () => useDangerMode.getState().toggle(paneId, false);
-			if (warn)
-				setDangerStep({
-					text: `about to run ${commands.length === 1 ? "a command" : `${commands.length} commands`} - Stop in the warning cancels it, Go runs it now`,
-					since: Date.now(),
-				});
-			// A second model reads the commands while the warning counts down:
-			// what it won't let run alone waits for you, and no verdict is no run.
+			// Straight to the reviewer: what it won't let run alone waits for you,
+			// and no verdict is no run.
 			const judging = electronTrpcClient.terminal.judgeGsdCommands
 				.mutate({ commands, allow, reply: lastText.text })
 				.catch((error: unknown) =>
 					error instanceof Error ? error : new Error(String(error)),
 				);
-			// Go skips the rest of the countdown and runs them now.
-			let go = () => {};
-			const wait = new Promise<void>((resolve) => {
-				go = resolve;
-				if (warn) setTimeout(resolve, DANGER_WARN_MS);
-				else resolve();
-			});
-			if (warn)
-				toast.warning(<DangerCountdown count={commands.length} />, {
-					description: (
-						<ol className="list-decimal pl-4">
-							{dangerPlan(lastText.text, (command) => !heldWhy(command)).map(
-								(line, i) => (
-									// biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, two commands can read the same
-									<li key={i}>{line}</li>
-								),
-							)}
-						</ol>
-					),
-					duration: DANGER_WARN_MS,
-					cancel: { label: "Stop", onClick: stop },
-					action: { label: "Go", onClick: () => go() },
-				});
-			await wait;
 			if (!useDangerMode.getState().on[paneId]) {
 				setDangerStep(null);
 				return;
