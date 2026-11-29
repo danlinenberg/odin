@@ -328,8 +328,8 @@ async function startNewTask(prompt: string) {
 	await fill(`${dialog} textarea`, prompt);
 	await page(`(() => {
 		const box = [...document.querySelectorAll(${JSON.stringify(`${dialog} label`)})]
-			.find((e) => e.textContent.includes("Start now"))?.querySelector("input");
-		if (box && !box.checked) box.click();
+			.find((e) => e.textContent.includes("Start now"))?.querySelector('[role="switch"]');
+		if (box && box.getAttribute("aria-checked") !== "true") box.click();
 	})()`);
 	await sleep(300);
 	await click(`${dialog} button`, "Start task");

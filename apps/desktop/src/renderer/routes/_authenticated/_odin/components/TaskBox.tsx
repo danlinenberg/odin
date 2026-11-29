@@ -1,4 +1,5 @@
 import { toast } from "@odin/ui/sonner";
+import { Switch } from "@odin/ui/switch";
 import { cn } from "@odin/ui/utils";
 import type { AgentSkill } from "lib/trpc/routers/skills";
 import type { OdinDoc } from "lib/trpc/routers/system";
@@ -6,11 +7,12 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useId,
 	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
-import { LuClock, LuSparkles, LuX } from "react-icons/lu";
+import { LuChevronRight, LuClock, LuSparkles, LuX } from "react-icons/lu";
 import { isHotkey, useHotkeyDisplay } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { usePersistedDraft } from "renderer/stores/chat-drafts";
@@ -224,6 +226,7 @@ export function TaskBox({
 	onCancel,
 	submitLabel,
 	extraFields,
+	advanced,
 }: {
 	value: string;
 	placeholder?: string;
@@ -261,6 +264,11 @@ export function TaskBox({
 	submitLabel?: string;
 	/** More fields after Priority - the new task's Up next, due date and the rest. */
 	extraFields?: ReactNode;
+	/**
+	 * The fields fold under an "Advanced" toggle, one per line, so the box is
+	 * the text and the footer until you need more. The New Task dialog's.
+	 */
+	advanced?: boolean;
 }) {
 	// What the textbox shows is the text alone; the paths ride along as chips.
 	const { text, paths } = splitAttachments(value);
@@ -288,6 +296,8 @@ export function TaskBox({
 		else onSubmit();
 	};
 	const [focused, setFocused] = useState(false);
+	const [advancedOpen, setAdvancedOpen] = useState(false);
+	const showFields = !advanced || advancedOpen;
 	const folded = !!compact && !focused && !value.trim() && pending.length === 0;
 	// Typing "/" at the head of the title opens the skill menu, like the
 	// session composer's. Opened by an edit, not by the text: an edit box that
@@ -478,8 +488,33 @@ export function TaskBox({
 			    so a narrow dialog never leaves one field alone on a second line.
 			    Nothing in it grows as you type, and at the quick-add's 600px the
 			    four fields fit one row. */}
-			{!folded && (
-				<div className="flex flex-wrap items-center gap-1.5">
+			{!folded && advanced && (
+				<button
+					type="button"
+					aria-expanded={advancedOpen}
+					onClick={() => setAdvancedOpen((open) => !open)}
+					className="flex items-center gap-1 self-start text-[11px] font-semibold text-muted-foreground transition-colors hover:text-foreground"
+				>
+					<LuChevronRight
+						className={cn(
+							"size-3 transition-transform",
+							advancedOpen && "rotate-90",
+						)}
+					/>
+					Advanced
+					{/* Folded, the repo still says where the session will run. */}
+					{!advancedOpen && repo && (
+						<span className="font-normal">· {repoLabel(repo)}</span>
+					)}
+				</button>
+			)}
+			{!folded && showFields && (
+				<div
+					className={cn(
+						"flex gap-1.5",
+						advanced ? "flex-col items-start" : "flex-wrap items-center",
+					)}
+				>
 					{skills && skills.length > 0 && (
 						<SkillSelect skills={skills} value={text} onChange={change} />
 					)}
@@ -553,28 +588,32 @@ export function TaskBox({
 					)}
 				</div>
 			)}
-			{!folded && onRepoChange && recentRepos && recentRepos.length > 0 && (
-				<div className="flex flex-wrap items-center gap-1.5">
-					<span className="select-none text-[11px] text-muted-foreground">
-						Recent
-					</span>
-					{recentRepos.map((path) => (
-						<button
-							key={path}
-							type="button"
-							title={path}
-							aria-pressed={repo === path}
-							onClick={() => onRepoChange(repo === path ? "" : path)}
-							className={cn(
-								"h-6 max-w-[160px] truncate rounded-[6px] px-2 text-[11px] font-semibold transition-colors",
-								repo === path ? BUTTON.selected : BUTTON.secondary,
-							)}
-						>
-							{repoLabel(path)}
-						</button>
-					))}
-				</div>
-			)}
+			{!folded &&
+				showFields &&
+				onRepoChange &&
+				recentRepos &&
+				recentRepos.length > 0 && (
+					<div className="flex flex-wrap items-center gap-1.5">
+						<span className="select-none text-[11px] text-muted-foreground">
+							Recent
+						</span>
+						{recentRepos.map((path) => (
+							<button
+								key={path}
+								type="button"
+								title={path}
+								aria-pressed={repo === path}
+								onClick={() => onRepoChange(repo === path ? "" : path)}
+								className={cn(
+									"h-6 max-w-[160px] truncate rounded-[6px] px-2 text-[11px] font-semibold transition-colors",
+									repo === path ? BUTTON.selected : BUTTON.secondary,
+								)}
+							>
+								{repoLabel(path)}
+							</button>
+						))}
+					</div>
+				)}
 		</div>
 	);
 }
@@ -1135,6 +1174,7 @@ export function QuickAddTask({
 	const dialog = useRef<HTMLDivElement>(null);
 	const body = useRef<HTMLDivElement>(null);
 	const { keys: submitKeys } = useHotkeyDisplay("SUBMIT");
+	const startNowId = useId();
 
 	// The height you picked - the class default, the stored size or a drag -
 	// and the height the box last grew itself to. A style height that isn't the
@@ -1169,7 +1209,9 @@ export function QuickAddTask({
 		const content = body.current?.firstElementChild;
 		const text = box?.querySelector("textarea");
 		if (!box || !content || !text) return;
-		if (box.style.height !== grown.current) picked.current = box.offsetHeight;
+		// No stored size yet: both heights are "", so read the class default.
+		if (!picked.current || box.style.height !== grown.current)
+			picked.current = box.offsetHeight;
 		box.style.height = `${picked.current}px`;
 		const overflow =
 			Math.max(0, text.scrollHeight - text.clientHeight) +
@@ -1271,26 +1313,23 @@ export function QuickAddTask({
 						extraFields={
 							<NewTaskFieldsPicker value={fields} onChange={setFields} />
 						}
+						advanced
 					/>
 				</div>
 				{/* The footer is what a resize can't squeeze: TaskBox's brief takes
 				    the slack, so the button never slides out of view. */}
 				<div className="mt-3 flex shrink-0 items-center gap-3 border-t border-border bg-card/50 px-4 py-2.5">
+					{/* A switch, not a checkbox: it's a mode the dialog remembers,
+					    and the button says what it does. One line, never squeezed. */}
 					<label
+						htmlFor={startNowId}
 						title="Start a session on it right away, not just add it to My Tasks"
-						className="flex cursor-pointer select-none items-center gap-2 text-[11px] font-semibold text-soft-foreground"
+						className="flex shrink-0 cursor-pointer select-none items-center gap-2 whitespace-nowrap text-[11px] font-semibold text-soft-foreground"
 					>
-						<input
-							type="checkbox"
+						<Switch
+							id={startNowId}
 							checked={startNow}
-							onChange={(event) => setStartNow(event.target.checked)}
-							className="peer sr-only"
-						/>
-						{/* A switch, not a checkbox: it's a mode the dialog remembers,
-						    and the button below says what it does. */}
-						<span
-							aria-hidden
-							className="relative h-4 w-7 rounded-full bg-secondary ring-1 ring-inset ring-border transition-colors after:absolute after:top-0.5 after:left-0.5 after:size-3 after:rounded-full after:bg-soft-foreground after:transition-transform peer-checked:bg-primary peer-checked:ring-primary peer-checked:after:translate-x-3 peer-checked:after:bg-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary"
+							onCheckedChange={setStartNow}
 						/>
 						Start now
 					</label>
