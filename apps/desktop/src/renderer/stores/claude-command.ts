@@ -165,12 +165,15 @@ const PLAN_LIMIT_FILE = "~/.claude/plan-limit.json";
  * API key in the environment (often exported from ~/.zshenv) wins over it, and
  * then Claude starts as "Claude API" with Remote Control silently off. Drop
  * both for this one session's shell - except the key while the plan is out
- * (claude-auto's PLAN_LIMIT_FILE), so claude-auto can move the session onto
- * it: the plan can't run it anyway. No quotes, as it goes inside a wrapper's.
+ * (claude-auto's PLAN_LIMIT_FILE, until its "until" passes: a note left
+ * behind after the limit kept a stale key on every session), so claude-auto
+ * can move the session onto it: the plan can't run it anyway. The first
+ * number in the note is "until", as both of its writers put it first. No
+ * quotes or globs, as it goes inside a wrapper's quotes, zsh's included.
  */
 export function remoteControlEnv(on: boolean): string {
 	return on
-		? `unset CLAUDE_CODE_OAUTH_TOKEN; [ -f ${PLAN_LIMIT_FILE} ] || unset ANTHROPIC_API_KEY; `
+		? `unset CLAUDE_CODE_OAUTH_TOKEN; [ 0$(tr -cs 0-9 _ 2>/dev/null <${PLAN_LIMIT_FILE} | cut -d_ -f2) -gt 0$(date +%s) ] || unset ANTHROPIC_API_KEY; `
 		: "";
 }
 
