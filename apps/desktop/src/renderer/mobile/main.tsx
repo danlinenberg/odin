@@ -4,6 +4,7 @@ import { httpBatchLink, httpLink, splitLink } from "@trpc/client";
 import { createTRPCReact } from "@trpc/react-query";
 import type { PhoneRouter } from "main/lib/phone/router";
 import {
+	type ReactNode,
 	type TextareaHTMLAttributes,
 	useCallback,
 	useEffect,
@@ -72,6 +73,7 @@ import {
 } from "./cards";
 import { useConnectStep } from "./connect-step";
 import { demoAnswer } from "./demo";
+import { SaveVoice } from "./markdown";
 import { NATIVE_API } from "./native-api";
 import { NightPage } from "./night";
 import {
@@ -2152,12 +2154,20 @@ if (import.meta.hot)
 		});
 	});
 
+/** Tune voice under any draft saves to Your voice on the Mac. */
+function VoiceSaver({ children }: { children: ReactNode }) {
+	const save = phone.voice.useMutation().mutateAsync;
+	return <SaveVoice.Provider value={save}>{children}</SaveVoice.Provider>;
+}
+
 ReactDom.createRoot(document.getElementById("root") as HTMLElement, {
 	onUncaughtError: showCrash,
 }).render(
 	<phone.Provider client={client} queryClient={queryClient}>
 		<QueryClientProvider client={queryClient}>
-			<App />
+			<VoiceSaver>
+				<App />
+			</VoiceSaver>
 		</QueryClientProvider>
 	</phone.Provider>,
 );

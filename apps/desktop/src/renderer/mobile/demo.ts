@@ -79,6 +79,26 @@ const messages: Record<string, Message[]> = {
 	],
 };
 
+// A draft to paste: the card with Copy and Tune voice.
+messages.p2 = [
+	{
+		role: "user",
+		text: "Draft a reply to Maya: the Shell menu cleanup ships tomorrow.",
+		at: null,
+	},
+	{
+		role: "assistant",
+		text: [
+			"Here is the reply:",
+			"",
+			"```text",
+			"Hi Maya, thank you for the review! I wanted to let you know that the Shell menu cleanup is scheduled to ship tomorrow morning.",
+			"```",
+		].join("\n"),
+		at: null,
+	},
+];
+
 // A long one, to scroll.
 messages.p3 = Array.from({ length: 24 }, (_, i) => ({
 	role: i % 2 ? "assistant" : "user",
@@ -292,6 +312,10 @@ export function answer(
 				at: null,
 			});
 			return null;
+		case "voice":
+			return input?.note
+				? [input.note]
+				: ["Open with the point, no thank-you line"];
 		default:
 			return null;
 	}
