@@ -144,7 +144,15 @@ export function useAwayTasksSync() {
 					const startedKeys = new Set(started.map((run) => run.key));
 					for (const task of inbox.added) {
 						if (startedKeys.has(task.key)) continue;
-						mine.current.add(task.text);
+						const id = mine.current.add(task.text);
+						// Typed and marked Done on the phone before this Mac saw it:
+						// it gets a new id here, so the Done goes on that one.
+						if (id && inbox.done.some((mark) => mark.key === task.key))
+							useDoneStore.getState().setDone(`task:${id}`, {
+								title: task.title,
+								source: "Tasks",
+								url: null,
+							});
 						logNight(
 							`"${task.title}" was added from your phone - it's in Tasks now.`,
 						);

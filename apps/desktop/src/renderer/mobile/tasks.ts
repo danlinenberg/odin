@@ -41,3 +41,38 @@ export function dueText(due: string, now: number) {
 		late: false,
 	};
 }
+
+/** The id the Mac lists a task by; the remote host lists it by its board key, `task:<id>`. */
+export const macTaskId = (id: string) => id.replace(/^task:/, "");
+
+/** A task marked Done on the phone: when, and who was told. Nobody yet inside the Undo window. */
+export interface TaskDone {
+	at: number;
+	told?: "mac" | "host";
+}
+
+/** The Mac's window lists a task a beat after it put it away. */
+const MAC_HOLD_MS = 10_000;
+/** The Mac takes in what the host was told every five minutes (useAwayTasksSync). */
+const HOST_HOLD_MS = 10 * 60_000;
+
+/**
+ * The backlog without the tasks marked Done here, so no poll brings one back:
+ * through the Undo window, then until whoever was told lists it no more. A
+ * Done the remote host took stays held until the Mac has it too.
+ */
+export function withoutDoneTasks<T extends { id: string }>(
+	backlog: T[],
+	held: Map<string, TaskDone>,
+	now: number,
+): T[] {
+	for (const [id, done] of held)
+		if (
+			done.told &&
+			now - done.at > (done.told === "host" ? HOST_HOLD_MS : MAC_HOLD_MS)
+		)
+			held.delete(id);
+	return held.size
+		? backlog.filter((task) => !held.has(macTaskId(task.id)))
+		: backlog;
+}
