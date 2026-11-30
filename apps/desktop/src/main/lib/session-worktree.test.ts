@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import {
 	createSessionWorktree,
@@ -79,6 +85,29 @@ test("a pruned session worktree comes back on its branch for a resume", async ()
 	await reviveSessionWorktree(made.path);
 	expect(git(made.path, "branch", "--show-current")).toBe(made.branch);
 	await reviveSessionWorktree(made.path);
+});
+
+test("a worktree whose branch was deleted comes back detached", async () => {
+	const repo = clone();
+	const made = await createSessionWorktree(repo, "merged");
+	if (!made) throw new Error("no worktree");
+	git(repo, "worktree", "remove", "--force", made.path);
+	git(repo, "branch", "-D", made.branch);
+	await reviveSessionWorktree(made.path);
+	expect(git(made.path, "rev-parse", "--is-inside-work-tree")).toBe("true");
+});
+
+test("a folder no repo can bring back is made empty, under the home folder only", async () => {
+	const gone = path.join(
+		mkdtempSync(path.join(homedir(), ".odin-test-revive-")),
+		"repo/.worktrees/x",
+	);
+	await reviveSessionWorktree(gone);
+	expect(existsSync(gone)).toBe(true);
+	rmSync(path.resolve(gone, "../../.."), { recursive: true, force: true });
+	const outside = path.join(mkdtempSync(path.join(tmpdir(), "revive-")), "x");
+	await reviveSessionWorktree(outside);
+	expect(existsSync(outside)).toBe(tmpdir().startsWith(`${homedir()}/`));
 });
 
 test("a title with no letters still names a worktree", () => {
