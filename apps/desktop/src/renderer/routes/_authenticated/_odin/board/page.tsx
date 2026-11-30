@@ -57,6 +57,7 @@ import {
 	LuLayers,
 	LuLayoutGrid,
 	LuListChecks,
+	LuLoaderCircle,
 	LuMessageCircleQuestion,
 	LuMessageSquare,
 	LuMoon,
@@ -2893,7 +2894,11 @@ const sameCard = (a: BoardCard, b: BoardCard) =>
 const STATUS_MARK: Record<PaneStatus, { Icon: typeof LuPlay; tone: string }> = {
 	permission: { Icon: LuMessageCircleQuestion, tone: "text-attention-ink" },
 	review: { Icon: LuCircleCheck, tone: "text-success-ink" },
-	working: { Icon: LuPlay, tone: "text-working-ink" },
+	// A turning ring, not a play triangle: the triangle read as a warning.
+	working: {
+		Icon: LuLoaderCircle,
+		tone: "text-working-ink [&>svg]:animate-spin",
+	},
 	idle: { Icon: LuPause, tone: "text-muted-foreground" },
 	failed: { Icon: LuCircleX, tone: "text-danger-ink" },
 };
