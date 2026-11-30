@@ -1235,6 +1235,18 @@ describe("readTranscript's local", () => {
 		expect((await readTranscript({ sessionId: id, root })).local).toBe(true);
 	});
 
+	test("names the folder it is filed under, whichever turn ran there", async () => {
+		const root = mkdtempSync(join(tmpdir(), "claude-filed-"));
+		mkdirSync(join(root, "-Users-me-dev-app--worktrees-fix"));
+		writeFileSync(
+			join(root, "-Users-me-dev-app--worktrees-fix", `${id}.jsonl`),
+			`${row("/home/odin-host", "Task: x")}\n${row("/Users/me", "moved")}\n${row("/Users/me/dev/app/.worktrees/fix", "go on")}\n${row("/Users/me", "back")}\n`,
+		);
+		expect((await readTranscript({ sessionId: id, root })).filedCwd).toBe(
+			"/Users/me/dev/app/.worktrees/fix",
+		);
+	});
+
 	test("a session whose every turn ran on the host is not", async () => {
 		const root = mkdtempSync(join(tmpdir(), "claude-hosted-"));
 		mkdirSync(join(root, "-home-odin-host"));

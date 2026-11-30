@@ -6175,15 +6175,19 @@ function DevBoardPage() {
 				// A session moved here (Run here) whose card still names the host
 				// folder it started in: `claude --resume` there finds no folder on
 				// this computer and exits 1. Resume where its copy is filed.
+				// The folder it is filed under is not always the first one here:
+				// one that also ran in the home folder resumed there, got "No
+				// conversation found" and left a dead pane.
+				const filed = transcript.filedCwd ?? transcript.cwd;
 				if (
 					!hostName &&
 					!card.pane.odinRemote &&
 					transcript.local &&
-					transcript.cwd &&
+					filed &&
 					!filedUnder(transcript.path, cwd, sessionId) &&
-					filedUnder(transcript.path, transcript.cwd, sessionId)
+					filedUnder(transcript.path, filed, sessionId)
 				) {
-					cwd = transcript.cwd;
+					cwd = filed;
 					const pane = { ...card.pane, cwd, odinCwd: cwd };
 					useTabsStore.setState((state) => ({
 						panes: {
