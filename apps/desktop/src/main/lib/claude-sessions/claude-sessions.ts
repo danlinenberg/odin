@@ -1175,7 +1175,7 @@ type TranscriptState = {
 	 * file's folder. `claude --resume` finds the conversation only from there.
 	 */
 	filed: string | null;
-	result: Omit<ParsedTranscript, "local" | "loop"> | null;
+	result: Omit<ParsedTranscript, "local" | "loop" | "filedCwd"> | null;
 };
 
 function freshState(
@@ -1334,7 +1334,7 @@ async function readState(
 
 function resultOf(
 	state: TranscriptState,
-): Omit<ParsedTranscript, "local" | "loop"> {
+): Omit<ParsedTranscript, "local" | "loop" | "filedCwd"> {
 	const { cwd, aiTitle, prompt } = state.digest.result();
 	const tail = state.tail.length ? state.tail.toString("utf8") : undefined;
 	return {
