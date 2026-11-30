@@ -379,6 +379,23 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	if (threadTs && thread.length === 0) return "No such thread in the channel.";
 	const why = turnRefusal(thread, text, found.rules);
 	if (why) return why;
+	// GSD Mode: nobody is watching, so the adversarial reviewer decides
+	// whether the turn goes out. No verdict is no post.
+	const { inGsdMode } = await import("main/lib/gsd-guard");
+	if (inGsdMode(paneId)) {
+		const { judgeGsdTalk } = await import("main/lib/gsd-judge");
+		const seen = await Promise.all(
+			thread.map(async (m) => ({
+				who: m.user === self ? "this session" : await nameOf(m.user),
+				text: m.text ?? "",
+			})),
+		);
+		const held = await judgeGsdTalk(text, seen).catch(
+			() => "the reviewer could not check it",
+		);
+		if (held)
+			return `Not posted - GSD Mode's reviewer held it: ${held}. Don't post it another way. Leave it as an action item for the user and go on.`;
+	}
 	if (invite) {
 		if (threadTs) return "Invite starts a new thread: leave out thread.";
 		const who = pickPerson(await people(token), invite);
