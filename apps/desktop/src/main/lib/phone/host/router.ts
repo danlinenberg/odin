@@ -393,26 +393,34 @@ export const hostPhoneRouter = t.router({
 	 * New task on the phone with the Mac away: kept here for the Mac to add to
 	 * Tasks when it wakes (inbox.ts), and with Start, started now in the
 	 * session template the Mac left. The text goes in as the task's text, as
-	 * a reply does. Files need the Mac: they're copied from it.
+	 * a reply does. Its photos and files are the ones the phone uploaded here
+	 * (server.ts): named on their own lines under the text, where a session
+	 * on this host opens them.
 	 */
 	add: t.procedure
 		.input(
 			z.object({
 				text: z.string().max(20_000),
-				paths: z.array(z.unknown()).max(10).default([]),
+				paths: z.array(z.string()).max(10).default([]),
 				repo: z.string().optional(),
 				start: z.boolean().default(false),
 				onHost: z.boolean().optional(),
 			}),
 		)
 		.mutation(async ({ input }) => {
-			if (input.paths.length)
+			// Only what the phone uploaded here: a file sent to the laptop
+			// before it went away isn't on this host.
+			if (
+				input.paths.some(
+					(path) => !resolve(path).startsWith(`${hostPaths.attachments}${sep}`),
+				)
+			)
 				throw new TRPCError({
 					code: "PRECONDITION_FAILED",
 					message:
-						"Files need your Mac. Send the task without them, or open Odin on your Mac.",
+						"That file went to your Mac, which is away now. Attach it again and save.",
 				});
-			if (!input.text.trim())
+			if (!input.text.trim() && !input.paths.length)
 				throw new TRPCError({
 					code: "BAD_REQUEST",
 					message: "Type the task first.",
@@ -423,7 +431,9 @@ export const hostPhoneRouter = t.router({
 					message:
 						"Your Mac is away and Tasks with the Mac closed is off. Open Odin on your Mac to add it.",
 				});
-			const task = addTask(input.text);
+			const task = addTask(
+				[input.text.trim() || "From my phone", ...input.paths].join("\n\n"),
+			);
 			return input.start ? startHere(task.key) : { via: { host: hostName() } };
 		}),
 

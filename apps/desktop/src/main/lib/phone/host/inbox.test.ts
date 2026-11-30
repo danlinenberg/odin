@@ -65,10 +65,21 @@ describe("the phone with the Mac away: New task", () => {
 		expect(started).toEqual([addedTasks()[1].key]);
 	});
 
-	test("refuses files, and a host the Mac left nothing on", async () => {
+	test("takes the files the phone uploaded here, named under the text", async () => {
+		const photo = join(hostPaths.attachments, "1-abc.png");
+		await caller().add({ text: "Fix the gate", paths: [photo] });
+		await caller().add({ text: "", paths: [photo] });
+		expect(addedTasks().map((task) => task.text)).toEqual([
+			`Fix the gate\n\n${photo}`,
+			`From my phone\n\n${photo}`,
+		]);
+	});
+
+	test("refuses a file that isn't here, and a host the Mac left nothing on", async () => {
 		await expect(
-			caller().add({ text: "x", paths: [{ name: "a.png" }] }),
-		).rejects.toThrow(/Files need your Mac/);
+			caller().add({ text: "x", paths: ["/Users/me/.odin/attachments/a.png"] }),
+		).rejects.toThrow(/went to your Mac/);
+		expect(addedTasks()).toEqual([]);
 		rmSync(join(night(), "away.json"));
 		await expect(caller().add({ text: "x" })).rejects.toThrow(
 			/Tasks with the Mac closed is off/,

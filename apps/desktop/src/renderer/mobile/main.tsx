@@ -1828,7 +1828,7 @@ function Tasks() {
 				</a>
 				<h1 className="mt-1 text-2xl font-bold">Tasks</h1>
 				<div className="text-[13px] text-muted-foreground">
-					Not started yet. Tap one for its notes, ✓ to mark it done.
+					Not started yet. Tap one to read all of it, ✓ to mark it done.
 				</div>
 			</header>
 			<ErrorLine error={board.error ?? start.error} />
@@ -1904,11 +1904,21 @@ function Tasks() {
 										Start
 									</button>
 								</div>
-								{expanded && task.notes && (
-									<div className="mt-2 text-sm whitespace-pre-wrap text-muted-foreground select-text">
-										{task.notes}
-									</div>
-								)}
+								{/* Two lines of what it's about; a tap opens the rest. */}
+								{task.notes &&
+									(expanded ? (
+										<div className="mt-2 text-sm whitespace-pre-wrap text-muted-foreground select-text">
+											{task.notes}
+										</div>
+									) : (
+										<button
+											type="button"
+											onClick={() => setOpen(task.id)}
+											className="mt-2 line-clamp-2 w-full text-left text-sm whitespace-pre-wrap text-muted-foreground"
+										>
+											{task.notes}
+										</button>
+									))}
 							</div>
 						);
 					})}
