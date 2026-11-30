@@ -35,6 +35,7 @@ import {
 	slackThread,
 } from "renderer/routes/_authenticated/_odin/board/brief";
 import {
+	imageLines,
 	launchFiles,
 	markdownImages,
 } from "renderer/routes/_authenticated/_odin/board/launch-request";
@@ -55,6 +56,7 @@ import { attachments } from "./attachments";
 import { forSession } from "./host-files";
 import { hostLinkFor, hostLinksFor } from "./host-link";
 import { namedMessages } from "./mention-names";
+import { menuKey, menuKeys, rawKey } from "./menu-keys";
 import { readableTitle, readableTitles } from "./readable-title";
 import { readScreens } from "./screens";
 import { rememberFromPhone } from "./sent";
@@ -180,15 +182,22 @@ async function thumbnail(dataUrl: string): Promise<string> {
 }
 
 /**
- * A message's images, as thumbnails: a launch prompt's "Attached files" and
- * the ![](path) images a task's notes embed. A remote host's copy is read from
+ * A message's images, as thumbnails: a launch prompt's "Attached files", the
+ * ![](path) images a task's notes embed, and the photos a reply names on
+ * their own lines. A remote host's copy is read from
  * the file it was copied from here; one this Mac can't read is left to the
  * bubble's file names. By
  * path, so the phone's polls don't read the files again.
  */
 const attachedThumbs = new Map<string, string | null>();
 async function attachedImages(text: string): Promise<string[]> {
-	const paths = [...new Set([...launchFiles(text), ...markdownImages(text)])]
+	const paths = [
+		...new Set([
+			...launchFiles(text),
+			...markdownImages(text),
+			...imageLines(text),
+		]),
+	]
 		.filter(getImageMimeType)
 		.slice(0, 4);
 	if (!paths.length) return [];
@@ -215,7 +224,6 @@ async function attachedImages(text: string): Promise<string[]> {
 }
 
 /** Enter, Tab, Esc and the arrows: what a menu takes besides numbers. */
-const MENU_KEYS = new Set(["\r", "\t", "\x1b", "\x1b[A", "\x1b[B"]);
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -795,22 +803,7 @@ export const phoneRouter = t.router({
 	keys: t.procedure
 		.input(
 			paneInput.extend({
-				keys: z
-					.array(
-						z
-							.string()
-							.min(1)
-							.max(4_000)
-							.refine(
-								(key) =>
-									MENU_KEYS.has(key) ||
-									/^\d{1,2}$/.test(key) ||
-									// biome-ignore lint/suspicious/noControlCharactersInRegex: typed text has none
-									!/[\x00-\x1f\x7f]/.test(key),
-							),
-					)
-					.min(1)
-					.max(60),
+				keys: menuKeys,
 			}),
 		)
 		.mutation(async ({ input }) => {
@@ -852,10 +845,9 @@ export const phoneRouter = t.router({
 
 	/** One raw key for a prompt Claude draws as a menu: Enter, Esc, a digit. */
 	key: t.procedure
-		.input(paneInput.extend({ key: z.enum(["enter", "esc", "1", "2", "3"]) }))
+		.input(paneInput.extend({ key: menuKey }))
 		.mutation(({ input }) => {
-			const data = { enter: "\r", esc: "\x1b" }[input.key as "enter" | "esc"];
-			terminal().write({ paneId: input.paneId, data: data ?? input.key });
+			terminal().write({ paneId: input.paneId, data: rawKey(input.key) });
 		}),
 
 	add: t.procedure

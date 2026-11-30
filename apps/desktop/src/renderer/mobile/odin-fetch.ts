@@ -308,6 +308,9 @@ const ON_HOST = new Set([
 	"board",
 	"session",
 	"reply",
+	// A question, plan or menu card's answer, typed into the session there.
+	"keys",
+	"key",
 	"brief",
 	"links",
 	"dismissed",

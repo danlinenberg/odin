@@ -45,9 +45,23 @@ export function markdownImages(text: string): string[] {
 	return [...text.matchAll(MARKDOWN_IMAGE)].map((match) => match[1] ?? "");
 }
 
-/** The message without its Markdown images, for a bubble that shows them as thumbnails. */
+/** A line that is one image's absolute path: how a reply names a photo sent with it. */
+const IMAGE_LINE = /^\/.*\.(?:png|jpe?g|gif|webp|heic)$/i;
+
+/** The images a reply attached: its lines that are an image's path and nothing else. */
+export function imageLines(text: string): string[] {
+	return text
+		.split("\n")
+		.map((line) => line.trim())
+		.filter((line) => IMAGE_LINE.test(line));
+}
+
+/** The message without its Markdown images and image path lines, for a bubble that shows them as thumbnails. */
 export function withoutMarkdownImages(text: string): string {
 	return text
+		.split("\n")
+		.filter((line) => !IMAGE_LINE.test(line.trim()))
+		.join("\n")
 		.replace(MARKDOWN_IMAGE, "")
 		.replace(/\n{3,}/g, "\n\n")
 		.trim();
