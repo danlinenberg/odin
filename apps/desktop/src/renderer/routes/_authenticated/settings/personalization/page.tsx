@@ -8,6 +8,7 @@ import { LuPlus, LuX } from "react-icons/lu";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useAgentTalkEnabled } from "renderer/stores/agent-talk-enabled";
 import {
 	SettingRow,
 	SettingsPage,
@@ -25,6 +26,7 @@ export const Route = createFileRoute(
  * writes for you to send, in your own voice.
  */
 function PersonalizationSettingsPage() {
+	const agentTalk = useAgentTalkEnabled((s) => s.enabled);
 	return (
 		<SettingsPage
 			title="Personalization"
@@ -41,7 +43,7 @@ function PersonalizationSettingsPage() {
 				description="What a session may do in Slack on your behalf."
 			>
 				<SlackSendRow />
-				<AgentTalkRows />
+				{agentTalk && <AgentTalkRows />}
 			</SettingsSection>
 		</SettingsPage>
 	);

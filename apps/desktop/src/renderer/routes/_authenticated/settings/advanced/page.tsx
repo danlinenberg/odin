@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ClaudeCommandPicker } from "renderer/components/ClaudeCommandPicker";
 import { DEFAULT_SESSION_INSTRUCTIONS } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useAgentTalkEnabled } from "renderer/stores/agent-talk-enabled";
 import { useClaudeCommand } from "renderer/stores/claude-command";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useSessionInstructions } from "renderer/stores/session-instructions";
@@ -51,6 +52,7 @@ function AdvancedSettingsPage() {
 				<TodayViewRow />
 				<AutoPilotRow />
 				<GsdModeRow />
+				<AgentTalkRow />
 			</SettingsSection>
 		</SettingsPage>
 	);
@@ -97,6 +99,33 @@ function GsdModeRow() {
 			description="Adds the GSD Mode switch under a session's reply box, and its limits to Settings > Sessions. Turning it off ends GSD Mode in every session."
 		>
 			<Switch id="gsd-mode" checked={enabled} onCheckedChange={setEnabled} />
+		</SettingRow>
+	);
+}
+
+/**
+ * Agent conversations: off by default, no rows in Settings > Personalization
+ * until it is on. Off again turns the feature itself off, so nothing keeps
+ * posting with no switch left to stop it.
+ */
+function AgentTalkRow() {
+	const enabled = useAgentTalkEnabled((s) => s.enabled);
+	const setEnabled = useAgentTalkEnabled((s) => s.setEnabled);
+	const setAgentTalk = electronTrpc.slack.setAgentTalk.useMutation();
+	return (
+		<SettingRow
+			label="Agent conversations"
+			htmlFor="agent-talk-experiment"
+			description="Adds Agent conversations to Settings > Personalization: your sessions talk with teammates' Odin sessions in #odin-to-odin. Turning it off stops them."
+		>
+			<Switch
+				id="agent-talk-experiment"
+				checked={enabled}
+				onCheckedChange={(next) => {
+					setEnabled(next);
+					if (!next) setAgentTalk.mutate({ on: false, announce: false });
+				}}
+			/>
 		</SettingRow>
 	);
 }
