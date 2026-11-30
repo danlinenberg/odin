@@ -357,6 +357,16 @@ export const HOTKEYS_REGISTRY = {
 		description:
 			"Open the board's first session in flight, with the session list beside it",
 	},
+	TOGGLE_BRIEF: {
+		key: {
+			mac: L("meta+alt+b"),
+			windows: L("ctrl+shift+alt+b"),
+			linux: L("ctrl+shift+alt+b"),
+		},
+		label: "Toggle Brief",
+		category: "Navigation",
+		description: "Open or close the open session's brief beside it",
+	},
 	NEXT_SESSION: {
 		key: {
 			mac: "meta+alt+down",
