@@ -1347,7 +1347,6 @@ await step(
 		// questioned: is it needed, is there a way around it.
 		await waitForText("odin won't wait on these action items", true, 30_000);
 		await waitForText("try every way around it");
-		await waitForText("don't merge a pull request");
 		await click("button", "GSD (Get-Shit-Done) Mode");
 		await page(
 			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,

@@ -2,7 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readOdinConfig } from "lib/trpc/routers/odin-config";
-import { GSD_GUARD_HOOK_COMMAND } from "shared/gsd-guard";
+import {
+	GSD_BRIEF_HOOK_COMMAND,
+	GSD_GUARD_HOOK_COMMAND,
+} from "shared/gsd-guard";
 import {
 	buildWrapperScript,
 	createWrapper,
@@ -97,7 +100,8 @@ function isManagedClaudeHookCommand(
 		isOdinManagedHookCommand(command, NOTIFY_SCRIPT_NAME) ||
 		!!command?.includes(`/hooks/${SUBAGENT_CAP_SCRIPT_NAME}`) ||
 		!!command?.includes(`/hooks/${SHELL_RULE_SCRIPT_NAME}`) ||
-		!!command?.includes("/gsd/guard?pane=")
+		!!command?.includes("/gsd/guard?pane=") ||
+		!!command?.includes("/gsd/brief?pane=")
 	);
 }
 
@@ -265,6 +269,17 @@ export function getClaudeGlobalSettingsJsonContent(
 			// silent until the summary lands.
 			eventName: "PreCompact",
 			definition: { hooks: [{ type: "command", command: managedHookCommand }] },
+		},
+		// GSD Mode's brief: Odin hands a session in GSD Mode what that means
+		// with each prompt, instead of typing it into the chat. Nothing for a
+		// session not in GSD Mode.
+		{
+			eventName: "UserPromptSubmit",
+			definition: {
+				hooks: [
+					{ type: "command", command: GSD_BRIEF_HOOK_COMMAND, timeout: 10 },
+				],
+			},
 		},
 		// GSD Mode's guard on a session's own tool calls (shared/gsd-guard.ts):
 		// Odin answers at once for a session not in GSD Mode. The reviewer can

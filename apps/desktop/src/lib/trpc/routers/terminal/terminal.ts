@@ -360,10 +360,16 @@ export const createTerminalRouter = () => {
 		// Odin fork: which sessions are in GSD Mode, for the guard on their own
 		// tool calls (main/lib/gsd-guard.ts). The renderer sends it on every change.
 		setGsdPanes: publicProcedure
-			.input(z.object({ paneIds: z.array(z.string()).max(1000) }))
+			.input(
+				z.object({
+					paneIds: z.array(z.string()).max(1000),
+					// What GSD Mode means, with the limits set in Settings.
+					brief: z.string().max(10_000).optional(),
+				}),
+			)
 			.mutation(async ({ input }) => {
 				const { setGsdPanes } = await import("main/lib/gsd-guard");
-				setGsdPanes(input.paneIds);
+				setGsdPanes(input.paneIds, input.brief);
 			}),
 
 		// Odin fork: GSD Mode's reviewer - a second model says which of the
