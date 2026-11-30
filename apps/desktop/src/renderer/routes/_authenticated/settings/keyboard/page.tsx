@@ -17,6 +17,7 @@ import {
 	type HotkeyId,
 	LISTED_HOTKEYS,
 	type ShortcutBinding,
+	useBinding,
 	useFormatBinding,
 	useHotkeyDisplay,
 	useHotkeyOverridesStore,
@@ -37,6 +38,7 @@ function HotkeyRow({
 	isRecording,
 	onStartRecording,
 	onReset,
+	onRemove,
 }: {
 	id: HotkeyId;
 	label: string;
@@ -44,8 +46,10 @@ function HotkeyRow({
 	isRecording: boolean;
 	onStartRecording: () => void;
 	onReset: () => void;
+	onRemove: () => void;
 }) {
 	const { keys } = useHotkeyDisplay(id);
+	const isAssigned = useBinding(id) !== null;
 
 	return (
 		<div
@@ -81,6 +85,11 @@ function HotkeyRow({
 						</KbdGroup>
 					)}
 				</button>
+				{isAssigned && (
+					<Button variant="ghost" size="sm" onClick={onRemove}>
+						Remove
+					</Button>
+				)}
 				<Button variant="ghost" size="sm" onClick={onReset}>
 					Reset
 				</Button>
@@ -265,6 +274,10 @@ function KeyboardShortcutsPage() {
 						onReset={() => {
 							setRecordingId((current) => (current === id ? null : current));
 							resetOverride(id);
+						}}
+						onRemove={() => {
+							setRecordingId((current) => (current === id ? null : current));
+							setOverride(id, null);
 						}}
 					/>
 				))}
