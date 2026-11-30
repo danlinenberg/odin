@@ -104,7 +104,14 @@ import {
 	useActionButton,
 	useSpeech,
 } from "./speech";
-import { dueText, type PhoneTask, taskSections } from "./tasks";
+import {
+	dueText,
+	macTaskId,
+	type PhoneTask,
+	type TaskDone,
+	taskSections,
+	withoutDoneTasks,
+} from "./tasks";
 import { Thumbnails, Transcript } from "./transcript";
 import { registerPush, updateWidget } from "./widget";
 import { WorkingCard } from "./working";
@@ -482,11 +489,62 @@ function withoutHeldDone<T extends { paneId: string }>(sessions: T[]): T[] {
 		: sessions;
 }
 
-/** The board's sessions as the phone shows them: held stars and Dones applied. */
+/** Tasks marked Done here, by the Mac's id (tasks.ts): held on every screen, not one's own state. */
+const taskDones = new Map<string, TaskDone>();
+
+const answeredByHost = (answer: unknown) =>
+	!!(answer as { via?: unknown } | undefined)?.via;
+
+/**
+ * Tells Odin a task is done, and who took it. NOT_FOUND from the Mac is a
+ * task it already put away (it took the host's Done in first): done too.
+ */
+function tellTaskDone(utils: ReturnType<typeof phone.useUtils>, id: string) {
+	const key = macTaskId(id);
+	return utils.client.drop.mutate({ id }).then(
+		(answer) => {
+			taskDones.set(key, {
+				at: Date.now(),
+				told: answeredByHost(answer) ? "host" : "mac",
+			});
+		},
+		(error: unknown) => {
+			taskDones.delete(key);
+			throw error;
+		},
+	);
+}
+
+/**
+ * The Mac is back: a Done the remote host took goes to the Mac now. It reads
+ * the host's list only every five minutes, and its board brought the task back.
+ */
+function tellMacHostDones(utils: ReturnType<typeof phone.useUtils>) {
+	for (const [id, done] of taskDones) {
+		if (done.told !== "host") continue;
+		taskDones.set(id, { at: Date.now(), told: "mac" });
+		utils.client.drop.mutate({ id }).then(
+			(answer) => {
+				// The Mac left again and the host answered: still the host's.
+				if (answeredByHost(answer)) taskDones.set(id, done);
+			},
+			() => {},
+		);
+	}
+}
+
+/** The board as the phone shows it: held stars and Dones applied, sessions and tasks. */
 function heldBoard<
-	T extends { sessions: { paneId: string; starred?: boolean }[] },
+	T extends {
+		sessions: { paneId: string; starred?: boolean }[];
+		backlog: { id: string }[];
+	},
 >(data: T): T {
-	return { ...data, sessions: withHeldStars(withoutHeldDone(data.sessions)) };
+	return {
+		...data,
+		sessions: withHeldStars(withoutHeldDone(data.sessions)),
+		backlog: withoutDoneTasks(data.backlog, taskDones, Date.now()),
+	};
 }
 
 /**
@@ -1726,20 +1784,23 @@ function Tasks() {
 	const utils = phone.useUtils();
 	const [open, setOpen] = useState<string | null>(null);
 	const [adding, setAdding] = useState(false);
-	// Done with Undo, as a session card's: the row goes at once, Odin is told once the toast is gone.
-	const [hidden, setHidden] = useState<string[]>([]);
-	const unhide = (id: string) =>
-		setHidden((ids) => ids.filter((other) => other !== id));
+	// Done with Undo, as a session card's: the row goes at once, Odin is told
+	// once the toast is gone, and the hold outlives this screen and the polls.
 	const markDone = (task: PhoneTask) => {
-		setHidden((ids) => [...ids, task.id]);
+		const key = macTaskId(task.id);
+		taskDones.set(key, { at: Date.now() });
+		void utils.board.cancel();
+		utils.board.setData(undefined, (data) =>
+			data
+				? { ...data, backlog: data.backlog.filter((row) => row.id !== task.id) }
+				: data,
+		);
 		const timer = setTimeout(() => {
-			utils.client.drop.mutate({ id: task.id }).then(
-				() => board.refetch().then(() => unhide(task.id)),
-				(error: unknown) => {
-					unhide(task.id);
-					toast.error(error instanceof Error ? error.message : String(error));
-				},
-			);
+			tellTaskDone(utils, task.id)
+				.catch((error: unknown) =>
+					toast.error(error instanceof Error ? error.message : String(error)),
+				)
+				.finally(() => void utils.board.invalidate());
 		}, UNDO_MS);
 		toast.success(`Done - ${task.title.slice(0, 60)}`, {
 			duration: UNDO_MS,
@@ -1747,14 +1808,13 @@ function Tasks() {
 				label: "Undo",
 				onClick: () => {
 					clearTimeout(timer);
-					unhide(task.id);
+					taskDones.delete(key);
+					void utils.board.invalidate();
 				},
 			},
 		});
 	};
-	const rows = ((board.data?.backlog ?? []) as PhoneTask[]).filter(
-		(task) => !hidden.includes(task.id),
-	);
+	const rows = (board.data?.backlog ?? []) as PhoneTask[];
 	const now = Date.now();
 	return (
 		<div className="min-h-dvh pb-24">
@@ -1932,6 +1992,10 @@ function WidgetSync() {
 		if (board.data)
 			updateWidget(recentlyEnded(board.data.sessions).map((s) => s.statusAt));
 	}, [board.data]);
+	const utils = phone.useUtils();
+	useEffect(() => {
+		if (board.data && !answeredByHost(board.data)) tellMacHostDones(utils);
+	}, [board.data, utils]);
 	return null;
 }
 

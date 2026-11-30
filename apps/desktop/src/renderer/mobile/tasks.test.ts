@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { dueText, taskSections } from "./tasks";
+import {
+	dueText,
+	type TaskDone,
+	taskSections,
+	withoutDoneTasks,
+} from "./tasks";
 
 test("Up next in its order first, then the rest by priority, ties in list order", () => {
 	const sections = taskSections([
@@ -28,4 +33,21 @@ test("due reads as the desktop chip", () => {
 	expect(dueText("2026-11-20", now)).toEqual({ text: "Today", late: true });
 	expect(dueText("2026-11-21", now)).toEqual({ text: "Tomorrow", late: false });
 	expect(dueText("2026-11-30", now).late).toBe(false);
+});
+
+test("a task marked Done stays off the backlog until whoever was told has caught up", () => {
+	const backlog = [{ id: "a" }, { id: "task:b" }, { id: "c" }];
+	const held = new Map<string, TaskDone>([
+		["a", { at: 0 }],
+		["b", { at: 0, told: "host" }],
+		["c", { at: 0, told: "mac" }],
+	]);
+	// Inside the Undo window and just after: all held, the host's key and the Mac's id alike.
+	expect(withoutDoneTasks(backlog, held, 9_000)).toEqual([]);
+	// The Mac had its beat; the host's Done waits for the Mac to take it in; an untold one waits for its timer.
+	expect(withoutDoneTasks(backlog, held, 60_000)).toEqual([{ id: "c" }]);
+	expect(withoutDoneTasks(backlog, held, 11 * 60_000)).toEqual([
+		{ id: "task:b" },
+		{ id: "c" },
+	]);
 });
