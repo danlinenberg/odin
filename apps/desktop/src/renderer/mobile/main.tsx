@@ -1346,6 +1346,8 @@ function Session({ paneId }: { paneId: string }) {
 		// Off the box at once, as the text: it shows in the Sent bubble now.
 		const files = uploads.files;
 		const paths = uploads.paths;
+		// Your own reply brings the view back to the newest message.
+		following.current = true;
 		setText("");
 		uploads.clear();
 		reply.mutate(
@@ -1362,19 +1364,36 @@ function Session({ paneId }: { paneId: string }) {
 	};
 	const bottom = useRef<HTMLDivElement>(null);
 	const scroller = useRef<HTMLElement>(null);
-	// Follow new messages only while you're at the bottom; scroll up even a
-	// little and it stops until you're back at the bottom or tap ↓.
+	// The messages: its last child is the newest one.
+	const thread = useRef<HTMLDivElement>(null);
 	const [atBottom, setAtBottom] = useState(true);
+	// Follow new messages until you scroll away; back at the bottom, or a
+	// reply of your own, starts it again.
 	const following = useRef(true);
-	// A finger on the chat: the 1.5s refresh must not pull it back down.
+	// The newest message's top is held at the top of the screen.
+	const pinned = useRef(false);
+	const newest = useRef<Element | null>(null);
+	// Where stick last put the view: a scroll to anywhere else is yours.
+	const put = useRef(0);
+	// A finger on the chat: the 1.5s refresh must not move it.
 	const touching = useRef(false);
-	const lastTop = useRef(0);
-	// Pinned to the bottom unless you scrolled up: after every refresh, and
-	// when an image finishes loading and pushes the rest down.
+	// A new message goes to the top of the screen and stays there while it
+	// grows, so you read it from its start. Once you have read down to the
+	// bottom, what comes under it is followed there until the next message.
+	// After every refresh, and when an image finishes loading.
 	const stick = () => {
 		const el = scroller.current;
-		if (following.current && !touching.current && el)
-			el.scrollTop = el.scrollHeight;
+		const last = thread.current?.lastElementChild;
+		if (!el || touching.current) return;
+		if (last && last !== newest.current) {
+			newest.current = last;
+			if (following.current) pinned.current = true;
+		}
+		if (pinned.current && last instanceof HTMLElement)
+			el.scrollTop = last.offsetTop - 8;
+		else if (following.current) el.scrollTop = el.scrollHeight;
+		else return;
+		put.current = el.scrollTop;
 	};
 	// Every render: no deps on purpose.
 	useEffect(stick);
@@ -1494,7 +1513,7 @@ function Session({ paneId }: { paneId: string }) {
 			<main
 				ref={scroller}
 				onLoadCapture={stick}
-				className="relative flex-1 overflow-y-auto px-2.5 py-2"
+				className="relative flex-1 overflow-y-auto px-2.5 py-2 [overflow-anchor:none]"
 				onTouchStart={() => {
 					touching.current = true;
 				}}
@@ -1507,48 +1526,50 @@ function Session({ paneId }: { paneId: string }) {
 				onScroll={(event) => {
 					const el = event.currentTarget;
 					const left = el.scrollHeight - el.scrollTop - el.clientHeight;
-					const up = el.scrollTop < lastTop.current;
-					lastTop.current = el.scrollTop;
-					// Any move up stops following, even a few pixels from the
-					// bottom: only reaching the bottom again starts it.
-					if (left < 4) following.current = true;
-					else if (up) following.current = false;
-					setAtBottom(following.current);
+					setAtBottom(left < 4);
+					// Not where stick put it: you scrolled, so it lets go.
+					// Only reaching the bottom again starts the following.
+					if (Math.abs(el.scrollTop - put.current) > 1) {
+						pinned.current = false;
+						following.current = left < 4;
+					}
 				}}
 			>
 				<ErrorLine error={session.error ?? startQueued.error} />
-				<Transcript
-					messages={data?.messages ?? []}
-					brief={
-						brief.data && typeof brief.data === "object" ? brief.data : null
-					}
-					send={sendText}
-					run={(command) => runCommand.mutateAsync({ paneId, command })}
-					dismissed={dismissed.data ?? []}
-					onDismiss={(item) => dismiss.mutate({ paneId, item })}
-				/>
-				{waiting.map((item) => (
-					<div
-						key={item.at}
-						className="my-2 ml-10 select-text whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-(--brand)/70 px-3 py-2 text-[15px] leading-snug text-primary-foreground"
-					>
-						<Thumbnails images={item.previews} />
-						{item.text}
-						{item.files > (item.previews?.length ?? 0) && (
-							<div className="flex items-center gap-1 text-sm">
-								<LuPaperclip className="size-3.5" />
-								{item.files} file{item.files === 1 ? "" : "s"}
+				<div ref={thread}>
+					<Transcript
+						messages={data?.messages ?? []}
+						brief={
+							brief.data && typeof brief.data === "object" ? brief.data : null
+						}
+						send={sendText}
+						run={(command) => runCommand.mutateAsync({ paneId, command })}
+						dismissed={dismissed.data ?? []}
+						onDismiss={(item) => dismiss.mutate({ paneId, item })}
+					/>
+					{waiting.map((item) => (
+						<div
+							key={item.at}
+							className="my-2 ml-10 select-text whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-(--brand)/70 px-3 py-2 text-[15px] leading-snug text-primary-foreground"
+						>
+							<Thumbnails images={item.previews} />
+							{item.text}
+							{item.files > (item.previews?.length ?? 0) && (
+								<div className="flex items-center gap-1 text-sm">
+									<LuPaperclip className="size-3.5" />
+									{item.files} file{item.files === 1 ? "" : "s"}
+								</div>
+							)}
+							<div className="mt-1 text-right text-[11px] opacity-70">
+								{item.deliveredBy
+									? `Delivered on ${item.deliveredBy}`
+									: item.typed
+										? "Delivered · Claude reads it after its current step"
+										: "Sending..."}
 							</div>
-						)}
-						<div className="mt-1 text-right text-[11px] opacity-70">
-							{item.deliveredBy
-								? `Delivered on ${item.deliveredBy}`
-								: item.typed
-									? "Delivered · Claude reads it after its current step"
-									: "Sending..."}
 						</div>
-					</div>
-				))}
+					))}
+				</div>
 				{status === "working" && (
 					<WorkingCard
 						activity={odinActivity(data?.screen ?? "")}
