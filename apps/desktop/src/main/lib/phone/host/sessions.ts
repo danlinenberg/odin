@@ -15,6 +15,7 @@ import {
 	odinScreenStatus,
 } from "shared/odin-screen-status";
 import type { PaneStatus } from "shared/tabs-types";
+import { doneMarks } from "./inbox";
 
 /**
  * The sessions Odin runs on this host, as the phone server here sees them
@@ -231,7 +232,10 @@ export async function hostSessions(): Promise<HostSession[]> {
 	// A card whose tmux is gone (the host restarted, or Claude ended) still
 	// sits on the laptop's board: listed from its conversation here, stopped,
 	// so the phone shows what the laptop shows. A reply says to resume it there.
+	// Not one the phone marked Done here: that ended its tmux, and the board
+	// the laptop last sent still has its card until the laptop takes the Done.
 	const listed = new Set(rows.map((row) => row.sessionId));
+	for (const mark of doneMarks()) listed.add(mark.sessionId);
 	const here = transcriptIds();
 	for (const card of cards ?? [])
 		if (!listed.has(card.sessionId) && here.has(card.sessionId))
