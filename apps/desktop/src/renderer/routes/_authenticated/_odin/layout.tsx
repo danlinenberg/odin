@@ -646,8 +646,13 @@ function OdinShell() {
 
 			<div className="flex min-h-0 flex-1">
 				{/* icon rail - scrolls when zoomed in past its height, or the bottom
-				    icons (Settings, the raven) clip off with no way back to them. */}
-				<div className="hide-scrollbar flex w-[52px] shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r border-border bg-tertiary/70 py-2.5 [&>*]:shrink-0">
+				    icons (Settings, the raven) clip off with no way back to them.
+				    Always clickable: z-[55] lifts it over every backdrop (session
+				    drawers, start-session and prompt dialogs, Radix overlays at
+				    z-50), and pointer-events-auto beats the pointer-events: none a
+				    Radix modal puts on <body>. A click on it still dismisses a
+				    Radix dialog or menu, as any click outside one does. */}
+				<div className="hide-scrollbar pointer-events-auto relative z-[55] flex w-[52px] shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r border-border bg-tertiary/70 py-2.5 [&>*]:shrink-0">
 					{RAIL_ITEMS.map(renderRailItem)}
 					<DropdownMenu>
 						<Tooltip delayDuration={300}>
