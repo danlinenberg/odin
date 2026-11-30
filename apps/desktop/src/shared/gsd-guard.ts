@@ -1,3 +1,5 @@
+import { OPENS_WINDOW } from "./gsd-policy";
+
 /**
  * GSD Mode's guard on a session's own tool calls - not only the `!` blocks
  * Odin runs for it. A PreToolUse hook hands Odin every Bash, WebFetch and MCP
@@ -53,6 +55,8 @@ const DEV_WORK =
 function shellTriage(command: string): GsdTriage {
 	if (SHELL_SENDS.test(command))
 		return block("it sends mail or a chat message from the shell");
+	if (OPENS_WINDOW.test(command))
+		return block("it opens a browser, app or terminal window on my screen");
 	if (FORM_SITES.test(command))
 		return block("it submits to a hosted form or a talk platform");
 	if (WRITE_REQUEST.test(command) && !LOCAL_ONLY.test(command)) return REVIEW;
@@ -86,7 +90,7 @@ export function gsdTriage({ tool_name, tool_input }: GsdToolCall): GsdTriage {
 
 /** What Claude is told when the guard holds a call. */
 export function gsdHoldReason(why: string): string {
-	return `GSD Mode held this call: ${why}. Nobody is here to approve it, and GSD Mode never acts in my name outside this machine on its own. Don't try it another way. Get it ready, and leave it as an action item for me - a shell command in a \`!\` block under that item, so I can press Run - then go on with the rest.`;
+	return `GSD Mode held this call: ${why}. Nobody is here to approve it, and GSD Mode never acts in my name outside this machine, or opens a window on my screen, on its own. Don't try it another way. Get it ready, and leave it as an action item for me - a shell command in a \`!\` block under that item, so I can press Run - then go on with the rest.`;
 }
 
 /** The PreToolUse hook's answer: deny with the reason, or nothing (the call runs). */
