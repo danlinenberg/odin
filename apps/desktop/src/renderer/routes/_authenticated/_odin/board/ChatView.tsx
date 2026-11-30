@@ -5073,23 +5073,14 @@ export function ChatView({
 				{onShowTerminal ? (
 					<>
 						{danger && (
-							<div className="flex items-center gap-2 border-t border-destructive/40 bg-destructive/15 px-5 py-1.5 text-[12px] text-destructive">
-								<LuZap className="size-3.5 shrink-0" />
-								<DangerStatus
-									step={dangerStep}
-									working={working}
-									sent={sending}
-									waits={gsdWaits}
-									stillSince={screenMovedAt}
-								/>
-								<button
-									type="button"
-									onClick={() => useDangerMode.getState().toggle(paneId, false)}
-									className="shrink-0 rounded-md px-1.5 py-0.5 font-medium hover:bg-destructive/20"
-								>
-									Turn off
-								</button>
-							</div>
+							<DangerStatus
+								paneId={paneId}
+								step={dangerStep}
+								working={working}
+								sent={sending}
+								waits={gsdWaits}
+								stillSince={screenMovedAt}
+							/>
 						)}
 						{/* While a menu, /btw or a sign-in waits, typed text would land in it - the card answers. */}
 						{!prompt && !screenMenu && !screenAside && !screenAuth && (
@@ -5998,18 +5989,21 @@ function Composer({
 type DangerStep = { text: string; since: number; stopped?: boolean };
 
 /**
- * The GSD Mode line's text: the command running now and for how long,
- * else Claude working, else where it stopped, that a message is on its way
- * to Claude, or that it waits for you. A run
- * past 30 seconds says when Odin gives up on it.
+ * The GSD Mode line, shown only when it has something to say: the command
+ * running now and for how long, what the terminal asks, a screen that stopped
+ * moving, where it stopped, or that it waits for you. A run past 30 seconds
+ * says when Odin gives up on it. While Claude just works, or a message is on
+ * its way to it, there is no line: the switch under the reply box says it is on.
  */
 function DangerStatus({
+	paneId,
 	step,
 	working,
 	sent,
 	waits,
 	stillSince,
 }: {
+	paneId: string;
 	step: DangerStep | null;
 	working: boolean;
 	/** A message is on its way to Claude, which hasn't started on it yet. */
@@ -6027,7 +6021,7 @@ function DangerStatus({
 		return () => clearInterval(timer);
 	}, [running, working]);
 	const still = Math.floor((now - stillSince) / 60_000);
-	let text: string;
+	let text: string | null;
 	if (running) {
 		const seconds = Math.max(0, Math.round((now - running.since) / 1_000));
 		text = `GSD Mode: ${running.text} (${seconds}s)${seconds >= 30 ? " - Odin stops it if it prints nothing for 5 minutes" : ""}`;
@@ -6036,18 +6030,29 @@ function DangerStatus({
 		text =
 			still >= 2
 				? `GSD Mode: Claude's screen has not changed for ${still} minutes. It may be waiting on something - look in Terminal View.`
-				: "GSD Mode: Claude is working. Its commands run when the turn ends.";
+				: null;
 	else if (step?.stopped) text = `GSD Mode: ${step.text}`;
-	else if (sent) text = "GSD Mode: told Claude. Waiting for it to start.";
+	else if (sent) text = null;
 	else
 		text =
 			"GSD Mode: nothing left to run. Claude stopped - tell it what's next.";
+	if (!text) return null;
 	return (
-		<span
-			className="min-w-0 flex-1 truncate select-text cursor-text"
-			title={text}
-		>
-			{text}
-		</span>
+		<div className="flex items-center gap-2 border-t border-destructive/40 bg-destructive/15 px-5 py-1.5 text-[12px] text-destructive">
+			<LuZap className="size-3.5 shrink-0" />
+			<span
+				className="min-w-0 flex-1 truncate select-text cursor-text"
+				title={text}
+			>
+				{text}
+			</span>
+			<button
+				type="button"
+				onClick={() => useDangerMode.getState().toggle(paneId, false)}
+				className="shrink-0 rounded-md px-1.5 py-0.5 font-medium hover:bg-destructive/20"
+			>
+				Turn off
+			</button>
+		</div>
 	);
 }
