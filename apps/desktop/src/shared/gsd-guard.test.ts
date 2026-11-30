@@ -55,3 +55,7 @@ test("the hook's deny is Claude Code's PreToolUse shape", () => {
 		"action item",
 	);
 });
+
+test("a session's own call that opens a window on my screen is blocked", () => {
+	expect(bash('open -a Arc "https://example.com"')).toBe("block");
+});

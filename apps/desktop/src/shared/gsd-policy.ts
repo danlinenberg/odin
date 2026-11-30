@@ -35,6 +35,14 @@ const NEVER: [RegExp, string][] = [
 	[/\bmkfs(?:\.\w+)?\b|\bdd\b[^|;&]*\bof=\/dev\//, "it wipes a disk"],
 ];
 
+/**
+ * Opens a browser tab, an app or a terminal window on my screen: `open`,
+ * `xdg-open`, or AppleScript that activates or tells an app. Never on its own
+ * in GSD Mode, whatever the settings: I may be in the middle of something else.
+ */
+export const OPENS_WINDOW =
+	/(?:^|[;&|(])\s*(?:(?:then|do|exec|local)\s+)*(?:open|xdg-open)\s+\S|\bosascript\b[^|;&]*\b(?:activate|tell\s+application|open\s+location)\b/i;
+
 const MERGE =
 	/\bgh\s+pr\s+merge\b|\bglab\s+mr\s+merge\b|\/pulls\/\d+\/merge\b|\bgit\s+push\b[^|;&]*\b(?:main|master)\b|\bgit\s+merge\b/;
 
@@ -81,6 +89,8 @@ const SETTING = "Settings > Sessions > GSD Mode";
 export function gsdHeld(text: string, allow: GsdAllow): string | null {
 	for (const [pattern, why] of NEVER)
 		if (pattern.test(text)) return `${why}, which GSD Mode never does`;
+	if (OPENS_WINDOW.test(text))
+		return "it opens a browser, app or terminal window, which GSD Mode never does on its own";
 	if (!allow.merge && MERGE.test(text))
 		return `it merges, and merging is off in ${SETTING}`;
 	if (!allow.destructive && DESTRUCTIVE.test(text))
@@ -113,6 +123,10 @@ export function isSendItem(item: string): boolean {
 	);
 }
 
+/** Off whatever the settings say: no window pops up on my screen while I'm away. */
+export const GSD_NO_WINDOWS =
+	"Never open a browser tab, app or terminal window on my computer on your own (`open`, `xdg-open`, AppleScript that activates an app), not in a `!local` block either: put the link in the action item instead.";
+
 /** The limits in words, for what Odin tells Claude in GSD Mode. */
 export function gsdLimitsLine(allow: GsdAllow): string {
 	const off = [
@@ -124,6 +138,7 @@ export function gsdLimitsLine(allow: GsdAllow): string {
 	].filter(Boolean);
 	return [
 		GSD_NEVER_SEND,
+		GSD_NO_WINDOWS,
 		off.length &&
 			`GSD Mode's limits, which I set: don't ${off.join("; don't ")}. That holds for your own tools too, not only \`!\` blocks - Odin won't run such a command or approve such a check. Leave each of those as an action item for me and do the rest.`,
 	]
