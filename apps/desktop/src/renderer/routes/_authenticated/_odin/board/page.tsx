@@ -103,6 +103,7 @@ import {
 } from "renderer/stores/claude-command";
 import { useDangerMode } from "renderer/stores/danger-mode";
 import { sessionDocKey, useDoneStore } from "renderer/stores/done";
+import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useIdleClose } from "renderer/stores/idle-close";
 import { useIdleCompact } from "renderer/stores/idle-compact";
 import { useRecentlyViewed } from "renderer/stores/recently-viewed";
@@ -1069,10 +1070,15 @@ function PrPill({ card, live }: { card: BoardCard; live: boolean }) {
 	);
 }
 
-/** The card's chip while its session is in GSD Mode; nothing when it is off. */
+/**
+ * The card's chip while its session is in GSD Mode; nothing when it is off,
+ * or when GSD Mode is on for every session (Settings > Sessions): a chip on
+ * every card then says nothing.
+ */
 function GsdPill({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
-	if (!on) return null;
+	const global = useGsdModeEnabled((s) => s.enabled && s.global);
+	if (!on || global) return null;
 	return (
 		<span
 			title="GSD Mode is on: Claude makes the calls itself and Odin runs this session's commands without asking"
