@@ -125,12 +125,13 @@ describe("the host's own board: Start", () => {
 		);
 		expect(
 			awayBacklog(Date.now(), [
-				{ key: "task:1", title: "Mine again" },
+				{ key: "task:1", title: "Mine again", text: "Mine\n\nBefore Friday" },
 				{ key: "jira:A-1", title: "Started" },
-				{ key: "jira:A-2", title: "Open" },
+				{ key: "jira:A-2", title: "Open", text: "Open" },
 			]),
 		).toEqual([
-			{ id: "task:1", title: "Mine", started: false },
+			// The laptop's row has no text of its own: its notes are the board row's.
+			{ id: "task:1", title: "Mine", started: false, notes: "Before Friday" },
 			{ id: "jira:A-2", title: "Open", started: false },
 		]);
 	});

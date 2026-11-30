@@ -1,4 +1,4 @@
-/** A task as the board's backlog lists it. The away host sends only id and title. */
+/** A task as the board's backlog lists it. The away host sends id, title and notes. */
 export interface PhoneTask {
 	id: string;
 	title: string;
