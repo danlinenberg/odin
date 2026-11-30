@@ -6,7 +6,9 @@ import { useTabsStore } from "renderer/stores/tabs/store";
 import { AWAY_TASKS, NIGHT_TASK_PLACEHOLDER } from "shared/away-tasks";
 import { type AllItem, allItems } from "../all/all-items";
 import { useNextInLineQueue } from "../board/NextInLine";
+import { endSession } from "./useDone";
 import { useMyTasks } from "./useOdinTasks";
+import { usePaneMeta } from "./usePaneMeta";
 
 const TICK_MS = 60_000;
 /** Sent again this often while the Mac is awake, so the host's tokens stay fresh. */
@@ -89,6 +91,21 @@ export function typedItem(task: {
 	})[0];
 }
 
+/**
+ * The board's sessions on a conversation the phone marked Done on the host.
+ * One adopted here before the Done would stay on the board, idle, for good.
+ */
+export function panesOnSession(
+	sessionId: string,
+	panes: Record<string, { claudeSessionId?: string | null }>,
+	sessionIdByPane: Record<string, string | undefined>,
+): string[] {
+	if (!sessionId) return [];
+	return Object.keys(panes).filter(
+		(id) => (panes[id].claudeSessionId ?? sessionIdByPane[id]) === sessionId,
+	);
+}
+
 export function useAwayTasksSync() {
 	const queue = useNextInLineQueue();
 	const latest = useRef(queue);
@@ -134,6 +151,13 @@ export function useAwayTasksSync() {
 					for (const mark of inbox.done) {
 						// A session ended there isn't put on the board.
 						onBoard.add(mark.sessionId);
+						// One already on the board ends here too.
+						for (const paneId of panesOnSession(
+							mark.sessionId,
+							useTabsStore.getState().panes,
+							usePaneMeta.getState().sessionIdByPane,
+						))
+							endSession(paneId);
 						if (mark.key)
 							useDoneStore.getState().setDone(mark.key, {
 								title: mark.title,
