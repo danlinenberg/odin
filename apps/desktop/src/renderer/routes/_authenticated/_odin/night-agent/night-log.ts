@@ -20,8 +20,8 @@ export interface Night {
 const DAY_MS = 86_400_000;
 
 /** The window `at` falls in, or the next one, as ms. */
-function windowAt(at: number, start: string, end: string) {
-	const w = nightWindow(new Date(at), start, end);
+function windowAt(at: number, start: string, end: string, timeZone?: string) {
+	const w = nightWindow(new Date(at), start, end, timeZone);
 	return { from: w.from * 1000, to: w.to * 1000 };
 }
 
@@ -35,12 +35,13 @@ function nightOf(
 	entry: NightLogEntry,
 	start: string,
 	end: string,
+	timeZone?: string,
 ): { from: number; to: number } {
-	if (entry.night) return windowAt(entry.night, start, end);
+	if (entry.night) return windowAt(entry.night, start, end, timeZone);
 	const at = new Date(entry.at).getTime();
-	const next = windowAt(at, start, end);
+	const next = windowAt(at, start, end, timeZone);
 	if (next.from <= at) return next;
-	const previous = windowAt(at - DAY_MS, start, end);
+	const previous = windowAt(at - DAY_MS, start, end, timeZone);
 	return at - previous.to <= next.from - at ? previous : next;
 }
 
@@ -61,12 +62,13 @@ export function groupNights(
 	start: string,
 	end: string,
 	now = new Date(),
+	timeZone?: string,
 ): Night[] {
 	const byFrom = new Map<number, Night>();
-	const tonight = windowAt(now.getTime(), start, end).from;
-	const lastNight = windowAt(now.getTime() - DAY_MS, start, end).from;
+	const tonight = windowAt(now.getTime(), start, end, timeZone).from;
+	const lastNight = windowAt(now.getTime() - DAY_MS, start, end, timeZone).from;
 	for (const entry of log) {
-		const { from, to } = nightOf(entry, start, end);
+		const { from, to } = nightOf(entry, start, end, timeZone);
 		let night = byFrom.get(from);
 		if (!night) {
 			night = {
@@ -104,11 +106,12 @@ export function featuredNight(
 	start: string,
 	end: string,
 	now = new Date(),
+	timeZone?: string,
 ): Night {
 	const at = now.getTime();
-	const current = windowAt(at, start, end);
+	const current = windowAt(at, start, end, timeZone);
 	const open = current.from <= at;
-	const window = open ? current : windowAt(at - DAY_MS, start, end);
+	const window = open ? current : windowAt(at - DAY_MS, start, end, timeZone);
 	return (
 		nights.find((night) => night.from === window.from) ?? {
 			from: window.from,
@@ -147,11 +150,11 @@ export interface PhoneNight {
  */
 export function phoneNights(
 	log: NightLogEntry[],
-	window: { start: string; end: string },
+	window: { start: string; end: string; timeZone?: string },
 	paneOf: (sessionId: string) => string | undefined,
 	now = new Date(),
 ): PhoneNight[] {
-	return groupNights(log, window.start, window.end, now)
+	return groupNights(log, window.start, window.end, now, window.timeZone)
 		.slice(0, PHONE_NIGHTS)
 		.map((night) => ({
 			label: night.label,

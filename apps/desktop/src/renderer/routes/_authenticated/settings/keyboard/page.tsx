@@ -72,7 +72,7 @@ function HotkeyRow({
 					)}
 				>
 					{isRecording ? (
-						<span>Press a key…</span>
+						<span>Press a key, or ⌫ to turn it off</span>
 					) : (
 						<KbdGroup>
 							{keys.map((key) => (

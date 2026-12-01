@@ -122,11 +122,13 @@ import {
 	commandScore,
 	describeCommand,
 	downloadPath,
+	GSD_RAN,
 	gsdPush,
 	gsdYouOnly,
 	isAnswerItem,
 	isApprovalItem,
 	isDoneItem,
+	isGsdMessage,
 	isMoveHereItem,
 	isYouOnly,
 	itemDetail,
@@ -157,12 +159,13 @@ import {
 	deliverOnHost,
 	type HostDeps,
 	type HostMessage,
+	menuAnswerKeys,
 	promptLine,
 } from "./host-delivery";
 import { launchRequest } from "./launch-request";
 import { holdForMove, isMoving } from "./moving-home";
 import { PLAN_LIMIT_OPENING } from "./plan-limit-resume";
-import { answerKeys, type Question } from "./prompt-keys";
+import { answerKeys, answerText, type Question } from "./prompt-keys";
 import {
 	cursorReached,
 	menuKeys,
@@ -1583,10 +1586,50 @@ function ShellCard({ shell }: { shell: Shell }) {
 }
 
 /**
+ * What Odin told Claude in GSD Mode: one quiet line, not a bubble of yours.
+ * Click it to read the message.
+ */
+function GsdRow({ text }: { text: string }) {
+	const [open, setOpen] = useState(false);
+	return (
+		<div className="my-3 flex flex-col">
+			<button
+				type="button"
+				onClick={() => setOpen((value) => !value)}
+				className="flex items-center gap-3 text-[12px] text-muted-foreground hover:text-foreground"
+			>
+				<span className="h-px flex-1 bg-border" />
+				<LuChevronRight
+					className={cn(
+						"size-3.5 shrink-0 transition-transform",
+						open && "rotate-90",
+					)}
+				/>
+				<span className="shrink-0">GSD Mode told Claude to carry on</span>
+				<span className="h-px flex-1 bg-border" />
+			</button>
+			{open && (
+				<div className="mt-2 max-h-[420px] select-text cursor-text overflow-y-auto whitespace-pre-wrap rounded-lg border border-border bg-secondary/20 p-3 text-[12px] text-muted-foreground">
+					{text}
+				</div>
+			)}
+		</div>
+	);
+}
+
+/** A message in the chat: yours as a bubble, GSD Mode's own as a quiet line. */
+function UserBubble(props: Parameters<typeof YourBubble>[0]) {
+	// One Odin could not deliver keeps its bubble, with Resend and Dismiss.
+	if (isGsdMessage(props.text) && !props.lost)
+		return <GsdRow text={props.text} />;
+	return <YourBubble {...props} />;
+}
+
+/**
  * Your message: a violet bubble on the right with room above it, so a reply
  * opens a new turn instead of reading as a line in Claude's text.
  */
-function UserBubble({
+function YourBubble({
 	text,
 	images,
 	pending,
@@ -3643,6 +3686,11 @@ export function ChatView({
 		for (const ms of [300, 1000, 2500]) setTimeout(poke, ms);
 		void screen.refetch();
 	};
+	// An answer to Claude's question or plan: as words when its menu is gone.
+	const answerPrompt = async (keys: string[], text?: string) => {
+		const { data } = await screen.refetch();
+		await sendKeys(menuAnswerKeys(data?.text ?? "", keys, text));
+	};
 	// A screen menu pick: the arrows, then Enter only once the screen shows the
 	// cursor on the picked row. Enter on the wrong row of the folder-trust
 	// dialog is "No, exit", which ended the session.
@@ -3884,9 +3932,12 @@ export function ChatView({
 			autoRestarted.add(paneId);
 			setTimeout(() => autoRestarted.delete(paneId), 120_000);
 			setPending((list) => list.filter((sent) => sent.id !== id));
-			toast.info(
-				"Claude never took your message - restarting the session to resend it",
-			);
+			// Only while this session is still the one on screen: the restart of
+			// a session you moved off is not news on the one you are reading.
+			if (shownRef.current)
+				toast.info(
+					"Claude never took your message - restarting the session to resend it",
+				);
 			restart(text);
 			return true;
 		};
@@ -3967,6 +4018,14 @@ export function ChatView({
 	onResumeRef.current = onResumeWith;
 	const onRestartRef = useRef(onRestart);
 	onRestartRef.current = onRestart;
+	// False once this view is gone: you moved to another session.
+	const shownRef = useRef(true);
+	useEffect(() => {
+		shownRef.current = true;
+		return () => {
+			shownRef.current = false;
+		};
+	}, []);
 	const sendToClaude = useCallback(
 		(message: string) => {
 			const text = withDismissals(paneId, message);
@@ -4259,9 +4318,7 @@ export function ChatView({
 			// Turned off during the last command: its output is not sent.
 			if (!useDangerMode.getState().on[paneId]) return;
 			gsdTold.add(paneId);
-			sendToClaude(
-				[...outputs, "GSD Mode ran your commands. Carry on."].join("\n\n"),
-			);
+			sendToClaude([...outputs, GSD_RAN].join("\n\n"));
 		})();
 	}, [
 		danger,
@@ -4357,13 +4414,10 @@ export function ChatView({
 				Array.isArray(prompt.input.questions) ? prompt.input.questions : []
 			) as Question[];
 			const plan = prompt.name !== "AskUserQuestion";
-			void sendKeys(
-				plan
-					? ["1"]
-					: answerKeys(
-							questions,
-							questions.map(() => [0]),
-						),
+			const first = questions.map(() => [0]);
+			void answerPrompt(
+				plan ? ["1"] : answerKeys(questions, first),
+				plan ? "I approve the plan. Go ahead." : answerText(questions, first),
 			);
 			toast.info(
 				plan
@@ -4812,13 +4866,13 @@ export function ChatView({
 										<QuestionCard
 											key={prompt.id}
 											input={prompt.input}
-											onKeys={sendKeys}
+											onKeys={answerPrompt}
 										/>
 									) : (
 										<PlanCard
 											key={prompt.id}
 											input={prompt.input}
-											onKeys={sendKeys}
+											onKeys={answerPrompt}
 										/>
 									)}
 									{!noTerminal && (
@@ -5090,7 +5144,6 @@ export function ChatView({
 								paneId={paneId}
 								step={dangerStep}
 								working={working}
-								sent={sending}
 								waits={gsdWaits}
 								stillSince={screenMovedAt}
 							/>
@@ -6004,23 +6057,21 @@ type DangerStep = { text: string; since: number; stopped?: boolean };
 /**
  * The GSD Mode line, shown only when it has something to say: the command
  * running now and for how long, what the terminal asks, a screen that stopped
- * moving, where it stopped, or that it waits for you. A run past 30 seconds
- * says when Odin gives up on it. While Claude just works, or a message is on
- * its way to it, there is no line: the switch under the reply box says it is on.
+ * moving, or where it stopped. A run past 30 seconds says when Odin gives up
+ * on it. While Claude just works, a message is on its way to it, or it finished
+ * with nothing left to run, there is no line: the switch under the reply box
+ * says it is on.
  */
 function DangerStatus({
 	paneId,
 	step,
 	working,
-	sent,
 	waits,
 	stillSince,
 }: {
 	paneId: string;
 	step: DangerStep | null;
 	working: boolean;
-	/** A message is on its way to Claude, which hasn't started on it yet. */
-	sent: boolean;
 	/** What the terminal asks that GSD Mode won't answer for you. */
 	waits: string | null;
 	/** When Claude's screen last changed. */
@@ -6045,10 +6096,7 @@ function DangerStatus({
 				? `GSD Mode: Claude's screen has not changed for ${still} minutes. It may be waiting on something - look in Terminal View.`
 				: null;
 	else if (step?.stopped) text = `GSD Mode: ${step.text}`;
-	else if (sent) text = null;
-	else
-		text =
-			"GSD Mode: nothing left to run. Claude stopped - tell it what's next.";
+	else text = null;
 	if (!text) return null;
 	return (
 		<div className="flex items-center gap-2 border-t border-destructive/40 bg-destructive/15 px-5 py-1.5 text-[12px] text-destructive">
