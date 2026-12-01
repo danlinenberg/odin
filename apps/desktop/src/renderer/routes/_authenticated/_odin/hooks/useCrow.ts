@@ -1000,7 +1000,7 @@ function runOdinAction(
 			maxSessions: offHours.maxSessions,
 			running:
 				offHours.enabled &&
-				inOffHours(new Date(), offHours.start, offHours.end),
+				inOffHours(new Date(), offHours.start, offHours.end, offHours.timeZone),
 			startedTonight: offHoursStarted,
 			nights: phoneNights(nightLog, offHours, paneOf),
 		});

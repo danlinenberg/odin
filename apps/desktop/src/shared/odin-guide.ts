@@ -272,6 +272,7 @@ Three tabs: Schedules, Rules, Reminders.
 
 ## Night Agent (Settings → Backlog & Night Agent, or the Night Agent page's header)
 "Work the backlog overnight": inside the window (default 23:00 to 07:00) it starts the top task of Next in line, waits until that session stops working, then starts the next. One at a time, up to the night's cap (default 8 sessions).
+- **Time zone** (Settings → Backlog & Night Agent, under Hours): the zone the hours are in. "This computer's" by default, so the window follows the computer's clock. Pick the zone you are in when the computer's clock is on another one (a Mac left at home while you travel, or one whose clock did not follow you), and the window, the plan sent to a remote host and the log's nights all use it. The Night Agent page then says the zone beside the hour ("Running until 07:00 New York time").
 - Rows you pick for tonight (up to 20) run first, in order. After them it stops, or goes on with the ranked queue (the "after picks" choice).
 - Only Tasks, Slack, Jira, GitHub and Notion rows can run. Email, ClickUp, Calendar, Drive, Airtable and Determ rows can't.
 - The AI ranks Next in line using your "How to sort it" words and the Night Agent instructions, so "don't include X" in either keeps X out. It re-ranks when the words change or new rows arrive.
@@ -279,7 +280,7 @@ Three tabs: Schedules, Rules, Reminders.
 - It runs only on power: on battery it starts nothing. Odin keeps the Mac from idle sleep during the window, but a closed lid still sleeps it. It runs only while Odin is open.
 - On a remote host, a runner there (a timer, every minute) starts the night's sessions one at a time, so they run with the laptop closed. It holds the next one while the host has under a quarter of its memory free or its load is above its core count - the rule Odin itself applies before a launch to the host - and looks again a minute later. The hold is a line in the host's journal for the runner's unit (odin-night-<user>). When the laptop's queue runs out, the host picks from the Slack messages you marked :eyes: itself, and skips every one that is Done, already has a session (running or finished, started by hand, auto-start or a night) or repeats one that does.
 - Its log says when each window opened and closed, what it started, and why it started nothing (off, battery, Odin shut or asleep, cap reached, waiting on a session, everything ruled out, ranking failed). The Night Agent page groups it by night, newest first, and its Last night card lists the sessions the last window started with each one's state (Working, Needs you, Final Review, Idle, Done). Read the log with action=night.
-- Store: nightAgent (offHours: enabled, start, end, maxSessions, instructions, picked, afterPicks; nightLog).
+- Store: nightAgent (offHours: enabled, start, end, timeZone, maxSessions, instructions, picked, afterPicks; nightLog).
 
 ## One by one
 Huginn can line up backlog tasks to run one after another: each starts when the last stops working. Odin drives the line. Store: oneByOne (ids left; set ids to [] to stop).
