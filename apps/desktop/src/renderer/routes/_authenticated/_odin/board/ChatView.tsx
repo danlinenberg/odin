@@ -5077,8 +5077,7 @@ export function ChatView({
 								paneId={paneId}
 								step={dangerStep}
 								working={working}
-								sent={sending}
-								waits={gsdWaits}
+									waits={gsdWaits}
 								stillSince={screenMovedAt}
 							/>
 						)}
@@ -5991,23 +5990,21 @@ type DangerStep = { text: string; since: number; stopped?: boolean };
 /**
  * The GSD Mode line, shown only when it has something to say: the command
  * running now and for how long, what the terminal asks, a screen that stopped
- * moving, where it stopped, or that it waits for you. A run past 30 seconds
- * says when Odin gives up on it. While Claude just works, or a message is on
- * its way to it, there is no line: the switch under the reply box says it is on.
+ * moving, or where it stopped. A run past 30 seconds says when Odin gives up
+ * on it. While Claude just works, a message is on its way to it, or it finished
+ * with nothing left to run, there is no line: the switch under the reply box
+ * says it is on.
  */
 function DangerStatus({
 	paneId,
 	step,
 	working,
-	sent,
 	waits,
 	stillSince,
 }: {
 	paneId: string;
 	step: DangerStep | null;
 	working: boolean;
-	/** A message is on its way to Claude, which hasn't started on it yet. */
-	sent: boolean;
 	/** What the terminal asks that GSD Mode won't answer for you. */
 	waits: string | null;
 	/** When Claude's screen last changed. */
@@ -6032,10 +6029,7 @@ function DangerStatus({
 				? `GSD Mode: Claude's screen has not changed for ${still} minutes. It may be waiting on something - look in Terminal View.`
 				: null;
 	else if (step?.stopped) text = `GSD Mode: ${step.text}`;
-	else if (sent) text = null;
-	else
-		text =
-			"GSD Mode: nothing left to run. Claude stopped - tell it what's next.";
+	else text = null;
 	if (!text) return null;
 	return (
 		<div className="flex items-center gap-2 border-t border-destructive/40 bg-destructive/15 px-5 py-1.5 text-[12px] text-destructive">
