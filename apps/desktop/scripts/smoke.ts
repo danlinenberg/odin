@@ -1041,6 +1041,26 @@ await step("⌘⇧F Search all finds a task and opens its details", async () => 
 	await waitForText("Tasks feed →", false);
 });
 
+await step("the rail takes a click while a dialog is open", async () => {
+	await rail("Dev Board");
+	await waitForText("next in line");
+	await page(`document.activeElement?.blur()`);
+	await page(
+		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", ${SEARCH_ALL}, bubbles: true }))`,
+	);
+	const open = `!!document.querySelector('[role="dialog"]')`;
+	for (const end = Date.now() + 5_000; !(await page<boolean>(open)); ) {
+		if (Date.now() > end) throw new Error("Search all never opened");
+		await sleep(200);
+	}
+	// A real mouse click: the modal's backdrop and its pointer lock on <body>
+	// are what used to swallow it, and .click() goes around both.
+	await mouseClick('button[aria-label="Tasks"]');
+	await waitForText("waiting on you");
+	if (await page<boolean>(open))
+		throw new Error("the dialog stayed open after the rail click");
+});
+
 await step("Done takes a task off the list", async () => {
 	await rail("Tasks");
 	await waitForText(TASK);
@@ -1327,7 +1347,6 @@ await step(
 		// questioned: is it needed, is there a way around it.
 		await waitForText("odin won't wait on these action items", true, 30_000);
 		await waitForText("try every way around it");
-		await waitForText("don't merge a pull request");
 		await click("button", "GSD (Get-Shit-Done) Mode");
 		await page(
 			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,

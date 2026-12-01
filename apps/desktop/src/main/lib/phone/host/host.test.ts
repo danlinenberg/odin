@@ -449,6 +449,37 @@ test("a card whose tmux is gone is listed stopped when its conversation is here"
 	}
 });
 
+test("a card the phone marked Done here is not listed again from the Mac's last board", async () => {
+	const before = listed;
+	const board = join(hostPaths.dir, "board.json");
+	const night = join(home, ".odin", "night");
+	const DONE = "eeeeeeee-2222-3333-4444-555555555555";
+	listed = `odin-${SESSION}\t101\t1000\n`;
+	writeFileSync(join(project, `${DONE}.jsonl`), "");
+	writeFileSync(
+		board,
+		JSON.stringify({
+			sessions: [
+				{ paneId: "pane-abc", sessionId: SESSION },
+				{ paneId: "pane-done", sessionId: DONE, column: "review" },
+			],
+		}),
+	);
+	mkdirSync(night, { recursive: true });
+	writeFileSync(
+		join(night, "done.jsonl"),
+		`${JSON.stringify({ key: null, sessionId: DONE, title: "Done", at: 1 })}\n`,
+	);
+	try {
+		expect((await hostSessions()).map((s) => s.paneId)).toEqual(["pane-abc"]);
+	} finally {
+		listed = before;
+		rmSync(board);
+		rmSync(join(night, "done.jsonl"));
+		rmSync(join(project, `${DONE}.jsonl`));
+	}
+});
+
 test("the last star line for a session stands; a broken line is skipped", () => {
 	const stars = parseStars(
 		'{"paneId":"a","starred":true,"at":1}\nnot json\n{"paneId":"a","starred":false,"at":2}\n{"paneId":"b","starred":true,"at":3}\n',

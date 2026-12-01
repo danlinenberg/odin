@@ -127,6 +127,22 @@ export function isSendItem(item: string): boolean {
 export const GSD_NO_WINDOWS =
 	"Never open a browser tab, app or terminal window on my computer on your own (`open`, `xdg-open`, AppleScript that activates an app), not in a `!local` block either: put the link in the action item instead.";
 
+/** What GSD Mode means, as Claude reads it: get the job done without waiting. */
+const GSD_BRIEF =
+	"GSD Mode is on (Get-Shit-Done): I'm not here to answer until I turn it off. Don't wait for me. For every open action item or choice, pick the one you'd recommend and do it. Decide anything you would ask me yourself, and keep working until the job is done. The one exception: a major architecture decision (a new service, process or storage, how parts talk to each other, a new dependency, anything costly to undo) is mine. Don't take it alone and don't ask it in a menu: leave it as an action item that starts with `Architecture decision:`, with the options and the one you recommend, and go on with the work that doesn't depend on it. Before you leave anything for me, check that the job really needs it, and try every way around it first - a `!local` command on my computer, another tool, another route to the same result. Put any command I'd run in a `!` block (`!local` for my computer, `!download` for a file) - Odin runs them for you and sends you their output. Nobody is here to answer a prompt, so write commands that need no input and open no pager; one that prints nothing for 5 minutes is stopped. Stop only when you hit a wall on something only I can do, and say what you tried.";
+
+/**
+ * The brief with the limits set in Settings. It reaches Claude with every
+ * prompt through a hook (shared/gsd-guard.ts), never as a message in the chat.
+ */
+export function gsdBrief(allow: GsdAllow): string {
+	return `${GSD_BRIEF} ${gsdLimitsLine(allow)}`;
+}
+
+/** What the hook says once after GSD Mode went off, on the next prompt. */
+export const GSD_OFF_NOTE =
+	"GSD Mode is off: I'm here again. Stop deciding for me, and leave open action items and questions for me as usual.";
+
 /** The limits in words, for what Odin tells Claude in GSD Mode. */
 export function gsdLimitsLine(allow: GsdAllow): string {
 	const off = [

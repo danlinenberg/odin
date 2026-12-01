@@ -1,4 +1,10 @@
-import { type GsdToolCall, gsdHookDeny, gsdTriage } from "shared/gsd-guard";
+import {
+	type GsdToolCall,
+	gsdHookContext,
+	gsdHookDeny,
+	gsdTriage,
+} from "shared/gsd-guard";
+import { GSD_OFF_NOTE } from "shared/gsd-policy";
 import { judgeGsdToolCall } from "./gsd-judge";
 
 /**
@@ -9,8 +15,28 @@ import { judgeGsdToolCall } from "./gsd-judge";
  */
 let gsdPanes = new Set<string>();
 
-export function setGsdPanes(paneIds: string[]): void {
+/** What GSD Mode means, with the limits as Settings has them now. */
+let gsdBrief = "";
+
+export function setGsdPanes(paneIds: string[], brief = gsdBrief): void {
 	gsdPanes = new Set(paneIds);
+	gsdBrief = brief;
+}
+
+/** Sessions whose Claude was told GSD Mode is on, and not yet that it went off. */
+const briefed = new Set<string>();
+
+/**
+ * The UserPromptSubmit hook's answer for one prompt: the brief while the
+ * session is in GSD Mode, once the news that it went off, else "". With every
+ * prompt, so a resumed or compacted session never works without it.
+ */
+export function briefForPrompt(paneId: string): string {
+	if (gsdPanes.has(paneId) && gsdBrief) {
+		briefed.add(paneId);
+		return gsdHookContext(gsdBrief);
+	}
+	return briefed.delete(paneId) ? gsdHookContext(GSD_OFF_NOTE) : "";
 }
 
 /** Verdicts already given in a session, so a retried call isn't reviewed twice. */

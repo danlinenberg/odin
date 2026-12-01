@@ -21,6 +21,7 @@ import {
 } from "../../../lib/trpc/routers/odin-config";
 import { hostOwners } from "./owner";
 import {
+	phoneHostBoardScript,
 	phoneHostInfoScript,
 	phoneHostScript,
 	phoneHostStarsScript,
@@ -142,6 +143,40 @@ export async function syncPhoneHost(host: Host, client: Client): Promise<void> {
 	await sendPhoneHost(host, client).catch((error) =>
 		console.warn("[phone-host] sync:", error),
 	);
+}
+
+/** The cards last sent to each host (instance id), as text: the same board isn't sent twice. */
+const sentBoards = new Map<string, string>();
+
+/**
+ * The board, to every host whose copy is out of date. The token push sends
+ * it every half hour; between two of them a session marked Done or started
+ * here would stay on, or off, the phone's list with this computer away. A
+ * host that can't be reached is tried again at the next call.
+ */
+export async function syncPhoneBoards(hosts: Host[]): Promise<void> {
+	if (!phoneEnabled() || !hosts.length) return;
+	const { sessions } = await boardSnapshot(hosts[0], new Map());
+	const cards = JSON.stringify(sessions);
+	await Promise.all(
+		hosts
+			.filter((host) => sentBoards.get(host.instanceId) !== cards)
+			.map(async (host) => {
+				const client = await connectHost(host);
+				try {
+					await runOnHost(
+						client,
+						phoneHostBoardScript(
+							{ host: hostName(host), sessions },
+							hostOwners(),
+						),
+					);
+					sentBoards.set(host.instanceId, cards);
+				} finally {
+					client.end();
+				}
+			}),
+	).catch((error) => console.warn("[phone-host] board:", error));
 }
 
 let soon: ReturnType<typeof setTimeout> | null = null;

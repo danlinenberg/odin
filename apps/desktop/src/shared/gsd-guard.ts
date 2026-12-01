@@ -110,3 +110,21 @@ export function gsdHookDeny(why: string): string {
  * Odin (or no session of Odin's) and the call runs, as before the guard.
  */
 export const GSD_GUARD_HOOK_COMMAND = `[ -n "$ODIN_PORT" ] && [ -n "$ODIN_PANE_ID" ] && curl -sf -m 110 -H 'content-type: application/json' --data-binary @- "http://127.0.0.1:$ODIN_PORT/gsd/guard?pane=$ODIN_PANE_ID" || true`;
+
+/**
+ * The UserPromptSubmit hook: asks Odin what a session in GSD Mode must know
+ * and prints it, so the brief rides along with each prompt and never shows as
+ * a message in the chat. Inline for the same reason as the guard. No Odin, or
+ * a session not in GSD Mode, and it prints nothing.
+ */
+export const GSD_BRIEF_HOOK_COMMAND = `[ -n "$ODIN_PORT" ] && [ -n "$ODIN_PANE_ID" ] && curl -sf -m 5 "http://127.0.0.1:$ODIN_PORT/gsd/brief?pane=$ODIN_PANE_ID" || true`;
+
+/** The UserPromptSubmit hook's answer: context Claude reads with the prompt. */
+export function gsdHookContext(text: string): string {
+	return JSON.stringify({
+		hookSpecificOutput: {
+			hookEventName: "UserPromptSubmit",
+			additionalContext: text,
+		},
+	});
+}
