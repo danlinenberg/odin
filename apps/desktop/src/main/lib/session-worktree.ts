@@ -107,13 +107,21 @@ export async function mainCheckoutOf(dir: string): Promise<string | null> {
 	return stdout.trim() ? path.dirname(stdout.trim()) : null;
 }
 
-// The pruner keeps the branch, and `claude --resume` only finds a conversation from its own directory.
+// The pruner keeps the branch, and `claude --resume` only finds a conversation
+// from its own directory. A branch deleted since (its PR merged) comes back
+// as a detached checkout, and a folder no repo can bring back (the repo moved
+// or is gone) as an empty one under the home folder: without the directory the
+// resume exits with "No conversation found" and the session takes no messages.
 export async function reviveSessionWorktree(dir: string): Promise<void> {
 	if (existsSync(dir)) return;
 	const match = /^(.+)\/\.worktrees\/([^/]+)$/.exec(dir);
-	if (!match) return;
-	const [, repo = "", branch = ""] = match;
-	if (!isMainCheckout(repo)) return;
-	await run("git", ["-C", repo, "worktree", "prune"]);
-	await run("git", ["-C", repo, "worktree", "add", dir, branch]);
+	const [, repo = "", branch = ""] = match ?? [];
+	if (match && isMainCheckout(repo)) {
+		await run("git", ["-C", repo, "worktree", "prune"]);
+		await run("git", ["-C", repo, "worktree", "add", dir, branch])
+			.catch(() => run("git", ["-C", repo, "worktree", "add", "--detach", dir]))
+			.catch(() => {});
+	}
+	if (!existsSync(dir) && dir.startsWith(`${homedir()}/`))
+		await mkdir(dir, { recursive: true });
 }

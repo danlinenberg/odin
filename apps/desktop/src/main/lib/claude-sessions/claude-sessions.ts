@@ -1170,7 +1170,12 @@ type TranscriptState = {
 	linkChars: number;
 	/** Where its last turn ran, so `local` is checked again on every read. */
 	lastRan: string | null;
-	result: Omit<ParsedTranscript, "local" | "loop"> | null;
+	/**
+	 * The folder it is filed under: the one of its cwds whose slug names the
+	 * file's folder. `claude --resume` finds the conversation only from there.
+	 */
+	filed: string | null;
+	result: Omit<ParsedTranscript, "local" | "loop" | "filedCwd"> | null;
 };
 
 function freshState(
@@ -1202,13 +1207,18 @@ function freshState(
 		links: [],
 		linkChars: 0,
 		lastRan: null,
+		filed: null,
 		result: null,
 	};
+	const folder = basename(dirname(path));
 	const lastRan: LineReader = {
 		// lastCwd, forwards.
 		line(_line, parse) {
 			const cwd = (parse() as { cwd?: unknown } | null | undefined)?.cwd;
-			if (typeof cwd === "string" && cwd) state.lastRan = cwd;
+			if (typeof cwd !== "string" || !cwd) return;
+			if (cwd !== state.lastRan && cwd.replace(/[^A-Za-z0-9]/g, "-") === folder)
+				state.filed = cwd;
+			state.lastRan = cwd;
 		},
 	};
 	state.readers = [
@@ -1324,7 +1334,7 @@ async function readState(
 
 function resultOf(
 	state: TranscriptState,
-): Omit<ParsedTranscript, "local" | "loop"> {
+): Omit<ParsedTranscript, "local" | "loop" | "filedCwd"> {
 	const { cwd, aiTitle, prompt } = state.digest.result();
 	const tail = state.tail.length ? state.tail.toString("utf8") : undefined;
 	return {
@@ -1414,6 +1424,11 @@ export async function readTranscript({
 	links: TranscriptMessage[];
 	cwd: string | null;
 	/**
+	 * The folder Claude filed it under, where `claude --resume` finds it; null
+	 * when none of its turns ran in a folder of that name.
+	 */
+	filedCwd: string | null;
+	/**
 	 * It ran on this computer. False for a remote host's session, whose
 	 * transcript is mirrored here under the host's paths.
 	 */
@@ -1471,6 +1486,7 @@ export async function readTranscript({
 		// since. The start still counts, so a session that ended in a folder
 		// since deleted (a temp dir) isn't read as the host's.
 		local: ranHere(cwd) || ranHere(state.lastRan),
+		filedCwd: state.filed,
 	};
 }
 
