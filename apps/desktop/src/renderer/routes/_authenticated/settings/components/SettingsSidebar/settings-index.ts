@@ -200,6 +200,13 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		keywords: "skills plugins marketplace update upgrade latest version sync",
 	},
 	{
+		label: "Open-source tools",
+		to: "/settings/advanced",
+		section: "Open-source tools",
+		keywords:
+			"install library cli agent reach agent-reach internet web search read youtube subtitles github reddit twitter x bilibili",
+	},
+	{
 		label: "Today",
 		to: "/settings/advanced",
 		section: "Experimental",
