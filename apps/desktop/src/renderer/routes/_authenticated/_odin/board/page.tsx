@@ -2329,15 +2329,6 @@ function TagMenu({
 	// The rarer actions fold the same way, so the open menu is the few you
 	// reach for: Done, Idle, Remind and Ping.
 	const [isMoreOpen, setIsMoreOpen] = useState(false);
-	const hasMore =
-		!!onDocs ||
-		!!onRestart ||
-		!!onRunHere ||
-		!!onVsCodeOnHost ||
-		!!onRunOnHost ||
-		remote !== undefined ||
-		!!onKeepAwake ||
-		!!onSaveDoc;
 
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
@@ -2448,41 +2439,6 @@ function TagMenu({
 					<LuPause className="size-3" aria-hidden />
 					Move to Idle
 				</button>
-			)}
-			{nameDraft === null ? (
-				<button
-					type="button"
-					title="Give this session your own name - automatic renaming leaves it alone after"
-					onClick={() => setNameDraft(dueTitle)}
-					className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
-				>
-					<LuPencil className="size-3" aria-hidden />
-					Rename…
-				</button>
-			) : (
-				<form
-					onSubmit={(event) => {
-						event.preventDefault();
-						onRename(nameDraft);
-						onClose();
-					}}
-					className="mt-1 flex items-center gap-1.5 rounded-md border border-border bg-background p-1.5"
-				>
-					<input
-						ref={(element) => element?.focus()}
-						value={nameDraft}
-						aria-label="Session name"
-						onChange={(event) => setNameDraft(event.target.value)}
-						className="min-w-0 flex-1 rounded-[5px] border border-input bg-card px-1.5 py-1 text-[12px] text-foreground outline-none focus:border-primary"
-					/>
-					<button
-						type="submit"
-						disabled={!nameDraft.trim()}
-						className="rounded-[5px] bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground disabled:opacity-50"
-					>
-						Save
-					</button>
-				</form>
 			)}
 			<div className="my-1.5 border-y border-border py-1.5">
 				<RemindButton
@@ -2601,19 +2557,52 @@ function TagMenu({
 					Keep
 				</button>
 			)}
-			{hasMore && (
-				<button
-					type="button"
-					aria-expanded={isMoreOpen}
-					onClick={() => setIsMoreOpen(!isMoreOpen)}
-					className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
-				>
-					<span className="w-3">{isMoreOpen ? "▾" : "▸"}</span>
-					More
-				</button>
-			)}
+			<button
+				type="button"
+				aria-expanded={isMoreOpen}
+				onClick={() => setIsMoreOpen(!isMoreOpen)}
+				className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+			>
+				<span className="w-3">{isMoreOpen ? "▾" : "▸"}</span>
+				More
+			</button>
 			{isMoreOpen && (
 				<div className="mb-1 ml-3 border-l border-border pl-1">
+					{nameDraft === null ? (
+						<button
+							type="button"
+							title="Give this session your own name - automatic renaming leaves it alone after"
+							onClick={() => setNameDraft(dueTitle)}
+							className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+						>
+							<LuPencil className="size-3" aria-hidden />
+							Rename…
+						</button>
+					) : (
+						<form
+							onSubmit={(event) => {
+								event.preventDefault();
+								onRename(nameDraft);
+								onClose();
+							}}
+							className="mt-1 flex items-center gap-1.5 rounded-md border border-border bg-background p-1.5"
+						>
+							<input
+								ref={(element) => element?.focus()}
+								value={nameDraft}
+								aria-label="Session name"
+								onChange={(event) => setNameDraft(event.target.value)}
+								className="min-w-0 flex-1 rounded-[5px] border border-input bg-card px-1.5 py-1 text-[12px] text-foreground outline-none focus:border-primary"
+							/>
+							<button
+								type="submit"
+								disabled={!nameDraft.trim()}
+								className="rounded-[5px] bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground disabled:opacity-50"
+							>
+								Save
+							</button>
+						</form>
+					)}
 					{onDocs && (
 						<button
 							type="button"
