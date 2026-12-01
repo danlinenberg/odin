@@ -134,7 +134,7 @@ function WorkingChip({ paneId, count }: { paneId: string; count: number }) {
 		<span
 			title={`A session is running on this task - ${PANE_STATUS[status].label} on the board`}
 			className={cn(
-				"flex shrink-0 items-center gap-1 text-[11px] font-semibold",
+				"relative z-[1] flex shrink-0 items-center gap-1 text-[11px] font-semibold",
 				needsYou ? "text-attention-ink" : "text-working-ink",
 			)}
 		>
