@@ -20,6 +20,11 @@ import { askRenderer } from "main/lib/notifications/server";
 import { appCaller } from "main/lib/odin-api";
 import { hostFileSources } from "main/lib/remote-host/host-files";
 import { boardLook, loadSessions } from "main/lib/tray";
+import {
+	addVoiceNote,
+	correctionsFromDrafts,
+	readVoice,
+} from "main/lib/voice-profile";
 import { getWorkspaceRuntimeRegistry } from "main/lib/workspace-runtime";
 import { NATIVE_API } from "renderer/mobile/native-api";
 import {
@@ -968,6 +973,33 @@ export const phoneRouter = t.router({
 	setNight: t.procedure
 		.input(z.object({ enabled: z.boolean() }))
 		.mutation(({ input }) => board("night", { on: String(input.enabled) })),
+
+	/**
+	 * Tune voice under a draft: one rule on how drafts should sound, or the
+	 * draft with what I would have written instead, saved to Your voice as the
+	 * desktop's draft block does. Answers the rules it saved (none when a
+	 * rewrite shows no style change), null for a rewrite while Your voice is off.
+	 */
+	voice: t.procedure
+		.input(
+			z.union([
+				z.object({ note: z.string().trim().min(1).max(300) }),
+				z.object({
+					draft: z.string().min(1).max(20_000),
+					rewrite: z.string().trim().min(1).max(20_000),
+				}),
+			]),
+		)
+		.mutation(async ({ input }) => {
+			if ("note" in input) {
+				await addVoiceNote(input.note);
+				return [input.note];
+			}
+			if (!(await readVoice()).enabled) return null;
+			return correctionsFromDrafts([
+				{ draft: input.draft, sent: [input.rewrite] },
+			]);
+		}),
 });
 
 export type PhoneRouter = typeof phoneRouter;

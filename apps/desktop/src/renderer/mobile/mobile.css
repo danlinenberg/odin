@@ -92,14 +92,45 @@ body {
 	overflow-wrap: anywhere;
 	line-height: 1.45;
 }
-.md .draft-copy {
+.md .draft-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5em;
 	margin-top: 0.5em;
+}
+/* Tune voice: one line, or my own version of the draft. 16px, or iOS zooms in on focus. */
+.md .draft-tune input,
+.md .draft-tune textarea {
+	display: block;
+	width: 100%;
+	margin-top: 0.5em;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	padding: 0.4em 0.6em;
+	font-size: 16px;
+	color: var(--foreground);
+	background: var(--background);
+}
+.md .draft-failed {
+	margin-top: 0.4em;
+	font-size: 0.85em;
+	color: var(--destructive);
+}
+.md .draft-copy {
 	border: 1px solid var(--border);
 	border-radius: 6px;
 	padding: 0.25em 0.8em;
 	font-size: 0.85em;
 	color: var(--foreground);
 	background: var(--background);
+}
+.md .draft-save {
+	color: var(--primary-foreground);
+	background: var(--brand);
+	border-color: var(--brand);
+}
+.md .draft-copy:disabled {
+	opacity: 0.5;
 }
 .md blockquote {
 	border-left: 3px solid var(--border);
