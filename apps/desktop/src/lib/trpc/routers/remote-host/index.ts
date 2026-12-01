@@ -855,6 +855,14 @@ setTimeout(() => {
 	void refreshHostTokens();
 	void syncAutoCluster();
 }, 20_000).unref();
+// The phone's list on the hosts follows the board here: a session marked Done
+// or started on this computer is there within a minute.
+setInterval(() => {
+	if (!readOdinConfig().remoteHost?.on) return;
+	void import("main/lib/remote-host/phone-host-sync")
+		.then(({ syncPhoneBoards }) => syncPhoneBoards(clusterHostsNow()))
+		.catch((error) => console.warn("[phone-host] board:", error));
+}, 60_000).unref();
 // The half-hourly timer doesn't run while this computer sleeps: send fresh
 // copies the moment it wakes or unlocks, not up to half an hour later.
 void app.whenReady().then(() => {
