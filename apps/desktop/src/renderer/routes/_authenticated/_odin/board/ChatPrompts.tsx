@@ -7,6 +7,7 @@ import { BUTTON } from "../components/pill";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import {
 	answerKeys,
+	answerText,
 	chatAboutKeys,
 	hasPreview,
 	oneLine,
@@ -27,7 +28,8 @@ export function QuestionCard({
 	onKeys,
 }: {
 	input: Record<string, unknown>;
-	onKeys: (keys: string[]) => void;
+	/** `text` says the same in words, for a Claude with no menu up. */
+	onKeys: (keys: string[], text?: string) => void;
 }) {
 	const questions = (
 		Array.isArray(input.questions) ? input.questions : []
@@ -39,12 +41,16 @@ export function QuestionCard({
 	const ready = questions.every(
 		(_, i) => (picks[i]?.length ?? 0) > 0 || !!oneLine(others[i]),
 	);
-	const send = (keys: string[]) => {
+	const send = (keys: string[], text?: string) => {
 		setSent(true);
-		onKeys(keys);
+		onKeys(keys, text);
 	};
 	const submit = () => {
-		if (ready && !sent) send(answerKeys(questions, picks, others));
+		if (ready && !sent)
+			send(
+				answerKeys(questions, picks, others),
+				answerText(questions, picks, others),
+			);
 	};
 	const pick = (qi: number, oi: number) => {
 		const question = questions[qi];
@@ -62,7 +68,7 @@ export function QuestionCard({
 		if (!question?.multiSelect)
 			setOthers(others.map((text, i) => (i === qi ? "" : text)));
 		// One single-choice question: the click is the answer, like the menu.
-		if (single) send(answerKeys(questions, next));
+		if (single) send(answerKeys(questions, next), answerText(questions, next));
 	};
 	const type = (qi: number, text: string) => {
 		setOthers(others.map((old, i) => (i === qi ? text : old)));
@@ -181,7 +187,8 @@ export function PlanCard({
 	onKeys,
 }: {
 	input: Record<string, unknown>;
-	onKeys: (keys: string[]) => void;
+	/** `text` says the same in words, for a Claude with no menu up. */
+	onKeys: (keys: string[], text?: string) => void;
 }) {
 	const [feedback, setFeedback] = useState("");
 	const [sent, setSent] = useState(false);
@@ -207,7 +214,7 @@ export function PlanCard({
 					disabled={sent}
 					onClick={() => {
 						setSent(true);
-						onKeys(["1"]);
+						onKeys(["1"], "I approve the plan. Go ahead.");
 					}}
 					className={cn(
 						"rounded-[7px] px-3 py-1.5 text-xs font-semibold disabled:opacity-50",
@@ -228,7 +235,10 @@ export function PlanCard({
 					disabled={sent || !feedback.trim()}
 					onClick={() => {
 						setSent(true);
-						onKeys(["3", feedback.trim(), "\r"]);
+						onKeys(
+							["3", feedback.trim(), "\r"],
+							`Change the plan: ${feedback.trim()}`,
+						);
 					}}
 					className={cn(
 						"rounded-[7px] px-3 py-1.5 text-xs font-semibold disabled:opacity-50",

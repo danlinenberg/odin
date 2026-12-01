@@ -157,12 +157,13 @@ import {
 	deliverOnHost,
 	type HostDeps,
 	type HostMessage,
+	menuAnswerKeys,
 	promptLine,
 } from "./host-delivery";
 import { launchRequest } from "./launch-request";
 import { holdForMove, isMoving } from "./moving-home";
 import { PLAN_LIMIT_OPENING } from "./plan-limit-resume";
-import { answerKeys, type Question } from "./prompt-keys";
+import { answerKeys, answerText, type Question } from "./prompt-keys";
 import {
 	cursorReached,
 	menuKeys,
@@ -3636,6 +3637,11 @@ export function ChatView({
 		for (const ms of [300, 1000, 2500]) setTimeout(poke, ms);
 		void screen.refetch();
 	};
+	// An answer to Claude's question or plan: as words when its menu is gone.
+	const answerPrompt = async (keys: string[], text?: string) => {
+		const { data } = await screen.refetch();
+		await sendKeys(menuAnswerKeys(data?.text ?? "", keys, text));
+	};
 	// A screen menu pick: the arrows, then Enter only once the screen shows the
 	// cursor on the picked row. Enter on the wrong row of the folder-trust
 	// dialog is "No, exit", which ended the session.
@@ -4344,13 +4350,10 @@ export function ChatView({
 				Array.isArray(prompt.input.questions) ? prompt.input.questions : []
 			) as Question[];
 			const plan = prompt.name !== "AskUserQuestion";
-			void sendKeys(
-				plan
-					? ["1"]
-					: answerKeys(
-							questions,
-							questions.map(() => [0]),
-						),
+			const first = questions.map(() => [0]);
+			void answerPrompt(
+				plan ? ["1"] : answerKeys(questions, first),
+				plan ? "I approve the plan. Go ahead." : answerText(questions, first),
 			);
 			toast.info(
 				plan
@@ -4799,13 +4802,13 @@ export function ChatView({
 										<QuestionCard
 											key={prompt.id}
 											input={prompt.input}
-											onKeys={sendKeys}
+											onKeys={answerPrompt}
 										/>
 									) : (
 										<PlanCard
 											key={prompt.id}
 											input={prompt.input}
-											onKeys={sendKeys}
+											onKeys={answerPrompt}
 										/>
 									)}
 									{!noTerminal && (
