@@ -62,6 +62,7 @@ import {
 	LuMessageSquare,
 	LuMoon,
 	LuPause,
+	LuPencil,
 	LuPlane,
 	LuPlay,
 	LuPlus,
@@ -2256,6 +2257,7 @@ function TagMenu({
 	onKeepAwake,
 	onSaveDoc,
 	onKeep,
+	onRename,
 	onToggle,
 	onAdd,
 	onForget,
@@ -2317,6 +2319,7 @@ function TagMenu({
 	onSaveDoc?: () => void;
 	/** Set when the sweep suggests dropping this session. */
 	onKeep?: () => void;
+	onRename: (title: string) => void;
 	onToggle: (tag: string) => void;
 	onAdd: (tag: string) => void;
 	onForget: (tag: string) => void;
@@ -2326,21 +2329,13 @@ function TagMenu({
 	const [draft, setDraft] = useState("");
 	// "Ping me when..." opens a field for the condition in the menu itself.
 	const [condition, setCondition] = useState<string | null>(null);
+	const [nameDraft, setNameDraft] = useState<string | null>(null);
 	// Tags fold to one row: the list is long and most right-clicks are for
 	// Done or Remind.
 	const [isTagsOpen, setIsTagsOpen] = useState(false);
 	// The rarer actions fold the same way, so the open menu is the few you
 	// reach for: Done, Idle, Remind and Ping.
 	const [isMoreOpen, setIsMoreOpen] = useState(false);
-	const hasMore =
-		!!onDocs ||
-		!!onRestart ||
-		!!onRunHere ||
-		!!onVsCodeOnHost ||
-		!!onRunOnHost ||
-		remote !== undefined ||
-		!!onKeepAwake ||
-		!!onSaveDoc;
 
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
@@ -2569,19 +2564,52 @@ function TagMenu({
 					Keep
 				</button>
 			)}
-			{hasMore && (
-				<button
-					type="button"
-					aria-expanded={isMoreOpen}
-					onClick={() => setIsMoreOpen(!isMoreOpen)}
-					className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
-				>
-					<span className="w-3">{isMoreOpen ? "▾" : "▸"}</span>
-					More
-				</button>
-			)}
+			<button
+				type="button"
+				aria-expanded={isMoreOpen}
+				onClick={() => setIsMoreOpen(!isMoreOpen)}
+				className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+			>
+				<span className="w-3">{isMoreOpen ? "▾" : "▸"}</span>
+				More
+			</button>
 			{isMoreOpen && (
 				<div className="mb-1 ml-3 border-l border-border pl-1">
+					{nameDraft === null ? (
+						<button
+							type="button"
+							title="Give this session your own name - automatic renaming leaves it alone after"
+							onClick={() => setNameDraft(dueTitle)}
+							className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+						>
+							<LuPencil className="size-3" aria-hidden />
+							Rename…
+						</button>
+					) : (
+						<form
+							onSubmit={(event) => {
+								event.preventDefault();
+								onRename(nameDraft);
+								onClose();
+							}}
+							className="mt-1 flex items-center gap-1.5 rounded-md border border-border bg-background p-1.5"
+						>
+							<input
+								ref={(element) => element?.focus()}
+								value={nameDraft}
+								aria-label="Session name"
+								onChange={(event) => setNameDraft(event.target.value)}
+								className="min-w-0 flex-1 rounded-[5px] border border-input bg-card px-1.5 py-1 text-[12px] text-foreground outline-none focus:border-primary"
+							/>
+							<button
+								type="submit"
+								disabled={!nameDraft.trim()}
+								className="rounded-[5px] bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground disabled:opacity-50"
+							>
+								Save
+							</button>
+						</form>
+					)}
 					{onDocs && (
 						<button
 							type="button"
@@ -8580,6 +8608,7 @@ function DevBoardPage() {
 					}
 					dueKey={`session:${tagMenu.paneId}`}
 					dueTitle={tagMenuCard ? cardTitle(tagMenuCard) : "Session"}
+					onRename={(title) => renamePane(tagMenu.paneId, title)}
 					onRemind={(day) => tagMenuCard && remindMe(tagMenuCard, day)}
 					// Ping me's own watches: a "Ping me when..." isn't Ping me being on.
 					watching={Object.entries(watches).some(
