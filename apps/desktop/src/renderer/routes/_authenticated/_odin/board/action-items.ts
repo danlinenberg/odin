@@ -344,6 +344,19 @@ export function gsdPush(
 	].join("\n");
 }
 
+/** How the command output Odin sends back in GSD Mode ends. */
+export const GSD_RAN = "GSD Mode ran your commands. Carry on.";
+
+/**
+ * A message Odin typed to Claude in GSD Mode, not one of yours: every one
+ * starts with "GSD Mode", or is command output that ends with GSD_RAN. The
+ * chat shows it as one quiet line instead of a bubble.
+ */
+export function isGsdMessage(text: string): boolean {
+	const said = text.trim();
+	return said.startsWith("GSD Mode") || said.endsWith(GSD_RAN);
+}
+
 /**
  * What goes back to Claude once a `!local` command ran on this computer: the
  * command, its output and its exit code, fenced past any backticks inside.
