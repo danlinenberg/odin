@@ -429,7 +429,7 @@ async function serviceBase(service: string): Promise<
 				: missing;
 		}
 		default:
-			return `No service "${service}" - use clickup, github, jira, notion or slack.`;
+			return `No service "${service}" - use clickup, github, gmail, jira, notion or slack.`;
 	}
 }
 
@@ -469,7 +469,13 @@ export async function callService(
 	path: string,
 	method = "GET",
 	body?: string,
+	options: { profile?: string; limit?: string } = {},
 ): Promise<string> {
+	// Gmail has no REST token here: `path` is a search, read over IMAP, never a send.
+	if (service === "gmail") {
+		const { gmailService } = await import("./gmail-service");
+		return gmailService(path, options.profile, Number(options.limit));
+	}
 	const refused = slackSendRefusal(
 		service,
 		path,
