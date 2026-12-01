@@ -3099,6 +3099,12 @@ const gsdRefused = new Set<string>();
 /** How many messages of your own a session had when GSD Mode last looked (by pane): a new one may be an approval. */
 const gsdSaid = new Map<string, number>();
 
+/**
+ * Sessions whose last push questioned "(you only)" items. The reply to it is
+ * Claude's answer: what it still leaves for you is settled, however reworded.
+ */
+const gsdQuestioned = new Set<string>();
+
 /** Menus GSD Mode already answered (`paneId:menu`), so a poll doesn't answer one twice. */
 const gsdAnswered = new Set<string>();
 
@@ -4171,6 +4177,7 @@ export function ChatView({
 			gsdPushes.delete(paneId);
 			for (const refused of gsdRefused)
 				if (refused.startsWith(`${paneId}:`)) gsdRefused.delete(refused);
+			gsdQuestioned.delete(paneId);
 		}
 		if (!danger || working || !onShowTerminal || !lastText) return;
 		if (lastItemId !== lastText.id) return;
@@ -4222,6 +4229,11 @@ export function ChatView({
 			// hands them back itself instead of trusting Claude to remember
 			// the brief. A few times in a row at most, so a reply that never
 			// changes can't loop forever.
+			// Exact text alone would question a reworded item again, and Claude
+			// would redo the same checks.
+			if (gsdQuestioned.delete(paneId))
+				for (const item of gsdYouOnly(lastText.text, allow))
+					gsdAsked.add(`${paneId}:${item}`);
 			const asked = (item: string) => gsdAsked.has(`${paneId}:${item}`);
 			const mine = gsdYouOnly(lastText.text, allow).filter(
 				(item) => !asked(item),
@@ -4234,6 +4246,7 @@ export function ChatView({
 			if (push && pushes < GSD_PUSH_MAX) {
 				gsdPushes.set(paneId, pushes + 1);
 				for (const item of mine) gsdAsked.add(`${paneId}:${item}`);
+				if (mine.length) gsdQuestioned.add(paneId);
 				gsdTold.add(paneId);
 				sendToClaude(push);
 				if (held.length)
