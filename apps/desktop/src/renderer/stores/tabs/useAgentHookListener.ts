@@ -2,7 +2,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useCrowDialog } from "renderer/routes/_authenticated/_odin/hooks/useCrow";
-import { usePendingFocus } from "renderer/routes/_authenticated/_odin/hooks/usePendingFocus";
+import { useOdinProfile } from "renderer/routes/_authenticated/_odin/hooks/useOdinProfile";
+import { focusSessionInItsProfile } from "renderer/routes/_authenticated/_odin/hooks/usePendingFocus";
 import { useCompacting } from "renderer/stores/compacting";
 import { NOTIFICATION_EVENTS } from "shared/constants";
 import { debugLog } from "shared/debug";
@@ -162,6 +163,7 @@ export async function runInSessionShell(
 
 export function useAgentHookListener() {
 	const navigate = useNavigate();
+	const profile = useOdinProfile();
 
 	electronTrpc.notifications.subscribe.useSubscription(undefined, {
 		onData: (event) => {
@@ -287,7 +289,12 @@ export function useAgentHookListener() {
 					return;
 				}
 				if (paneId) {
-					usePendingFocus.getState().focus(paneId);
+					focusSessionInItsProfile(
+						paneId,
+						state.panes[paneId]?.odinProfile,
+						profile.activeId,
+						profile.switchTo,
+					);
 				}
 				void navigate({ to: "/board" });
 			}
