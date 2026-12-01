@@ -351,8 +351,17 @@ export function whereIs(label: string): string {
 		: "Settings";
 }
 
-/** Asks in the window with Allow / Don't allow; no answer in 25s is a no. */
-function confirmInWindow(question: string): Promise<boolean> {
+/**
+ * Asks in the window with Allow / Don't allow; no answer in time is a no.
+ * The default 25s answers before the /odin call gives up at 30s.
+ */
+export function confirmInWindow(
+	question: string,
+	{
+		note = "Nothing changes unless you allow it.",
+		waitMs = 25_000,
+	}: { note?: string; waitMs?: number } = {},
+): Promise<boolean> {
 	return new Promise((resolve) => {
 		let answered = false;
 		const answer = (yes: boolean) => {
@@ -361,15 +370,14 @@ function confirmInWindow(question: string): Promise<boolean> {
 			resolve(yes);
 		};
 		toast(question, {
-			description: "Nothing changes unless you allow it.",
-			duration: 25_000,
+			description: note,
+			duration: waitMs,
 			action: { label: "Allow", onClick: () => answer(true) },
 			cancel: { label: "Don't allow", onClick: () => answer(false) },
 			onDismiss: () => answer(false),
 			onAutoClose: () => answer(false),
 		});
-		// The /odin call gives up at 30s, so answer before it does.
-		setTimeout(() => answer(false), 26_000);
+		setTimeout(() => answer(false), waitMs + 1_000);
 	});
 }
 

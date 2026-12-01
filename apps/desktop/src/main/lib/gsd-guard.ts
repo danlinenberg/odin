@@ -43,29 +43,67 @@ export function briefForPrompt(paneId: string): string {
 const verdicts = new Map<string, string | null>();
 const MAX_VERDICTS = 500;
 
+/** How long Odin's Allow / Don't allow waits for you: under the hook's own 110s curl limit. */
+export const GSD_ASK_MS = 95_000;
+
+/** Asks you in Odin's window whether a held call may run. True only on Allow. */
+export type GsdAsk = (
+	paneId: string,
+	call: GsdToolCall,
+	why: string,
+) => Promise<boolean>;
+
+const askInWindow: GsdAsk = async (paneId, call, why) => {
+	const { askRenderer } = await import("./notifications/server");
+	const input = (call.tool_input ?? {}) as Record<string, unknown>;
+	const what =
+		typeof input.command === "string"
+			? input.command
+			: `${call.tool_name} ${JSON.stringify(call.tool_input)}`;
+	const answer = await askRenderer(
+		"gsd-approve",
+		{ paneId, why, what: what.slice(0, 600) },
+		GSD_ASK_MS,
+	);
+	return answer === "allow";
+};
+
 /**
  * The PreToolUse hook's answer for one call: "" lets it run, else Claude
- * Code's deny JSON. A session not in GSD Mode always runs.
+ * Code's deny JSON. A session not in GSD Mode always runs. A call the guard
+ * would hold asks you first (Allow / Don't allow): Allow runs it, anything
+ * else - Don't allow, no answer, no window - holds it.
  */
 export async function guardToolCall(
 	paneId: string,
 	call: GsdToolCall & { cwd?: string },
+	{
+		ask = askInWindow,
+		judge = judgeGsdToolCall,
+	}: { ask?: GsdAsk; judge?: typeof judgeGsdToolCall } = {},
 ): Promise<string> {
 	if (!gsdPanes.has(paneId)) return "";
 	const triage = gsdTriage(call);
 	if (triage.kind === "pass") return "";
-	if (triage.kind === "block") return gsdHookDeny(triage.why);
-	const key = `${paneId}\n${call.tool_name}\n${JSON.stringify(call.tool_input)}`;
-	let why = verdicts.get(key);
-	if (why === undefined) {
-		try {
-			why = await judgeGsdToolCall(call);
-		} catch {
-			// No verdict is not a pass: nobody is here to look. Not kept, so a retry asks again.
-			return gsdHookDeny("the reviewer could not check it");
+	let why: string | null;
+	if (triage.kind === "block") why = triage.why;
+	else {
+		const key = `${paneId}\n${call.tool_name}\n${JSON.stringify(call.tool_input)}`;
+		const known = verdicts.get(key);
+		if (known !== undefined) why = known;
+		else {
+			try {
+				why = await judge(call);
+				if (verdicts.size >= MAX_VERDICTS) verdicts.clear();
+				verdicts.set(key, why);
+			} catch {
+				// No verdict is not a pass: you decide. Not kept, so a retry asks the reviewer again.
+				why = "the reviewer could not check it";
+			}
 		}
-		if (verdicts.size >= MAX_VERDICTS) verdicts.clear();
-		verdicts.set(key, why);
 	}
-	return why ? gsdHookDeny(why) : "";
+	if (!why) return "";
+	return (await ask(paneId, call, why).catch(() => false))
+		? ""
+		: gsdHookDeny(why);
 }
