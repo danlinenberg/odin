@@ -2451,14 +2451,31 @@ export const createRemoteHostRouter = () =>
 			}),
 		/**
 		 * What the phone typed and marked Done on the host with this computer
-		 * away; with `before`, what this computer already took in is dropped.
+		 * away; with `before`, what this computer already took in is dropped
+		 * (from `only`, when given).
 		 */
 		awayInbox: publicProcedure
-			.input(z.object({ before: z.number().optional() }).optional())
+			.input(
+				z
+					.object({
+						before: z.number().optional(),
+						only: z.enum(["added", "done"]).optional(),
+					})
+					.optional(),
+			)
 			.mutation(async ({ input }) => {
 				const host = readOdinConfig().remoteHost;
 				if (!host?.on || !host.awayTasks) return { added: [], done: [] };
-				return awayInbox(host, input?.before);
+				// A Done mark keeps its session off the host's list while the
+				// board there still has its card: the board goes first.
+				if (input?.before !== undefined && input.only !== "added") {
+					const { syncPhoneBoards } = await import(
+						"main/lib/remote-host/phone-host-sync"
+					);
+					if (!(await syncPhoneBoards(clusterHostsNow())))
+						throw new Error("The remote host doesn't have the board yet.");
+				}
+				return awayInbox(host, input?.before, input?.only);
 			}),
 		/** The switch; off deletes the list and its secrets from the host. */
 		setAwayTasks: publicProcedure

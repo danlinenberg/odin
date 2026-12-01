@@ -174,7 +174,9 @@ export async function clearAwayTasks(host: HostLogin): Promise<void> {
 /**
  * Prints what the phone did on the host with this computer away (phone/host
  * inbox) as one JSON line, and with an argument (epoch ms) first drops what
- * is that old or older: what this computer already took in.
+ * is that old or older: what this computer already took in. File names after
+ * it limit the drop to those files: the Done marks outlive the typed tasks,
+ * until this computer's own lists on the host leave those rows out.
  */
 export const AWAY_INBOX_PY = `import json, os, sys
 night = os.path.expanduser("~/.odin/night")
@@ -196,7 +198,7 @@ def rows(name):
 if len(sys.argv) > 1:
     before = float(sys.argv[1])
     os.umask(0o077)
-    for name in ("added.jsonl", "done.jsonl"):
+    for name in sys.argv[2:] or ("added.jsonl", "done.jsonl"):
         keep = [r for r in rows(name) if float(r.get("at") or 0) > before]
         path = os.path.join(night, name)
         if not os.path.exists(path):
@@ -207,16 +209,17 @@ if len(sys.argv) > 1:
 print(json.dumps({"added": rows("added.jsonl"), "done": rows("done.jsonl")}))
 `;
 
-/** What the phone typed and put away on the host; with `before`, what's that old is dropped first. */
+/** What the phone typed and put away on the host; with `before`, what's that old is dropped first, from `only` when given. */
 export async function awayInbox(
 	host: HostLogin,
 	before?: number,
+	only?: "added" | "done",
 ): Promise<{ added: AddedTask[]; done: DoneMark[] }> {
 	const client = await connectHost(host);
 	try {
 		const raw = await runOnHost(
 			client,
-			`python3 -c ${sh(AWAY_INBOX_PY)}${before === undefined ? "" : ` ${Math.floor(before)}`}`,
+			`python3 -c ${sh(AWAY_INBOX_PY)}${before === undefined ? "" : ` ${Math.floor(before)}${only ? ` ${only}.jsonl` : ""}`}`,
 		);
 		const line = raw.trim().split("\n").pop() ?? "{}";
 		const read = JSON.parse(line) as { added?: AddedTask[]; done?: DoneMark[] };
