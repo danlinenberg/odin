@@ -5077,7 +5077,7 @@ export function ChatView({
 								paneId={paneId}
 								step={dangerStep}
 								working={working}
-									waits={gsdWaits}
+								waits={gsdWaits}
 								stillSince={screenMovedAt}
 							/>
 						)}
