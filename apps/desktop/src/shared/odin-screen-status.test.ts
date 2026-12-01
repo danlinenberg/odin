@@ -5,6 +5,7 @@ import {
 	awaitsAwsSignIn,
 	awsSignInExpired,
 	backgroundAgentsOnScreen,
+	backgroundShellsOnScreen,
 	blockedOnAwsSignIn,
 	escIsHandledOnScreen,
 	inputBoxEmpty,
@@ -256,6 +257,32 @@ describe("backgroundAgentsOnScreen", () => {
 		].join("\n");
 		expect(backgroundAgentsOnScreen(above)).toBe(false);
 		expect(backgroundAgentsOnScreen("? for shortcuts")).toBe(false);
+	});
+});
+
+// A turn that ended on a CI watch: at its prompt, one background command out.
+// Trimmed from a real remote session's screen.
+const SHELL_OUT = [
+	"✻ Cooked for 12m 17s · done 11:18 PM · 1 shell still running",
+	"─".repeat(60),
+	"❯ ",
+	"─".repeat(60),
+	"  ⏵⏵ bypass permissions on · 1 shell · ↓ to manage",
+].join("\n");
+
+describe("backgroundShellsOnScreen", () => {
+	it("sees the status line's shell count, so the scan leaves Working alone", () => {
+		expect(odinScreenStatus(SHELL_OUT)).toBe("review");
+		expect(backgroundShellsOnScreen(SHELL_OUT)).toBe(true);
+		expect(
+			odinScreenWrite("review", "working", backgroundShellsOnScreen(SHELL_OUT)),
+		).toBeUndefined();
+	});
+
+	it("ignores the count above the box, and a prompt with no shells", () => {
+		const done = SHELL_OUT.replace(" · 1 shell · ↓ to manage", "");
+		expect(backgroundShellsOnScreen(done)).toBe(false);
+		expect(backgroundShellsOnScreen("· 2 shells · ↓ to manage")).toBe(false);
 	});
 });
 

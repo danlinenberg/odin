@@ -87,9 +87,11 @@ import { LIMIT_HIT_RE } from "shared/limit-hit";
 import {
 	agentOnScreen,
 	awaitsAwsSignIn,
+	backgroundShellsOnScreen,
 	blockedOnAwsSignIn,
 	claudeDrawn,
 	inputBoxText,
+	odinScreenStatus,
 	reconnectStopped,
 	remoteConnectLine,
 	stoppedParts,
@@ -3863,6 +3865,12 @@ export function ChatView({
 	);
 	const liveAt = liveLines[0]?.at;
 	const liveCommand = liveSteps.findLast((step) => step.kind === "tool");
+	// The turn ended on a command left running (a CI watch): Claude sits at its
+	// prompt until it reports back, so the row says what the wait is for.
+	const waitingOnShell =
+		!!screenText &&
+		odinScreenStatus(screenText) === "review" &&
+		backgroundShellsOnScreen(screenText);
 	// The turn's steps: its recorded commands, and the one running now.
 	const hasSteps = turn.tools.length > 0 || liveCommand !== undefined;
 	const stepsShown = showSteps && hasSteps;
@@ -5101,7 +5109,11 @@ export function ChatView({
 													}
 													className="flex h-7 items-center gap-3 self-start rounded-md enabled:hover:text-foreground"
 												>
-													<span className="shrink-0">Working…</span>
+													<span className="shrink-0">
+														{waitingOnShell
+															? "Waiting on a background command…"
+															: "Working…"}
+													</span>
 													{turn.start !== undefined && (
 														<Elapsed since={turn.start} />
 													)}
