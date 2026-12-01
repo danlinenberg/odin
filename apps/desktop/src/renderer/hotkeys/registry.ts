@@ -360,8 +360,8 @@ export const HOTKEYS_REGISTRY = {
 	TOGGLE_BRIEF: {
 		key: {
 			mac: L("meta+alt+b"),
-			windows: L("ctrl+shift+alt+b"),
-			linux: L("ctrl+shift+alt+b"),
+			windows: L("ctrl+shift+alt+e"),
+			linux: L("ctrl+shift+alt+e"),
 		},
 		label: "Toggle Brief",
 		category: "Navigation",
