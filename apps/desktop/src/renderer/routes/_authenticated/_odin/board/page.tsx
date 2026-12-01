@@ -7777,6 +7777,11 @@ function DevBoardPage() {
 	const { text: nextSessionKey } = useHotkey("NEXT_SESSION", () =>
 		stepSession(1),
 	);
+	const toggleBrief = () =>
+		(pilotOpen ? setIsPilotBriefOpen : setIsBriefOpen)((open) => !open);
+	const { text: toggleBriefKey } = useHotkey("TOGGLE_BRIEF", () => {
+		if (drawerCard) toggleBrief();
+	});
 
 	// Done as you press it: a session with unticked My notes to-dos asks first.
 	const guardCards = (cards: BoardCard[], proceed: () => void) =>
@@ -8257,10 +8262,8 @@ function DevBoardPage() {
 				)}
 				<button
 					type="button"
-					title="Toggle the session brief"
-					onClick={() =>
-						(pilotOpen ? setIsPilotBriefOpen : setIsBriefOpen)((open) => !open)
-					}
+					title={`Toggle the session brief (${toggleBriefKey})`}
+					onClick={toggleBrief}
 					className={cn(
 						"shrink-0 rounded-md px-2 py-1 text-xs font-semibold",
 						briefShown
