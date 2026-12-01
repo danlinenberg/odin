@@ -1,34 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import {
-	askNote,
-	keyPost,
-	parseKeyPost,
-	parseMatches,
-	revealNote,
-} from "./overlap-logic";
-
-const KEY = "A".repeat(43);
+import { askNote, parseMatches, revealNote } from "./overlap-logic";
 
 describe("overlap", () => {
-	test("a key post reads back, also with Slack's <> around the relay", () => {
-		const text = keyPost(KEY, "wss://relay.example.com");
-		expect(parseKeyPost(text)).toEqual({
-			key: KEY,
-			relay: "wss://relay.example.com",
-		});
-		expect(
-			parseKeyPost(
-				text.replace("wss://relay.example.com", "<wss://relay.example.com>"),
-			),
-		).toEqual({
-			key: KEY,
-			relay: "wss://relay.example.com",
-		});
-		expect(
-			parseKeyPost("My Odin session is working on https://example.com"),
-		).toBeNull();
-	});
-
 	test("only pairs between ids that were sent count", () => {
 		const theirs = [{ id: "t1", summary: "fix login" }];
 		const mine = [{ id: "m1", summary: "login bug" }];

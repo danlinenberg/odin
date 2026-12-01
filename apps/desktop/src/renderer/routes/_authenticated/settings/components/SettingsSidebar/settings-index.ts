@@ -230,13 +230,19 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		to: "/settings/advanced",
 		section: "Experimental",
 		keywords:
-			"agent to agent odin-to-odin teammates sessions talk slack experimental beta",
+			"agent to agent teammates sessions talk conversations experimental beta",
 	},
 	{
 		label: "Find teammates working on the same thing",
 		to: "/settings/advanced",
 		section: "Agent to agent",
 		keywords: "overlap same work teammates match relay encrypted agent",
+	},
+	{
+		label: "Your team link",
+		to: "/settings/advanced",
+		section: "Agent to agent",
+		keywords: "team link add teammate invite connect agent to agent relay",
 	},
 	{
 		label: "Default prompt",
