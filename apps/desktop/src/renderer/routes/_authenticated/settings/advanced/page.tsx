@@ -45,6 +45,12 @@ function AdvancedSettingsPage() {
 				<UpdatePluginsRow />
 			</SettingsSection>
 			<SettingsSection
+				title="Open-source tools"
+				description="Tools from other projects that Odin installs for your sessions, in its own folder. Nothing else to install."
+			>
+				<OssToolRows />
+			</SettingsSection>
+			<SettingsSection
 				title="Experimental"
 				description="Early features, off until you turn them on."
 			>
@@ -53,6 +59,99 @@ function AdvancedSettingsPage() {
 				<GsdModeRow />
 			</SettingsSection>
 		</SettingsPage>
+	);
+}
+
+/**
+ * One row per tool in shared/oss-tools: Install, then Remove, and Update when
+ * this Odin pins a newer version than the one installed. New sessions can use
+ * a tool right after its install; a remote host gets the installed ones the
+ * next time Odin sets it up.
+ */
+function OssToolRows() {
+	const utils = electronTrpc.useUtils();
+	const tools = electronTrpc.ossTools.list.useQuery();
+	const done = {
+		onSuccess: () => {
+			utils.ossTools.list.invalidate();
+			utils.skills.list.invalidate();
+		},
+	};
+	const install = electronTrpc.ossTools.install.useMutation(done);
+	const remove = electronTrpc.ossTools.remove.useMutation(done);
+	const busy = install.isPending || remove.isPending;
+	const busyId = install.isPending
+		? install.variables?.id
+		: remove.isPending
+			? remove.variables?.id
+			: undefined;
+	const failed = install.error
+		? { id: install.variables?.id, message: install.error.message }
+		: remove.error
+			? { id: remove.variables?.id, message: remove.error.message }
+			: null;
+	return (
+		<>
+			{tools.data?.map((tool) => (
+				<SettingRow
+					key={tool.id}
+					label={tool.name}
+					description={`${tool.description} ${tool.license} license, ${tool.homepage.replace("https://", "")}.`}
+					stacked
+				>
+					<div className="flex items-center gap-2">
+						{!tool.supported ? (
+							<span className="text-xs text-muted-foreground">
+								Not on Windows yet.
+							</span>
+						) : (
+							<>
+								{tool.installed !== tool.version && (
+									<Button
+										variant="outline"
+										size="sm"
+										className="h-8"
+										disabled={busy}
+										onClick={() => install.mutate({ id: tool.id })}
+									>
+										{install.isPending && busyId === tool.id
+											? "Installing..."
+											: tool.installed
+												? `Update to ${tool.version}`
+												: "Install"}
+									</Button>
+								)}
+								{tool.installed && (
+									<Button
+										variant="outline"
+										size="sm"
+										className="h-8"
+										disabled={busy}
+										onClick={() => remove.mutate({ id: tool.id })}
+									>
+										{remove.isPending && busyId === tool.id
+											? "Removing..."
+											: "Remove"}
+									</Button>
+								)}
+								<span className="text-xs text-muted-foreground">
+									{install.isPending && busyId === tool.id
+										? "The first install takes a few minutes."
+										: tool.installed
+											? `Installed, version ${tool.installed}`
+											: "Not installed"}
+								</span>
+							</>
+						)}
+					</div>
+					{failed?.id === tool.id && (
+						<p className="select-text cursor-text whitespace-pre-wrap text-xs text-destructive">
+							{failed.message}
+						</p>
+					)}
+				</SettingRow>
+			))}
+		</>
 	);
 }
 

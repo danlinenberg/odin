@@ -28,6 +28,8 @@ import {
 	hostPolicyArnProblem,
 	packageNames,
 } from "shared/host-setup";
+import { type OssTool, toolInstallScript } from "shared/oss-tools";
+import { HOST_TOOL_PLACE, installedOssTools } from "../oss-tools";
 import { hostServiceInstallScript } from "./host-service";
 import { hostOwners, ownerCheckScript } from "./owner";
 import {
@@ -492,13 +494,16 @@ export const HOST_MEMORY_GUARD_SCRIPT = [
  * without sudo, and refused when it belongs to another Odin user
  * (ownerCheckScript); other users' processes hidden (HIDE_OTHERS_PROCESSES_SCRIPT);
  * the host kept reachable when memory runs out (HOST_MEMORY_GUARD_SCRIPT);
- * Claude Code and the GitHub CLI into that user's own ~/.local/bin. Safe to
- * run again. Ends with what it found.
+ * Claude Code and the GitHub CLI into that user's own ~/.local/bin, and the
+ * open-source tools installed on this computer (Settings > Advanced), each in
+ * a subshell so one that fails costs only itself. Safe to run again. Ends
+ * with what it found.
  */
 export function setUpScript(
 	user: string,
 	packages = "",
 	owners: string[] = hostOwners(),
+	tools: OssTool[] = installedOssTools(),
 ): string {
 	const extra = packageNames(packages);
 	const asUser = [
@@ -507,6 +512,10 @@ export function setUpScript(
 		"command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash >/dev/null 2>&1",
 		ghInstallScript,
 		GITHUB_HELPERS_SCRIPT,
+		...tools.map(
+			(tool) =>
+				`(\n${toolInstallScript(tool, HOST_TOOL_PLACE)}\n) >/dev/null 2>&1 || true`,
+		),
 		'for t in claude gh tmux git; do echo "$t=$(command -v $t || echo missing)"; done',
 	].join("\n");
 	return [

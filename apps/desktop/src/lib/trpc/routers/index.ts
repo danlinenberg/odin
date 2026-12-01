@@ -20,6 +20,7 @@ import { createMenuRouter } from "./menu";
 import { createMigrationRouter } from "./migration";
 import { createNotificationsRouter } from "./notifications";
 import { createNotionRouter } from "./notion";
+import { createOssToolsRouter } from "./oss-tools";
 import { createPermissionsRouter } from "./permissions";
 import { createPhoneRouter } from "./phone";
 import { createPortsRouter } from "./ports";
@@ -74,6 +75,7 @@ export const createAppRouter = (getWindow: () => BrowserWindow | null) => {
 		settings: createSettingsRouter(),
 		phone: createPhoneRouter(),
 		skills: createSkillsRouter(),
+		ossTools: createOssToolsRouter(),
 		sessionFiles: createSessionFilesRouter(),
 		system: createSystemRouter(),
 		config: createConfigRouter(),
