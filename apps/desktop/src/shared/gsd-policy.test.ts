@@ -3,6 +3,7 @@ import {
 	GSD_ALLOW_NOTHING,
 	GSD_NEVER_SEND,
 	GSD_NO_WINDOWS,
+	GSD_READS,
 	gsdHeld,
 	gsdLimitsLine,
 	isMergeItem,
@@ -65,7 +66,9 @@ test("some commands stay held with every setting on", () => {
 
 test("the limits are told in words, and nothing when all are lifted", () => {
 	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain("don't merge");
-	expect(gsdLimitsLine(all)).toBe(`${GSD_NEVER_SEND} ${GSD_NO_WINDOWS}`);
+	expect(gsdLimitsLine(all)).toBe(
+		`${GSD_READS} ${GSD_NEVER_SEND} ${GSD_NO_WINDOWS}`,
+	);
 	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain("never send or submit");
 	expect(isMergeItem("Merge PR #12")).toBe(true);
 	expect(isMergeItem("Tell me the export format [CSV | page]")).toBe(false);
