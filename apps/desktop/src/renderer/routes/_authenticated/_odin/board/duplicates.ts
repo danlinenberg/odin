@@ -43,6 +43,24 @@ export function refs(...texts: (string | null | undefined)[]): string[] {
 	];
 }
 
+/**
+ * Every Slack message the texts link, and the first message of its thread,
+ * as `slack:C0123:1795628465.453299`: the key of a Slack row, and of a
+ * message the host's Night Agent picks itself.
+ */
+export function threadKeys(...texts: (string | null | undefined)[]): string[] {
+	return [
+		...new Set(
+			texts.flatMap((text) =>
+				Array.from(text?.matchAll(SLACK_LINK) ?? []).flatMap((m) => [
+					`slack:${m[1]}:${m[2]}.${m[3]}`,
+					...(m[4] ? [`slack:${m[1]}:${m[4]}`] : []),
+				]),
+			),
+		),
+	];
+}
+
 /** The title minus its Jira key, case and punctuation - or "" if too short to trust. */
 export function titleKey(title: string): string {
 	const words = title
@@ -64,7 +82,9 @@ export function titleKey(title: string): string {
  * the first session is still running.
  *
  * Only a Slack row's body counts: a message linking a ticket is about it,
- * while a ticket or PR description cites other tickets in passing.
+ * while a ticket or PR description cites other tickets in passing. Of my own
+ * task's notes only a Slack thread link counts: a task made from a thread
+ * (its notes open with the link) is that thread's ask.
  */
 export function duplicateOf(
 	item: AllItem,
@@ -76,7 +96,7 @@ export function duplicateOf(
 			item.url,
 			item.source === "Slack" ? item.launch.key : null,
 			item.source === "Slack" ? item.body : null,
-		),
+		).concat(item.source === "Tasks" ? threadKeys(item.body) : []),
 	);
 	const title = titleKey(item.launch.title);
 	return (

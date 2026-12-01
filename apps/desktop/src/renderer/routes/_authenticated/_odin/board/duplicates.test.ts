@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import type { Pane } from "shared/tabs-types";
 import type { AllItem } from "../all/all-items";
-import { duplicateOf, type LedgerRow, liveRows } from "./duplicates";
+import {
+	duplicateOf,
+	type LedgerRow,
+	liveRows,
+	threadKeys,
+} from "./duplicates";
 
 function item(
 	source: AllItem["source"],
@@ -46,6 +51,46 @@ const jiraRun: LedgerRow = {
 };
 
 describe("duplicateOf", () => {
+	it("matches my task, made from a thread, to the session the host ran on that message", () => {
+		const hostPick: LedgerRow = {
+			source: "reactions",
+			externalId: "C0CN5EMAYRJ:1796051067.055409",
+			title: "can you check the export job?",
+			startedAt: 1,
+		};
+		const notes =
+			"This task comes from a Slack thread: https://imagenai.slack.com/archives/C0CN5EMAYRJ/p1796051067055409\n\nSee also ACME-7.";
+		const task = item("Tasks", "task:t1", "Check the export job", {
+			body: notes,
+			launch: {
+				key: "t1",
+				title: "Check the export job",
+				description: notes,
+				contact: null,
+				brief: notes,
+			},
+		});
+		expect(duplicateOf(task, [hostPick])).toBe(hostPick);
+		// Only the thread link counts in my notes, not a ticket named in passing.
+		const other: LedgerRow = { ...jiraRun, externalId: "ACME-7", title: "x" };
+		expect(duplicateOf(task, [other])).toBeNull();
+		// Another thread in the same channel is not it.
+		expect(
+			duplicateOf(task, [
+				{ ...hostPick, externalId: "C0CN5EMAYRJ:1796051099.000100" },
+			]),
+		).toBeNull();
+	});
+
+	it("reads a reply's link as the reply and its thread", () => {
+		expect(
+			threadKeys(
+				"https://x.slack.com/archives/C1/p1795628999000100?thread_ts=1795628465.453299&cid=C1",
+			),
+		).toEqual(["slack:C1:1795628999.000100", "slack:C1:1795628465.453299"]);
+		expect(threadKeys("no link", null)).toEqual([]);
+	});
+
 	it("matches a Slack row to a task made from its thread link", () => {
 		const task: LedgerRow = {
 			source: "tasks",

@@ -61,7 +61,7 @@ import {
 	useReminders,
 } from "../components/Reminders";
 import { guardTaskDone, guardTasksDone } from "../hooks/done-guard";
-import { slackTaken } from "../hooks/night-send";
+import { slackTaken, taskThreads } from "../hooks/night-send";
 import { useReview } from "../hooks/useBacklogReview";
 import { useDone } from "../hooks/useDone";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
@@ -371,6 +371,8 @@ export function useNextInLineQueue(showHidden = false) {
 			.filter((item) => !waitingKeys.has(item.key) || duplicateFor(item))
 			.map((item) => item.key),
 		...slackTaken,
+		// A task on a Slack thread: the host must not pick that message itself.
+		...taskThreads(rows),
 	];
 	// Rows your instructions say not to show, per the model. They count as
 	// hidden and come back, dimmed, under the same "show hidden" as yours.
