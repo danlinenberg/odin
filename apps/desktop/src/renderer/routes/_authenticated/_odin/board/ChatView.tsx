@@ -3041,6 +3041,13 @@ const GSD_PUSH_MAX = 3;
 /** The "(you only)" items GSD Mode already questioned (`paneId:item`), so each is asked about once. */
 const gsdAsked = new Set<string>();
 
+/**
+ * Commands GSD Mode already held (`paneId:command`), by its settings or its
+ * reviewer. A later reply that carries the same one leaves it to its button:
+ * it is not judged, run or reported again, so a held command can't loop.
+ */
+const gsdRefused = new Set<string>();
+
 /** Menus GSD Mode already answered (`paneId:menu`), so a poll doesn't answer one twice. */
 const gsdAnswered = new Set<string>();
 
@@ -4081,6 +4088,8 @@ export function ChatView({
 		if (!danger) {
 			gsdTold.delete(paneId);
 			gsdPushes.delete(paneId);
+			for (const refused of gsdRefused)
+				if (refused.startsWith(`${paneId}:`)) gsdRefused.delete(refused);
 		}
 		if (!danger || working || !onShowTerminal || !lastText) return;
 		if (lastItemId !== lastText.id) return;
@@ -4092,11 +4101,15 @@ export function ChatView({
 		const allow = gsdAllow();
 		const heldWhy = (command: string) =>
 			gsdHeld(localCommand(command) ?? command, allow);
-		const written = autoRunCommands(lastText.text);
+		// One held before stays with its button: not judged or reported again.
+		const written = autoRunCommands(lastText.text).filter(
+			(command) => !gsdRefused.has(`${paneId}:${command}`),
+		);
 		const commands = written.filter((command) => !heldWhy(command));
-		const held = written
-			.filter(heldWhy)
-			.map((command) => `- \`${command}\`: ${heldWhy(command)}`);
+		const held = written.filter(heldWhy).map((command) => {
+			gsdRefused.add(`${paneId}:${command}`);
+			return `- \`${command}\`: ${heldWhy(command)}`;
+		});
 		const heldNote = held.length
 			? `GSD Mode did not run these, and won't:\n${held.join("\n")}\nLeave each as an action item for me and go on with the rest.`
 			: "";
@@ -4164,11 +4177,11 @@ export function ChatView({
 				});
 				return;
 			}
-			const refused = commands.flatMap((command, index) =>
-				verdict[index]
-					? [`- \`${command}\`: its reviewer held it - ${verdict[index]}`]
-					: [],
-			);
+			const refused = commands.flatMap((command, index) => {
+				if (!verdict[index]) return [];
+				gsdRefused.add(`${paneId}:${command}`);
+				return [`- \`${command}\`: its reviewer held it - ${verdict[index]}`];
+			});
 			const outputs: string[] = [
 				...(heldNote ? [heldNote] : []),
 				...(refused.length
