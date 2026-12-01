@@ -6857,6 +6857,8 @@ function DevBoardPage() {
 						)?.messages ?? [])
 					: [];
 				if (answeredLeaderNote(messages)) return;
+				// Parked while this note waited its turn in the chain.
+				if (useTabsStore.getState().panes[leaderId]?.odinParked) return;
 				const note = memberNote({
 					group: group.name,
 					memberTitle,
@@ -6904,10 +6906,15 @@ function DevBoardPage() {
 			const previous = seen.get(paneId);
 			seen.set(paneId, pane.status);
 			if (!turnEnded(previous, pane.status)) continue;
-			const targets = leaderNoteTargets(panes, paneId);
+			// A card you dragged to Idle gets no note: typing one starts a turn
+			// that takes it out of Idle, as the CI and conflict wakes already know.
+			const targets = leaderNoteTargets(panes, paneId).filter(
+				(id) => !panes[id]?.odinParked,
+			);
 			if (targets.length > 0) noteGroupRef.current(paneId, targets);
 			const leaderId = memberNoteTarget(panes, paneId);
-			if (leaderId) noteLeaderRef.current(paneId, leaderId);
+			if (leaderId && !panes[leaderId]?.odinParked)
+				noteLeaderRef.current(paneId, leaderId);
 		}
 	}, [panes]);
 	// A reply from the phone to a session Claude has exited resumes it, as
