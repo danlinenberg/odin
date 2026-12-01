@@ -122,11 +122,13 @@ import {
 	commandScore,
 	describeCommand,
 	downloadPath,
+	GSD_RAN,
 	gsdPush,
 	gsdYouOnly,
 	isAnswerItem,
 	isApprovalItem,
 	isDoneItem,
+	isGsdMessage,
 	isMoveHereItem,
 	isYouOnly,
 	itemDetail,
@@ -1583,10 +1585,50 @@ function ShellCard({ shell }: { shell: Shell }) {
 }
 
 /**
+ * What Odin told Claude in GSD Mode: one quiet line, not a bubble of yours.
+ * Click it to read the message.
+ */
+function GsdRow({ text }: { text: string }) {
+	const [open, setOpen] = useState(false);
+	return (
+		<div className="my-3 flex flex-col">
+			<button
+				type="button"
+				onClick={() => setOpen((value) => !value)}
+				className="flex items-center gap-3 text-[12px] text-muted-foreground hover:text-foreground"
+			>
+				<span className="h-px flex-1 bg-border" />
+				<LuChevronRight
+					className={cn(
+						"size-3.5 shrink-0 transition-transform",
+						open && "rotate-90",
+					)}
+				/>
+				<span className="shrink-0">GSD Mode told Claude to carry on</span>
+				<span className="h-px flex-1 bg-border" />
+			</button>
+			{open && (
+				<div className="mt-2 max-h-[420px] select-text cursor-text overflow-y-auto whitespace-pre-wrap rounded-lg border border-border bg-secondary/20 p-3 text-[12px] text-muted-foreground">
+					{text}
+				</div>
+			)}
+		</div>
+	);
+}
+
+/** A message in the chat: yours as a bubble, GSD Mode's own as a quiet line. */
+function UserBubble(props: Parameters<typeof YourBubble>[0]) {
+	// One Odin could not deliver keeps its bubble, with Resend and Dismiss.
+	if (isGsdMessage(props.text) && !props.lost)
+		return <GsdRow text={props.text} />;
+	return <YourBubble {...props} />;
+}
+
+/**
  * Your message: a violet bubble on the right with room above it, so a reply
  * opens a new turn instead of reading as a line in Claude's text.
  */
-function UserBubble({
+function YourBubble({
 	text,
 	images,
 	pending,
@@ -4246,9 +4288,7 @@ export function ChatView({
 			// Turned off during the last command: its output is not sent.
 			if (!useDangerMode.getState().on[paneId]) return;
 			gsdTold.add(paneId);
-			sendToClaude(
-				[...outputs, "GSD Mode ran your commands. Carry on."].join("\n\n"),
-			);
+			sendToClaude([...outputs, GSD_RAN].join("\n\n"));
 		})();
 	}, [
 		danger,

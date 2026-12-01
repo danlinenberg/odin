@@ -1345,7 +1345,19 @@ await step(
 		await click("button", "GSD (Get-Shit-Done) Mode");
 		// The item Claude can decide goes back, and the one it left for you is
 		// questioned: is it needed, is there a way around it.
-		await waitForText("odin won't wait on these action items", true, 30_000);
+		// Odin's own message is one quiet line in the chat; opened, it reads in full.
+		await waitForText("gsd mode told claude to carry on", true, 30_000);
+		// The line is drawn again once the message reaches the transcript,
+		// closed: open it until its text stays.
+		for (const end = Date.now() + 30_000; ; ) {
+			await click("button", "GSD Mode told Claude to carry on");
+			try {
+				await waitForText("odin won't wait on these action items", true, 3_000);
+				break;
+			} catch (error) {
+				if (Date.now() > end) throw error;
+			}
+		}
 		await waitForText("try every way around it");
 		await click("button", "GSD (Get-Shit-Done) Mode");
 		await page(

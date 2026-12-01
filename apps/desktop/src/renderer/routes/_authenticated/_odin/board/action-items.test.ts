@@ -5,8 +5,10 @@ import {
 	bangCommands,
 	describeCommand,
 	downloadPath,
+	GSD_RAN,
 	gsdPush,
 	gsdYouOnly,
+	isGsdMessage,
 	isMoveHereItem,
 	itemPullRequests,
 	itemSnippets,
@@ -375,4 +377,13 @@ test("GSD Mode leaves architecture decisions for the user", () => {
 	expect(gsdPush(`${reply}\n3. Pick a name for the flag`)).toContain(
 		"Pick a name for the flag",
 	);
+});
+
+test("tells a message GSD Mode typed from one of yours", () => {
+	const push = gsdPush(
+		"Done.\n\nACTION ITEMS\n1. Pick the copy [short | long]",
+	);
+	expect(isGsdMessage(push ?? "")).toBe(true);
+	expect(isGsdMessage(`$ ls\nREADME.md\n\n${GSD_RAN}`)).toBe(true);
+	expect(isGsdMessage("Why does GSD Mode keep typing?")).toBe(false);
 });
