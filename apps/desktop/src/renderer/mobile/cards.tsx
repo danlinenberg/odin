@@ -227,7 +227,19 @@ export type Details = {
 	queued?: string | null;
 	/** Start now can start it here: false for a Resume held for the host's room. */
 	startable?: boolean;
+	/** The Mac's AWS sign-in expired, so the session can't reach its host. */
+	awsSignIn?: boolean;
 };
+
+/** The lines LaunchNotes shows, in order. */
+export function launchNotes(details: Details): string[] {
+	return [
+		details.awsSignIn &&
+			"Can't reach the remote host: your AWS sign-in expired. Sign in to AWS in Odin on your Mac, and it connects by itself.",
+		details.queued && `Waiting to start: ${details.queued}`,
+		details.localWhy && `On this Mac: ${details.localWhy}`,
+	].filter((note): note is string => !!note);
+}
 
 /**
  * What the desktop says in a toast and the card's Queued row, which the phone
@@ -243,15 +255,21 @@ export function LaunchNotes({
 	onStart?: () => void;
 	starting?: boolean;
 }) {
-	const notes = [
-		details.queued && `Waiting to start: ${details.queued}`,
-		details.localWhy && `On this Mac: ${details.localWhy}`,
-	].filter(Boolean);
+	const notes = launchNotes(details);
 	if (!notes.length) return null;
 	return (
 		<div className="mt-1.5 flex flex-col gap-0.5 text-[12px] text-soft-foreground select-text">
 			{notes.map((note) => (
-				<span key={note as string}>{note}</span>
+				<span
+					key={note}
+					className={
+						note.startsWith("Can't reach")
+							? "font-semibold text-danger-ink"
+							: ""
+					}
+				>
+					{note}
+				</span>
 			))}
 			{details.queued && details.startable && onStart && (
 				<button

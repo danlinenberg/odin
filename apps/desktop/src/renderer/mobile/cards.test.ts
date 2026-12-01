@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { boardSections, remoteCloud } from "./cards";
+import { boardSections, launchNotes, remoteCloud } from "./cards";
 
 test("a column lists starred first, then by last activity", () => {
 	const row = (paneId: string, statusAt: number | null, starred = false) =>
@@ -49,4 +49,11 @@ test("a remote card's cloud wears the colour of its link to the host", () => {
 	expect(remoteCloud(false).label).toBe("Remote, offline");
 	// An older Odin sends no state: a plain cloud, no claim either way.
 	expect(remoteCloud(undefined).className).toBe("text-foreground");
+});
+
+test("a session blocked on an expired AWS sign-in says so first", () => {
+	expect(launchNotes({ remote: "i-0abc" })).toEqual([]);
+	const notes = launchNotes({ remote: "i-0abc", awsSignIn: true, queued: "x" });
+	expect(notes[0]).toContain("your AWS sign-in expired");
+	expect(notes[1]).toBe("Waiting to start: x");
 });

@@ -370,6 +370,16 @@ export function blockedOnAwsSignIn(connectLine: string | undefined): boolean {
 }
 
 /**
+ * A remote session's pane can't reach its host until the AWS sign-in is
+ * approved again, at either step. The phone says so on the session's screen:
+ * the approval tab opened on the computer, where nobody may be.
+ */
+export function awsSignInExpired(screen: string): boolean {
+	const line = remoteConnectLine(screen);
+	return blockedOnAwsSignIn(line) || awaitsAwsSignIn(line);
+}
+
+/**
  * Does Esc mean something *inside* Claude right now?
  *
  * Claude prints the affordance whenever it is - "Esc to go back" (or "Esc to

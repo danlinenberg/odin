@@ -50,7 +50,7 @@ import { boardSection } from "shared/board-section";
 import { withDismissalNote } from "shared/dismissed-match";
 import { getImageMimeType } from "shared/file-types";
 import { interruptClaude } from "shared/interrupt-claude";
-import { odinScreenStatus } from "shared/odin-screen-status";
+import { awsSignInExpired, odinScreenStatus } from "shared/odin-screen-status";
 import { boardTags, QUEUE_STARTED_TAG } from "shared/odin-tags";
 import type { PaneStatus } from "shared/tabs-types";
 import stripAnsi from "strip-ansi";
@@ -446,6 +446,8 @@ export const phoneRouter = t.router({
 					!!pane.odinQueued &&
 					(!pane.odinQueued.remote || !!pane.odinQueued.remote.prompt),
 				connected,
+				// The Mac's AWS sign-in expired: the pane can't reach the host.
+				awsSignIn: !!pane.odinRemote && awsSignInExpired(fullScreen),
 				tags: boardTags(pane.odinTags, boardLook().customTags),
 				launchEmoji: pane.odinTags?.includes("auto-started")
 					? pane.odinTags.includes(QUEUE_STARTED_TAG)
