@@ -166,6 +166,24 @@ export function backgroundAgentsOnScreen(screen: string): boolean {
 }
 
 /**
+ * Background commands are still running: Claude's status line counts them
+ * ("bypass permissions on · 1 shell · ↓ to manage"). A turn that ended on a
+ * CI watch sits at its prompt like this until the command reports back, and
+ * the Stop hook keeps its card on Working (notify.sh); read as a finished
+ * turn, the scan took it off Working two minutes in, and the chat showed
+ * nothing while the session was still at work. Only rows below the box count.
+ */
+export function backgroundShellsOnScreen(screen: string): boolean {
+	const lines = screen.split(/\r\n|\n|\r/).filter((line) => line.trim());
+	const rules = lines.flatMap((line, i) => (RULE.test(line) ? [i] : []));
+	const boxBottom = rules[rules.length - 1];
+	if (boxBottom === undefined || rules.length < 2) return false;
+	return lines
+		.slice(boxBottom + 1)
+		.some((line) => /·[ \t]*\d+ shells?\b/.test(line));
+}
+
+/**
  * What to actually write after reading a screen, given what the agent hooks
  * last said. Screen-reading is a repair tool, not an authority, and the idle
  * prompt is the read it's least sure about: it says the turn is over and
@@ -180,8 +198,8 @@ export function backgroundAgentsOnScreen(screen: string): boolean {
  * Done existed. A dialog and a spinner are unambiguous and still overrule
  * whatever the hooks said.
  *
- * Background agents still running (`agentsOut`) mean the turn isn't over
- * either: the hooks' Working stands until they report back.
+ * Background agents or commands still running (`agentsOut`) mean the turn
+ * isn't over either: the hooks' Working stands until they report back.
  *
  * Returns undefined to leave the status alone.
  */
