@@ -4,7 +4,8 @@
  *
  * - `action=service` (Slack, Notion, ClickUp, Jira, GitHub API calls) is
  *   answered here, with the tokens the user chose to keep on the host. So
- *   connector calls work with the laptop closed.
+ *   connector calls work with the laptop closed. Gmail is the exception:
+ *   its app password stays on the laptop, so service=gmail goes there.
  * - `POST /tokens`, `POST /github-pair?login=`, `POST /jira-pair` and `POST /notion-pair` are how the user's own
  *   Odin sends them: over that user's login, never root's, so a host user
  *   needs no sudo. Answered to the owning Linux user alone; the service
@@ -639,7 +640,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.put_own_pair(raw, uid, NOTION_FILE, notion_lock, ("access_token", "refresh_token"))
         if self.command == "POST" and path == "/odin":
             form = {k: v[-1] for k, v in urllib.parse.parse_qs(raw.decode("utf-8", "replace")).items()}
-            if form.get("action") == "service":
+            # Gmail's app password never leaves the laptop: its calls go through the tunnel.
+            if form.get("action") == "service" and form.get("service") != "gmail":
                 return self.reply(*call_service(form))
         if self.command == "GET" and path == "/read":
             # A Slack link reads on the host while the laptop sleeps, rather than hanging on the tunnel.

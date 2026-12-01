@@ -264,6 +264,7 @@ app.post("/odin", express.urlencoded({ extended: false }), async (req, res) => {
 					String(rest.path ?? ""),
 					rest.method,
 					rest.body,
+					rest,
 				).catch((error) => `Failed: ${error.message ?? error}`),
 			)}\n`,
 		);
