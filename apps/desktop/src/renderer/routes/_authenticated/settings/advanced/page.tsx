@@ -94,8 +94,8 @@ function OssToolRows() {
 		<>
 			{tools.error && (
 				<p className="select-text cursor-text px-4 py-3 text-xs text-destructive">
-					Couldn't list the tools: {tools.error.message}. Restart Odin if it
-					was just updated.
+					Couldn't list the tools: {tools.error.message}. Restart Odin if it was
+					just updated.
 				</p>
 			)}
 			{tools.data?.map((tool) => (
