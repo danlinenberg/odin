@@ -223,10 +223,10 @@ function liveSessions() {
 		}));
 }
 
-const nameOf = async (user?: string) =>
+export const nameOf = async (user?: string) =>
 	(user && (await slackUserNameById(user).catch(() => null))) || "Someone";
 
-async function deliver(paneId: string, text: string) {
+export async function deliver(paneId: string, text: string) {
 	const { deliverToSession } = await import("main/lib/phone/router");
 	await deliverToSession(paneId, text);
 }
@@ -268,6 +268,15 @@ async function read(state: TalkState): Promise<void> {
 		retry: false,
 	});
 	const roots = history.messages ?? [];
+	await import("./overlap")
+		.then(({ overlapTick }) =>
+			overlapTick(roots, self, (text) =>
+				readOdinConfig().slackSendAllowed === true
+					? post(token, found.id, text)
+					: Promise.reject(new Error("Slack sending is off")),
+			),
+		)
+		.catch((error) => console.warn("[agent-overlap]", error?.message ?? error));
 
 	for (const root of roots) {
 		// Another Odin works on a link one of my sessions works on.

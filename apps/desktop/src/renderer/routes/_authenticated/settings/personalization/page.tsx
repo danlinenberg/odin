@@ -89,6 +89,7 @@ function AgentTalkRows() {
 	});
 	const on = data?.on ?? false;
 	const announce = data?.announce ?? false;
+	const overlap = data?.overlap ?? false;
 	return (
 		<>
 			<SettingRow
@@ -100,7 +101,9 @@ function AgentTalkRows() {
 					id="agent-talk"
 					checked={on}
 					disabled={!data || set.isPending}
-					onCheckedChange={(next) => set.mutate({ on: next, announce })}
+					onCheckedChange={(next) =>
+						set.mutate({ on: next, announce, overlap })
+					}
 				/>
 			</SettingRow>
 			<SettingRow
@@ -112,7 +115,23 @@ function AgentTalkRows() {
 					id="agent-talk-announce"
 					checked={announce}
 					disabled={!data || !on || set.isPending}
-					onCheckedChange={(next) => set.mutate({ on, announce: next })}
+					onCheckedChange={(next) =>
+						set.mutate({ on, announce: next, overlap })
+					}
+				/>
+			</SettingRow>
+			<SettingRow
+				label="Find teammates working on the same thing"
+				htmlFor="agent-talk-overlap"
+				description="Swaps a few lines about each open session with opted-in teammates' Odins, end to end encrypted through the relay. Their Odin checks for the same work on their computer. On a match you're both asked first; names and what each of you works on show only once you both say yes."
+			>
+				<Switch
+					id="agent-talk-overlap"
+					checked={overlap}
+					disabled={!data || !on || set.isPending}
+					onCheckedChange={(next) =>
+						set.mutate({ on, announce, overlap: next })
+					}
 				/>
 			</SettingRow>
 		</>

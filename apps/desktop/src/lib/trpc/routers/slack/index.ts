@@ -1402,16 +1402,26 @@ export const createSlackRouter = () => {
 		agentTalk: publicProcedure.query(() => ({
 			on: readOdinConfig().agentTalk?.on === true,
 			announce: readOdinConfig().agentTalk?.announce === true,
+			overlap: readOdinConfig().agentTalk?.overlap === true,
 		})),
 		setAgentTalk: publicProcedure
-			.input(z.object({ on: z.boolean(), announce: z.boolean() }))
+			.input(
+				z.object({
+					on: z.boolean(),
+					announce: z.boolean(),
+					overlap: z.boolean().optional(),
+				}),
+			)
 			.mutation(({ input }) => {
+				// Off turns everything under it off.
+				const overlap = input.on && input.overlap;
 				updateOdinConfig({
 					agentTalk:
 						input.on || input.announce
 							? {
 									on: input.on || undefined,
 									announce: input.announce || undefined,
+									overlap: overlap || undefined,
 								}
 							: undefined,
 				});

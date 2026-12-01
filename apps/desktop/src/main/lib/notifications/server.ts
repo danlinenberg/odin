@@ -263,6 +263,12 @@ app.post("/odin", express.urlencoded({ extended: false }), async (req, res) => {
 				.then(({ talk }) => talk(rest))
 				.catch((error) => `Failed: ${error.message ?? error}`)}\n`,
 		);
+	if (action === "overlap")
+		return res.send(
+			`${await import("main/lib/agent-talk/overlap")
+				.then(({ overlapAnswer }) => overlapAnswer(rest))
+				.catch((error) => `Failed: ${error.message ?? error}`)}\n`,
+		);
 	if (action === "worktree") {
 		if (typeof rest.repo !== "string" || !rest.repo)
 			return res.status(400).send("Need repo: the main checkout's path.\n");
