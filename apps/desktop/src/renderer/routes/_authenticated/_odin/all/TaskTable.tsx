@@ -83,7 +83,7 @@ function AlsoIn({ copy }: { copy: AllItem }) {
 			title={`Also in ${copy.source}: ${copy.title}${url ? " - click to open it" : ""}`}
 			disabled={!url}
 			onClick={() => url && openUrl(url)}
-			className="flex shrink-0 items-center gap-1 rounded-[4px] border border-border px-1 py-px text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground"
+			className="relative z-[1] flex shrink-0 items-center gap-1 rounded-[4px] border border-border px-1 py-px text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground"
 		>
 			{Icon && <Icon className="size-3" aria-hidden />}
 			{copy.source}
@@ -108,8 +108,9 @@ export const ROW_GRID = "flex items-center gap-2.5";
 export const COL = {
 	lead: "flex w-[60px] shrink-0 items-center justify-end gap-1.5",
 	task: "flex min-h-[30px] min-w-0 flex-1 flex-col justify-center",
-	drop: "flex w-[92px] shrink-0 items-center",
-	priority: "flex w-[72px] shrink-0 items-center overflow-hidden",
+	drop: "flex w-[92px] shrink-0 items-center @max-[820px]:hidden",
+	priority:
+		"flex w-[72px] shrink-0 items-center overflow-hidden @max-[720px]:hidden",
 	status:
 		"flex w-[96px] shrink-0 items-center overflow-hidden @max-[1200px]:hidden",
 	person:
@@ -133,7 +134,7 @@ function WorkingChip({ paneId, count }: { paneId: string; count: number }) {
 		<span
 			title={`A session is running on this task - ${PANE_STATUS[status].label} on the board`}
 			className={cn(
-				"flex shrink-0 items-center gap-1 text-[11px] font-semibold",
+				"relative z-[1] flex shrink-0 items-center gap-1 text-[11px] font-semibold",
 				needsYou ? "text-attention-ink" : "text-working-ink",
 			)}
 		>
@@ -403,14 +404,14 @@ export function TaskRow({
 						/>
 					</span>
 					{/* Two lines tall even with no preview, so rows keep one height. */}
-					<div className={cn(COL.task, "min-h-[37px]")}>
-						<div className="flex min-w-0 items-center gap-1.5">
+					<div className={cn(COL.task, "relative min-h-[37px] cursor-pointer")}>
+						<div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
 							<button
 								type="button"
 								title="Show details"
 								dir="auto"
 								onClick={onOpen ?? (() => rows.openInAll(item.key))}
-								className="block min-w-0 truncate bg-none text-left text-[13px] font-semibold text-foreground"
+								className="block min-w-[4.5rem] truncate bg-none text-left text-[13px] font-semibold text-foreground after:absolute after:inset-0"
 							>
 								<OverdueMark itemKey={item.key} upstream={item.dueDate} />
 								{item.image ? (
@@ -437,7 +438,7 @@ export function TaskRow({
 											aria-label="Start another session"
 											disabled={rows.isLaunching}
 											onClick={() => void rows.start(item)}
-											className={cn(ROW_ICON_BUTTON, "size-5")}
+											className={cn(ROW_ICON_BUTTON, "relative z-[1] size-5")}
 										>
 											<LuPlus className="size-3" aria-hidden />
 										</button>
