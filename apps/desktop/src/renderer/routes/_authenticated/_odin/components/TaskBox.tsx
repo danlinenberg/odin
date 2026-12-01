@@ -75,6 +75,10 @@ export const FIELD_SELECT =
 const FIELD_MENU =
 	"h-6 shrink-0 cursor-pointer rounded-[6px] bg-secondary px-1.5 text-[11px] font-semibold outline-none ring-1 ring-inset ring-border transition-[color,box-shadow] [color-scheme:inherit] focus:ring-primary/60";
 
+/** Advanced's fields: each one stretched to its column, inputs filling it. */
+const TWO_EVEN_COLUMNS =
+	"grid grid-cols-2 [&>*]:min-w-0 [&>*>input]:grow [&>*>select]:grow";
+
 /** What the box takes on a drop or paste: photos, videos and markdown docs. */
 const isAttachable = (file: File) =>
 	/^(image|video)\//.test(file.type) || /\.(md|pdf)$/i.test(file.name);
@@ -511,8 +515,8 @@ export function TaskBox({
 			{!folded && showFields && (
 				<div
 					className={cn(
-						"flex gap-1.5",
-						advanced ? "flex-col items-start" : "flex-wrap items-center",
+						"gap-1.5",
+						advanced ? TWO_EVEN_COLUMNS : "flex flex-wrap items-center",
 					)}
 				>
 					{skills && skills.length > 0 && (
@@ -1294,7 +1298,11 @@ export function QuickAddTask({
 						<LuX className="size-4" />
 					</button>
 				</div>
-				<div ref={body} className="flex min-h-0 grow flex-col px-4">
+				{/* At max-h on a short window this scrolls; visible, the fields slid under the footer. */}
+				<div
+					ref={body}
+					className="flex min-h-0 grow flex-col overflow-y-auto px-4"
+				>
 					<TaskBox
 						value={draft}
 						autoFocus
