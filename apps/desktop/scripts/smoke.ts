@@ -607,6 +607,28 @@ await step("Esc closes New task from outside the text box", async () => {
 	if (still) throw new Error("New task is still open after Esc");
 });
 
+await step(
+	"New task's Advanced fields pair up and scroll above the footer",
+	async () => {
+		await click("button", "Add task");
+		const dialog = '[role="dialog"][aria-label="New task"]';
+		await click(`${dialog} button`, "Advanced");
+		const problem = await page<string>(`(() => {
+		const dialog = document.querySelector(${JSON.stringify(dialog)});
+		const fields = dialog.querySelector('[aria-label="Priority"]').closest("label").parentElement;
+		if (getComputedStyle(fields).gridTemplateColumns.split(" ").length !== 2) return "the fields are not in two columns";
+		const body = dialog.querySelector("textarea").closest("fieldset").parentElement.parentElement;
+		if (getComputedStyle(body).overflowY !== "auto") return "the body doesn't scroll, so its fields can slide under the footer";
+		return "";
+	})()`);
+		await page(
+			`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
+		);
+		await sleep(400);
+		if (problem) throw new Error(problem);
+	},
+);
+
 const TASK = `Smoke task ${Date.now()}`;
 await step("a task written down lands in Tasks", async () => {
 	await rail("Dev Board");

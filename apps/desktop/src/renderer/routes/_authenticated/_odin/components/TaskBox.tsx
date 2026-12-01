@@ -77,7 +77,7 @@ const FIELD_MENU =
 
 /** Advanced's fields: each one stretched to its column, inputs filling it. */
 const TWO_EVEN_COLUMNS =
-	"grid grid-cols-2 [&>*]:min-w-0 [&>*>input]:grow [&>*>select]:grow";
+	"grid grid-cols-2 [&>*]:min-w-0 [&>*>input]:grow [&>*>select]:min-w-0 [&>*>select]:grow";
 
 /** What the box takes on a drop or paste: photos, videos and markdown docs. */
 const isAttachable = (file: File) =>
@@ -538,7 +538,8 @@ export function TaskBox({
 							// longest title only pushed the fields after it onto a second line.
 							className={cn(
 								FIELD_MENU,
-								"w-[66px] text-muted-foreground hover:text-foreground",
+								advanced ? "w-full" : "w-[66px]",
+								"text-muted-foreground hover:text-foreground",
 							)}
 						>
 							<option value="" disabled>
@@ -755,7 +756,10 @@ function SkillSelect({
 				/>
 			</label>
 			{current && !known && query === null && (
-				<span className="text-[11px] text-muted-foreground">not installed</span>
+				// col-span-2: in Advanced's grid it takes its own row, so the fields after it stay paired.
+				<span className="col-span-2 text-[11px] text-muted-foreground">
+					not installed
+				</span>
 			)}
 			{at && matches.length > 0 && (
 				<SkillMenu
