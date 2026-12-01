@@ -3877,9 +3877,12 @@ export function ChatView({
 			autoRestarted.add(paneId);
 			setTimeout(() => autoRestarted.delete(paneId), 120_000);
 			setPending((list) => list.filter((sent) => sent.id !== id));
-			toast.info(
-				"Claude never took your message - restarting the session to resend it",
-			);
+			// Only while this session is still the one on screen: the restart of
+			// a session you moved off is not news on the one you are reading.
+			if (shownRef.current)
+				toast.info(
+					"Claude never took your message - restarting the session to resend it",
+				);
 			restart(text);
 			return true;
 		};
@@ -3960,6 +3963,14 @@ export function ChatView({
 	onResumeRef.current = onResumeWith;
 	const onRestartRef = useRef(onRestart);
 	onRestartRef.current = onRestart;
+	// False once this view is gone: you moved to another session.
+	const shownRef = useRef(true);
+	useEffect(() => {
+		shownRef.current = true;
+		return () => {
+			shownRef.current = false;
+		};
+	}, []);
 	const sendToClaude = useCallback(
 		(message: string) => {
 			const text = withDismissals(paneId, message);
