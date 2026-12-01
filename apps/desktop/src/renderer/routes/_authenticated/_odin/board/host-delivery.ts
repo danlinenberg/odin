@@ -61,6 +61,23 @@ export function idleStopped(screen: string): boolean {
 }
 
 /**
+ * The keys that answer one of Claude's menus (a question, a plan). A Claude
+ * the run script stopped has no menu: its number landed in the stopped
+ * prompt, where nothing took it, and the card stayed up. There the answer
+ * goes in as words (after Ctrl+U, which clears a number typed before) and
+ * Enter, so Claude resumes with it; with no words, Enter alone resumes it.
+ */
+export function menuAnswerKeys(
+	screen: string,
+	keys: string[],
+	text?: string,
+): string[] {
+	if (!idleStopped(screen)) return keys;
+	const line = text && promptLine(text);
+	return line ? ["\x15", line, "\r"] : ["\r"];
+}
+
+/**
  * Nothing on screen says the host is away - no connect line, no idle stop, no
  * first-run dialog to type into - and the session is there (its tmux, Claude's
  * chrome) or the screen can't be read at all.
