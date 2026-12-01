@@ -1,5 +1,6 @@
 import { readOdinConfig } from "../../../lib/trpc/routers/odin-config";
 import {
+	BROWSER_RULE,
 	ODIN_TASK_RULE,
 	PR_SCREENSHOT_RULE,
 	voiceRuleWith,
@@ -1162,6 +1163,8 @@ export function hostNote(spec: {
 		ODIN_TASK_RULE,
 		// And /github/attach: the upload runs in Odin's browser on my computer.
 		PR_SCREENSHOT_RULE,
+		// And /browser/*: the page is in Odin's browser on my computer.
+		BROWSER_RULE,
 	].join("\n");
 }
 
