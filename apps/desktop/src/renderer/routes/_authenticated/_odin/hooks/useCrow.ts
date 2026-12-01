@@ -625,6 +625,12 @@ export function useCrow() {
 }
 
 /** Start one backlog task on the board; its paneId, or null when it failed. */
+/** The profile of the session that called the API (`from=`), if it has one. */
+export const callerProfile = (
+	panes: Record<string, Pane>,
+	from?: string,
+): string | undefined => (from ? panes[from]?.odinProfile : undefined);
+
 async function launchTask(
 	task: CrowDeps["todos"][number],
 	deps: CrowDeps,
@@ -645,6 +651,7 @@ async function launchTask(
 		return null;
 	}
 	const lead = from ? leadGroup(from) : undefined;
+	const profileId = callerProfile(useTabsStore.getState().panes, from);
 	const ensured = await deps.ensureWorkspace(null, { askForFolder: false });
 	if (!ensured.ok) {
 		toast.error(ensured.error);
@@ -660,6 +667,7 @@ async function launchTask(
 		skill: task.skill,
 		repoPath: task.repo,
 		onHost,
+		...(profileId && { profileId }),
 		...(lead && { guidelines: ledByLine(lead.title, lead.group) }),
 		onCreated: (created) => {
 			if (lead)
@@ -807,7 +815,13 @@ function runOdinAction(
 		const due = parseDueDay(args.due);
 		if (due === null) return "due must be a day as YYYY-MM-DD.";
 		const before = useOdinTasks.getState().tasks[0];
-		deps.add(args.text, undefined, args.repo || undefined);
+		// A session's task goes to that session's profile, not the one on screen.
+		const fromProfile = callerProfile(useTabsStore.getState().panes, args.from);
+		if (fromProfile)
+			useOdinTasks
+				.getState()
+				.add(args.text, fromProfile, undefined, args.repo || undefined);
+		else deps.add(args.text, undefined, args.repo || undefined);
 		const title = args.text.trim().split("\n")[0];
 		// The store puts a new task first: the one just added, as TaskBox's Start now reads it.
 		// Text with no title adds nothing, and the old first task isn't this one.

@@ -278,6 +278,7 @@ export function useLaunchTaskSession() {
 		now,
 		guidelines,
 		planOnly,
+		profileId,
 		onHost,
 		onCreated,
 	}: {
@@ -327,6 +328,8 @@ export function useLaunchTaskSession() {
 		 * the host's runner.
 		 */
 		planOnly?: boolean;
+		/** The profile the session belongs to. Default: the host's, else the active one. */
+		profileId?: string;
 		/**
 		 * true: on the remote host whatever launchTarget says (a session the host
 		 * already runs, or picked in the dialog). false: on this computer.
@@ -511,7 +514,8 @@ export function useLaunchTaskSession() {
 				useTabsStore.getState();
 			// The profile read with the host above, so a remote session lands
 			// on the profile whose host it runs on.
-			const odinProfile = hostConfig?.profileId ?? profiles?.activeId;
+			const odinProfile =
+				profileId ?? hostConfig?.profileId ?? profiles?.activeId;
 			if (!planOnly) {
 				// The worktree's path comes later; the repo picked at launch
 				// stands in until then.

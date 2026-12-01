@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { useClaudeCommand } from "renderer/stores/claude-command";
-import { crowCli, crowScreenRepair } from "./useCrow";
+import type { Pane } from "renderer/stores/tabs/types";
+import { callerProfile, crowCli, crowScreenRepair } from "./useCrow";
 
 test("crowCli: the raven runs on the picked model, Opus by default", () => {
 	useClaudeCommand.setState({ commands: [], active: "" });
@@ -37,4 +38,11 @@ test("crowScreenRepair: a quiet Working on Huginn is fixed from his screen", () 
 	// Claude gone, a bare shell left after a restart: idle.
 	expect(crowScreenRepair("dan@mac ~/dev % ")).toBe("idle");
 	expect(crowScreenRepair("")).toBe("idle");
+});
+
+test("callerProfile: a task a session adds goes to that session's profile", () => {
+	const panes = { asker: { id: "asker", odinProfile: "private" } as Pane };
+	expect(callerProfile(panes, "asker")).toBe("private");
+	expect(callerProfile(panes, "gone")).toBeUndefined();
+	expect(callerProfile(panes, undefined)).toBeUndefined();
 });
