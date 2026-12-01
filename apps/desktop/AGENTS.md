@@ -2,21 +2,6 @@
 For Electron interprocess communication, ALWAYS use trpc as defined in `src/lib/trpc`
 Please use alias as defined in `tsconfig.json` when possible
 
-## Every change ends as a merged PR
-
-Work on Odin does not stop at "edited the working tree" - Dan's checkout is shared
-with other agent sessions, so uncommitted work gets lost or tangled. Finish the job:
-branch off `main`, commit, push, `gh pr create`, then right away
-`gh pr merge <n> --auto --squash --delete-branch`. `main` requires CI's `check` job
-(lint, typecheck, tests, build, smoke); `--auto` has GitHub merge it the moment that
-passes, so the PR lands even if your session ends while CI is still running. A session
-that sat in `gh pr checks --watch` and then merged left green PRs open whenever it died
-first. If `check` fails, fix it on the branch - auto-merge stays armed. Standing
-instruction - don't ask first, and never push to `main` directly.
-
-Stage by path, never `git add -A`: this checkout almost always carries unrelated
-modified files from other sessions.
-
 ## Never restart the dev Odin without asking first
 
 Dan works *inside* the running dev app - the board, live agent sessions, your own
