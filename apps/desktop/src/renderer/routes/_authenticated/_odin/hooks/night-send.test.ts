@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	ALERT_BEFORE_MS,
 	hostPickedItem,
+	hostRunOn,
 	missedLine,
 	missedLogged,
 	nextWindows,
@@ -10,6 +11,7 @@ import {
 	sendFailedLine,
 	shouldAlert,
 	slackTaken,
+	taskThreads,
 } from "./night-send";
 import { nightWindow } from "./useNightAgentRunner";
 
@@ -161,5 +163,34 @@ describe("sendFailedLine", () => {
 		expect(sendFailedLine("odin-prod", "Token is expired.", false)).toBe(
 			"Tonight's plan for odin-prod failed: Token is expired. Odin retries it, a minute later and then less often, at most every 15 minutes.",
 		);
+	});
+});
+
+describe("one Slack thread, a task here and a pick on the host", () => {
+	const url =
+		"https://imagenai.slack.com/archives/C0CN5EMAYRJ/p1796051067055409";
+	// The key the host's own :eyes: pick of that message carries (PICKED_KEY).
+	const picked = "slack:C0CN5EMAYRJ:1796051067.055409";
+	const notes = `This task comes from a Slack thread: ${url}`;
+
+	test("the host is told the threads my tasks link, so it never picks that message", () => {
+		const rows = [
+			{ source: "Tasks", title: "Check the export job", body: notes },
+			{ source: "Tasks", title: "No link here", body: null },
+			// A Jira row citing a thread is not my task on it.
+			{ source: "Jira", title: "ACME-1", body: url.replace("C0CN", "C0XX") },
+		] as const;
+		expect(taskThreads([...rows])).toEqual([picked]);
+		expect(nightExclude([], [], taskThreads([...rows]))).toContain(picked);
+	});
+
+	test("a task is matched to the session the host already started on its thread", () => {
+		const runs = [
+			{ key: "task:other", title: "other" },
+			{ key: picked, title: "can you check the export job?" },
+		];
+		expect(hostRunOn(`Check the export job\n\n${notes}`, runs)).toBe(runs[1]);
+		expect(hostRunOn("A task with no thread", runs)).toBeUndefined();
+		expect(hostRunOn(notes, [runs[0]])).toBeUndefined();
 	});
 });

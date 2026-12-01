@@ -1,5 +1,6 @@
 import type { NightLogEntry } from "renderer/stores/next-in-line-prompt";
 import type { AllItem } from "../all/all-items";
+import { threadKeys } from "../board/duplicates";
 
 /** Nights a plan covers, so the host goes on that long with this computer away. */
 export const PLAN_NIGHTS = 3;
@@ -48,6 +49,30 @@ export function slackTaken(rows: { id: string; status: string }[]): string[] {
 	return rows
 		.filter((row) => row.status !== "Not started")
 		.map((row) => `slack:${row.id}`);
+}
+
+/**
+ * The Slack threads my own tasks link, as the keys the host's own picks
+ * carry. A task has its own key, so without these the host picks a marked
+ * message that already has a task, and the thread gets two sessions.
+ */
+export function taskThreads(
+	rows: Pick<AllItem, "source" | "title" | "body">[],
+): string[] {
+	return threadKeys(
+		...rows.flatMap((row) =>
+			row.source === "Tasks" ? [row.title, row.body] : [],
+		),
+	);
+}
+
+/** The run, of those the host started, on a Slack thread `text` links. */
+export function hostRunOn<T extends { key: string }>(
+	text: string,
+	runs: T[],
+): T | undefined {
+	const keys = new Set(threadKeys(text));
+	return keys.size ? runs.find((run) => keys.has(run.key)) : undefined;
 }
 
 /**

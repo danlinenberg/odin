@@ -59,6 +59,7 @@ import { phoneNights } from "../night-agent/night-log";
 import { addSchedule } from "./crow-schedule";
 import { confirmInWindow, readSettings, writeSetting } from "./crow-settings";
 import { readState, runAction, writeState } from "./crow-state";
+import { startedOnHost } from "./host-started";
 import { launchUnstarted } from "./launch-unstarted";
 import { endSession, useDone } from "./useDone";
 import { useOdinProfile } from "./useOdinProfile";
@@ -634,6 +635,15 @@ async function launchTask(
 	/** The session that asked for it (`from=`): the new one joins its group. */
 	from?: string,
 ): Promise<string | null> {
+	// Its Slack thread already has a session the host's Night Agent started:
+	// a second one would do the same work over.
+	const ran = await startedOnHost(taskPrompt(task));
+	if (ran) {
+		const why = `Not started: the remote host already ran a session on this task's Slack thread ("${ran.title}").`;
+		toast.info(`${task.title}: ${why}`);
+		onFailed?.(why);
+		return null;
+	}
 	const lead = from ? leadGroup(from) : undefined;
 	const ensured = await deps.ensureWorkspace(null, { askForFolder: false });
 	if (!ensured.ok) {

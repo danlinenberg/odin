@@ -589,4 +589,35 @@ describe("the Night Agent runner across nights", () => {
 			h.done();
 		}
 	});
+
+	test("its own picks skip a marked message a backlog task already links", () => {
+		const h = host();
+		try {
+			// The laptop sends the thread of each task as an exclusion (taskThreads).
+			h.plan([], {
+				cap: 5,
+				exclude: ["slack:C0CN5EMAYRJ:1796051067.055409"],
+				fallback: {
+					script: "true",
+					prompt: NIGHT_TASK_PLACEHOLDER,
+					rank: "",
+				},
+			});
+			const listed = JSON.stringify([
+				{ key: "slack:C0CN5EMAYRJ:1796051067.055409", title: "a", url: "u1" },
+				{ key: "slack:D9:2.2", title: "b", url: "u2" },
+			]);
+			const setup = [
+				`r.marked = lambda now: __import__("json").loads(${JSON.stringify(listed)})`,
+				"r.rank = lambda cands, words: None",
+			].join("\n");
+			for (let i = 1; i <= 3; i++) {
+				h.tick(N0 + 60 * i, setup);
+				h.finish();
+			}
+			expect(h.ledger()).toEqual(["slack:D9:2.2"]);
+		} finally {
+			h.done();
+		}
+	});
 });
