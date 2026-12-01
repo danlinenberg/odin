@@ -194,4 +194,28 @@ describe("the Mac reads and clears what the phone did", () => {
 		expect(existsSync(join(night(), "done.jsonl"))).toBe(true);
 		expect(readFileSync(join(night(), "done.jsonl"), "utf8")).toBe("");
 	});
+
+	test("drops what was typed alone, so a Done mark still hides its task and session", async () => {
+		writeFileSync(
+			join(night(), "away.json"),
+			JSON.stringify({
+				until: Date.now() / 1000 + 3600,
+				tasks: [{ key: "task:1", title: "Ship it" }],
+			}),
+		);
+		writeFileSync(
+			join(night(), "added.jsonl"),
+			`${JSON.stringify({ key: "task:2", at: 10 })}\n`,
+		);
+		writeFileSync(
+			join(night(), "done.jsonl"),
+			`${JSON.stringify({ key: "task:1", sessionId: "", title: "Ship it", at: 15 })}\n`,
+		);
+		expect(inbox("20", "added.jsonl")).toEqual({
+			added: [],
+			done: [{ key: "task:1", sessionId: "", title: "Ship it", at: 15 }],
+		});
+		expect((await caller().board()).backlog).toEqual([]);
+		expect(inbox("20", "done.jsonl").done).toEqual([]);
+	});
 });

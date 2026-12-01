@@ -152,13 +152,14 @@ const sentBoards = new Map<string, string>();
  * The board, to every host whose copy is out of date. The token push sends
  * it every half hour; between two of them a session marked Done or started
  * here would stay on, or off, the phone's list with this computer away. A
- * host that can't be reached is tried again at the next call.
+ * host that can't be reached is tried again at the next call. Answers whether
+ * every host has this board now.
  */
-export async function syncPhoneBoards(hosts: Host[]): Promise<void> {
-	if (!phoneEnabled() || !hosts.length) return;
+export async function syncPhoneBoards(hosts: Host[]): Promise<boolean> {
+	if (!phoneEnabled() || !hosts.length) return true;
 	const { sessions } = await boardSnapshot(hosts[0], new Map());
 	const cards = JSON.stringify(sessions);
-	await Promise.all(
+	return Promise.all(
 		hosts
 			.filter((host) => sentBoards.get(host.instanceId) !== cards)
 			.map(async (host) => {
@@ -176,7 +177,13 @@ export async function syncPhoneBoards(hosts: Host[]): Promise<void> {
 					client.end();
 				}
 			}),
-	).catch((error) => console.warn("[phone-host] board:", error));
+	).then(
+		() => true,
+		(error) => {
+			console.warn("[phone-host] board:", error);
+			return false;
+		},
+	);
 }
 
 let soon: ReturnType<typeof setTimeout> | null = null;
