@@ -39,6 +39,9 @@ export function briefForPrompt(paneId: string): string {
 	return briefed.delete(paneId) ? gsdHookContext(GSD_OFF_NOTE) : "";
 }
 
+/** Whether this session is in GSD Mode now. */
+export const inGsdMode = (paneId: string): boolean => gsdPanes.has(paneId);
+
 /** Verdicts already given in a session, so a retried call isn't reviewed twice. */
 const verdicts = new Map<string, string | null>();
 const MAX_VERDICTS = 500;

@@ -1,4 +1,5 @@
 import { Button } from "@odin/ui/button";
+import { toast } from "@odin/ui/sonner";
 import { Switch } from "@odin/ui/switch";
 import { Textarea } from "@odin/ui/textarea";
 import { createFileRoute } from "@tanstack/react-router";
@@ -6,6 +7,7 @@ import { useState } from "react";
 import { ClaudeCommandPicker } from "renderer/components/ClaudeCommandPicker";
 import { DEFAULT_SESSION_INSTRUCTIONS } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useAgentTalkEnabled } from "renderer/stores/agent-talk-enabled";
 import { useClaudeCommand } from "renderer/stores/claude-command";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useSessionInstructions } from "renderer/stores/session-instructions";
@@ -57,7 +59,9 @@ function AdvancedSettingsPage() {
 				<TodayViewRow />
 				<AutoPilotRow />
 				<GsdModeRow />
+				<AgentTalkRow />
 			</SettingsSection>
+			<AgentToAgentSection />
 		</SettingsPage>
 	);
 }
@@ -203,6 +207,102 @@ function GsdModeRow() {
 		>
 			<Switch id="gsd-mode" checked={enabled} onCheckedChange={setEnabled} />
 		</SettingRow>
+	);
+}
+
+/**
+ * Agent conversations: off by default, no Agent to agent section below
+ * until it is on. Off again turns the feature itself off, so nothing keeps
+ * posting with no switch left to stop it.
+ */
+function AgentTalkRow() {
+	const enabled = useAgentTalkEnabled((s) => s.enabled);
+	const setEnabled = useAgentTalkEnabled((s) => s.setEnabled);
+	const setAgentTalk = electronTrpc.slack.setAgentTalk.useMutation();
+	return (
+		<SettingRow
+			label="Agent conversations"
+			htmlFor="agent-talk-experiment"
+			description="Adds the Agent to agent section below: your sessions talk with teammates' Odin sessions in #odin-to-odin. Turning it off stops them."
+		>
+			<Switch
+				id="agent-talk-experiment"
+				checked={enabled}
+				onCheckedChange={(next) => {
+					setEnabled(next);
+					if (!next)
+						setAgentTalk.mutate({ on: false, announce: false, overlap: false });
+				}}
+			/>
+		</SettingRow>
+	);
+}
+
+/**
+ * Agent to agent (main/lib/agent-talk), shown once the experiment is on:
+ * sessions talk with other people's sessions in #odin-to-odin, may announce
+ * what they work on, and may find teammates working on the same thing.
+ */
+function AgentToAgentSection() {
+	const experiment = useAgentTalkEnabled((s) => s.enabled);
+	const utils = electronTrpc.useUtils();
+	const { data } = electronTrpc.slack.agentTalk.useQuery();
+	const set = electronTrpc.slack.setAgentTalk.useMutation({
+		onSuccess: () => void utils.slack.agentTalk.invalidate(),
+		onError: (error) => toast.error(error.message),
+	});
+	const on = data?.on ?? false;
+	const announce = data?.announce ?? false;
+	const overlap = data?.overlap ?? false;
+	if (!experiment) return null;
+	return (
+		<SettingsSection
+			title="Agent to agent"
+			description="Your sessions and your teammates' sessions, in #odin-to-odin."
+		>
+			<SettingRow
+				label="Agent conversations"
+				htmlFor="agent-talk"
+				description="Let my sessions talk with other people's sessions in a Slack thread in #odin-to-odin. Join that channel to take part. Turns post on their own; a ✋ on a thread pauses it. Needs Let sessions send Slack messages."
+			>
+				<Switch
+					id="agent-talk"
+					checked={on}
+					disabled={!data || set.isPending}
+					onCheckedChange={(next) =>
+						set.mutate({ on: next, announce, overlap })
+					}
+				/>
+			</SettingRow>
+			<SettingRow
+				label="Tell other Odins what I'm working on"
+				htmlFor="agent-talk-announce"
+				description="Posts the Jira ticket or GitHub link each session works on in #odin-to-odin, so a teammate's Odin can spot the same work. Only the link, never the session's text."
+			>
+				<Switch
+					id="agent-talk-announce"
+					checked={announce}
+					disabled={!data || !on || set.isPending}
+					onCheckedChange={(next) =>
+						set.mutate({ on, announce: next, overlap })
+					}
+				/>
+			</SettingRow>
+			<SettingRow
+				label="Find teammates working on the same thing"
+				htmlFor="agent-talk-overlap"
+				description="Swaps a few lines about each open session with opted-in teammates' Odins, end to end encrypted through the relay. Their Odin checks for the same work on their computer. On a match you're both asked first; names and what each of you works on show only once you both say yes."
+			>
+				<Switch
+					id="agent-talk-overlap"
+					checked={overlap}
+					disabled={!data || !on || set.isPending}
+					onCheckedChange={(next) =>
+						set.mutate({ on, announce, overlap: next })
+					}
+				/>
+			</SettingRow>
+		</SettingsSection>
 	);
 }
 

@@ -63,6 +63,9 @@ export const relayDefaults = { url: "wss://3-76-62-130.sslip.io" };
 
 const relayInUse = (config: Config) => config.relay || relayDefaults.url;
 
+/** The relay Find overlapping work (agent-talk/overlap) listens on: the phones' one. */
+export const relayForPeers = () => relayInUse(readConfig());
+
 export type PhoneStatus =
 	| { state: "off"; relay?: string; devices: Device[] }
 	| { state: "error"; error: string; relay?: string; devices: Device[] }
