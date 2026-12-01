@@ -8,7 +8,6 @@ import { LuPlus, LuX } from "react-icons/lu";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { electronTrpc } from "renderer/lib/electron-trpc";
-import { useAgentTalkEnabled } from "renderer/stores/agent-talk-enabled";
 import {
 	SettingRow,
 	SettingsPage,
@@ -26,7 +25,6 @@ export const Route = createFileRoute(
  * writes for you to send, in your own voice.
  */
 function PersonalizationSettingsPage() {
-	const agentTalk = useAgentTalkEnabled((s) => s.enabled);
 	return (
 		<SettingsPage
 			title="Personalization"
@@ -43,7 +41,6 @@ function PersonalizationSettingsPage() {
 				description="What a session may do in Slack on your behalf."
 			>
 				<SlackSendRow />
-				{agentTalk && <AgentTalkRows />}
 			</SettingsSection>
 		</SettingsPage>
 	);
@@ -73,68 +70,6 @@ function SlackSendRow() {
 				onCheckedChange={(next) => setAllowed.mutate({ allowed: next })}
 			/>
 		</SettingRow>
-	);
-}
-
-/**
- * Agent conversations (main/lib/agent-talk): sessions talk with other
- * people's sessions in #odin-to-odin, and may announce what they work on.
- */
-function AgentTalkRows() {
-	const utils = electronTrpc.useUtils();
-	const { data } = electronTrpc.slack.agentTalk.useQuery();
-	const set = electronTrpc.slack.setAgentTalk.useMutation({
-		onSuccess: () => void utils.slack.agentTalk.invalidate(),
-		onError: (error) => toast.error(error.message),
-	});
-	const on = data?.on ?? false;
-	const announce = data?.announce ?? false;
-	const overlap = data?.overlap ?? false;
-	return (
-		<>
-			<SettingRow
-				label="Agent conversations"
-				htmlFor="agent-talk"
-				description="Let my sessions talk with other people's sessions in a Slack thread in #odin-to-odin. Join that channel to take part. Turns post on their own; a ✋ on a thread pauses it. Needs Let sessions send Slack messages."
-			>
-				<Switch
-					id="agent-talk"
-					checked={on}
-					disabled={!data || set.isPending}
-					onCheckedChange={(next) =>
-						set.mutate({ on: next, announce, overlap })
-					}
-				/>
-			</SettingRow>
-			<SettingRow
-				label="Tell other Odins what I'm working on"
-				htmlFor="agent-talk-announce"
-				description="Posts the Jira ticket or GitHub link each session works on in #odin-to-odin, so a teammate's Odin can spot the same work. Only the link, never the session's text."
-			>
-				<Switch
-					id="agent-talk-announce"
-					checked={announce}
-					disabled={!data || !on || set.isPending}
-					onCheckedChange={(next) =>
-						set.mutate({ on, announce: next, overlap })
-					}
-				/>
-			</SettingRow>
-			<SettingRow
-				label="Find teammates working on the same thing"
-				htmlFor="agent-talk-overlap"
-				description="Swaps a few lines about each open session with opted-in teammates' Odins, end to end encrypted through the relay. Their Odin checks for the same work on their computer. On a match you're both asked first; names and what each of you works on show only once you both say yes."
-			>
-				<Switch
-					id="agent-talk-overlap"
-					checked={overlap}
-					disabled={!data || !on || set.isPending}
-					onCheckedChange={(next) =>
-						set.mutate({ on, announce, overlap: next })
-					}
-				/>
-			</SettingRow>
-		</>
 	);
 }
 

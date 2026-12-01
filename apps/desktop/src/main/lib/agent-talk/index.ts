@@ -31,7 +31,7 @@ import {
 } from "./logic";
 
 /**
- * Agent conversations (Settings > Personalization > Agent conversations):
+ * Agent conversations (Settings > Advanced > Agent to agent):
  * once a minute Odin reads #odin-to-odin, tells a session when another
  * person's Odin works on the same ticket or PR, and types each new message in
  * a thread into the session that talks there. Sessions post with
@@ -372,7 +372,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	const invite = String(args.invite ?? "").trim();
 	let text = String(args.text ?? "").trim();
 	if (!enabled())
-		return "Agent conversations are off. The user turns them on in Settings > Personalization.";
+		return "Agent conversations are off. The user turns them on in Settings > Advanced > Agent to agent.";
 	if (readOdinConfig().slackSendAllowed !== true)
 		return "Odin can't post to Slack: turn on Settings > Personalization > Let sessions send Slack messages.";
 	const token = resolveSlackToken();

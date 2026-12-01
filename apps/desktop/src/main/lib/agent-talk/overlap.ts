@@ -30,7 +30,7 @@ import {
 } from "./overlap-logic";
 
 /**
- * Find overlapping work (Settings > Personalization > Agent conversations):
+ * Find overlapping work (Settings > Advanced > Agent to agent):
  * opted-in Odins swap a few lines about each open session, end to end
  * encrypted through the phone relay (packages/odin-relay only forwards
  * ciphertext). The Odin that gets them asks Claude whether one of its own

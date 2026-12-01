@@ -219,6 +219,19 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		keywords: "gsd get shit done mode experimental beta auto run",
 	},
 	{
+		label: "Agent conversations",
+		to: "/settings/advanced",
+		section: "Experimental",
+		keywords:
+			"agent to agent odin-to-odin teammates sessions talk slack experimental beta",
+	},
+	{
+		label: "Find teammates working on the same thing",
+		to: "/settings/advanced",
+		section: "Agent to agent",
+		keywords: "overlap same work teammates match relay encrypted agent",
+	},
+	{
 		label: "Default prompt",
 		to: "/settings/advanced",
 		section: "What they run",
