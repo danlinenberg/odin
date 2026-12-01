@@ -269,7 +269,7 @@ export function TaskBox({
 	/** More fields after Priority - the new task's Up next, due date and the rest. */
 	extraFields?: ReactNode;
 	/**
-	 * The fields fold under an "Advanced" toggle, one per line, so the box is
+	 * The fields fold under an "Advanced" toggle, in two columns, so the box is
 	 * the text and the footer until you need more. The New Task dialog's.
 	 */
 	advanced?: boolean;
@@ -488,10 +488,9 @@ export function TaskBox({
 			    the text, which is what the store reads either way. Typing "!" and
 			    picking Low are the same edit, so neither can go stale. Medium is
 			    the no-"!"s case, so the box you just typed into already reads as it. */}
-			{/* Left to right, wrapping as a set: nothing is pushed to the far edge,
-			    so a narrow dialog never leaves one field alone on a second line.
-			    Nothing in it grows as you type, and at the quick-add's 600px the
-			    four fields fit one row. */}
+			{/* Inline: left to right, wrapping as a set - nothing is pushed to the
+			    far edge, so a narrow box never leaves one field alone on a second
+			    line, and nothing in it grows as you type. Advanced: two columns. */}
 			{!folded && advanced && (
 				<button
 					type="button"
