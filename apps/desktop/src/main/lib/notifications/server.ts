@@ -225,6 +225,16 @@ app.post("/gsd/guard", express.json({ limit: "10mb" }), async (req, res) => {
 	);
 });
 
+// GSD Mode's brief: the UserPromptSubmit hook (GSD_BRIEF_HOOK_COMMAND) asks
+// for it with each prompt, so it never shows as a message in the chat.
+app.get("/gsd/brief", async (req, res) => {
+	if (req.headers.origin) return res.status(403).send("Not from a browser.\n");
+	const paneId = typeof req.query.pane === "string" ? req.query.pane : "";
+	if (!paneId) return res.send("");
+	const { briefForPrompt } = await import("../gsd-guard");
+	res.send(briefForPrompt(paneId));
+});
+
 // A GET used to 404, and a session read that as "Odin has no such API".
 app.get("/odin", (_req, res) => {
 	res.send(

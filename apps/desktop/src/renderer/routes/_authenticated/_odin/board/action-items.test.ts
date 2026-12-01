@@ -351,7 +351,6 @@ test("GSD Mode leaves a merge to you unless its settings allow merging", () => {
 		"ACTION ITEMS\n1. Merge PR #12\n2. Tell me the format [CSV | page]";
 	const held = gsdPush(reply);
 	expect(held).not.toContain("- Merge PR #12");
-	expect(held).toContain("don't merge");
 	const allowed = gsdPush(reply, {
 		merge: true,
 		destructive: true,

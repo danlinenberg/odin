@@ -2,8 +2,10 @@ import { useEffect, useRef } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useDangerMode, useOpenChats } from "renderer/stores/danger-mode";
+import { useGsdLimits } from "renderer/stores/gsd-limits";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useTabsStore } from "renderer/stores/tabs/store";
+import { gsdBrief } from "shared/gsd-policy";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { ChatView } from "./ChatView";
 
@@ -18,12 +20,19 @@ export function GsdBackground() {
 	const ids = Object.keys(on).filter((paneId) => !open[paneId]);
 	useGsdForEverySession();
 	// The guard on sessions' own tool calls runs in main: tell it who is in GSD Mode.
+	// So does the brief its hook hands Claude with each prompt, with the limits.
 	const gsdPanes = Object.keys(on).sort().join("\n");
+	const merge = useGsdLimits((state) => state.merge);
+	const destructive = useGsdLimits((state) => state.destructive);
+	const sensitive = useGsdLimits((state) => state.sensitive);
 	useEffect(() => {
 		electronTrpcClient.terminal.setGsdPanes
-			.mutate({ paneIds: gsdPanes ? gsdPanes.split("\n") : [] })
+			.mutate({
+				paneIds: gsdPanes ? gsdPanes.split("\n") : [],
+				brief: gsdBrief({ merge, destructive, sensitive }),
+			})
 			.catch(() => {});
-	}, [gsdPanes]);
+	}, [gsdPanes, merge, destructive, sensitive]);
 	return (
 		<>
 			{ids.map((paneId) => (

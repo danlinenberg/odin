@@ -1,7 +1,6 @@
 import {
 	GSD_ALLOW_NOTHING,
 	type GsdAllow,
-	gsdLimitsLine,
 	isMergeItem,
 	isSendItem,
 } from "shared/gsd-policy";
@@ -342,10 +341,7 @@ export function gsdPush(
 				]
 			: []),
 		"Then keep working until the job is done.",
-		gsdLimitsLine(allow),
-	]
-		.filter(Boolean)
-		.join("\n");
+	].join("\n");
 }
 
 /**

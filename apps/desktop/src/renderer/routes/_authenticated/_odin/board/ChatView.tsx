@@ -80,7 +80,7 @@ import {
 	isPreviewableVideoFile,
 } from "shared/file-types";
 import { cameFromPhone } from "shared/from-phone";
-import { gsdHeld, gsdLimitsLine } from "shared/gsd-policy";
+import { gsdHeld } from "shared/gsd-policy";
 import { interruptClaude } from "shared/interrupt-claude";
 import { freshTldr, sameReply, tldrPlacement } from "shared/latest-reply";
 import { LIMIT_HIT_RE } from "shared/limit-hit";
@@ -3028,18 +3028,11 @@ export function needsAwsSsoLogin(text: string): boolean {
 /** Replies GSD Mode already ran (`paneId:replyId`), so a remount doesn't run them twice. */
 const dangerRan = new Set<string>();
 
-/** Sessions GSD Mode already told what it means, since it was last turned on. */
-const gsdBriefed = new Set<string>();
-
-/** Sessions whose Claude still thinks GSD Mode is on: your next message tells it otherwise. */
-const gsdEnded = new Set<string>();
-
-/** Your message, led by the news that GSD Mode went off when Claude hasn't heard it yet. */
-function withGsdOff(paneId: string, text: string): string {
-	return gsdEnded.delete(paneId)
-		? `GSD Mode is off: I'm here again. Stop deciding for me, and leave open action items and questions for me as usual.\n\n${text}`
-		: text;
-}
+/**
+ * Sessions Odin sent something to since GSD Mode was last turned on. What GSD
+ * Mode means reaches Claude through a hook (shared/gsd-guard.ts), not a message.
+ */
+const gsdTold = new Set<string>();
 
 /** How many times in a row GSD Mode hands a reply's action items back, per session. */
 const gsdPushes = new Map<string, number>();
@@ -3053,15 +3046,6 @@ const gsdAnswered = new Set<string>();
 
 /** How long a turn that ended without a reply stays quiet before GSD Mode tells Claude to carry on. */
 const GSD_QUIET_MS = 20_000;
-
-/** What GSD Mode tells Claude when it goes on, so it gets the job done without waiting. */
-const GSD_BRIEF =
-	"GSD Mode is on (Get-Shit-Done): I'm not here to answer until I turn it off. Don't wait for me. For every open action item or choice, pick the one you'd recommend and do it. Decide anything you would ask me yourself, and keep working until the job is done. The one exception: a major architecture decision (a new service, process or storage, how parts talk to each other, a new dependency, anything costly to undo) is mine. Don't take it alone and don't ask it in a menu: leave it as an action item that starts with `Architecture decision:`, with the options and the one you recommend, and go on with the work that doesn't depend on it. Before you leave anything for me, check that the job really needs it, and try every way around it first - a `!local` command on my computer, another tool, another route to the same result. Put any command I'd run in a `!` block (`!local` for my computer, `!download` for a file) - Odin runs them for you and sends you their output. Nobody is here to answer a prompt, so write commands that need no input and open no pager; one that prints nothing for 5 minutes is stopped. Stop only when you hit a wall on something only I can do, and say what you tried.";
-
-/** The brief with the limits set in Settings > Sessions > GSD Mode, as they are now. */
-function gsdBrief(): string {
-	return [GSD_BRIEF, gsdLimitsLine(gsdAllow())].filter(Boolean).join(" ");
-}
 
 /** Replies whose sign-in already ran on its own, so a remount doesn't open another tab. */
 const autoSsoTried = new Set<string>();
@@ -3978,7 +3962,7 @@ export function ChatView({
 	onRestartRef.current = onRestart;
 	const sendToClaude = useCallback(
 		(message: string) => {
-			const text = withGsdOff(paneId, withDismissals(paneId, message));
+			const text = withDismissals(paneId, message);
 			if (isMoving(paneId)) {
 				onSentRef.current(text, undefined, true).holdForMove(text);
 				return;
@@ -4076,7 +4060,6 @@ export function ChatView({
 	useEffect(() => {
 		const was = wasDanger.current;
 		wasDanger.current = danger;
-		if (danger) gsdEnded.delete(paneId);
 		if (!was || danger || !onShowTerminal) return;
 		const step = dangerStepRef.current;
 		const shell = useTabsStore.getState().panes[paneId]?.odinNamedShells?.local;
@@ -4085,8 +4068,7 @@ export function ChatView({
 				.mutate({ paneId: shell, data: "\x03" })
 				.catch(() => {});
 		setDangerStep(null);
-		if (!gsdBriefed.has(paneId)) return;
-		gsdEnded.add(paneId);
+		if (!gsdTold.has(paneId)) return;
 		if (onStopRef.current) onStopRef.current();
 		else
 			void interruptClaude(
@@ -4097,20 +4079,13 @@ export function ChatView({
 	}, [danger]);
 	useEffect(() => {
 		if (!danger) {
-			gsdBriefed.delete(paneId);
+			gsdTold.delete(paneId);
 			gsdPushes.delete(paneId);
 		}
 		if (!danger || working || !onShowTerminal || !lastText) return;
 		if (lastItemId !== lastText.id) return;
 		const key = `${paneId}:${lastText.id}`;
-		// Just turned on: tell Claude what it means, with the commands' output
-		// when the reply has some, else right away.
-		const brief = !gsdBriefed.has(paneId);
-		gsdBriefed.add(paneId);
-		if (dangerRan.has(key)) {
-			if (brief) sendToClaude(gsdBrief());
-			return;
-		}
+		if (dangerRan.has(key)) return;
 		dangerRan.add(key);
 		// What the settings don't let GSD Mode do is never run: those commands
 		// keep their buttons, and Claude is told to leave them to you.
@@ -4142,7 +4117,8 @@ export function ChatView({
 			if (push && pushes < GSD_PUSH_MAX) {
 				gsdPushes.set(paneId, pushes + 1);
 				for (const item of mine) gsdAsked.add(`${paneId}:${item}`);
-				sendToClaude(brief ? `${gsdBrief()}\n\n${push}` : push);
+				gsdTold.add(paneId);
+				sendToClaude(push);
 				if (held.length)
 					setDangerStep({
 						text: `held back ${held.length === 1 ? "a command" : `${held.length} commands`} its settings don't allow - run ${held.length === 1 ? "it" : "them"} from the reply yourself`,
@@ -4157,7 +4133,6 @@ export function ChatView({
 					since: Date.now(),
 					stopped: true,
 				});
-			if (brief) sendToClaude(gsdBrief());
 			return;
 		}
 		gsdPushes.delete(paneId);
@@ -4270,11 +4245,9 @@ export function ChatView({
 			setDangerStep((now) => (now?.stopped ? now : null));
 			// Turned off during the last command: its output is not sent.
 			if (!useDangerMode.getState().on[paneId]) return;
+			gsdTold.add(paneId);
 			sendToClaude(
-				[
-					...outputs,
-					brief ? gsdBrief() : "GSD Mode ran your commands. Carry on.",
-				].join("\n\n"),
+				[...outputs, "GSD Mode ran your commands. Carry on."].join("\n\n"),
 			);
 		})();
 	}, [
@@ -4313,15 +4286,9 @@ export function ChatView({
 				return;
 			}
 			gsdPushes.set(paneId, pushes + 1);
-			const brief = !gsdBriefed.has(paneId);
-			gsdBriefed.add(paneId);
+			gsdTold.add(paneId);
 			sendToClaude(
-				[
-					brief ? gsdBrief() : "",
-					"GSD Mode: your turn ended without a reply, and nobody is here. Carry on from where you stopped and finish the job.",
-				]
-					.filter(Boolean)
-					.join("\n\n"),
+				"GSD Mode: your turn ended without a reply, and nobody is here. Carry on from where you stopped and finish the job.",
 			);
 		}, GSD_QUIET_MS);
 		return () => clearTimeout(timer);
@@ -5106,23 +5073,14 @@ export function ChatView({
 				{onShowTerminal ? (
 					<>
 						{danger && (
-							<div className="flex items-center gap-2 border-t border-destructive/40 bg-destructive/15 px-5 py-1.5 text-[12px] text-destructive">
-								<LuZap className="size-3.5 shrink-0" />
-								<DangerStatus
-									step={dangerStep}
-									working={working}
-									sent={sending}
-									waits={gsdWaits}
-									stillSince={screenMovedAt}
-								/>
-								<button
-									type="button"
-									onClick={() => useDangerMode.getState().toggle(paneId, false)}
-									className="shrink-0 rounded-md px-1.5 py-0.5 font-medium hover:bg-destructive/20"
-								>
-									Turn off
-								</button>
-							</div>
+							<DangerStatus
+								paneId={paneId}
+								step={dangerStep}
+								working={working}
+								sent={sending}
+								waits={gsdWaits}
+								stillSince={screenMovedAt}
+							/>
 						)}
 						{/* While a menu, /btw or a sign-in waits, typed text would land in it - the card answers. */}
 						{!prompt && !screenMenu && !screenAside && !screenAuth && (
@@ -5657,7 +5615,7 @@ function Composer({
 			? command
 			: bash
 				? `!${body}`
-				: withGsdOff(paneId, withDismissals(paneId, body));
+				: withDismissals(paneId, body);
 		if (!command) {
 			if (bash) sentAsBash.add(body);
 			setDraft("");
@@ -6031,18 +5989,21 @@ function Composer({
 type DangerStep = { text: string; since: number; stopped?: boolean };
 
 /**
- * The GSD Mode line's text: the command running now and for how long,
- * else Claude working, else where it stopped, that a message is on its way
- * to Claude, or that it waits for you. A run
- * past 30 seconds says when Odin gives up on it.
+ * The GSD Mode line, shown only when it has something to say: the command
+ * running now and for how long, what the terminal asks, a screen that stopped
+ * moving, where it stopped, or that it waits for you. A run past 30 seconds
+ * says when Odin gives up on it. While Claude just works, or a message is on
+ * its way to it, there is no line: the switch under the reply box says it is on.
  */
 function DangerStatus({
+	paneId,
 	step,
 	working,
 	sent,
 	waits,
 	stillSince,
 }: {
+	paneId: string;
 	step: DangerStep | null;
 	working: boolean;
 	/** A message is on its way to Claude, which hasn't started on it yet. */
@@ -6060,7 +6021,7 @@ function DangerStatus({
 		return () => clearInterval(timer);
 	}, [running, working]);
 	const still = Math.floor((now - stillSince) / 60_000);
-	let text: string;
+	let text: string | null;
 	if (running) {
 		const seconds = Math.max(0, Math.round((now - running.since) / 1_000));
 		text = `GSD Mode: ${running.text} (${seconds}s)${seconds >= 30 ? " - Odin stops it if it prints nothing for 5 minutes" : ""}`;
@@ -6069,18 +6030,29 @@ function DangerStatus({
 		text =
 			still >= 2
 				? `GSD Mode: Claude's screen has not changed for ${still} minutes. It may be waiting on something - look in Terminal View.`
-				: "GSD Mode: Claude is working. Its commands run when the turn ends.";
+				: null;
 	else if (step?.stopped) text = `GSD Mode: ${step.text}`;
-	else if (sent) text = "GSD Mode: told Claude. Waiting for it to start.";
+	else if (sent) text = null;
 	else
 		text =
 			"GSD Mode: nothing left to run. Claude stopped - tell it what's next.";
+	if (!text) return null;
 	return (
-		<span
-			className="min-w-0 flex-1 truncate select-text cursor-text"
-			title={text}
-		>
-			{text}
-		</span>
+		<div className="flex items-center gap-2 border-t border-destructive/40 bg-destructive/15 px-5 py-1.5 text-[12px] text-destructive">
+			<LuZap className="size-3.5 shrink-0" />
+			<span
+				className="min-w-0 flex-1 truncate select-text cursor-text"
+				title={text}
+			>
+				{text}
+			</span>
+			<button
+				type="button"
+				onClick={() => useDangerMode.getState().toggle(paneId, false)}
+				className="shrink-0 rounded-md px-1.5 py-0.5 font-medium hover:bg-destructive/20"
+			>
+				Turn off
+			</button>
+		</div>
 	);
 }
