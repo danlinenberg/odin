@@ -20,8 +20,7 @@ test("plain local work passes without a model call", () => {
 	).toBe("pass");
 });
 
-test("a hosted form, mail or a chat send is held outright", () => {
-	expect(bash("node fill.mjs 'https://form.asana.com/?k=abc'")).toBe("block");
+test("mail or a chat send is held outright", () => {
 	expect(bash("echo hi | sendmail someone@example.com")).toBe("block");
 	expect(
 		bash("curl -X POST https://slack.com/api/chat.postMessage -d channel=C1"),
@@ -40,6 +39,11 @@ test("anything else that could act outside goes to the reviewer", () => {
 	expect(bash("python3 -c 'import requests; requests.post(u)'")).toBe("review");
 	expect(mcp("mcp__claude_ai_Atlassian_MCP__createJiraIssue")).toBe("review");
 	expect(mcp("mcp__claude_ai_Notion__notion-update-page")).toBe("review");
+	// Naming a form site is not a send: reading or filling one is preparation.
+	expect(bash("node fill.mjs 'https://form.asana.com/?k=abc'")).toBe("review");
+	expect(bash("osascript -e 'tab whose URL contains \"sessionize.com\"'")).toBe(
+		"review",
+	);
 });
 
 test("connector reads pass", () => {

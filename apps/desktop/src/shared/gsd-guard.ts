@@ -34,7 +34,7 @@ const MCP_WRITES =
 /** Mail out of this machine, or a chat/email API's send endpoint. */
 const SHELL_SENDS =
 	/\b(?:sendmail|mailx?|mutt|msmtp|swaks)\b|chat\.(?:postMessage|update|scheduleMessage)|\/messages\/send\b|\/gmail\/v1\/[^\s'"]*\/send\b|api\.sendgrid\.com|api\.mailgun\.net|api\.postmarkapp\.com/i;
-/** A hosted form or a talk/application platform's submit. */
+/** A hosted form or a talk/application platform: the reviewer decides whether the call submits. */
 const FORM_SITES =
 	/\b(?:form\.asana\.com|docs\.google\.com\/forms|forms\.gle|typeform\.com|jotform\.com|tally\.so|airtable\.com\/shr|sessionize\.com|cfp\.dev|papercall\.io|pretalx)\b/i;
 /** Something that can reach the network from a shell command. */
@@ -57,8 +57,8 @@ function shellTriage(command: string): GsdTriage {
 		return block("it sends mail or a chat message from the shell");
 	if (OPENS_WINDOW.test(command))
 		return block("it opens a browser, app or terminal window on my screen");
-	if (FORM_SITES.test(command))
-		return block("it submits to a hosted form or a talk platform");
+	// Reading or filling one is preparation; only its submit is a send. The reviewer tells them apart.
+	if (FORM_SITES.test(command)) return REVIEW;
 	if (WRITE_REQUEST.test(command) && !LOCAL_ONLY.test(command)) return REVIEW;
 	if (DEV_WORK.test(command)) return PASS;
 	if (RUNS_CODE.test(command) && NETWORK.test(command)) return REVIEW;
@@ -90,7 +90,7 @@ export function gsdTriage({ tool_name, tool_input }: GsdToolCall): GsdTriage {
 
 /** What Claude is told when the guard holds a call. */
 export function gsdHoldReason(why: string): string {
-	return `GSD Mode held this call: ${why}. Nobody is here to approve it, and GSD Mode never acts in my name outside this machine, or opens a window on my screen, on its own. Don't try it another way. Get it ready, and leave it as an action item for me - a shell command in a \`!\` block under that item, so I can press Run - then go on with the rest.`;
+	return `GSD Mode held this call: ${why}. Odin asked me to allow it and I didn't, and GSD Mode never acts in my name outside this machine, or opens a window on my screen, on its own. Don't try it another way. Get it ready, and leave it as an action item for me - a shell command in a \`!\` block under that item, so I can press Run - then go on with the rest.`;
 }
 
 /** The PreToolUse hook's answer: deny with the reason, or nothing (the call runs). */
