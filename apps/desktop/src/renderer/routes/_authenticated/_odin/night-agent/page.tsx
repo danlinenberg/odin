@@ -26,6 +26,7 @@ import {
 	type OffHours,
 	toggleNightPick,
 	useNextInLinePrompt,
+	zoneSuffix,
 } from "renderer/stores/next-in-line-prompt";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { boardColumn } from "shared/board-column";
@@ -126,12 +127,13 @@ export function NightAgentHero({
 	onToggle: (enabled: boolean) => void;
 }) {
 	const running =
-		offHours.enabled && inOffHours(new Date(), offHours.start, offHours.end);
+		offHours.enabled &&
+		inOffHours(new Date(), offHours.start, offHours.end, offHours.timeZone);
 	const headline = !offHours.enabled
 		? "Off"
 		: running
-			? `Running until ${offHours.end}`
-			: `Next run at ${offHours.start}`;
+			? `Running until ${offHours.end}${zoneSuffix(offHours.timeZone)}`
+			: `Next run at ${offHours.start}${zoneSuffix(offHours.timeZone)}`;
 	return (
 		<section className="relative overflow-hidden rounded-2xl border border-border bg-gradient-to-br from-primary/15 via-card/80 to-card/40 p-6">
 			<LuMoon
@@ -635,15 +637,19 @@ function useNights() {
 	const nightLog = useNextInLinePrompt((s) => s.nightLog);
 	const start = useNextInLinePrompt((s) => s.offHours.start);
 	const end = useNextInLinePrompt((s) => s.offHours.end);
+	const timeZone = useNextInLinePrompt((s) => s.offHours.timeZone);
 	const [now, setNow] = useState(() => new Date());
 	useEffect(() => {
 		const id = setInterval(() => setNow(new Date()), 60_000);
 		return () => clearInterval(id);
 	}, []);
 	return useMemo(() => {
-		const nights = groupNights(nightLog, start, end, now);
-		return { nights, featured: featuredNight(nights, start, end, now) };
-	}, [nightLog, start, end, now]);
+		const nights = groupNights(nightLog, start, end, now, timeZone);
+		return {
+			nights,
+			featured: featuredNight(nights, start, end, now, timeZone),
+		};
+	}, [nightLog, start, end, now, timeZone]);
 }
 
 /**

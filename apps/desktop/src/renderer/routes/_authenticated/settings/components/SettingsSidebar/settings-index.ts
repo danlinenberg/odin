@@ -401,6 +401,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		keywords: "night agent window from to time schedule",
 	},
 	{
+		label: "Time zone",
+		to: "/settings/backlog",
+		section: "Night Agent",
+		keywords: "night agent timezone travel abroad clock hours",
+	},
+	{
 		label: "At most",
 		to: "/settings/backlog",
 		section: "Night Agent",

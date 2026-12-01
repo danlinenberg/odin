@@ -3,6 +3,7 @@ import { LuMoon } from "react-icons/lu";
 import {
 	inOffHours,
 	useNextInLinePrompt,
+	zoneSuffix,
 } from "renderer/stores/next-in-line-prompt";
 
 /**
@@ -18,13 +19,16 @@ export function NightAgentLive({ onClick }: { onClick: () => void }) {
 		const id = setInterval(() => setNow(new Date()), 60_000);
 		return () => clearInterval(id);
 	}, []);
-	if (!offHours.enabled || !inOffHours(now, offHours.start, offHours.end))
+	if (
+		!offHours.enabled ||
+		!inOffHours(now, offHours.start, offHours.end, offHours.timeZone)
+	)
 		return null;
 	return (
 		<button
 			type="button"
 			onClick={onClick}
-			title={`Night Agent is running until ${offHours.end}: it starts Next in line one at a time. ${started} of at most ${offHours.maxSessions} started tonight.`}
+			title={`Night Agent is running until ${offHours.end}${zoneSuffix(offHours.timeZone)}: it starts Next in line one at a time. ${started} of at most ${offHours.maxSessions} started tonight.`}
 			className="flex items-center gap-1.5 rounded-full border border-primary/60 bg-primary/15 px-2.5 py-1 text-[12px] font-medium text-foreground"
 		>
 			<span className="relative flex size-2" aria-hidden>
