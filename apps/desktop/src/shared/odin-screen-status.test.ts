@@ -3,6 +3,7 @@ import stripAnsi from "strip-ansi";
 import {
 	agentOnScreen,
 	awaitsAwsSignIn,
+	awsSignInExpired,
 	backgroundAgentsOnScreen,
 	blockedOnAwsSignIn,
 	escIsHandledOnScreen,
@@ -551,6 +552,23 @@ describe("awaitsAwsSignIn", () => {
 			awaitsAwsSignIn(remoteConnectLine("\nOdin: connecting to i-0abc...\n")),
 		).toBe(false);
 		expect(awaitsAwsSignIn(undefined)).toBe(false);
+	});
+});
+
+describe("awsSignInExpired", () => {
+	it("is either AWS sign-in step, and not a plain connect line", () => {
+		expect(
+			awsSignInExpired(
+				"\nOdin: Blocked: your AWS sign-in expired, so this session can't reach i-0abc.\n",
+			),
+		).toBe(true);
+		expect(
+			awsSignInExpired(
+				"\nOdin: Still blocked: the AWS sign-in was not approved, so this session is not connected.\n",
+			),
+		).toBe(true);
+		expect(awsSignInExpired("\nOdin: connecting to i-0abc...\n")).toBe(false);
+		expect(awsSignInExpired("")).toBe(false);
 	});
 });
 
