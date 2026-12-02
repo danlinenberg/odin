@@ -1,5 +1,6 @@
 import {
 	type GsdToolCall,
+	gsdCallSummary,
 	gsdHookContext,
 	gsdHookDeny,
 	gsdTriage,
@@ -61,14 +62,10 @@ export type GsdAsk = (
 
 const askInWindow: GsdAsk = async (paneId, call, why) => {
 	const { askRenderer } = await import("./notifications/server");
-	const input = (call.tool_input ?? {}) as Record<string, unknown>;
-	const what =
-		typeof input.command === "string"
-			? input.command
-			: `${call.tool_name} ${JSON.stringify(call.tool_input)}`;
+	const { app = "", what } = gsdCallSummary(call);
 	const answer = await askRenderer(
 		"gsd-approve",
-		{ paneId, why, what: what.slice(0, 600) },
+		{ paneId, why, what, app },
 		GSD_ASK_MS,
 	);
 	return answer === "allow";
