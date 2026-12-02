@@ -1341,14 +1341,14 @@ await step(
 			?.click()`);
 		await waitForText("the export is ready.", true, 30_000);
 		// Autopilot is an experiment: no switch until Settings > Advanced turns it on.
-		if (await page<boolean>(`!!__find("button", "Autopilot")`))
+		if (await page<boolean>(`!!__find("button", "Autopilot:")`))
 			throw new Error("Autopilot switch shown while the setting is off");
 		await page(
 			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
 		);
 		await rail("Settings");
 		await click("a", "Advanced");
-		await waitForText("adds the gsd mode switch");
+		await waitForText("adds the autopilot switch");
 		const gsdSwitch = await page<string | null>(`(() => {
 			const e = document.getElementById("gsd-mode");
 			e?.click();
@@ -1363,12 +1363,12 @@ await step(
 			?.click()`);
 		await waitForText("the export is ready.", true, 30_000);
 		// The switch shows once the board has read the session as live.
-		await waitForText("gsd mode", true, 30_000);
-		await click("button", "Autopilot");
+		await waitForText("autopilot", true, 30_000);
+		await click("button", "Autopilot:");
 		// The item Claude can decide goes back, and the one it left for you is
 		// questioned: is it needed, is there a way around it.
 		// Odin's own message is one quiet line in the chat; opened, it reads in full.
-		await waitForText("gsd mode told claude to carry on", true, 30_000);
+		await waitForText("autopilot told claude to carry on", true, 30_000);
 		// The line is drawn again once the message reaches the transcript,
 		// closed: open it until its text stays.
 		for (const end = Date.now() + 30_000; ; ) {
@@ -1381,7 +1381,8 @@ await step(
 			}
 		}
 		await waitForText("try every way around it");
-		await click("button", "Autopilot");
+		// By its title: the quiet line above is a button that starts with "Autopilot" too.
+		await click("button", "Autopilot is on");
 		await page(
 			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
 		);
