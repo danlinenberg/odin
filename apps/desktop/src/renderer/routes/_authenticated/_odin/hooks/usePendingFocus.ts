@@ -19,6 +19,9 @@ export const usePendingFocus = create<{
 	/** The session whose drawer is on screen now, or null. */
 	shown: string | null;
 	setShown: (paneId: string | null) => void;
+	/** Auto pilot is on screen: a task started there starts in the background. */
+	pilot: boolean;
+	setPilot: (pilot: boolean) => void;
 }>((set) => ({
 	paneId: null,
 	at: 0,
@@ -26,7 +29,19 @@ export const usePendingFocus = create<{
 	clear: () => set({ paneId: null }),
 	shown: null,
 	setShown: (shown) => set({ shown }),
+	pilot: false,
+	setPilot: (pilot) => set({ pilot }),
 }));
+
+/**
+ * Open the session a new task just started, unless Auto pilot is on screen.
+ * False when it stays in the background.
+ */
+export function focusStarted(paneId: string): boolean {
+	const { pilot, focus } = usePendingFocus.getState();
+	if (!pilot) focus(paneId);
+	return !pilot;
+}
 
 /**
  * Why a session's request to move the window (another screen, another

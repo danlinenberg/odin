@@ -7734,6 +7734,11 @@ function DevBoardPage() {
 	const todayOpen = pilotOpen || (todayExperiment && todayShown === "today");
 	drawerViewRef.current = todayOpen ? "today" : "list";
 	const briefShown = pilotOpen ? isPilotBriefOpen : isBriefOpen;
+	// Read by New task's Start now, which opens no session beside Auto pilot.
+	useEffect(() => {
+		usePendingFocus.getState().setPilot(pilotOpen);
+		return () => usePendingFocus.getState().setPilot(false);
+	}, [pilotOpen]);
 	const drawerFraction = drawerFractions[drawerViewRef.current];
 	const drawerWidth = `max(${MIN_DRAWER_W}px, calc((100vw - ${RAIL_W}px) * ${drawerFraction}))`;
 	// The drawer's list of the other sessions, with 2 or more in flight. Not
