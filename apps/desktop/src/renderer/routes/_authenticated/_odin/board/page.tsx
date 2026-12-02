@@ -1297,7 +1297,10 @@ function ShellPlaceMenu({
 						<span className="w-3 text-primary">
 							{pane.id === shell.id ? "✓" : ""}
 						</span>
-						<span className="font-semibold">❯ {name || "Shell"}</span>
+						<span className="flex items-center gap-1 font-semibold">
+							<LuTerminal className="size-3" />
+							{name || "Shell"}
+						</span>
 					</DropdownMenuItem>
 				))}
 				{card.pane.odinRemote && onOpenOnHost && (
@@ -9323,12 +9326,13 @@ function DevBoardPage() {
 														type="button"
 														onClick={() => setShellName(name || null)}
 														className={cn(
-															"rounded px-1.5 py-0.5 normal-case tracking-normal",
+															"inline-flex items-center gap-1 rounded px-1.5 py-0.5 normal-case tracking-normal",
 															pane.id === drawerShell.id
 																? "bg-primary/15 text-primary"
 																: "hover:text-foreground",
 														)}
 													>
+														<LuTerminal className="size-3" />
 														{name || "Shell"}
 													</button>
 												))
