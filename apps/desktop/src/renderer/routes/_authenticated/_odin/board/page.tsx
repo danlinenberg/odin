@@ -8140,7 +8140,8 @@ function DevBoardPage() {
 						title={drawerLink.url}
 						onClick={() => openUrl(drawerLink.url)}
 						className={cn(
-							"shrink-0 rounded-[5px] px-[7px] text-[11px] font-medium hover:underline",
+							// Shrinks with the title: a long link must not push the toggles off the row.
+							"min-w-0 truncate rounded-[5px] px-[7px] text-[11px] font-medium hover:underline",
 							PILL.brand,
 						)}
 					>
@@ -9487,6 +9488,7 @@ function DevBoardPage() {
 									marker={cardTitle(drawerCard)}
 									live={alivePaneIds.has(drawerCard.pane.id)}
 									launch={drawerCard.pane.odinBrief}
+									onClose={toggleBrief}
 									starting={
 										!!panes[drawerCard.pane.id]?.odinQueued ||
 										resumingPaneIds.includes(drawerCard.pane.id) ||
