@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { gsdHookDeny, gsdTriage } from "./gsd-guard";
+import { gsdCallSummary, gsdHookDeny, gsdTriage } from "./gsd-guard";
 
 const bash = (command: string) =>
 	gsdTriage({ tool_name: "Bash", tool_input: { command } }).kind;
@@ -92,4 +92,28 @@ test("the hook's deny is Claude Code's PreToolUse shape", () => {
 
 test("a session's own call that opens a window on my screen is blocked", () => {
 	expect(bash('open -a Arc "https://example.com"')).toBe("block");
+});
+
+test("a held call is put in words for the Allow question", () => {
+	expect(
+		gsdCallSummary({
+			tool_name: "mcp__gmail__email_command",
+			tool_input: { account_name: "gmail", commands: [{ command: "NOOP" }] },
+		}),
+	).toEqual({
+		app: "Gmail",
+		what: 'email command\naccount_name: gmail\ncommands: [{"command":"NOOP"}]',
+	});
+	expect(
+		gsdCallSummary({
+			tool_name: "mcp__claude_ai_Google_Calendar__create_event",
+			tool_input: {},
+		}),
+	).toEqual({ app: "Google Calendar", what: "create event" });
+	expect(
+		gsdCallSummary({
+			tool_name: "Bash",
+			tool_input: { command: "mail a@b.c" },
+		}),
+	).toEqual({ what: "mail a@b.c" });
 });
