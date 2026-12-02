@@ -51,9 +51,11 @@ import {
 	LuFileText,
 	LuFlame,
 	LuFolderKanban,
+	LuGitCompare,
 	LuGitMerge,
 	LuGitPullRequest,
 	LuHourglass,
+	LuInfo,
 	LuLaptop,
 	LuLayers,
 	LuLayoutGrid,
@@ -1103,7 +1105,7 @@ function GsdPill({ paneId }: { paneId: string }) {
 	);
 }
 
-/** "⋔ 2 agents" while this card's session has subagents out - see AgentsView. */
+/** "2 agents" while this card's session has subagents out - see AgentsView. */
 function AgentsPill({ card }: { card: BoardCard }) {
 	const sessionId = useCardSessionId(card);
 	return (
@@ -1111,7 +1113,7 @@ function AgentsPill({ card }: { card: BoardCard }) {
 	);
 }
 
-/** The drawer's "⋔ Agents" button, for the session the drawer shows. */
+/** The drawer's "Agents" button, for the session the drawer shows. */
 function DrawerAgentsButton({
 	card,
 	...rest
@@ -8273,13 +8275,14 @@ function DevBoardPage() {
 							setIsDiffOpen((open) => !open);
 						}}
 						className={cn(
-							"shrink-0 rounded-md px-2 py-1 text-xs font-semibold",
+							"flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold",
 							isDiffOpen
 								? "bg-primary/15 text-primary"
 								: "bg-secondary text-muted-foreground hover:text-foreground",
 						)}
 					>
-						⑂ Diff
+						<LuGitCompare className="size-3.5" />
+						Diff
 					</button>
 				)}
 				{drawerCard.pane.type === "terminal" && (
@@ -8305,7 +8308,8 @@ function DevBoardPage() {
 									: "bg-secondary text-muted-foreground hover:text-foreground",
 							)}
 						>
-							❯ Shell
+							<LuTerminal className="size-3.5" />
+							Shell
 							{drawerShell && (
 								<ShellDot
 									card={drawerCard}
@@ -8336,13 +8340,14 @@ function DevBoardPage() {
 					title={`Toggle the session brief (${toggleBriefKey})`}
 					onClick={toggleBrief}
 					className={cn(
-						"shrink-0 rounded-md px-2 py-1 text-xs font-semibold",
+						"flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold",
 						briefShown
 							? "bg-primary/15 text-primary"
 							: "bg-secondary text-muted-foreground hover:text-foreground",
 					)}
 				>
-					ⓘ Brief
+					<LuInfo className="size-3.5" />
+					Brief
 				</button>
 				<button
 					type="button"
@@ -9009,9 +9014,9 @@ function DevBoardPage() {
 							aria-label="Minimize"
 							title="Minimize - back to the board (the session keeps running)"
 							onClick={() => setDrawerCard(null)}
-							className="absolute left-0 top-1/2 z-20 -translate-y-1/2 rounded-r-[7px] border border-l-0 border-border bg-secondary py-2.5 pl-[3px] pr-1 text-[11px] leading-none text-muted-foreground hover:bg-accent hover:text-foreground"
+							className="absolute left-0 top-1/2 z-20 flex -translate-y-1/2 items-center rounded-r-md border border-l-0 border-border bg-secondary py-2 pr-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
 						>
-							›
+							<LuChevronRight className="size-3.5" />
 						</button>
 						{/* terminal on the left, "what's going on" brief on the right */}
 						<div ref={measureSwitchPanel} className="flex min-h-0 flex-1">
@@ -9367,15 +9372,16 @@ function DevBoardPage() {
 																: "hover:text-foreground",
 														)}
 													>
-														❯ {name || "Shell"}
+														{name || "Shell"}
 													</button>
 												))
 											) : (
-												<span className="rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary">
-													❯ Shell
+												<span className="inline-flex items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary">
+													<LuTerminal className="size-3" />
+													Shell
 												</span>
 											)}
-											Your terminal - ❯ Shell again goes back to the session
+											Your terminal - Shell again goes back to the session
 										</div>
 										<div className="min-h-0 flex-1 p-2">
 											<Terminal

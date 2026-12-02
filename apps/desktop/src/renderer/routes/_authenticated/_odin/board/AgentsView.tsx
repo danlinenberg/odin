@@ -51,7 +51,7 @@ const DOT: Record<ReturnType<typeof stateOf>, string> = {
 };
 
 /**
- * "⋔ Agents" in the drawer's title row, beside Diff: how many subagents the
+ * "Agents" in the drawer's title row, beside Diff: how many subagents the
  * session has out, and the way to the panel. Hidden until the session has
  * launched one, so a session that never fans out keeps a clean header.
  */
@@ -102,7 +102,7 @@ export function SubagentsButton({
 }
 
 /**
- * "⋔ 2 agents" on a card while its session is mid-turn with subagents out -
+ * "2 agents" on a card while its session is mid-turn with subagents out -
  * the fact you scan the board for. A parked session's unfinished agents
  * aren't working, so the pill goes with the turn.
  */
