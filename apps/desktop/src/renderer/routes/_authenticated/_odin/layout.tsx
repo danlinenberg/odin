@@ -65,7 +65,10 @@ import { useHostRulesSync } from "./hooks/useHostRulesSync";
 import { useNightAgentRunner } from "./hooks/useNightAgentRunner";
 import { useOdinFeeds } from "./hooks/useOdinFeeds";
 import { useOdinProfile } from "./hooks/useOdinProfile";
-import { usePendingFocus } from "./hooks/usePendingFocus";
+import {
+	focusSessionInItsProfile,
+	usePendingFocus,
+} from "./hooks/usePendingFocus";
 import { useRemoteAutoStart } from "./hooks/useRemoteAutoStart";
 import { useSlackAutoLaunch } from "./hooks/useStartReaction";
 
@@ -248,8 +251,14 @@ const ShellRunners = memo(function ShellRunners({
 	// "Ping me on replies" - same reason: it pings whatever screen is open.
 	// Clicking the banner opens the session it was set on.
 	const navigate = useNavigate();
+	const { switchTo: switchProfile } = useOdinProfile();
 	useReplyWatcher((paneId) => {
-		usePendingFocus.getState().focus(paneId);
+		focusSessionInItsProfile(
+			paneId,
+			useTabsStore.getState().panes[paneId]?.odinProfile,
+			activeProfileId,
+			switchProfile,
+		);
 		navigate({ to: "/board" });
 	});
 
@@ -619,16 +628,15 @@ function OdinShell() {
 					</ZoomStable>
 				))}
 				<div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />
-				{/* The board's Sessions / Board view toggle portals in here: centred
-				    in the free space between two drag fillers, so a narrow window
-				    shrinks the fillers instead of sliding the toggle over the
-				    status badges. It never moves when the session drawer opens. */}
-				<div className="shrink-0">
+				{/* The board's view toggle portals in here: centred on the window,
+				    not on the free space, so it sits in the middle of the app
+				    whatever the left and right of the bar hold. It never moves when
+				    the session drawer opens. */}
+				<div className="absolute left-1/2 -translate-x-1/2">
 					<ZoomStable enabled={isMac}>
 						<div id="odin-view-toggle" />
 					</ZoomStable>
 				</div>
-				<div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />
 				<ZoomStable enabled={isMac}>
 					<div className="flex items-center gap-1.5">
 						<ClaudeCommandPicker />

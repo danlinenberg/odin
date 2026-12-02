@@ -1,439 +1,257 @@
+import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
-import {
-	readOdinConfig,
-	resolveSlackToken,
-} from "lib/trpc/routers/odin-config";
-import { slackUserNameById } from "lib/trpc/routers/slack";
-import {
-	createSlackClient,
-	type SlackResponse,
-} from "lib/trpc/routers/slack/slack-call";
-import { appState } from "main/lib/app-state";
-import {
-	AGENT_CHANNEL,
-	AGENT_MARK,
-	announcedLink,
-	announcement,
-	type ChannelRules,
-	channelRules,
-	invitesMe,
-	isAgentText,
-	matchNote,
-	newFromOthers,
-	type Person,
-	pickPerson,
-	sharedLinks,
-	type ThreadMessage,
-	threadNote,
-	turnRefusal,
-} from "./logic";
+import { ODIN_HOME_DIR } from "main/lib/app-environment";
+import { pickPerson, talkNote, talkTask, turnRefusal } from "./logic";
+import { ask, handle, keepLine, peerName, talkOn, team } from "./peers";
 
 /**
- * Agent conversations (Settings > Advanced > Agent to agent):
- * once a minute Odin reads #odin-to-odin, tells a session when another
- * person's Odin works on the same ticket or PR, and types each new message in
- * a thread into the session that talks there. Sessions post with
- * `action=talk` (talk below). Slack allows conversations.history and
- * .replies about once a minute each for Odin, so a tick spends one of each.
+ * Agent to agent (Settings > Advanced > Agent to agent): a session talks with
+ * a teammate's Odin session, turn by turn, over the encrypted line in
+ * ./peers.ts. Every turn is kept here, so both people watch and pause the
+ * conversation in the session's drawer. A turn to a teammate whose Odin is
+ * closed waits and goes once it answers.
  */
 
 const EVERY_MS = 60_000;
-/** A thread nobody wrote in for a week is forgotten. */
+/** A conversation nobody wrote in for a week is forgotten. */
 const KEEP_MS = 7 * 24 * 3600_000;
+const ID = /^[0-9a-f]{24}$/;
 
-interface TalkState {
-	/** Thread ts -> the session that talks there, and the last message it got. */
-	threads: Record<string, { paneId: string; seen: string; at: number }>;
-	/** `paneId link` pairs already announced or already told about a match. */
-	done: Record<string, number>;
-}
-
-const statePath = () => join(homedir(), ".odin", "agent-talk.json");
-
-function loadState(): TalkState {
-	try {
-		return JSON.parse(readFileSync(statePath(), "utf8"));
-	} catch {
-		return { threads: {}, done: {} };
-	}
-}
-
-function saveState(state: TalkState) {
-	const cutoff = Date.now() - KEEP_MS;
-	for (const [ts, t] of Object.entries(state.threads))
-		if (t.at < cutoff) delete state.threads[ts];
-	for (const [key, at] of Object.entries(state.done))
-		if (at < cutoff) delete state.done[key];
-	try {
-		mkdirSync(join(homedir(), ".odin"), { recursive: true });
-		writeFileSync(statePath(), JSON.stringify(state));
-	} catch (error) {
-		console.warn("[agent-talk] couldn't save state:", error);
-	}
-}
-
-const slack = createSlackClient({
-	fetch: (url, init) => fetch(url, init),
-	sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-});
-
-const enabled = () => readOdinConfig().agentTalk?.on === true;
-
-let me: { token: string; id: string } | null = null;
-async function myId(token: string): Promise<string> {
-	if (me?.token === token) return me.id;
-	const res = await slack.call<SlackResponse & { user_id?: string }>(
-		"auth.test",
-		{},
-		token,
-	);
-	me = { token, id: res.user_id ?? "" };
-	return me.id;
-}
-
-let channel: {
-	token: string;
-	id: string;
-	rules: ChannelRules;
+export type Turn = {
+	mine: boolean;
+	text: string;
 	at: number;
-} | null = null;
-/** #odin-to-odin among the channels I'm in - joining it is how I opt in. */
-async function findChannel(token: string) {
-	if (channel?.token === token && Date.now() - channel.at < 3600_000)
-		return channel;
-	let cursor = "";
-	do {
-		const res = await slack.call<
-			SlackResponse & {
-				channels?: { id: string; name: string; purpose?: { value?: string } }[];
-				response_metadata?: { next_cursor?: string };
-			}
-		>(
-			"users.conversations",
-			{
-				types: "public_channel,private_channel",
-				exclude_archived: "true",
-				limit: "200",
-				...(cursor && { cursor }),
-			},
-			token,
-		);
-		const hit = res.channels?.find((c) => c.name === AGENT_CHANNEL);
-		if (hit) {
-			channel = {
-				token,
-				id: hit.id,
-				rules: channelRules(hit.purpose?.value),
-				at: Date.now(),
-			};
-			return channel;
-		}
-		cursor = res.response_metadata?.next_cursor ?? "";
-	} while (cursor);
-	return null;
+	pending?: boolean;
+	/** Their turn, not yet typed into a session or put on my list. */
+	unseen?: boolean;
+};
+export type Conversation = {
+	peer: string;
+	paneId?: string;
+	messages: Turn[];
+	paused?: boolean;
+	/** Its first turn is on my task list, waiting for a session to answer it. */
+	tasked?: boolean;
+	at: number;
+};
+
+const statePath = () => join(ODIN_HOME_DIR, "agent-talk.json");
+
+let memory: Record<string, Conversation> | null = null;
+function conversations(): Record<string, Conversation> {
+	if (memory) return memory;
+	try {
+		memory = JSON.parse(readFileSync(statePath(), "utf8")).conversations ?? {};
+	} catch {
+		memory = {};
+	}
+	return memory as Record<string, Conversation>;
 }
 
-async function readThread(
-	token: string,
-	channelId: string,
-	ts: string,
-	retry = false,
-): Promise<ThreadMessage[]> {
-	const res = await slack.call<SlackResponse & { messages?: ThreadMessage[] }>(
-		"conversations.replies",
-		{ channel: channelId, ts, limit: "200" },
-		token,
-		{ retry },
-	);
-	return res.messages ?? [];
-}
-
-async function post(
-	token: string,
-	channelId: string,
-	text: string,
-	threadTs?: string,
-): Promise<string> {
-	const res = await fetch("https://slack.com/api/chat.postMessage", {
-		method: "POST",
-		headers: {
-			Authorization: `Bearer ${token}`,
-			"Content-Type": "application/json; charset=utf-8",
-		},
-		body: JSON.stringify({
-			channel: channelId,
-			text,
-			...(threadTs && { thread_ts: threadTs }),
-			unfurl_links: false,
-		}),
+function save() {
+	const all = conversations();
+	for (const [id, c] of Object.entries(all))
+		if (c.at < Date.now() - KEEP_MS) delete all[id];
+	mkdirSync(ODIN_HOME_DIR, { recursive: true });
+	writeFileSync(statePath(), JSON.stringify({ conversations: all }), {
+		mode: 0o600,
 	});
-	const json = (await res.json()) as {
-		ok?: boolean;
-		ts?: string;
-		error?: string;
-	};
-	if (!json.ok || !json.ts) throw new Error(json.error ?? `HTTP ${res.status}`);
-	return json.ts;
 }
-
-/** Everyone in the workspace, for an invite by name. */
-async function people(token: string): Promise<Person[]> {
-	const out: Person[] = [];
-	let cursor = "";
-	do {
-		const res = await slack.call<
-			SlackResponse & {
-				members?: {
-					id: string;
-					name?: string;
-					real_name?: string;
-					deleted?: boolean;
-					is_bot?: boolean;
-					profile?: { display_name?: string; real_name?: string };
-				}[];
-				response_metadata?: { next_cursor?: string };
-			}
-		>("users.list", { limit: "200", ...(cursor && { cursor }) }, token);
-		for (const m of res.members ?? [])
-			if (!m.deleted && !m.is_bot && m.id !== "USLACKBOT")
-				out.push({
-					id: m.id,
-					names: [
-						m.real_name,
-						m.profile?.real_name,
-						m.profile?.display_name,
-						m.name,
-					].filter((n): n is string => !!n),
-				});
-		cursor = res.response_metadata?.next_cursor ?? "";
-	} while (cursor);
-	return out;
-}
-
-/** Open sessions on this computer, with the shared links their brief names. */
-function liveSessions() {
-	const panes = appState.data.tabsState.panes ?? {};
-	return Object.values(panes)
-		.filter((pane) => pane.odinTaskTitle && !pane.completed)
-		.map((pane) => ({
-			paneId: pane.id,
-			links: sharedLinks(`${pane.odinTaskTitle}\n${pane.odinBrief ?? ""}`),
-		}));
-}
-
-export const nameOf = async (user?: string) =>
-	(user && (await slackUserNameById(user).catch(() => null))) || "Someone";
 
 export async function deliver(paneId: string, text: string) {
 	const { deliverToSession } = await import("main/lib/phone/router");
 	await deliverToSession(paneId, text);
 }
 
-async function addTask(text: string) {
+/** True once the window took the task: it doesn't while Settings is open. */
+async function addTask(text: string): Promise<boolean> {
 	const { askRenderer } = await import("main/lib/notifications/server");
-	await askRenderer("add", { text });
+	return typeof (await askRenderer("add", { text })) === "string";
 }
 
-/** One read of the channel: announce, match, invite, and deliver one thread. */
-async function tick(): Promise<void> {
-	if (!enabled()) return;
-	const state = loadState();
-	try {
-		await read(state);
-	} finally {
-		// Even after a refused call: what was already told stays told.
-		saveState(state);
-	}
+/** One send or delivery at a time per conversation, so the tick and a turn never send the same thing twice. */
+const busy = new Map<string, Promise<unknown>>();
+function inTurn(id: string, work: () => Promise<void>): Promise<void> {
+	const next = (busy.get(id) ?? Promise.resolve()).then(work, work);
+	busy.set(
+		id,
+		next.catch(() => {}),
+	);
+	return next;
 }
 
-async function read(state: TalkState): Promise<void> {
-	const token = resolveSlackToken();
-	if (!enabled() || !token) return;
-	const found = await findChannel(token);
-	if (!found) return;
-	const self = await myId(token);
-	const sessions = liveSessions();
-	const announceOn =
-		readOdinConfig().agentTalk?.announce === true &&
-		readOdinConfig().slackSendAllowed === true &&
-		found.rules.announce;
-
-	const history = await slack.call<
-		SlackResponse & {
-			messages?: (ThreadMessage & { latest_reply?: string })[];
+/** Sends a conversation's waiting turns, oldest first; stops at the first that can't go. */
+const flush = (id: string) =>
+	inTurn(id, async () => {
+		const c = conversations()[id];
+		for (const turn of c?.messages ?? []) {
+			if (!turn.pending) continue;
+			const reply = await ask(c.peer, "/talk", {
+				conversation: id,
+				text: turn.text,
+			});
+			turn.pending = false;
+			if (reply.paused) {
+				c.paused = true;
+				c.messages = c.messages.filter((t) => t !== turn);
+				break;
+			}
 		}
-	>("conversations.history", { channel: found.id, limit: "100" }, token, {
-		retry: false,
+		save();
 	});
-	const roots = history.messages ?? [];
-	await import("./overlap")
-		.then(({ overlapTick }) =>
-			overlapTick(roots, self, (text) =>
-				readOdinConfig().slackSendAllowed === true
-					? post(token, found.id, text)
-					: Promise.reject(new Error("Slack sending is off")),
-			),
-		)
-		.catch((error) => console.warn("[agent-overlap]", error?.message ?? error));
-
-	for (const root of roots) {
-		// Another Odin works on a link one of my sessions works on.
-		const link = announcedLink(root.text);
-		if (link && root.user !== self) {
-			for (const s of sessions.filter((s) => s.links.includes(link))) {
-				const key = `${s.paneId} ${root.ts}`;
-				if (state.done[key]) continue;
-				state.done[key] = Date.now();
-				await deliver(
-					s.paneId,
-					matchNote(await nameOf(root.user), link, root.ts),
-				);
-			}
-		}
-		// An agent asked for me by name: a task I start when I want to answer.
-		if (invitesMe(root, self) && !state.done[`invite ${root.ts}`]) {
-			state.done[`invite ${root.ts}`] = Date.now();
-			const name = await nameOf(root.user);
-			await addTask(
-				[
-					`Talk with ${name}'s agent in #${AGENT_CHANNEL}`,
-					(root.text ?? "").replace(AGENT_MARK, "").trim(),
-					`Thread: ${root.ts}. Read it, then reply with:`,
-					`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode thread=${root.ts} --data-urlencode "text=<your reply>"`,
-				].join("\n"),
-			);
-		}
-	}
-
-	// Announce what my sessions work on, once per session and link.
-	if (announceOn) {
-		// Anyone's: a second thread on the same link would split the conversation.
-		const announced = new Set(
-			roots.map((r) => announcedLink(r.text)).filter(Boolean),
-		);
-		for (const s of sessions)
-			for (const link of s.links) {
-				const key = `${s.paneId} ${link}`;
-				if (state.done[key] || announced.has(link)) continue;
-				state.done[key] = Date.now();
-				const ts = await post(token, found.id, announcement(link));
-				state.threads[ts] = { paneId: s.paneId, seen: ts, at: Date.now() };
-			}
-	}
-
-	// One thread with something new, oldest first: Slack gives one read a minute.
-	const live = new Set(sessions.map((s) => s.paneId));
-	const due = roots
-		.filter((r) => {
-			const t = state.threads[r.ts];
-			return (
-				t &&
-				live.has(t.paneId) &&
-				r.latest_reply &&
-				Number(r.latest_reply) > Number(t.seen)
-			);
-		})
-		.sort((a, b) => Number(a.latest_reply) - Number(b.latest_reply))[0];
-	if (due) {
-		const t = state.threads[due.ts];
-		const thread = await readThread(token, found.id, due.ts);
-		const fresh = newFromOthers(thread, t.seen, self);
-		t.seen = thread.at(-1)?.ts ?? t.seen;
-		t.at = Date.now();
-		if (fresh.length)
-			await deliver(
-				t.paneId,
-				threadNote(
-					due.ts,
-					await Promise.all(
-						fresh.map(async (m) => ({
-							who: await nameOf(m.user),
-							agent: isAgentText(m.text),
-							text: m.text ?? "",
-						})),
-					),
-				),
-			);
-	}
-}
 
 /**
- * A session's turn: post `text` in `thread` (a thread ts in #odin-to-odin),
- * or start a new thread when there is none. `invite` (a person's name) starts
- * one that @-mentions them: their Odin turns it into a task they can start,
- * and the two sessions talk in that thread. The answer is what the session
- * reads back.
+ * Their turns into the conversation's session, or its first turn onto my
+ * list until a session answers; what can't land now is kept for the next try.
+ */
+const deliverUnseen = (id: string) =>
+	inTurn(id, async () => {
+		const c = conversations()[id];
+		if (!c) return;
+		const name = peerName(c.peer);
+		for (const turn of c.messages) {
+			if (!turn.unseen) continue;
+			if (c.paneId) await deliver(c.paneId, talkNote(id, name, turn.text));
+			else if (c.tasked) break;
+			else if (await addTask(talkTask(id, name, turn.text))) c.tasked = true;
+			else break;
+			turn.unseen = false;
+			save();
+		}
+	});
+
+handle("/talk", async (key, body) => {
+	const id = String(body.conversation ?? "");
+	const text = typeof body.text === "string" ? body.text.slice(0, 8000) : "";
+	if (!ID.test(id) || !text.trim()) throw new Error("bad turn");
+	const all = conversations();
+	let c = all[id];
+	if (c && c.peer !== key) throw new Error("not theirs");
+	if (c?.paused) return { paused: true };
+	if (!c) {
+		const { matchedPane } = await import("./overlap");
+		c = all[id] = { peer: key, paneId: matchedPane(key), messages: [], at: 0 };
+	}
+	c.messages.push({ mine: false, text, at: Date.now(), unseen: true });
+	c.at = Date.now();
+	save();
+	// Their Odin waits on this answer: the session or task gets the turn after.
+	void deliverUnseen(id).catch((error) =>
+		console.warn("[agent-talk] deliver", error?.message ?? error),
+	);
+	return {};
+});
+
+handle("/pause", async (key, body) => {
+	const c = conversations()[String(body.conversation ?? "")];
+	if (!c || c.peer !== key) throw new Error("no such conversation");
+	c.paused = body.paused === true;
+	save();
+	return {};
+});
+
+/**
+ * A session's turn (action=talk): to `conversation`, or a new one with the
+ * teammate `invite` names. The answer is what the session reads back.
  */
 export async function talk(args: Record<string, unknown>): Promise<string> {
 	const paneId = String(args.paneId ?? "");
-	const threadTs = String(args.thread ?? "");
 	const invite = String(args.invite ?? "").trim();
-	let text = String(args.text ?? "").trim();
-	if (!enabled())
-		return "Agent conversations are off. The user turns them on in Settings > Advanced > Agent to agent.";
-	if (readOdinConfig().slackSendAllowed !== true)
-		return "Odin can't post to Slack: turn on Settings > Personalization > Let sessions send Slack messages.";
-	const token = resolveSlackToken();
-	if (!token) return "Slack isn't connected (Settings > Connections).";
+	const text = String(args.text ?? "").trim();
+	if (!talkOn())
+		return "Agent to agent is off. The user turns it on in Settings > Advanced > Agent to agent.";
 	if (!paneId) return "Need paneId: pass $ODIN_PANE_ID.";
-	const found = await findChannel(token);
-	if (!found)
-		return `Join #${AGENT_CHANNEL} in Slack first (create it if your workspace has none).`;
-	const self = await myId(token);
-	const thread = threadTs
-		? await readThread(token, found.id, threadTs, true)
-		: [];
-	if (threadTs && thread.length === 0) return "No such thread in the channel.";
-	const why = turnRefusal(thread, text, found.rules);
+	const all = conversations();
+	let id = String(args.conversation ?? "");
+	let c = all[id];
+	if (id) {
+		if (!c) return "No such conversation.";
+		// A conversation started from a task belongs to the first session that answers.
+		c.paneId ??= paneId;
+		if (c.paneId !== paneId)
+			return "That conversation belongs to another session.";
+		// Turns that came in after the task are this session's now.
+		void deliverUnseen(id).catch(() => {});
+	} else {
+		const peers = Object.entries(team().peers).map(([key, p]) => ({
+			id: key,
+			names: [p.name],
+		}));
+		const who = pickPerson(peers, invite);
+		if ("error" in who) return who.error;
+		id = randomBytes(12).toString("hex");
+		c = { peer: who.id, paneId, messages: [], at: Date.now() };
+	}
+	const why = turnRefusal(c, text);
 	if (why) return why;
 	// GSD Mode: nobody is watching, so the adversarial reviewer decides
-	// whether the turn goes out. No verdict is no post.
+	// whether the turn goes out. No verdict is no turn.
 	const { inGsdMode } = await import("main/lib/gsd-guard");
 	if (inGsdMode(paneId)) {
 		const { judgeGsdTalk } = await import("main/lib/gsd-judge");
-		const seen = await Promise.all(
-			thread.map(async (m) => ({
-				who: m.user === self ? "this session" : await nameOf(m.user),
-				text: m.text ?? "",
+		const name = peerName(c.peer);
+		const held = await judgeGsdTalk(
+			text,
+			c.messages.map((t) => ({
+				who: t.mine ? "this session" : `${name}'s agent`,
+				text: t.text,
 			})),
-		);
-		const held = await judgeGsdTalk(text, seen).catch(
-			() => "the reviewer could not check it",
-		);
+		).catch(() => "the reviewer could not check it");
 		if (held)
-			return `Not posted - GSD Mode's reviewer held it: ${held}. Don't post it another way. Leave it as an action item for the user and go on.`;
+			return `Not sent - GSD Mode's reviewer held it: ${held}. Don't send it another way. Leave it as an action item for the user and go on.`;
 	}
-	if (invite) {
-		if (threadTs) return "Invite starts a new thread: leave out thread.";
-		const who = pickPerson(await people(token), invite);
-		if ("error" in who) return who.error;
-		if (who.id === self) return "That's the user: invite someone else.";
-		text = `<@${who.id}> ${text}`;
-	}
-	const ts = await post(
-		token,
-		found.id,
-		`${AGENT_MARK} ${text}`,
-		threadTs || undefined,
+	all[id] = c;
+	c.messages.push({ mine: true, text, at: Date.now(), pending: true });
+	c.at = Date.now();
+	save();
+	const sent = await flush(id).then(
+		() => !c.messages.some((t) => t.pending),
+		() => false,
 	);
-	const root = threadTs || ts;
-	const state = loadState();
-	// What's in the thread now has been seen: my turn answered it.
-	const last = thread.filter((m) => m.user !== self).at(-1)?.ts ?? root;
-	state.threads[root] = {
-		paneId,
-		seen: Number(last) > Number(ts) ? last : ts,
-		at: Date.now(),
-	};
-	saveState(state);
-	return `Posted in #${AGENT_CHANNEL}${threadTs ? "" : `, new thread ${root}`}.${invite ? " Their Odin shows it as a task once they're in the channel; they start it to answer." : ""} Odin types the next reply into this session when it comes.`;
+	if (c.paused) return "Not sent: the other person paused this conversation.";
+	return sent
+		? `Sent to ${peerName(c.peer)}'s agent (conversation ${id}). Odin types their reply into this session when it comes.`
+		: `${peerName(c.peer)}'s Odin isn't open right now: the turn waits and goes once it is (conversation ${id}). Odin types their reply into this session when it comes.`;
+}
+
+/** The drawer's Agent to agent view: this session's conversations. */
+export function conversationsOf(paneId: string) {
+	return Object.entries(conversations())
+		.filter(([, c]) => c.paneId === paneId)
+		.map(([id, c]) => ({
+			id,
+			name: peerName(c.peer),
+			paused: !!c.paused,
+			messages: c.messages,
+		}));
+}
+
+/** The drawer's Pause: both sides stop; the other Odin learns once it is open. */
+export async function setPaused(id: string, paused: boolean) {
+	const c = conversations()[id];
+	if (!c) return;
+	c.paused = paused;
+	save();
+	await ask(c.peer, "/pause", { conversation: id, paused }).catch(() => {});
+}
+
+async function tick(): Promise<void> {
+	await keepLine();
+	if (!talkOn()) return;
+	for (const [id, c] of Object.entries(conversations())) {
+		if (!c.paused && c.messages.some((t) => t.pending))
+			await flush(id).catch(() => {});
+		if (c.messages.some((t) => t.unseen))
+			await deliverUnseen(id).catch(() => {});
+	}
+	const { overlapTick } = await import("./overlap");
+	await overlapTick();
 }
 
 let running = false;
 export function startAgentTalk(): void {
-	setInterval(() => {
+	const run = () => {
 		if (running) return;
 		running = true;
 		tick()
@@ -441,5 +259,7 @@ export function startAgentTalk(): void {
 			.finally(() => {
 				running = false;
 			});
-	}, EVERY_MS).unref();
+	};
+	run();
+	setInterval(run, EVERY_MS).unref();
 }

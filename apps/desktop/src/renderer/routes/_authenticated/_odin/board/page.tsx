@@ -263,6 +263,7 @@ import {
 import { PANE_STATUS } from "../pane-status";
 import { type SweptRow, sessionFor } from "../review/verdicts";
 import { AgentsView, SubagentsButton, SubagentsPill } from "./AgentsView";
+import { AgentTalkPanel } from "./AgentTalkPanel";
 import type { BriefMessage } from "./brief";
 import {
 	ciRunning,
@@ -1766,8 +1767,8 @@ function HostMark({
  * One line over the board when several sessions on a host can't log in: the
  * host itself is stuck (out of memory, sshd not answering), so one Reboot
  * for all of them, not R in each pane. A minute after it, every pane on the
- * host tries again by itself, stopped ones too. Reboot shows only when your
- * AWS role may reboot the host; anyone else is told to ask an administrator.
+ * host tries again by itself, stopped ones too. Reboot hides once AWS says
+ * your role may not reboot the host: that user is told to ask an administrator.
  */
 function HostDownBanner({
 	host,
@@ -1780,18 +1781,21 @@ function HostDownBanner({
 		onError: (error) => toast.error(error.message),
 	});
 	const allowed = electronTrpc.remoteHost.canRebootHost.useQuery({ host });
+	// Only a firm no hides Reboot. While AWS has not answered (slow network,
+	// the check failed) the line already says to reboot, so it keeps the button.
+	const mayReboot = allowed.data !== false;
 	return (
 		<div className="flex items-center gap-3 border-b border-border bg-danger/10 px-4 py-2 text-[12px] text-danger">
 			<span className="flex-1 select-text cursor-text">
 				{reboot.isSuccess
 					? `Rebooting ${host} - its sessions reconnect and resume once it is back.`
 					: `${host} isn't taking logins: ${sessions} sessions there can't reconnect. ${
-							allowed.data === false
-								? "Ask an administrator to reboot it."
-								: "Rebooting it ends what runs there; each session then resumes its conversation."
+							mayReboot
+								? "Rebooting it ends what runs there; each session then resumes its conversation."
+								: "Ask an administrator to reboot it."
 						}`}
 			</span>
-			{allowed.data && !reboot.isSuccess && (
+			{mayReboot && !reboot.isSuccess && (
 				<button
 					type="button"
 					disabled={reboot.isPending}
@@ -7733,6 +7737,11 @@ function DevBoardPage() {
 	const todayOpen = pilotOpen || (todayExperiment && todayShown === "today");
 	drawerViewRef.current = todayOpen ? "today" : "list";
 	const briefShown = pilotOpen ? isPilotBriefOpen : isBriefOpen;
+	// Read by New task's Start now, which opens no session beside Auto pilot.
+	useEffect(() => {
+		usePendingFocus.getState().setPilot(pilotOpen);
+		return () => usePendingFocus.getState().setPilot(false);
+	}, [pilotOpen]);
 	const drawerFraction = drawerFractions[drawerViewRef.current];
 	const drawerWidth = `max(${MIN_DRAWER_W}px, calc((100vw - ${RAIL_W}px) * ${drawerFraction}))`;
 	// The drawer's list of the other sessions, with 2 or more in flight. Not
@@ -8139,7 +8148,8 @@ function DevBoardPage() {
 						title={drawerLink.url}
 						onClick={() => openUrl(drawerLink.url)}
 						className={cn(
-							"shrink-0 rounded-[5px] px-[7px] text-[11px] font-medium hover:underline",
+							// Shrinks with the title: a long link must not push the toggles off the row.
+							"min-w-0 truncate rounded-[5px] px-[7px] text-[11px] font-medium hover:underline",
 							PILL.brand,
 						)}
 					>
@@ -9263,6 +9273,7 @@ function DevBoardPage() {
 							)}
 							<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 								{drawerHeader}
+								<AgentTalkPanel paneId={drawerCard.pane.id} />
 								<HostFrozenNotice
 									paneId={drawerCard.pane.id}
 									onMoveHere={
@@ -9485,6 +9496,7 @@ function DevBoardPage() {
 									marker={cardTitle(drawerCard)}
 									live={alivePaneIds.has(drawerCard.pane.id)}
 									launch={drawerCard.pane.odinBrief}
+									onClose={toggleBrief}
 									starting={
 										!!panes[drawerCard.pane.id]?.odinQueued ||
 										resumingPaneIds.includes(drawerCard.pane.id) ||

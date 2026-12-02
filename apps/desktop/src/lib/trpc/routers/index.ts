@@ -1,5 +1,6 @@
 import type { BrowserWindow } from "electron";
 import { router } from "..";
+import { createAgentTalkRouter } from "./agent-talk";
 import { createAnalyticsRouter } from "./analytics";
 import { createAutoUpdateRouter } from "./auto-update";
 import { createBacklogReviewRouter } from "./backlog-review";
@@ -74,6 +75,7 @@ export const createAppRouter = (getWindow: () => BrowserWindow | null) => {
 		external: createExternalRouter(),
 		settings: createSettingsRouter(),
 		phone: createPhoneRouter(),
+		agentTalk: createAgentTalkRouter(),
 		skills: createSkillsRouter(),
 		ossTools: createOssToolsRouter(),
 		sessionFiles: createSessionFilesRouter(),

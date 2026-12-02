@@ -303,9 +303,30 @@ export function gsdYouOnly(
 }
 
 /**
+ * The items a reply left open that GSD Mode hands back for Claude to do or
+ * decide: not "(you only)", a move to your computer, an architecture decision,
+ * a merge while it may not merge, or a send, booking or payment.
+ */
+export function gsdOpen(
+	text: string,
+	allow: GsdAllow = GSD_ALLOW_NOTHING,
+): string[] {
+	const { actions } = splitActionItems(text);
+	if (!actions || noActionItems(actions)) return [];
+	return actionItemList(actions).filter(
+		(item) =>
+			!isYouOnly(item) &&
+			!isMoveHereItem(item) &&
+			!isArchitectureItem(item) &&
+			(allow.merge || !isMergeItem(item)) &&
+			!isSendItem(item),
+	);
+}
+
+/**
  * What GSD Mode answers when a turn stops on action items with nobody there.
- * The items Claude can still move are handed back for it to do or decide. The
- * ones it left for you alone are questioned once each (`asked` says which
+ * The items Claude can still move are handed back for it to do or decide, and
+ * the ones it left for you alone are questioned - each once (`asked` says which
  * already were): does the job need it, and is there a way around it. Null
  * when nothing is left to send - no items, "none", merges while GSD Mode may
  * not merge, architecture decisions, or only items it already questioned.
@@ -315,16 +336,7 @@ export function gsdPush(
 	allow: GsdAllow = GSD_ALLOW_NOTHING,
 	asked: (item: string) => boolean = () => false,
 ): string | null {
-	const { actions } = splitActionItems(text);
-	if (!actions || noActionItems(actions)) return null;
-	const open = actionItemList(actions).filter(
-		(item) =>
-			!isYouOnly(item) &&
-			!isMoveHereItem(item) &&
-			!isArchitectureItem(item) &&
-			(allow.merge || !isMergeItem(item)) &&
-			!isSendItem(item),
-	);
+	const open = gsdOpen(text, allow).filter((item) => !asked(item));
 	const mine = gsdYouOnly(text, allow).filter((item) => !asked(item));
 	if (!open.length && !mine.length) return null;
 	return [
@@ -343,6 +355,23 @@ export function gsdPush(
 		"Then keep working until the job is done.",
 	].join("\n");
 }
+
+/**
+ * What Odin already told Claude in GSD Mode, read back from the messages it
+ * sent in the session (`told`): its own memory of them is lost when Odin
+ * restarts, the transcript is not, and a forgotten push is sent again.
+ */
+export const gsdTold = {
+	/** An item it already handed back or questioned. */
+	item: (told: string[], item: string): boolean =>
+		told.some((text) => `${text}\n`.includes(`\n- ${item}\n`)),
+	/** A command it already held, by its settings or its reviewer. */
+	held: (told: string[], command: string): boolean =>
+		told.some((text) => text.includes(`- \`${command}\`: `)),
+	/** The message handed back or questioned items: the reply to it settles them. */
+	handed: (text: string): boolean =>
+		/^GSD Mode: (nobody is here to answer|you left these for me)/m.test(text),
+};
 
 /** How the command output Odin sends back in GSD Mode ends. */
 export const GSD_RAN = "GSD Mode ran your commands. Carry on.";

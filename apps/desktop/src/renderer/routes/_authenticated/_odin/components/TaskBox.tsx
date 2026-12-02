@@ -75,6 +75,10 @@ export const FIELD_SELECT =
 const FIELD_MENU =
 	"h-6 shrink-0 cursor-pointer rounded-[6px] bg-secondary px-1.5 text-[11px] font-semibold outline-none ring-1 ring-inset ring-border transition-[color,box-shadow] [color-scheme:inherit] focus:ring-primary/60";
 
+/** Advanced's fields: each one stretched to its column, inputs filling it. */
+const TWO_EVEN_COLUMNS =
+	"grid grid-cols-2 [&>*]:min-w-0 [&>*>input]:grow [&>*>select]:min-w-0 [&>*>select]:grow";
+
 /** What the box takes on a drop or paste: photos, videos and markdown docs. */
 const isAttachable = (file: File) =>
 	/^(image|video)\//.test(file.type) || /\.(md|pdf)$/i.test(file.name);
@@ -265,7 +269,7 @@ export function TaskBox({
 	/** More fields after Priority - the new task's Up next, due date and the rest. */
 	extraFields?: ReactNode;
 	/**
-	 * The fields fold under an "Advanced" toggle, one per line, so the box is
+	 * The fields fold under an "Advanced" toggle, in two columns, so the box is
 	 * the text and the footer until you need more. The New Task dialog's.
 	 */
 	advanced?: boolean;
@@ -484,10 +488,9 @@ export function TaskBox({
 			    the text, which is what the store reads either way. Typing "!" and
 			    picking Low are the same edit, so neither can go stale. Medium is
 			    the no-"!"s case, so the box you just typed into already reads as it. */}
-			{/* Left to right, wrapping as a set: nothing is pushed to the far edge,
-			    so a narrow dialog never leaves one field alone on a second line.
-			    Nothing in it grows as you type, and at the quick-add's 600px the
-			    four fields fit one row. */}
+			{/* Inline: left to right, wrapping as a set - nothing is pushed to the
+			    far edge, so a narrow box never leaves one field alone on a second
+			    line, and nothing in it grows as you type. Advanced: two columns. */}
 			{!folded && advanced && (
 				<button
 					type="button"
@@ -511,8 +514,8 @@ export function TaskBox({
 			{!folded && showFields && (
 				<div
 					className={cn(
-						"flex gap-1.5",
-						advanced ? "flex-col items-start" : "flex-wrap items-center",
+						"gap-1.5",
+						advanced ? TWO_EVEN_COLUMNS : "flex flex-wrap items-center",
 					)}
 				>
 					{skills && skills.length > 0 && (
@@ -534,7 +537,8 @@ export function TaskBox({
 							// longest title only pushed the fields after it onto a second line.
 							className={cn(
 								FIELD_MENU,
-								"w-[66px] text-muted-foreground hover:text-foreground",
+								advanced ? "w-full" : "w-[66px]",
+								"text-muted-foreground hover:text-foreground",
 							)}
 						>
 							<option value="" disabled>
@@ -751,7 +755,10 @@ function SkillSelect({
 				/>
 			</label>
 			{current && !known && query === null && (
-				<span className="text-[11px] text-muted-foreground">not installed</span>
+				// col-span-2: in Advanced's grid it takes its own row, so the fields after it stay paired.
+				<span className="col-span-2 text-[11px] text-muted-foreground">
+					not installed
+				</span>
 			)}
 			{at && matches.length > 0 && (
 				<SkillMenu
@@ -1294,7 +1301,11 @@ export function QuickAddTask({
 						<LuX className="size-4" />
 					</button>
 				</div>
-				<div ref={body} className="flex min-h-0 grow flex-col px-4">
+				{/* At max-h on a short window this scrolls; visible, the fields slid under the footer. */}
+				<div
+					ref={body}
+					className="flex min-h-0 grow flex-col overflow-y-auto px-4"
+				>
 					<TaskBox
 						value={draft}
 						autoFocus

@@ -4,7 +4,7 @@ import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
 import type { SessionContext } from "../components/SessionContextDialog";
 import { type OdinTask, taskPrompt, useMyTasks } from "./useOdinTasks";
 import { useOdinWorkspace } from "./useOdinWorkspace";
-import { usePendingFocus } from "./usePendingFocus";
+import { focusStarted } from "./usePendingFocus";
 
 /**
  * Start a My Tasks row as a session and jump to it on the board. Shared by the
@@ -56,7 +56,10 @@ export function useStartTask() {
 		// The task keeps its row and gains a way into the session - starting one
 		// isn't finishing it, so it's still yours to ✕ when it's actually done.
 		setPane(task.id, result.paneId);
-		usePendingFocus.getState().focus(result.paneId);
+		// In Auto pilot the card you are on stays: the new session starts in the
+		// background and comes up in the queue when it needs you.
+		if (!focusStarted(result.paneId))
+			return toast.success("Started in the background");
 		navigate({ to: "/board" });
 	};
 

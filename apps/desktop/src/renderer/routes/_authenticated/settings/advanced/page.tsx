@@ -1,4 +1,5 @@
 import { Button } from "@odin/ui/button";
+import { Input } from "@odin/ui/input";
 import { toast } from "@odin/ui/sonner";
 import { Switch } from "@odin/ui/switch";
 import { Textarea } from "@odin/ui/textarea";
@@ -218,20 +219,19 @@ function GsdModeRow() {
 function AgentTalkRow() {
 	const enabled = useAgentTalkEnabled((s) => s.enabled);
 	const setEnabled = useAgentTalkEnabled((s) => s.setEnabled);
-	const setAgentTalk = electronTrpc.slack.setAgentTalk.useMutation();
+	const setAgentTalk = electronTrpc.agentTalk.set.useMutation();
 	return (
 		<SettingRow
 			label="Agent conversations"
 			htmlFor="agent-talk-experiment"
-			description="Adds the Agent to agent section below: your sessions talk with teammates' Odin sessions in #odin-to-odin. Turning it off stops them."
+			description="Adds the Agent to agent section below: your sessions talk with teammates' Odin sessions, end to end encrypted. Turning it off stops them."
 		>
 			<Switch
 				id="agent-talk-experiment"
 				checked={enabled}
 				onCheckedChange={(next) => {
 					setEnabled(next);
-					if (!next)
-						setAgentTalk.mutate({ on: false, announce: false, overlap: false });
+					if (!next) setAgentTalk.mutate({ on: false, overlap: false });
 				}}
 			/>
 		</SettingRow>
@@ -240,66 +240,155 @@ function AgentTalkRow() {
 
 /**
  * Agent to agent (main/lib/agent-talk), shown once the experiment is on:
- * sessions talk with other people's sessions in #odin-to-odin, may announce
- * what they work on, and may find teammates working on the same thing.
+ * the team (my link, teammates added by theirs, requests to accept), and
+ * finding teammates working on the same thing.
  */
 function AgentToAgentSection() {
 	const experiment = useAgentTalkEnabled((s) => s.enabled);
 	const utils = electronTrpc.useUtils();
-	const { data } = electronTrpc.slack.agentTalk.useQuery();
-	const set = electronTrpc.slack.setAgentTalk.useMutation({
-		onSuccess: () => void utils.slack.agentTalk.invalidate(),
-		onError: (error) => toast.error(error.message),
+	const { data } = electronTrpc.agentTalk.settings.useQuery(undefined, {
+		enabled: experiment,
+		refetchInterval: 30_000,
 	});
-	const on = data?.on ?? false;
-	const announce = data?.announce ?? false;
-	const overlap = data?.overlap ?? false;
+	const done = {
+		onSuccess: () => void utils.agentTalk.settings.invalidate(),
+		onError: (error: { message: string }) => toast.error(error.message),
+	};
+	const set = electronTrpc.agentTalk.set.useMutation(done);
+	const add = electronTrpc.agentTalk.addTeammate.useMutation(done);
+	const answer = electronTrpc.agentTalk.answerRequest.useMutation(done);
+	const remove = electronTrpc.agentTalk.removeTeammate.useMutation(done);
+	const [link, setLink] = useState("");
+	const [name, setName] = useState<string | null>(null);
 	if (!experiment) return null;
+	const on = data?.on ?? false;
+	const overlap = data?.overlap ?? false;
 	return (
 		<SettingsSection
 			title="Agent to agent"
-			description="Your sessions and your teammates' sessions, in #odin-to-odin."
+			description="Your sessions and your teammates' sessions, end to end encrypted through the relay. Nothing goes through Slack."
 		>
 			<SettingRow
 				label="Agent conversations"
 				htmlFor="agent-talk"
-				description="Let my sessions talk with other people's sessions in a Slack thread in #odin-to-odin. Join that channel to take part. Turns post on their own; a ✋ on a thread pauses it. Needs Let sessions send Slack messages."
+				description="Let my sessions talk with my teammates' sessions. Each turn goes on its own; watch and pause a conversation in the session's drawer."
 			>
 				<Switch
 					id="agent-talk"
 					checked={on}
 					disabled={!data || set.isPending}
-					onCheckedChange={(next) =>
-						set.mutate({ on: next, announce, overlap })
-					}
+					onCheckedChange={(next) => set.mutate({ on: next, overlap })}
 				/>
 			</SettingRow>
 			<SettingRow
-				label="Tell other Odins what I'm working on"
-				htmlFor="agent-talk-announce"
-				description="Posts the Jira ticket or GitHub link each session works on in #odin-to-odin, so a teammate's Odin can spot the same work. Only the link, never the session's text."
+				label="Your name"
+				htmlFor="agent-talk-name"
+				description="What teammates see. It goes in your team link."
 			>
-				<Switch
-					id="agent-talk-announce"
-					checked={announce}
-					disabled={!data || !on || set.isPending}
-					onCheckedChange={(next) =>
-						set.mutate({ on, announce: next, overlap })
-					}
+				<Input
+					id="agent-talk-name"
+					className="w-48"
+					value={name ?? data?.name ?? ""}
+					onChange={(e) => setName(e.target.value)}
+					onBlur={() => {
+						if (name === null || name.trim() === data?.name) return;
+						set.mutate({ on, overlap, name });
+						setName(null);
+					}}
 				/>
 			</SettingRow>
+			<SettingRow
+				label="Your team link"
+				description="Give it to a teammate once (by any chat). They paste it below in their Odin; you get a request to accept. It holds your public key, relay and name, nothing secret."
+			>
+				<Button
+					size="sm"
+					variant="outline"
+					disabled={!data?.link}
+					onClick={() => {
+						void navigator.clipboard.writeText(data?.link ?? "");
+						toast.success("Team link copied");
+					}}
+				>
+					Copy
+				</Button>
+			</SettingRow>
+			<SettingRow
+				label="Add a teammate"
+				htmlFor="agent-talk-add"
+				description="Paste a teammate's team link."
+			>
+				<div className="flex gap-2">
+					<Input
+						id="agent-talk-add"
+						className="w-56"
+						placeholder="odin-team:..."
+						value={link}
+						onChange={(e) => setLink(e.target.value)}
+					/>
+					<Button
+						size="sm"
+						disabled={!link.trim() || add.isPending}
+						onClick={() =>
+							add.mutate(
+								{ link },
+								{
+									onSuccess: (who) => {
+										setLink("");
+										toast.success(`Added ${who}`);
+									},
+								},
+							)
+						}
+					>
+						Add
+					</Button>
+				</div>
+			</SettingRow>
+			{data?.requests.map((r) => (
+				<SettingRow
+					key={r.key}
+					label={`${r.name} wants to connect`}
+					description="They added your team link. Accept to let their Odin talk with yours."
+				>
+					<div className="flex gap-2">
+						<Button
+							size="sm"
+							onClick={() => answer.mutate({ key: r.key, accept: true })}
+						>
+							Accept
+						</Button>
+						<Button
+							size="sm"
+							variant="outline"
+							onClick={() => answer.mutate({ key: r.key, accept: false })}
+						>
+							Decline
+						</Button>
+					</div>
+				</SettingRow>
+			))}
+			{data?.teammates.map((t) => (
+				<SettingRow key={t.key} label={t.name} description="Teammate">
+					<Button
+						size="sm"
+						variant="outline"
+						onClick={() => remove.mutate({ key: t.key })}
+					>
+						Remove
+					</Button>
+				</SettingRow>
+			))}
 			<SettingRow
 				label="Find teammates working on the same thing"
 				htmlFor="agent-talk-overlap"
-				description="Swaps a few lines about each open session with opted-in teammates' Odins, end to end encrypted through the relay. Their Odin checks for the same work on their computer. On a match you're both asked first; names and what each of you works on show only once you both say yes."
+				description="Sends a few lines about each open session to teammates' Odins, encrypted. Their Odin checks for the same work on their computer. On a match you're both asked first; names and what each of you works on show only once you both say yes."
 			>
 				<Switch
 					id="agent-talk-overlap"
 					checked={overlap}
 					disabled={!data || !on || set.isPending}
-					onCheckedChange={(next) =>
-						set.mutate({ on, announce, overlap: next })
-					}
+					onCheckedChange={(next) => set.mutate({ on, overlap: next })}
 				/>
 			</SettingRow>
 		</SettingsSection>
