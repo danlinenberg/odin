@@ -9036,7 +9036,7 @@ function DevBoardPage() {
 													type="button"
 													onClick={openComposerOnCurrentRepo}
 													title="New task - describe it and start it, then open it here"
-													className="ml-3 flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+													className="ml-1.5 flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground hover:bg-accent/60 hover:text-foreground"
 												>
 													<LuPlus className="size-3" />
 													New task
@@ -9056,10 +9056,8 @@ function DevBoardPage() {
 												}
 												onClick={toggleSwitchList}
 												className={cn(
-													"flex h-6 min-w-0 flex-1 items-center text-muted-foreground hover:text-foreground",
-													isSwitchListMin
-														? "justify-center"
-														: "justify-end px-2",
+													"flex h-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+													isSwitchListMin ? "w-full" : "mr-1.5 ml-auto w-6",
 												)}
 											>
 												{isSwitchListMin ? (
