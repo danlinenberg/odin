@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, userInfo } from "node:os";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import {
 	acceptChannel,
@@ -10,6 +10,7 @@ import {
 	websocketPipe,
 } from "@odin/channel";
 import { readOdinConfig } from "lib/trpc/routers/odin-config";
+import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import { dialRelay } from "main/lib/phone/channel-host";
 import { identity } from "main/lib/phone/trust";
 import { cleanName, parseTeamLink, type Teammate, teamLink } from "./logic";
@@ -33,7 +34,7 @@ interface TeamState {
 	requests: Record<string, Peer>;
 }
 
-const statePath = () => join(homedir(), ".odin", "agent-team.json");
+const statePath = () => join(ODIN_HOME_DIR, "agent-team.json");
 
 let memory: TeamState | null = null;
 export function team(): TeamState {
@@ -47,7 +48,7 @@ export function team(): TeamState {
 }
 
 export function saveTeam() {
-	mkdirSync(join(homedir(), ".odin"), { recursive: true });
+	mkdirSync(ODIN_HOME_DIR, { recursive: true });
 	writeFileSync(statePath(), JSON.stringify(team()), { mode: 0o600 });
 }
 

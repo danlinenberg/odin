@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import { pickPerson, talkNote, talkTask, turnRefusal } from "./logic";
 import { ask, handle, keepLine, peerName, talkOn, team } from "./peers";
 
@@ -32,7 +32,7 @@ export type Conversation = {
 	at: number;
 };
 
-const statePath = () => join(homedir(), ".odin", "agent-talk.json");
+const statePath = () => join(ODIN_HOME_DIR, "agent-talk.json");
 
 let memory: Record<string, Conversation> | null = null;
 function conversations(): Record<string, Conversation> {
@@ -49,7 +49,7 @@ function save() {
 	const all = conversations();
 	for (const [id, c] of Object.entries(all))
 		if (c.at < Date.now() - KEEP_MS) delete all[id];
-	mkdirSync(join(homedir(), ".odin"), { recursive: true });
+	mkdirSync(ODIN_HOME_DIR, { recursive: true });
 	writeFileSync(statePath(), JSON.stringify({ conversations: all }), {
 		mode: 0o600,
 	});

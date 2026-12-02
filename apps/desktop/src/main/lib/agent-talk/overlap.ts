@@ -1,9 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readOdinConfig } from "lib/trpc/routers/odin-config";
+import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import { appState } from "main/lib/app-state";
 import { transcriptOf } from "main/lib/claude-sessions/claude-sessions";
 import { claudePrint } from "main/lib/claude-sessions/summarize";
@@ -52,7 +53,7 @@ interface OverlapState {
 	pairs: Record<string, number>;
 }
 
-const statePath = () => join(homedir(), ".odin", "agent-overlap.json");
+const statePath = () => join(ODIN_HOME_DIR, "agent-overlap.json");
 
 /** One copy in memory, shared by the tick and the line's handlers. */
 let memory: OverlapState | null = null;
@@ -75,7 +76,7 @@ function save(state: OverlapState) {
 		if (m.at < now - KEEP_MS) delete state.matches[id];
 	for (const [k, at] of Object.entries(state.pairs))
 		if (at < now - KEEP_MS) delete state.pairs[k];
-	mkdirSync(join(homedir(), ".odin"), { recursive: true });
+	mkdirSync(ODIN_HOME_DIR, { recursive: true });
 	writeFileSync(statePath(), JSON.stringify(state), { mode: 0o600 });
 }
 
