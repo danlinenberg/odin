@@ -745,6 +745,7 @@ export function SessionBrief({
 	launch = null,
 	starting = false,
 	actions,
+	onClose,
 }: {
 	paneId: string;
 	cwd: string | null;
@@ -758,6 +759,8 @@ export function SessionBrief({
 	starting?: boolean;
 	/** Buttons at the right end of the header. */
 	actions?: React.ReactNode;
+	/** Closes the panel, from the ⓘ Brief chip in its header. */
+	onClose?: () => void;
 }) {
 	const sendKeys = useHotkeyDisplay("SUBMIT").text;
 	// Same lookup Resume uses: the pane's own conversation id, then the legacy
@@ -1366,9 +1369,17 @@ export function SessionBrief({
 	return (
 		<div className="flex w-[340px] shrink-0 flex-col border-l border-border bg-tertiary">
 			<div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-4 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
-				<span className="rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary">
+				{/* Closes the brief from the brief itself: the drawer header's own
+				    ⓘ Brief toggle can be pushed out of a narrow session column. */}
+				<button
+					type="button"
+					title="Close the brief"
+					disabled={!onClose}
+					onClick={onClose}
+					className="rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary enabled:hover:bg-primary/25"
+				>
 					ⓘ Brief
-				</span>
+				</button>
 				What's going on
 				<span className="ml-auto flex items-center gap-2 normal-case tracking-normal">
 					{isWriting && !written && (
