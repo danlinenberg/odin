@@ -1687,7 +1687,7 @@ await step(
 				},
 			})}\n`,
 		);
-		// Open the session: the drawer's title row gets ⋔ Agents beside ⑂ Diff.
+		// Open the session: the drawer's title row gets Agents beside Diff.
 		await page(`(() => {
 			if (document.querySelector('button[title$="Click to rename this session"]')?.textContent.includes(${JSON.stringify(title)})) return;
 			[...document.querySelectorAll('[role="button"][draggable="true"]')]
