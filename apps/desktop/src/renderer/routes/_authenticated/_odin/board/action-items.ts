@@ -356,6 +356,23 @@ export function gsdPush(
 	].join("\n");
 }
 
+/**
+ * What Odin already told Claude in GSD Mode, read back from the messages it
+ * sent in the session (`told`): its own memory of them is lost when Odin
+ * restarts, the transcript is not, and a forgotten push is sent again.
+ */
+export const gsdTold = {
+	/** An item it already handed back or questioned. */
+	item: (told: string[], item: string): boolean =>
+		told.some((text) => `${text}\n`.includes(`\n- ${item}\n`)),
+	/** A command it already held, by its settings or its reviewer. */
+	held: (told: string[], command: string): boolean =>
+		told.some((text) => text.includes(`- \`${command}\`: `)),
+	/** The message handed back or questioned items: the reply to it settles them. */
+	handed: (text: string): boolean =>
+		/^GSD Mode: (nobody is here to answer|you left these for me)/m.test(text),
+};
+
 /** How the command output Odin sends back in GSD Mode ends. */
 export const GSD_RAN = "GSD Mode ran your commands. Carry on.";
 
