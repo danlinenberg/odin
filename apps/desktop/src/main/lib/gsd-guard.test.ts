@@ -24,8 +24,14 @@ const never = async () => {
 	throw new Error("not asked");
 };
 
-test("a held call runs when you allow it, and stays held otherwise", async () => {
+test("a held call stays held until you allow it", async () => {
 	setGsdPanes(["pane-1"]);
+	const deny = JSON.parse(
+		await guardToolCall("pane-1", send, { ask: async () => false }),
+	);
+	expect(deny.hookSpecificOutput.permissionDecision).toBe("deny");
+	// No answer (the ask throws, or no window) is a no.
+	expect(await guardToolCall("pane-1", send, { ask: never })).toContain("deny");
 	const asked: string[] = [];
 	const allow = async (_p: string, _c: unknown, why: string) => {
 		asked.push(why);
@@ -33,12 +39,37 @@ test("a held call runs when you allow it, and stays held otherwise", async () =>
 	};
 	expect(await guardToolCall("pane-1", send, { ask: allow })).toBe("");
 	expect(asked).toHaveLength(1);
-	const deny = JSON.parse(
-		await guardToolCall("pane-1", send, { ask: async () => false }),
-	);
-	expect(deny.hookSpecificOutput.permissionDecision).toBe("deny");
-	// No answer (the ask throws, or no window) is a no.
-	expect(await guardToolCall("pane-1", send, { ask: never })).toContain("deny");
+});
+
+test("an action you allowed in the session runs again without asking or a review", async () => {
+	setGsdPanes(["pane-9"]);
+	const post = {
+		tool_name: "Bash",
+		tool_input: { command: "curl -X POST https://api.example.com/v1/x -d a=1" },
+	};
+	const hold = async () => "it posts to an outside service";
+	// Held while nobody answers.
+	expect(
+		await guardToolCall("pane-9", post, {
+			ask: async () => false,
+			judge: hold,
+		}),
+	).toContain("deny");
+	expect(
+		await guardToolCall("pane-9", post, { ask: async () => true, judge: hold }),
+	).toBe("");
+	// Approved once: the same call runs, with nobody asked.
+	expect(
+		await guardToolCall("pane-9", post, { ask: never, judge: never }),
+	).toBe("");
+	// A different call, or another session, is still held.
+	const other = {
+		...post,
+		tool_input: { command: `${post.tool_input.command}0` },
+	};
+	expect(
+		await guardToolCall("pane-9", other, { ask: never, judge: hold }),
+	).toContain("deny");
 });
 
 test("the reviewer's pass runs without asking; a session not in GSD Mode is never checked", async () => {

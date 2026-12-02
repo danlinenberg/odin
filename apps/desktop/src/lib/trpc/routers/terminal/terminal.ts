@@ -384,11 +384,15 @@ export const createTerminalRouter = () => {
 						sensitive: z.boolean(),
 					}),
 					reply: z.string(),
+					// Your own latest messages: the only place an approval can come from.
+					said: z.array(z.string()).max(10).default([]),
 				}),
 			)
 			.mutation(async ({ input }) => {
 				const { judgeGsdCommands } = await import("main/lib/gsd-judge");
-				return judgeGsdCommands(input.commands, input.allow, input.reply);
+				return judgeGsdCommands(input.commands, input.allow, input.reply, {
+					said: input.said,
+				});
 			}),
 
 		localRunResult: publicProcedure
