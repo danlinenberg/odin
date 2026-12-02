@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import { pickPerson, talkNote, talkTask, turnRefusal } from "./logic";
 import { ask, handle, keepLine, peerName, talkOn, team } from "./peers";
 
@@ -23,16 +23,20 @@ export type Turn = {
 	text: string;
 	at: number;
 	pending?: boolean;
+	/** Their turn, not yet typed into a session or put on my list. */
+	unseen?: boolean;
 };
 export type Conversation = {
 	peer: string;
 	paneId?: string;
 	messages: Turn[];
 	paused?: boolean;
+	/** Its first turn is on my task list, waiting for a session to answer it. */
+	tasked?: boolean;
 	at: number;
 };
 
-const statePath = () => join(homedir(), ".odin", "agent-talk.json");
+const statePath = () => join(ODIN_HOME_DIR, "agent-talk.json");
 
 let memory: Record<string, Conversation> | null = null;
 function conversations(): Record<string, Conversation> {
@@ -49,7 +53,7 @@ function save() {
 	const all = conversations();
 	for (const [id, c] of Object.entries(all))
 		if (c.at < Date.now() - KEEP_MS) delete all[id];
-	mkdirSync(join(homedir(), ".odin"), { recursive: true });
+	mkdirSync(ODIN_HOME_DIR, { recursive: true });
 	writeFileSync(statePath(), JSON.stringify({ conversations: all }), {
 		mode: 0o600,
 	});
@@ -60,29 +64,62 @@ export async function deliver(paneId: string, text: string) {
 	await deliverToSession(paneId, text);
 }
 
-async function addTask(text: string) {
+/** True once the window took the task: it doesn't while Settings is open. */
+async function addTask(text: string): Promise<boolean> {
 	const { askRenderer } = await import("main/lib/notifications/server");
-	await askRenderer("add", { text });
+	return typeof (await askRenderer("add", { text })) === "string";
+}
+
+/** One send or delivery at a time per conversation, so the tick and a turn never send the same thing twice. */
+const busy = new Map<string, Promise<unknown>>();
+function inTurn(id: string, work: () => Promise<void>): Promise<void> {
+	const next = (busy.get(id) ?? Promise.resolve()).then(work, work);
+	busy.set(
+		id,
+		next.catch(() => {}),
+	);
+	return next;
 }
 
 /** Sends a conversation's waiting turns, oldest first; stops at the first that can't go. */
-async function flush(id: string): Promise<void> {
-	const c = conversations()[id];
-	for (const turn of c?.messages ?? []) {
-		if (!turn.pending) continue;
-		const reply = await ask(c.peer, "/talk", {
-			conversation: id,
-			text: turn.text,
-		});
-		turn.pending = false;
-		if (reply.paused) {
-			c.paused = true;
-			c.messages = c.messages.filter((t) => t !== turn);
-			break;
+const flush = (id: string) =>
+	inTurn(id, async () => {
+		const c = conversations()[id];
+		for (const turn of c?.messages ?? []) {
+			if (!turn.pending) continue;
+			const reply = await ask(c.peer, "/talk", {
+				conversation: id,
+				text: turn.text,
+			});
+			turn.pending = false;
+			if (reply.paused) {
+				c.paused = true;
+				c.messages = c.messages.filter((t) => t !== turn);
+				break;
+			}
 		}
-	}
-	save();
-}
+		save();
+	});
+
+/**
+ * Their turns into the conversation's session, or its first turn onto my
+ * list until a session answers; what can't land now is kept for the next try.
+ */
+const deliverUnseen = (id: string) =>
+	inTurn(id, async () => {
+		const c = conversations()[id];
+		if (!c) return;
+		const name = peerName(c.peer);
+		for (const turn of c.messages) {
+			if (!turn.unseen) continue;
+			if (c.paneId) await deliver(c.paneId, talkNote(id, name, turn.text));
+			else if (c.tasked) break;
+			else if (await addTask(talkTask(id, name, turn.text))) c.tasked = true;
+			else break;
+			turn.unseen = false;
+			save();
+		}
+	});
 
 handle("/talk", async (key, body) => {
 	const id = String(body.conversation ?? "");
@@ -96,12 +133,13 @@ handle("/talk", async (key, body) => {
 		const { matchedPane } = await import("./overlap");
 		c = all[id] = { peer: key, paneId: matchedPane(key), messages: [], at: 0 };
 	}
-	c.messages.push({ mine: false, text, at: Date.now() });
+	c.messages.push({ mine: false, text, at: Date.now(), unseen: true });
 	c.at = Date.now();
 	save();
-	const name = peerName(key);
-	if (c.paneId) await deliver(c.paneId, talkNote(id, name, text));
-	else await addTask(talkTask(id, name, text));
+	// Their Odin waits on this answer: the session or task gets the turn after.
+	void deliverUnseen(id).catch((error) =>
+		console.warn("[agent-talk] deliver", error?.message ?? error),
+	);
 	return {};
 });
 
@@ -133,6 +171,8 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 		c.paneId ??= paneId;
 		if (c.paneId !== paneId)
 			return "That conversation belongs to another session.";
+		// Turns that came in after the task are this session's now.
+		void deliverUnseen(id).catch(() => {});
 	} else {
 		const peers = Object.entries(team().peers).map(([key, p]) => ({
 			id: key,
@@ -199,9 +239,12 @@ export async function setPaused(id: string, paused: boolean) {
 async function tick(): Promise<void> {
 	await keepLine();
 	if (!talkOn()) return;
-	for (const [id, c] of Object.entries(conversations()))
+	for (const [id, c] of Object.entries(conversations())) {
 		if (!c.paused && c.messages.some((t) => t.pending))
 			await flush(id).catch(() => {});
+		if (c.messages.some((t) => t.unseen))
+			await deliverUnseen(id).catch(() => {});
+	}
 	const { overlapTick } = await import("./overlap");
 	await overlapTick();
 }
