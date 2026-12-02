@@ -549,10 +549,56 @@ app.get("/frames", async (req, res) => {
 	}
 });
 
+const NO_AGENT_PAGE =
+	"This session has no page open. Open one with /browser/open first.\n";
+
 /**
- * Runs `code` in an Odin browser tab open on `origin`, as that page - for a
- * call that needs my login there, such as an admin API whose token the page
- * keeps. Answers `{ result }` with what the code returns (awaited).
+ * A session's own hidden page in Odin's browser (agent-browser), so its web
+ * work stays off my screen: /browser/open loads `url` in the page of session
+ * `pane` and answers `{ url, title }`; /browser/screenshot answers its PNG;
+ * /browser/close ends it.
+ */
+app.post(
+	["/browser/open", "/browser/screenshot", "/browser/close"],
+	express.urlencoded({ extended: false }),
+	async (req, res) => {
+		if (req.headers.origin) {
+			return res.status(403).send("Not from a browser.\n");
+		}
+		const { pane, url } = req.body ?? {};
+		if (typeof pane !== "string" || !pane) {
+			return res.status(400).send("Need pane.\n");
+		}
+		const { agentPage, agentUrl, closeAgentPage, openAgentPage } = await import(
+			"../browser/agent-browser"
+		);
+		try {
+			if (req.path === "/browser/close") {
+				closeAgentPage(pane);
+				return res.json({ closed: true });
+			}
+			if (req.path === "/browser/open") {
+				const target = agentUrl(url);
+				if (!target) return res.status(400).send("Need an http(s) url.\n");
+				return res.json(await openAgentPage(pane, target));
+			}
+			const page = agentPage(pane);
+			if (!page) return res.status(404).send(NO_AGENT_PAGE);
+			res.type("image/png").send((await page.capturePage()).toPNG());
+		} catch (error) {
+			res
+				.status(502)
+				.send(`${error instanceof Error ? error.message : String(error)}\n`);
+		}
+	},
+);
+
+/**
+ * Runs `code` in a page of Odin's browser, as that page, and answers
+ * `{ result }` with what the code returns (awaited). With `pane`: the
+ * session's own hidden page. With `origin`: the Odin browser tab open on it -
+ * for a call that needs my login there, such as an admin API whose token the
+ * page keeps.
  */
 app.post(
 	"/browser/eval",
@@ -561,27 +607,54 @@ app.post(
 		if (req.headers.origin) {
 			return res.status(403).send("Not from a browser.\n");
 		}
-		const { origin, code } = req.body ?? {};
+		const { origin, pane, code } = req.body ?? {};
+		const target = typeof pane === "string" && pane ? pane : origin;
 		if (
-			typeof origin !== "string" ||
-			!origin ||
+			typeof target !== "string" ||
+			!target ||
 			typeof code !== "string" ||
 			!code
 		) {
-			return res.status(400).send("Need origin and code.\n");
+			return res.status(400).send("Need code, and pane or origin.\n");
 		}
-		const { browserManager } = await import("../browser/browser-manager");
-		const page = browserManager.findByOrigin(origin);
-		if (!page) {
-			return res
-				.status(404)
-				.send(
-					`No Odin browser tab is open on ${origin}. Open it in Odin's browser, log in, then retry.\n`,
-				);
+		let page: Electron.WebContents | null;
+		if (target === pane) {
+			const { agentPage } = await import("../browser/agent-browser");
+			page = agentPage(target);
+			if (!page) return res.status(404).send(NO_AGENT_PAGE);
+		} else {
+			const { browserManager } = await import("../browser/browser-manager");
+			page = browserManager.findByOrigin(target);
+			if (!page) {
+				return res
+					.status(404)
+					.send(
+						`No Odin browser tab is open on ${target}. Open it in Odin's browser, log in, then retry.\n`,
+					);
+			}
 		}
+		// Code still waiting when its page goes to another address never
+		// answers: give up after 30 seconds instead of holding the call open.
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
-			res.json({ result: await page.executeJavaScript(code, true) });
+			const result = await Promise.race([
+				page.executeJavaScript(code, true),
+				new Promise((_, reject) => {
+					timer = setTimeout(
+						() =>
+							reject(
+								new Error(
+									"The code did not answer in 30 seconds. Code that waits while its page goes to another address never answers: click, return, then read the new page in the next call.",
+								),
+							),
+						30_000,
+					);
+				}),
+			]);
+			clearTimeout(timer);
+			res.json({ result });
 		} catch (error) {
+			clearTimeout(timer);
 			res
 				.status(502)
 				.send(`${error instanceof Error ? error.message : String(error)}\n`);
