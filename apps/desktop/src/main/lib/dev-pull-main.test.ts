@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pullMainIfClean } from "./dev-pull-main";
+import { needsRestart, pullMainIfClean } from "./dev-pull-main";
 
 const git = (cwd: string, ...args: string[]) =>
 	execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
@@ -50,4 +50,13 @@ describe("pullMainIfClean", () => {
 		git(clone, "checkout", "-q", "-b", "other");
 		expect(await pullMainIfClean(clone)).toBe("skipped");
 	});
+});
+
+test("needsRestart: code outside the renderer, not tests or docs", () => {
+	expect(needsRestart("apps/desktop/src/lib/trpc/routers/index.ts")).toBe(true);
+	expect(needsRestart("apps/desktop/src/shared/oss-tools.ts")).toBe(true);
+	expect(needsRestart("packages/ui/src/button.tsx")).toBe(true);
+	expect(needsRestart("apps/desktop/src/renderer/index.tsx")).toBe(false);
+	expect(needsRestart("apps/desktop/src/main/lib/x.test.ts")).toBe(false);
+	expect(needsRestart("README.md")).toBe(false);
 });

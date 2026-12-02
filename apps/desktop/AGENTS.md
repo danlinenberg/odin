@@ -21,7 +21,9 @@ For the same reason `dev` runs `electron-vite dev` **without `--watch`**: with a
 editing this checkout, restart-on-save meant the app died every few seconds. Main-process
 edits now wait for a deliberate restart (the "Restart Odin" button in the dev top bar, or
 re-running `scripts/odin-dev.sh`). `ODIN_DEV_WATCH=--watch bun dev` brings the old
-behaviour back.
+behaviour back. The one automatic restart: the idle pull of main (`dev-pull-main.ts`)
+restarts Odin when the pull brings code outside `src/renderer/`, so the renderer never
+runs ahead of the main process.
 
 Renderer saves carry the same hazard by a different route: some route modules (the
 board is one) have no usable Fast Refresh boundary, so Vite gives up on HMR and
