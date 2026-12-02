@@ -107,6 +107,35 @@ export function gsdTriage({ tool_name, tool_input }: GsdToolCall): GsdTriage {
 	return PASS;
 }
 
+const short = (text: string, max: number) =>
+	text.length > max ? `${text.slice(0, max - 1)}…` : text;
+
+/**
+ * A held call in words for the Allow / Don't allow question: the connector it
+ * uses ("Gmail"; none for a shell command) and what it would do, one input a line.
+ */
+export function gsdCallSummary({ tool_name, tool_input }: GsdToolCall): {
+	app?: string;
+	what: string;
+} {
+	const input = (tool_input ?? {}) as Record<string, unknown>;
+	if (typeof input.command === "string" && !tool_name.startsWith("mcp__"))
+		return { what: short(input.command, 600) };
+	const [, server, ...rest] = tool_name.split("__");
+	const words = (name: string) => name.replace(/_/g, " ").trim();
+	const app = words((server ?? "").replace(/^claude_ai_/, ""));
+	const lines = Object.entries(input).map(
+		([key, value]) =>
+			`${key}: ${short(typeof value === "string" ? value : JSON.stringify(value), 120)}`,
+	);
+	return {
+		app: app ? app[0].toUpperCase() + app.slice(1) : undefined,
+		what: [words(rest.join("__")) || tool_name, ...lines.slice(0, 6)].join(
+			"\n",
+		),
+	};
+}
+
 /** What Claude is told when the guard holds a call. */
 export function gsdHoldReason(why: string): string {
 	return `GSD Mode held this call: ${why}. Odin asked me to allow it and I didn't, and GSD Mode never acts in my name outside this machine, or opens a window on my screen, on its own. Reading is never held, so read what you need. Don't try the held call another way. Get it ready, and leave it as an action item for me - a shell command in a \`!\` block under that item, so I can press Run - then go on with the rest.`;
