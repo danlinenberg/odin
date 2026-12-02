@@ -4136,6 +4136,9 @@ export function ChatView({
 	// can't see it end. Each reply runs once, and only while it is still the
 	// last thing in the session - one you already answered or ran stays put.
 	const danger = useDangerMode((state) => !!state.on[paneId]);
+	// A card you dragged to Idle stays there: GSD Mode tells it nothing until
+	// you move it out, as the CI and conflict wakes and group notes already do.
+	const parked = useTabsStore((state) => !!state.panes[paneId]?.odinParked);
 	// What GSD Mode is doing right now, for its red line: the command it
 	// runs and since when, or where it stopped.
 	const [dangerStep, setDangerStep] = useState<DangerStep | null>(null);
@@ -4181,7 +4184,7 @@ export function ChatView({
 				if (refused.startsWith(`${paneId}:`)) gsdRefused.delete(refused);
 			gsdQuestioned.delete(paneId);
 		}
-		if (!danger || working || !onShowTerminal || !lastText) return;
+		if (!danger || parked || working || !onShowTerminal || !lastText) return;
 		if (lastItemId !== lastText.id) return;
 		const key = `${paneId}:${lastText.id}`;
 		if (dangerRan.has(key)) return;
@@ -4412,6 +4415,7 @@ export function ChatView({
 		})();
 	}, [
 		danger,
+		parked,
 		working,
 		onShowTerminal,
 		lastText,
@@ -4429,7 +4433,7 @@ export function ChatView({
 	const waitingOnMenu = !!prompt || !!screenMenu || !!screenDialog;
 	const sending = pending.some((sent) => !sent.lost);
 	useEffect(() => {
-		if (!danger || working || !onShowTerminal || !lastItemId) return;
+		if (!danger || parked || working || !onShowTerminal || !lastItemId) return;
 		if (lastKind === "text" || waitingOnMenu || sending) return;
 		const key = `${paneId}:${lastItemId}:quiet`;
 		if (dangerRan.has(key)) return;
@@ -4454,6 +4458,7 @@ export function ChatView({
 		return () => clearTimeout(timer);
 	}, [
 		danger,
+		parked,
 		working,
 		onShowTerminal,
 		lastItemId,
