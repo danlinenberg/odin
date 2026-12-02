@@ -80,16 +80,18 @@ import {
 	isPreviewableVideoFile,
 } from "shared/file-types";
 import { cameFromPhone } from "shared/from-phone";
-import { gsdHeld } from "shared/gsd-policy";
+import { GSD_ALLOW_ALL, gsdHeld } from "shared/gsd-policy";
 import { interruptClaude } from "shared/interrupt-claude";
 import { freshTldr, sameReply, tldrPlacement } from "shared/latest-reply";
 import { LIMIT_HIT_RE } from "shared/limit-hit";
 import {
 	agentOnScreen,
 	awaitsAwsSignIn,
+	backgroundShellsOnScreen,
 	blockedOnAwsSignIn,
 	claudeDrawn,
 	inputBoxText,
+	odinScreenStatus,
 	reconnectStopped,
 	remoteConnectLine,
 	stoppedParts,
@@ -3068,6 +3070,9 @@ export function needsAwsSsoLogin(text: string): boolean {
 	return /run 'aws sso login'/i.test(text);
 }
 
+/** Commands you ran yourself with their Run button (`paneId:command`): your approval, so GSD Mode runs the same one from then on. */
+const gsdApproved = new Set<string>();
+
 /** Replies GSD Mode already ran (`paneId:replyId`), so a remount doesn't run them twice. */
 const dangerRan = new Set<string>();
 
@@ -3090,6 +3095,15 @@ const gsdAsked = new Set<string>();
  * it is not judged, run or reported again, so a held command can't loop.
  */
 const gsdRefused = new Set<string>();
+
+/** How many messages of your own a session had when GSD Mode last looked (by pane): a new one may be an approval. */
+const gsdSaid = new Map<string, number>();
+
+/**
+ * Sessions whose last push questioned "(you only)" items. The reply to it is
+ * Claude's answer: what it still leaves for you is settled, however reworded.
+ */
+const gsdQuestioned = new Set<string>();
 
 /** Menus GSD Mode already answered (`paneId:menu`), so a poll doesn't answer one twice. */
 const gsdAnswered = new Set<string>();
@@ -3863,6 +3877,12 @@ export function ChatView({
 	);
 	const liveAt = liveLines[0]?.at;
 	const liveCommand = liveSteps.findLast((step) => step.kind === "tool");
+	// The turn ended on a command left running (a CI watch): Claude sits at its
+	// prompt until it reports back, so the row says what the wait is for.
+	const waitingOnShell =
+		!!screenText &&
+		odinScreenStatus(screenText) === "review" &&
+		backgroundShellsOnScreen(screenText);
 	// The turn's steps: its recorded commands, and the one running now.
 	const hasSteps = turn.tools.length > 0 || liveCommand !== undefined;
 	const stepsShown = showSteps && hasSteps;
@@ -4084,6 +4104,14 @@ export function ChatView({
 			}),
 		[paneId, workspaceId, runInClaude, sendToClaude],
 	);
+	// Your click on a command's Run button is your approval of that command.
+	const runApproved = useCallback(
+		(command: string) => {
+			gsdApproved.add(`${paneId}:${command}`);
+			return runCommand(command);
+		},
+		[paneId, runCommand],
+	);
 	const doItem = useCallback(
 		(item: string, number: number, approve: boolean, answer?: string) => {
 			sendToClaude(
@@ -4152,6 +4180,7 @@ export function ChatView({
 			gsdPushes.delete(paneId);
 			for (const refused of gsdRefused)
 				if (refused.startsWith(`${paneId}:`)) gsdRefused.delete(refused);
+			gsdQuestioned.delete(paneId);
 		}
 		if (!danger || parked || working || !onShowTerminal || !lastText) return;
 		if (lastItemId !== lastText.id) return;
@@ -4161,11 +4190,34 @@ export function ChatView({
 		// What the settings don't let GSD Mode do is never run: those commands
 		// keep their buttons, and Claude is told to leave them to you.
 		const allow = gsdAllow();
+		// A command you already ran yourself is approved: only what GSD Mode
+		// never does still holds it, and the reviewer is not asked about it.
+		const approved = (command: string) =>
+			gsdApproved.has(`${paneId}:${command}`);
 		const heldWhy = (command: string) =>
-			gsdHeld(localCommand(command) ?? command, allow);
-		// One held before stays with its button: not judged or reported again.
+			gsdHeld(
+				localCommand(command) ?? command,
+				approved(command) ? GSD_ALLOW_ALL : allow,
+			);
+		// What you said yourself, newest last: the reviewer reads it for an approval.
+		const own = itemsRef.current
+			.flatMap((item) =>
+				item.kind === "user" && !item.shell && !isGsdMessage(item.text)
+					? [item.text]
+					: [],
+			)
+			.filter(Boolean);
+		// You said something since the last hold: it may be your go-ahead, so
+		// what was held is looked at again.
+		if (gsdSaid.get(paneId) !== own.length) {
+			gsdSaid.set(paneId, own.length);
+			for (const refused of gsdRefused)
+				if (refused.startsWith(`${paneId}:`)) gsdRefused.delete(refused);
+		}
+		// One held before stays with its button: not judged or reported again,
+		// until you run it yourself - then it is approved, and runs.
 		const written = autoRunCommands(lastText.text).filter(
-			(command) => !gsdRefused.has(`${paneId}:${command}`),
+			(command) => approved(command) || !gsdRefused.has(`${paneId}:${command}`),
 		);
 		const commands = written.filter((command) => !heldWhy(command));
 		const held = written.filter(heldWhy).map((command) => {
@@ -4180,6 +4232,11 @@ export function ChatView({
 			// hands them back itself instead of trusting Claude to remember
 			// the brief. A few times in a row at most, so a reply that never
 			// changes can't loop forever.
+			// Exact text alone would question a reworded item again, and Claude
+			// would redo the same checks.
+			if (gsdQuestioned.delete(paneId))
+				for (const item of gsdYouOnly(lastText.text, allow))
+					gsdAsked.add(`${paneId}:${item}`);
 			const asked = (item: string) => gsdAsked.has(`${paneId}:${item}`);
 			const mine = gsdYouOnly(lastText.text, allow).filter(
 				(item) => !asked(item),
@@ -4192,6 +4249,7 @@ export function ChatView({
 			if (push && pushes < GSD_PUSH_MAX) {
 				gsdPushes.set(paneId, pushes + 1);
 				for (const item of mine) gsdAsked.add(`${paneId}:${item}`);
+				if (mine.length) gsdQuestioned.add(paneId);
 				gsdTold.add(paneId);
 				sendToClaude(push);
 				if (held.length)
@@ -4214,11 +4272,16 @@ export function ChatView({
 		void (async () => {
 			// Straight to the reviewer: what it won't let run alone waits for you,
 			// and no verdict is no run.
-			const judging = electronTrpcClient.terminal.judgeGsdCommands
-				.mutate({ commands, allow, reply: lastText.text })
-				.catch((error: unknown) =>
-					error instanceof Error ? error : new Error(String(error)),
-				);
+			// It reads your own latest messages too: an action you approved there runs.
+			const unjudged = commands.filter((command) => !approved(command));
+			const said = own.slice(-5);
+			const judging: Promise<Record<number, string> | Error> = unjudged.length
+				? electronTrpcClient.terminal.judgeGsdCommands
+						.mutate({ commands: unjudged, allow, reply: lastText.text, said })
+						.catch((error: unknown) =>
+							error instanceof Error ? error : new Error(String(error)),
+						)
+				: Promise.resolve({});
 			if (!useDangerMode.getState().on[paneId]) {
 				setDangerStep(null);
 				return;
@@ -4227,22 +4290,30 @@ export function ChatView({
 				text: "its reviewer is checking the commands",
 				since: Date.now(),
 			});
-			const verdict = await judging;
-			if (verdict instanceof Error) {
+			const judged = await judging;
+			if (judged instanceof Error) {
 				toast.error(
-					`GSD Mode ran nothing: its reviewer couldn't check the commands (${verdict.message})`,
+					`GSD Mode ran nothing: its reviewer couldn't check the commands (${judged.message})`,
 				);
 				setDangerStep({
-					text: `ran nothing: its reviewer couldn't check the commands (${verdict.message}). Run them from the reply yourself.`,
+					text: `ran nothing: its reviewer couldn't check the commands (${judged.message}). Run them from the reply yourself.`,
 					since: Date.now(),
 					stopped: true,
 				});
 				return;
 			}
-			const refused = commands.flatMap((command, index) => {
-				if (!verdict[index]) return [];
+			// The reviewer numbered only what it was asked about.
+			const verdict = new Map(
+				unjudged.flatMap((command, index) =>
+					judged[index] ? [[command, judged[index]] as const] : [],
+				),
+			);
+			const refused = commands.flatMap((command) => {
+				if (!verdict.has(command)) return [];
 				gsdRefused.add(`${paneId}:${command}`);
-				return [`- \`${command}\`: its reviewer held it - ${verdict[index]}`];
+				return [
+					`- \`${command}\`: its reviewer held it - ${verdict.get(command)}`,
+				];
 			});
 			const outputs: string[] = [
 				...(heldNote ? [heldNote] : []),
@@ -4257,7 +4328,7 @@ export function ChatView({
 					setDangerStep(null);
 					return;
 				}
-				if (verdict[index]) continue;
+				if (verdict.has(command)) continue;
 				const step = `${index + 1} of ${commands.length}`;
 				try {
 					const local = localCommand(command);
@@ -4762,7 +4833,7 @@ export function ChatView({
 										tldr={segment.id === lastTextId ? tldr : null}
 										onRun={
 											// Only a live PTY runs a ! command; a resume or the raven's send can't.
-											onShowTerminal && !onSend ? runCommand : undefined
+											onShowTerminal && !onSend ? runApproved : undefined
 										}
 										onRestart={
 											segment.id === lastTextId ? onRestart : undefined
@@ -5106,7 +5177,11 @@ export function ChatView({
 													}
 													className="flex h-7 items-center gap-3 self-start rounded-md enabled:hover:text-foreground"
 												>
-													<span className="shrink-0">Working…</span>
+													<span className="shrink-0">
+														{waitingOnShell
+															? "Waiting on a background command…"
+															: "Working…"}
+													</span>
 													{turn.start !== undefined && (
 														<Elapsed since={turn.start} />
 													)}

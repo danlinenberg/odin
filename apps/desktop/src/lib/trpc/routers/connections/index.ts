@@ -33,6 +33,7 @@ import {
 	githubAccountTokens,
 	refreshGithubAccessToken,
 } from "main/lib/github-token";
+import { GMAIL_SIGNED_OUT } from "main/lib/gmail-service";
 import {
 	isJiraOAuthConfigured,
 	readJiraOAuthResult,
@@ -300,7 +301,7 @@ async function probeGmail(): Promise<ConnectionStatus> {
 		if (!res.ok)
 			return failed(
 				"gmail",
-				res.status === 401 ? "app password rejected" : `HTTP ${res.status}`,
+				res.status === 401 ? GMAIL_SIGNED_OUT : `HTTP ${res.status}`,
 			);
 		const unread = (await res.text()).match(/<fullcount>(\d+)/)?.[1] ?? "?";
 		return {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { doneChecker } from "renderer/stores/done-check";
-import { hostDone, panesOnSession, wokeUp } from "./useAwayTasksSync";
+import { hostDone, newMarks, panesOnSession, wokeUp } from "./useAwayTasksSync";
 
 describe("hostDone", () => {
 	it("hides rows a session took here, even after a newer mention", () => {
@@ -47,5 +47,15 @@ describe("panesOnSession", () => {
 		expect(panesOnSession("s1", panes, { b: "s1" })).toEqual(["a", "b"]);
 		// A task's Done carries no session: no pane ends.
 		expect(panesOnSession("", { d: {} }, {})).toEqual([]);
+	});
+});
+
+describe("newMarks", () => {
+	it("takes a Done mark the host still keeps in once", () => {
+		const seen = new Set<string>();
+		const mark = { key: "task:1", sessionId: "", at: 10 };
+		expect(newMarks([mark], seen)).toEqual([mark]);
+		const later = { key: "task:1", sessionId: "", at: 20 };
+		expect(newMarks([mark, later], seen)).toEqual([later]);
 	});
 });

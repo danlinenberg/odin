@@ -18,6 +18,13 @@ export const GSD_ALLOW_NOTHING: GsdAllow = {
 	sensitive: false,
 };
 
+/** A command I approved myself: only what GSD Mode never does still holds it. */
+export const GSD_ALLOW_ALL: GsdAllow = {
+	merge: true,
+	destructive: true,
+	sensitive: true,
+};
+
 /** Off whatever the settings say: there is no way back from these. */
 const NEVER: [RegExp, string][] = [
 	[
@@ -123,6 +130,10 @@ export function isSendItem(item: string): boolean {
 	);
 }
 
+/** Reading is not acting: nothing below holds a read. */
+export const GSD_READS =
+	"Reading is never held: read anything you can reach (files, app databases, read-only APIs, mail over IMAP with a sign-in Odin already stores) without asking. What waits for me is an action - one that acts in my name or outside this machine - and once I approve an action in this session, do it.";
+
 /** Off whatever the settings say: no window pops up on my screen while I'm away. */
 export const GSD_NO_WINDOWS =
 	"Never open a browser tab, app or terminal window on my computer on your own (`open`, `xdg-open`, AppleScript that activates an app), not in a `!local` block either: put the link in the action item instead.";
@@ -150,9 +161,10 @@ export function gsdLimitsLine(allow: GsdAllow): string {
 		!allow.destructive &&
 			"delete, overwrite or tear down anything (files, branches, data, cloud resources)",
 		!allow.sensitive &&
-			"touch credentials, secrets, permissions or protections",
+			"change, print or send out credentials or secrets, or change permissions or protections",
 	].filter(Boolean);
 	return [
+		GSD_READS,
 		GSD_NEVER_SEND,
 		GSD_NO_WINDOWS,
 		off.length &&

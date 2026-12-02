@@ -31,6 +31,7 @@ import {
 import { crowRule, NOTIFICATION_EVENTS } from "shared/constants";
 import type { OdinActionRequest } from "shared/notification-types";
 import { odinGuide } from "shared/odin-guide";
+import { profileOf } from "shared/odin-profile";
 import {
 	agentOnScreen,
 	odinScreenStatus,
@@ -535,9 +536,10 @@ export function useCrow() {
 	const { launch } = useLaunchTaskSession();
 	const odinReply = electronTrpc.notifications.odinReply.useMutation();
 	const router = useRouter();
-	const { switchTo: switchProfile } = useOdinProfile();
+	const { switchTo: switchProfile, activeId } = useOdinProfile();
 	const deps = {
 		switchProfile,
+		activeId,
 		todos,
 		add,
 		setPane,
@@ -620,6 +622,28 @@ export function useCrow() {
 		const timer = setInterval(() => void tick(), 15_000);
 		return () => clearInterval(timer);
 	}, []);
+
+	// Back on a profile: the sessions its own sessions asked for while Odin
+	// was on another one start now, with this profile's accounts and host.
+	useEffect(() => {
+		const mine = heldStarts.filter((held) => held.profileId === activeId);
+		for (const held of mine) {
+			heldStarts.splice(heldStarts.indexOf(held), 1);
+			const task = backlogOf(latest.current).find(
+				(todo) => todo.id === held.taskId,
+			);
+			// Done or deleted meanwhile: nothing to start.
+			if (task)
+				void launchTask(
+					task,
+					latest.current,
+					undefined,
+					undefined,
+					undefined,
+					held.from,
+				);
+		}
+	}, [activeId]);
 
 	return { ask, resume };
 }
@@ -724,8 +748,27 @@ function openedPane(
 const backlogOf = (deps: CrowDeps) =>
 	deps.todos.filter((task) => !deps.isDone({ key: `task:${task.id}` }));
 
+/**
+ * The profile of the session that asked, when Odin's window is on another
+ * one. What that session adds or starts belongs to its own profile: started
+ * now, it would get the other profile's accounts, host and task list.
+ */
+export function awayProfile(
+	from: string | undefined,
+	activeId: string,
+): string | undefined {
+	const pane = from ? useTabsStore.getState().panes[from] : undefined;
+	if (!pane) return undefined;
+	const own = profileOf(pane.odinProfile);
+	return own === activeId ? undefined : own;
+}
+
+/** Sessions asked for from another profile: each starts once Odin is on its profile. */
+const heldStarts: { taskId: string; profileId: string; from: string }[] = [];
+
 type CrowDeps = {
 	switchProfile: ReturnType<typeof useOdinProfile>["switchTo"];
+	activeId: string;
 	todos: ReturnType<typeof useMyTasks>["todos"];
 	add: ReturnType<typeof useMyTasks>["add"];
 	setPane: ReturnType<typeof useMyTasks>["setPane"];
@@ -807,7 +850,14 @@ function runOdinAction(
 		const due = parseDueDay(args.due);
 		if (due === null) return "due must be a day as YYYY-MM-DD.";
 		const before = useOdinTasks.getState().tasks[0];
-		deps.add(args.text, undefined, args.repo || undefined);
+		// Asked by a session of another profile: the task goes on that
+		// profile's list, not the one on screen.
+		const away = awayProfile(args.from, deps.activeId);
+		if (away)
+			useOdinTasks
+				.getState()
+				.add(args.text, away, undefined, args.repo || undefined);
+		else deps.add(args.text, undefined, args.repo || undefined);
 		const title = args.text.trim().split("\n")[0];
 		// The store puts a new task first: the one just added, as TaskBox's Start now reads it.
 		// Text with no title adds nothing, and the old first task isn't this one.
@@ -826,7 +876,12 @@ function runOdinAction(
 			lined += `, place ${at} on Up next`;
 		}
 		const task = args.start === "true" ? added : undefined;
-		if (!task) return `Added "${title}" to the backlog${lined}.`;
+		if (!task)
+			return `Added "${title}" to ${away ? "this session's profile's backlog" : "the backlog"}${lined}.`;
+		if (away && args.from) {
+			heldStarts.push({ taskId: task.id, profileId: away, from: args.from });
+			return `Added "${title}"${lined} to this session's profile. Not started yet: Odin's window is on another profile, and a session started now would run with that profile's accounts and host. Odin starts it by itself when the user is back on this session's profile. Carry on with what doesn't need it.`;
+		}
 		// The phone opens the new session: its paneId as JSON, once its card is up.
 		// The phone's Where pick; none keeps Settings' rule.
 		const onHost = args.host ? args.host === "true" : undefined;
@@ -892,6 +947,9 @@ function runOdinAction(
 		return `${starred ? "Starred" : "Unstarred"} ${pane.odinTaskTitle ?? pane.id}.`;
 	}
 	if (action === "start") {
+		// The ids are the on-screen profile's tasks, not this session's.
+		if (awayProfile(args.from, deps.activeId))
+			return "Not started: Odin's window is on another profile than this session's, so those tasks and the sessions started for them would belong to that profile. Ask again when the user is back on this session's profile.";
 		const ids = (args.ids ?? "").split(",").map((id) => id.trim());
 		const tasks = backlogOf(deps).filter((task) => ids.includes(task.id));
 		if (tasks.length === 0)

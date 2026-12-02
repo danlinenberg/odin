@@ -30,6 +30,36 @@ test("mail or a chat send is held outright", () => {
 	expect(mcp("mcp__claude_ai_Slack__slack_send_message_draft")).toBe("block");
 });
 
+// A read-only mailbox script: signs in with a stored app password, SEARCH and FETCH only.
+const IMAP_READ = `python3 - <<'PY'
+import imaplib, json, os
+cfg = json.load(open(os.path.expanduser("~/.config/odin.json")))
+mail = imaplib.IMAP4_SSL("imap.example.com")
+mail.login(cfg["email"], cfg["appPassword"])
+mail.select("INBOX", readonly=True)
+_, ids = mail.search(None, "UNSEEN")
+for n in ids[0].split()[:5]:
+    print(mail.fetch(n, "(BODY.PEEK[HEADER.FIELDS (SUBJECT FROM)])")[1][0][1])
+PY`;
+
+test("reading mail over IMAP is a read: it runs, and is not taken for a send", () => {
+	expect(bash(IMAP_READ)).toBe("pass");
+	expect(
+		bash("sqlite3 ~/Library/Messages/chat.db 'select count(*) from message'"),
+	).toBe("pass");
+	expect(bash("grep -ril mail ~/notes | head")).toBe("pass");
+});
+
+test("a script that sends mail is held, and so is printing a stored password", () => {
+	expect(
+		bash(
+			`python3 - <<'PY'\nimport smtplib\ns = smtplib.SMTP_SSL("smtp.example.com")\ns.sendmail("me@example.com", ["alex@example.com"], "hi")\nPY`,
+		),
+	).toBe("block");
+	expect(bash("cat body.txt | mail -s hello alex@example.com")).toBe("block");
+	expect(bash("security find-generic-password -s odin -w")).toBe("block");
+});
+
 test("anything else that could act outside goes to the reviewer", () => {
 	// The incident: a script that drove a browser to submit a form.
 	expect(bash("cd ~/tools && node fill.mjs submit")).toBe("review");

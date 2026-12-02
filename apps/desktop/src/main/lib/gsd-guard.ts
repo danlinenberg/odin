@@ -46,6 +46,9 @@ export const inGsdMode = (paneId: string): boolean => gsdPanes.has(paneId);
 const verdicts = new Map<string, string | null>();
 const MAX_VERDICTS = 500;
 
+/** Calls you allowed in a session: the same call runs from then on without asking again. */
+const allowed = new Set<string>();
+
 /** How long Odin's Allow / Don't allow waits for you: under the hook's own 110s curl limit. */
 export const GSD_ASK_MS = 95_000;
 
@@ -74,8 +77,9 @@ const askInWindow: GsdAsk = async (paneId, call, why) => {
 /**
  * The PreToolUse hook's answer for one call: "" lets it run, else Claude
  * Code's deny JSON. A session not in GSD Mode always runs. A call the guard
- * would hold asks you first (Allow / Don't allow): Allow runs it, anything
- * else - Don't allow, no answer, no window - holds it.
+ * would hold asks you first (Allow / Don't allow): Allow runs it, now and
+ * whenever the session makes the same call again; anything else - Don't
+ * allow, no answer, no window - holds it.
  */
 export async function guardToolCall(
 	paneId: string,
@@ -88,10 +92,11 @@ export async function guardToolCall(
 	if (!gsdPanes.has(paneId)) return "";
 	const triage = gsdTriage(call);
 	if (triage.kind === "pass") return "";
+	const key = `${paneId}\n${call.tool_name}\n${JSON.stringify(call.tool_input)}`;
+	if (allowed.has(key)) return "";
 	let why: string | null;
 	if (triage.kind === "block") why = triage.why;
 	else {
-		const key = `${paneId}\n${call.tool_name}\n${JSON.stringify(call.tool_input)}`;
 		const known = verdicts.get(key);
 		if (known !== undefined) why = known;
 		else {
@@ -106,7 +111,9 @@ export async function guardToolCall(
 		}
 	}
 	if (!why) return "";
-	return (await ask(paneId, call, why).catch(() => false))
-		? ""
-		: gsdHookDeny(why);
+	if (!(await ask(paneId, call, why).catch(() => false)))
+		return gsdHookDeny(why);
+	if (allowed.size >= MAX_VERDICTS) allowed.clear();
+	allowed.add(key);
+	return "";
 }

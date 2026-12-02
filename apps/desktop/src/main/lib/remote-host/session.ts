@@ -1,5 +1,6 @@
 import { readOdinConfig } from "../../../lib/trpc/routers/odin-config";
 import {
+	BROWSER_RULE,
 	ODIN_TASK_RULE,
 	PR_SCREENSHOT_RULE,
 	voiceRuleWith,
@@ -1132,7 +1133,7 @@ export function hostNote(spec: {
 		"",
 		`You run on ${spec.name}, a Linux server, not on my computer. Odin answers at http://127.0.0.1:$ODIN_PORT as usual, but its worktree action and its Shell work on my computer, so don't use them from here: make worktrees yourself, as below.`,
 		// A host has no claude.ai sign-in for the Slack plugin, and a session sent the user an OAuth link instead.
-		'To search or read Slack, Jira, GitHub or Notion when your own tools for it are missing or not signed in, go through Odin\'s connection, which already holds my sign-in: `curl -s http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=service --data-urlencode service=<slack|jira|github|notion> --data-urlencode "path=<API path, e.g. search.messages?query=...>"`. Never send me a sign-in link for them.',
+		'To search or read Slack, Jira, GitHub or Notion when your own tools for it are missing or not signed in, go through Odin\'s connection, which already holds my sign-in: `curl -s http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=service --data-urlencode service=<slack|jira|github|notion> --data-urlencode "path=<API path, e.g. search.messages?query=...>"`. Never send me a sign-in link for them. To search or read my Gmail, use the same call with service=gmail and "path=<a Gmail search, e.g. from:x newer_than:7d>" (read-only, every profile; profile=<name or address> for one): it runs on my computer, so never read an app password out of ~/.config/odin.json.',
 		"A fenced block whose first line starts with `!` runs here, on this server, in your session. A command I must run on my computer instead (a login, a file on my Mac, an app there) goes in its own fenced block whose first line starts with `!local `, e.g. `!local open ~/Downloads`: Odin shows a Run on my computer button that runs it in my Shell there. When it ends, its output and exit code come back to you here as my next message.",
 		"A file you made here that I want on my computer (a CSV, a report, a log, an image) goes in its own fenced block whose first line is `!download <absolute path on this server>`, e.g. `!download /home/me/out/users.csv`: Odin shows a Download button that copies it to my Downloads folder. Offer one whenever you hand me a file, and never tell me to copy a file off this server myself.",
 		"Whenever you start an app with a screen here on a virtual X display (an Electron app, say), share that display as soon as its window is up, without being asked: a VNC server on this server's localhost only, with a password, then a fenced block whose first line is `!view <port> <password>` in your next reply. Odin opens it in this session's drawer on my computer by itself, so I can watch what you do in it, and keeps a View on my computer button for later.",
@@ -1162,6 +1163,8 @@ export function hostNote(spec: {
 		ODIN_TASK_RULE,
 		// And /github/attach: the upload runs in Odin's browser on my computer.
 		PR_SCREENSHOT_RULE,
+		// And /browser/*: the page is in Odin's browser on my computer.
+		BROWSER_RULE,
 	].join("\n");
 }
 

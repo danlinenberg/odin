@@ -130,6 +130,7 @@ import { profileOf } from "shared/odin-profile";
 import {
 	agentOnScreen,
 	backgroundAgentsOnScreen,
+	backgroundShellsOnScreen,
 	escIsHandledOnScreen,
 	inputBoxEmpty,
 	missedStart,
@@ -4807,7 +4808,8 @@ function DevBoardPage() {
 						const status = odinScreenWrite(
 							read,
 							current,
-							backgroundAgentsOnScreen(screen),
+							backgroundAgentsOnScreen(screen) ||
+								backgroundShellsOnScreen(screen),
 						);
 						// An unreadable screen, or one that can't improve on what the
 						// hooks already said, leaves the status alone.

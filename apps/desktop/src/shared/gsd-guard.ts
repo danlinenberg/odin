@@ -4,9 +4,13 @@ import { OPENS_WINDOW } from "./gsd-policy";
  * GSD Mode's guard on a session's own tool calls - not only the `!` blocks
  * Odin runs for it. A PreToolUse hook hands Odin every Bash, WebFetch and MCP
  * call a session in GSD Mode makes; this sorts it before anything runs:
+ * The rule is read against act: a call that only reads runs, whatever it
+ * reads (files, mail over IMAP with a password Odin stores, a chat database,
+ * a read-only API); a call that acts in my name or outside this machine waits
+ * for my yes.
  * - "pass": plainly local or read-only - no model call, no delay;
- * - "block": plainly acts in my name outside this machine (a send, a post, a form);
- * - "review": anything else that could - the adversarial reviewer decides.
+ * - "block": plainly acts in my name outside this machine (a send, a post, a form), or prints a stored secret;
+ * - "review": anything else that could act - the adversarial reviewer decides.
  * Pure, so its tests read a call the same way the guard does.
  */
 
@@ -31,9 +35,20 @@ const MCP_READS =
 const MCP_WRITES =
 	/(?:^|_)(?:create|update|delete|remove|add|edit|set|upsert|write|upload|transition|execute|run|trigger|move|merge|close|archive|assign|apply|draft|label|mark|trash|batch|copy|rename|restore)(?:_|$)/i;
 
-/** Mail out of this machine, or a chat/email API's send endpoint. */
+/**
+ * Mail out of this machine, or a chat/email API's send endpoint. A mail
+ * program counts only where a command starts: `mail` as a word in a script
+ * that reads a mailbox (`mail.select("INBOX")`) is not a send.
+ */
 const SHELL_SENDS =
-	/\b(?:sendmail|mailx?|mutt|msmtp|swaks)\b|chat\.(?:postMessage|update|scheduleMessage)|\/messages\/send\b|\/gmail\/v1\/[^\s'"]*\/send\b|api\.sendgrid\.com|api\.mailgun\.net|api\.postmarkapp\.com/i;
+	/(?:^|[;&|(\n])\s*(?:sudo\s+)?(?:sendmail|mailx?|mutt|msmtp|swaks)(?=\s+[^=\s]|\s*$)|\bsmtplib\b|\bnodemailer\b|chat\.(?:postMessage|update|scheduleMessage)|\/messages\/send\b|\/gmail\/v1\/[^\s'"]*\/send\b|api\.sendgrid\.com|api\.mailgun\.net|api\.postmarkapp\.com/i;
+/** Prints a password out of the keychain: a read, but of a secret that isn't the session's. */
+const DUMPS_SECRETS = /\bsecurity\s+(?:find-\w+-password|dump-keychain)\b/i;
+/** A script that reads a mailbox over IMAP, */
+const IMAP = /\bimaplib\b/;
+/** and what would make it more than a read: a change to the mailbox, or another network call. */
+const IMAP_ACTS =
+	/\.(?:append|store|copy|expunge|delete|create|rename|setacl)\(|\b(?:STORE|COPY|MOVE|EXPUNGE)\b|\brequests\.|\burllib|https?:\/\//;
 /** A hosted form or a talk/application platform: the reviewer decides whether the call submits. */
 const FORM_SITES =
 	/\b(?:form\.asana\.com|docs\.google\.com\/forms|forms\.gle|typeform\.com|jotform\.com|tally\.so|airtable\.com\/shr|sessionize\.com|cfp\.dev|papercall\.io|pretalx)\b/i;
@@ -55,12 +70,16 @@ const DEV_WORK =
 function shellTriage(command: string): GsdTriage {
 	if (SHELL_SENDS.test(command))
 		return block("it sends mail or a chat message from the shell");
+	if (DUMPS_SECRETS.test(command))
+		return block("it prints a stored password or key");
 	if (OPENS_WINDOW.test(command))
 		return block("it opens a browser, app or terminal window on my screen");
 	// Reading or filling one is preparation; only its submit is a send. The reviewer tells them apart.
 	if (FORM_SITES.test(command)) return REVIEW;
 	if (WRITE_REQUEST.test(command) && !LOCAL_ONLY.test(command)) return REVIEW;
 	if (DEV_WORK.test(command)) return PASS;
+	// Signing in to read a mailbox is a read, whichever stored password it signs in with.
+	if (IMAP.test(command) && !IMAP_ACTS.test(command)) return PASS;
 	if (RUNS_CODE.test(command) && NETWORK.test(command)) return REVIEW;
 	// A script by file name: what it does isn't in the command.
 	if (
@@ -90,7 +109,7 @@ export function gsdTriage({ tool_name, tool_input }: GsdToolCall): GsdTriage {
 
 /** What Claude is told when the guard holds a call. */
 export function gsdHoldReason(why: string): string {
-	return `GSD Mode held this call: ${why}. Odin asked me to allow it and I didn't, and GSD Mode never acts in my name outside this machine, or opens a window on my screen, on its own. Don't try it another way. Get it ready, and leave it as an action item for me - a shell command in a \`!\` block under that item, so I can press Run - then go on with the rest.`;
+	return `GSD Mode held this call: ${why}. Odin asked me to allow it and I didn't, and GSD Mode never acts in my name outside this machine, or opens a window on my screen, on its own. Reading is never held, so read what you need. Don't try the held call another way. Get it ready, and leave it as an action item for me - a shell command in a \`!\` block under that item, so I can press Run - then go on with the rest.`;
 }
 
 /** The PreToolUse hook's answer: deny with the reason, or nothing (the call runs). */
