@@ -1672,6 +1672,13 @@ await step(
 				?.click();
 		})()`);
 		await waitForText("⋔ agents", true, 30_000);
+		// The brief closes from its own chip, for when the title row has no
+		// room left for ⓘ Brief; the title row's button brings it back.
+		await waitForText("what's going on");
+		await click("button", "Close the brief");
+		await waitForText("what's going on", false);
+		await click("button", "Toggle the session brief");
+		await waitForText("what's going on");
 		// By its text: the button's title says how many agents are out, and
 		// `click` reads a title before the text.
 		const opened = await page<boolean>(`(() => {
