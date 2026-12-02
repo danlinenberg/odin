@@ -12,7 +12,7 @@ import {
 
 const all = { merge: true, destructive: true, sensitive: true };
 
-test("by default Away Mode holds merges, destructive and security-sensitive commands", () => {
+test("by default Autopilot holds merges, destructive and security-sensitive commands", () => {
 	for (const command of [
 		"gh pr merge 12 --squash",
 		"local git push origin main",
@@ -74,7 +74,7 @@ test("the limits are told in words, and nothing when all are lifted", () => {
 	expect(isMergeItem("Tell me the export format [CSV | page]")).toBe(false);
 });
 
-test("an action item asking to send or submit is not Away Mode's to answer", () => {
+test("an action item asking to send or submit is not Autopilot's to answer", () => {
 	expect(isSendItem("Submit the talk to the conference form")).toBe(true);
 	expect(isSendItem("Send the draft reply to the customer")).toBe(true);
 	expect(isSendItem("Book the apartment, 14-18 Mar, 6 adults")).toBe(true);

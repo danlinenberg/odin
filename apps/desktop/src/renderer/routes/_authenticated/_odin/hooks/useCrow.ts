@@ -1073,13 +1073,13 @@ function runOdinAction(
 			nights: phoneNights(nightLog, offHours, paneOf),
 		});
 	}
-	// Away Mode's guard held one of a session's own calls: you decide, here and now.
+	// Autopilot's guard held one of a session's own calls: you decide, here and now.
 	if (action === "gsd-approve") {
 		const pane = panes[args.paneId ?? ""];
 		const title =
 			pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name ?? "A session";
 		return confirmInWindow(
-			`Away Mode held a call from "${title}" (${args.why ?? "it may act in your name"}). Allow it?`,
+			`Autopilot held a call from "${title}" (${args.why ?? "it may act in your name"}). Allow it?`,
 			{
 				note: `${(args.what ?? "").slice(0, 300)}\nNothing runs unless you allow it.`,
 				waitMs: 90_000,

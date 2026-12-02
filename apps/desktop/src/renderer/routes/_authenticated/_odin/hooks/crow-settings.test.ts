@@ -24,7 +24,7 @@ test("sign-ins and sessions-run-by-themselves stay out, or ask first", () => {
 		expect(labels).not.toContain(hands_off);
 	const asks = settings.filter((s) => s.asksFirst).map((s) => s.label);
 	expect(asks).toEqual([
-		"Away Mode for every session",
+		"Autopilot for every session",
 		"Merge pull requests",
 		"Delete and overwrite",
 		"Touch credentials and permissions",

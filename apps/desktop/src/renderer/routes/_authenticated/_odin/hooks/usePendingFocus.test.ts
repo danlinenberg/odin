@@ -36,7 +36,7 @@ describe("focusStarted", () => {
 		expect(usePendingFocus.getState().paneId).toBe("pane-a");
 	});
 
-	it("leaves it in the background while Auto pilot is on screen", () => {
+	it("leaves it in the background while Cockpit is on screen", () => {
 		usePendingFocus.getState().setPilot(true);
 		expect(focusStarted("pane-a")).toBe(false);
 		expect(usePendingFocus.getState().paneId).toBeNull();

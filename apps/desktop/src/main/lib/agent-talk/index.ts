@@ -185,7 +185,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	}
 	const why = turnRefusal(c, text);
 	if (why) return why;
-	// Away Mode: nobody is watching, so the adversarial reviewer decides
+	// Autopilot: nobody is watching, so the adversarial reviewer decides
 	// whether the turn goes out. No verdict is no turn.
 	const { inGsdMode } = await import("main/lib/gsd-guard");
 	if (inGsdMode(paneId)) {
@@ -199,7 +199,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 			})),
 		).catch(() => "the reviewer could not check it");
 		if (held)
-			return `Not sent - Away Mode's reviewer held it: ${held}. Don't send it another way. Leave it as an action item for the user and go on.`;
+			return `Not sent - Autopilot's reviewer held it: ${held}. Don't send it another way. Leave it as an action item for the user and go on.`;
 	}
 	all[id] = c;
 	c.messages.push({ mine: true, text, at: Date.now(), pending: true });

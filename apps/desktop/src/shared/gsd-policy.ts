@@ -1,6 +1,6 @@
 /**
- * What Away Mode may do by itself. Odin checks every command it is about to
- * run for a session in Away Mode, and every yes/no check it would answer,
+ * What Autopilot may do by itself. Odin checks every command it is about to
+ * run for a session in Autopilot, and every yes/no check it would answer,
  * against these. Pure, so the chat and its tests read a command the same way.
  */
 export type GsdAllow = {
@@ -18,7 +18,7 @@ export const GSD_ALLOW_NOTHING: GsdAllow = {
 	sensitive: false,
 };
 
-/** A command I approved myself: only what Away Mode never does still holds it. */
+/** A command I approved myself: only what Autopilot never does still holds it. */
 export const GSD_ALLOW_ALL: GsdAllow = {
 	merge: true,
 	destructive: true,
@@ -45,7 +45,7 @@ const NEVER: [RegExp, string][] = [
 /**
  * Opens a browser tab, an app or a terminal window on my screen: `open`,
  * `xdg-open`, or AppleScript that activates or tells an app. Never on its own
- * in Away Mode, whatever the settings: I may be in the middle of something else.
+ * in Autopilot, whatever the settings: I may be in the middle of something else.
  */
 export const OPENS_WINDOW =
 	/(?:^|[;&|(])\s*(?:(?:then|do|exec|local)\s+)*(?:open|xdg-open)\s+\S|\bosascript\b[^|;&]*\b(?:activate|tell\s+application|open\s+location)\b/i;
@@ -87,17 +87,17 @@ const SENSITIVE = new RegExp(
 	"i",
 );
 
-const SETTING = "Settings > Sessions > Away Mode";
+const SETTING = "Settings > Sessions > Autopilot";
 
 /**
- * Why Away Mode won't run this by itself, or null when it may. `text` is a
+ * Why Autopilot won't run this by itself, or null when it may. `text` is a
  * command, or the text of a yes/no check the terminal is asking.
  */
 export function gsdHeld(text: string, allow: GsdAllow): string | null {
 	for (const [pattern, why] of NEVER)
-		if (pattern.test(text)) return `${why}, which Away Mode never does`;
+		if (pattern.test(text)) return `${why}, which Autopilot never does`;
 	if (OPENS_WINDOW.test(text))
-		return "it opens a browser, app or terminal window, which Away Mode never does on its own";
+		return "it opens a browser, app or terminal window, which Autopilot never does on its own";
 	if (!allow.merge && MERGE.test(text))
 		return `it merges, and merging is off in ${SETTING}`;
 	if (!allow.destructive && DESTRUCTIVE.test(text))
@@ -117,11 +117,11 @@ export function isMergeItem(item: string): boolean {
  * A recommended answer to "can they record the talk?" is not my go-ahead to submit the form.
  */
 export const GSD_NEVER_SEND =
-	"Whatever Away Mode's settings, never send or submit anything to other people or outside services on my behalf: no form, application, sign-up, email, Slack or chat message, post or comment in my name. Get it ready, then leave sending it as an action item for me. Pull requests, and comments on them, in my own repos are not this.";
+	"Whatever Autopilot's settings, never send or submit anything to other people or outside services on my behalf: no form, application, sign-up, email, Slack or chat message, post or comment in my name. Get it ready, then leave sending it as an action item for me. Pull requests, and comments on them, in my own repos are not this.";
 
 /**
  * An action item asking to send or submit something in my name, or to book or
- * pay for something: Away Mode's "take the answer you'd recommend" is never
+ * pay for something: Autopilot's "take the answer you'd recommend" is never
  * consent to that, so it is not handed back to Claude.
  */
 export function isSendItem(item: string): boolean {
@@ -138,9 +138,9 @@ export const GSD_READS =
 export const GSD_NO_WINDOWS =
 	"Never open a browser tab, app or terminal window on my computer on your own (`open`, `xdg-open`, AppleScript that activates an app), not in a `!local` block either: put the link in the action item instead.";
 
-/** What Away Mode means, as Claude reads it: get the job done without waiting. */
+/** What Autopilot means, as Claude reads it: get the job done without waiting. */
 const GSD_BRIEF =
-	"Away Mode is on: I'm not here to answer until I turn it off. Don't wait for me. For every open action item or choice, pick the one you'd recommend and do it. Decide anything you would ask me yourself, and keep working until the job is done. The one exception: a major architecture decision (a new service, process or storage, how parts talk to each other, a new dependency, anything costly to undo) is mine. Don't take it alone and don't ask it in a menu: leave it as an action item that starts with `Architecture decision:`, with the options and the one you recommend, and go on with the work that doesn't depend on it. Before you leave anything for me, check that the job really needs it, and try every way around it first - a `!local` command on my computer, another tool, another route to the same result. Put any command I'd run in a `!` block (`!local` for my computer, `!download` for a file) - Odin runs them for you and sends you their output. Nobody is here to answer a prompt, so write commands that need no input and open no pager; one that prints nothing for 5 minutes is stopped. Stop only when you hit a wall on something only I can do, and say what you tried.";
+	"Autopilot is on: I'm not here to answer until I turn it off. Don't wait for me. For every open action item or choice, pick the one you'd recommend and do it. Decide anything you would ask me yourself, and keep working until the job is done. The one exception: a major architecture decision (a new service, process or storage, how parts talk to each other, a new dependency, anything costly to undo) is mine. Don't take it alone and don't ask it in a menu: leave it as an action item that starts with `Architecture decision:`, with the options and the one you recommend, and go on with the work that doesn't depend on it. Before you leave anything for me, check that the job really needs it, and try every way around it first - a `!local` command on my computer, another tool, another route to the same result. Put any command I'd run in a `!` block (`!local` for my computer, `!download` for a file) - Odin runs them for you and sends you their output. Nobody is here to answer a prompt, so write commands that need no input and open no pager; one that prints nothing for 5 minutes is stopped. Stop only when you hit a wall on something only I can do, and say what you tried.";
 
 /**
  * The brief with the limits set in Settings. It reaches Claude with every
@@ -150,11 +150,11 @@ export function gsdBrief(allow: GsdAllow): string {
 	return `${GSD_BRIEF} ${gsdLimitsLine(allow)}`;
 }
 
-/** What the hook says once after Away Mode went off, on the next prompt. */
+/** What the hook says once after Autopilot went off, on the next prompt. */
 export const GSD_OFF_NOTE =
-	"Away Mode is off: I'm here again. Stop deciding for me, and leave open action items and questions for me as usual.";
+	"Autopilot is off: I'm here again. Stop deciding for me, and leave open action items and questions for me as usual.";
 
-/** The limits in words, for what Odin tells Claude in Away Mode. */
+/** The limits in words, for what Odin tells Claude in Autopilot. */
 export function gsdLimitsLine(allow: GsdAllow): string {
 	const off = [
 		!allow.merge && "merge a pull request or push to the default branch",
@@ -168,7 +168,7 @@ export function gsdLimitsLine(allow: GsdAllow): string {
 		GSD_NEVER_SEND,
 		GSD_NO_WINDOWS,
 		off.length &&
-			`Away Mode's limits, which I set: don't ${off.join("; don't ")}. That holds for your own tools too, not only \`!\` blocks - Odin won't run such a command or approve such a check. Leave each of those as an action item for me and do the rest.`,
+			`Autopilot's limits, which I set: don't ${off.join("; don't ")}. That holds for your own tools too, not only \`!\` blocks - Odin won't run such a command or approve such a check. Leave each of those as an action item for me and do the rest.`,
 	]
 		.filter(Boolean)
 		.join(" ");

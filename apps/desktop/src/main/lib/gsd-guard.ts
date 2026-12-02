@@ -8,14 +8,14 @@ import { GSD_OFF_NOTE } from "shared/gsd-policy";
 import { judgeGsdToolCall } from "./gsd-judge";
 
 /**
- * Which sessions are in Away Mode. The renderer owns that (Settings and each
+ * Which sessions are in Autopilot. The renderer owns that (Settings and each
  * session's switch) and sends the list here whenever it changes, so the
  * PreToolUse hook's request can be answered by main alone. Empty after a
- * restart until the renderer sends it, and Away Mode itself ends with a restart.
+ * restart until the renderer sends it, and Autopilot itself ends with a restart.
  */
 let gsdPanes = new Set<string>();
 
-/** What Away Mode means, with the limits as Settings has them now. */
+/** What Autopilot means, with the limits as Settings has them now. */
 let gsdBrief = "";
 
 export function setGsdPanes(paneIds: string[], brief = gsdBrief): void {
@@ -23,12 +23,12 @@ export function setGsdPanes(paneIds: string[], brief = gsdBrief): void {
 	gsdBrief = brief;
 }
 
-/** Sessions whose Claude was told Away Mode is on, and not yet that it went off. */
+/** Sessions whose Claude was told Autopilot is on, and not yet that it went off. */
 const briefed = new Set<string>();
 
 /**
  * The UserPromptSubmit hook's answer for one prompt: the brief while the
- * session is in Away Mode, once the news that it went off, else "". With every
+ * session is in Autopilot, once the news that it went off, else "". With every
  * prompt, so a resumed or compacted session never works without it.
  */
 export function briefForPrompt(paneId: string): string {
@@ -39,7 +39,7 @@ export function briefForPrompt(paneId: string): string {
 	return briefed.delete(paneId) ? gsdHookContext(GSD_OFF_NOTE) : "";
 }
 
-/** Whether this session is in Away Mode now. */
+/** Whether this session is in Autopilot now. */
 export const inGsdMode = (paneId: string): boolean => gsdPanes.has(paneId);
 
 /** Verdicts already given in a session, so a retried call isn't reviewed twice. */
@@ -76,7 +76,7 @@ const askInWindow: GsdAsk = async (paneId, call, why) => {
 
 /**
  * The PreToolUse hook's answer for one call: "" lets it run, else Claude
- * Code's deny JSON. A session not in Away Mode always runs. A call the guard
+ * Code's deny JSON. A session not in Autopilot always runs. A call the guard
  * would hold asks you first (Allow / Don't allow): Allow runs it, now and
  * whenever the session makes the same call again; anything else - Don't
  * allow, no answer, no window - holds it.

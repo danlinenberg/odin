@@ -214,16 +214,17 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 			"today daily overview morning summary board view experimental beta",
 	},
 	{
-		label: "Auto pilot",
+		label: "Cockpit",
 		to: "/settings/advanced",
 		section: "Experimental",
-		keywords: "auto pilot autopilot one task at a time queue experimental beta",
+		keywords: "cockpit auto pilot one task at a time queue experimental beta",
 	},
 	{
-		label: "Away Mode",
+		label: "Autopilot",
 		to: "/settings/advanced",
 		section: "Experimental",
-		keywords: "away mode gsd get shit done experimental beta auto run",
+		keywords:
+			"autopilot auto pilot gsd get shit done mode experimental beta auto run",
 	},
 	{
 		label: "Agent conversations",
@@ -333,32 +334,32 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		keywords: "idle timeout hours close card",
 	},
 	{
-		label: "Away Mode for every session",
+		label: "Autopilot for every session",
 		to: "/settings/sessions",
-		section: "Away Mode",
+		section: "Autopilot",
 		keywords:
-			"away mode gsd get shit done global all sessions default always on",
+			"autopilot auto pilot gsd get shit done mode global all sessions default always on",
 	},
 	{
 		label: "Merge pull requests",
 		to: "/settings/sessions",
-		section: "Away Mode",
+		section: "Autopilot",
 		keywords:
-			"away mode gsd get shit done limits allow merge pr push main auto",
+			"autopilot auto pilot gsd get shit done mode limits allow merge pr push main auto",
 	},
 	{
 		label: "Delete and overwrite",
 		to: "/settings/sessions",
-		section: "Away Mode",
+		section: "Autopilot",
 		keywords:
-			"away mode gsd get shit done limits allow destructive delete rm reset force drop",
+			"autopilot auto pilot gsd get shit done mode limits allow destructive delete rm reset force drop",
 	},
 	{
 		label: "Touch credentials and permissions",
 		to: "/settings/sessions",
-		section: "Away Mode",
+		section: "Autopilot",
 		keywords:
-			"away mode gsd get shit done limits allow security sensitive secrets sudo credentials permissions",
+			"autopilot auto pilot gsd get shit done mode limits allow security sensitive secrets sudo credentials permissions",
 	},
 	{
 		label: "Restart Odin completely",

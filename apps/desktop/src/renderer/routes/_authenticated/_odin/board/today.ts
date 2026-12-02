@@ -362,7 +362,7 @@ export function shouldShowToday({
 }
 
 /**
- * Auto pilot's card: the first task waiting on you that you haven't just
+ * Cockpit's card: the first task waiting on you that you haven't just
  * answered. Skipped tasks come last, in the order you skipped them.
  */
 export function pilotPick(

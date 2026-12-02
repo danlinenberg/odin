@@ -183,9 +183,9 @@ export function TodayOverview({
 	cards: TodayCard[];
 	/** The session open beside the page: its task is marked. */
 	openPaneId?: string;
-	/** Auto pilot: one task at a time instead of the whole page. */
+	/** Cockpit: one task at a time instead of the whole page. */
 	pilot?: boolean;
-	/** Auto pilot: opens the New session composer. */
+	/** Cockpit: opens the New session composer. */
 	onNew?: () => void;
 } & TodayActions) {
 	const now = Date.now();
@@ -303,7 +303,7 @@ export function TodayOverview({
 			.querySelector(`[data-today-task="${tasks[next].id}"]`)
 			?.scrollIntoView({ block: "nearest" });
 	};
-	// Auto pilot has its own keys: the page's arrows and Enter stay off there.
+	// Cockpit has its own keys: the page's arrows and Enter stay off there.
 	const keys = {
 		enableOnFormTags: false,
 		enableOnContentEditable: false,
@@ -322,7 +322,7 @@ export function TodayOverview({
 
 	if (pilot)
 		return (
-			<AutoPilot
+			<Cockpit
 				yours={lanes.yours}
 				moving={lanes.moving}
 				now={now}
@@ -645,7 +645,7 @@ function StartHere({
 	onShow: (taskId: string) => void;
 	/** After you answered, finished or snoozed it: the next task comes up. */
 	onActed: () => void;
-	/** Auto pilot only: moves this task to the end of the queue. */
+	/** Cockpit only: moves this task to the end of the queue. */
 	onSkip?: () => void;
 }) {
 	const first = task.items[0];
@@ -716,11 +716,11 @@ function StartHere({
 	);
 }
 
-/** A link on Auto pilot's card: where it goes and what it is called. */
+/** A link on Cockpit's card: where it goes and what it is called. */
 type PilotLink = { url: string; label: string };
 
 /**
- * What Auto pilot's card reads about a session, all from queries the board
+ * What Cockpit's card reads about a session, all from queries the board
  * already keeps warm: its action items, the brief's Your move and TL;DR of
  * the latest reply, its links, whether nothing is left for you, and what
  * stops a merge on its open PRs (red CI, conflicts).
@@ -793,7 +793,7 @@ function usePilotBrief(sessionId: string | null | undefined) {
 }
 
 /**
- * Auto pilot's unblock card: what the agent needs from you as the headline
+ * Cockpit's unblock card: what the agent needs from you as the headline
  * (its first action item, else the brief's Your move), the latest reply in
  * short, its links, the action items to answer and a reply box, then Done,
  * Snooze and Next. A session with nothing left for you says so and puts
@@ -977,7 +977,7 @@ function TaskItems({
 	onSent?: () => void;
 	/** Leave out a lone session's title line: it is open beside the card. */
 	slim?: boolean;
-	/** Auto pilot's card: choice cards, and onSent once every item is answered. */
+	/** Cockpit's card: choice cards, and onSent once every item is answered. */
 	pilot?: boolean;
 }) {
 	return (
@@ -1016,7 +1016,7 @@ function SessionItems({
 	onSent?: () => void;
 	/** Only the action items, without the session's title and facts line. */
 	bare?: boolean;
-	/** Auto pilot: onSent waits until every item you can answer here is answered. */
+	/** Cockpit: onSent waits until every item you can answer here is answered. */
 	pilot?: boolean;
 }) {
 	const todo = useActionItems(item.sessionId);
@@ -1107,7 +1107,7 @@ function AnswerItem({
 	item: string;
 	number: number;
 	onSent?: () => void;
-	/** Auto pilot: a neutral choice card with a key-cap number. */
+	/** Cockpit: a neutral choice card with a key-cap number. */
 	pilot?: boolean;
 }) {
 	const send = useSendToSession();
@@ -1222,7 +1222,7 @@ function AnswerItem({
 const ITEM_BUTTON =
 	"shrink-0 rounded-md border border-attention/40 px-2 py-0.5 text-[12px] font-medium text-attention-ink hover:bg-attention/15 disabled:opacity-50";
 
-/** Auto pilot's answer buttons: quiet, like the rest of the card. */
+/** Cockpit's answer buttons: quiet, like the rest of the card. */
 const PILOT_BUTTON = `shrink-0 rounded-[7px] px-2.5 py-1 text-[12px] font-semibold disabled:opacity-50 ${BUTTON.secondary}`;
 
 /** An item AnswerItem gives a button or a box to: all but a bare "(you only)". */
@@ -1248,9 +1248,9 @@ function TaskButtons({
 	task: TodayTaskView<TodayItem>;
 	actions: TodayActions;
 	onActed: () => void;
-	/** Auto pilot only: moves the task to the end of the queue; the row gets Auto pilot's quiet look. */
+	/** Cockpit only: moves the task to the end of the queue; the row gets Cockpit's quiet look. */
 	onSkip?: () => void;
-	/** Auto pilot: nothing is left for you, so Done is the button to press. */
+	/** Cockpit: nothing is left for you, so Done is the button to press. */
 	settled?: boolean;
 	/** Shown in the summary panel: moves to the next task waiting on you. */
 	onNext?: () => void;
@@ -1258,7 +1258,7 @@ function TaskButtons({
 	const paneId = task.items[0].key;
 	const ghost =
 		"rounded-[7px] px-2.5 py-1 text-[12px] font-semibold text-muted-foreground hover:bg-secondary hover:text-foreground";
-	// Auto pilot's card: one quiet row under a rule, one real button - Next,
+	// Cockpit's card: one quiet row under a rule, one real button - Next,
 	// or Done when nothing is left for you.
 	const real = "rounded-[7px] px-3 py-1 text-[12px] font-semibold";
 	if (onSkip)
@@ -1705,7 +1705,7 @@ function ComingUp({
 }
 
 /**
- * Auto pilot: a reply to the card's session in your own words, for a session
+ * Cockpit: a reply to the card's session in your own words, for a session
  * that asks something without an action item to answer. Paste or drop
  * screenshots, videos and files and they go with it, as from the session's own
  * box. Enter sends it and the next card comes up; Shift+Enter is a new line,
@@ -1836,7 +1836,7 @@ function PilotReply({
 const HANDOFF_MS = 2500;
 
 /**
- * Auto pilot: a workspace to unblock agents in. Left, the queue: every task
+ * Cockpit: a workspace to unblock agents in. Left, the queue: every task
  * waiting on you with what it asks (click one to take it now), then the
  * sessions moving without you, and New session. Middle, the unblock card for
  * the task on top: answer it, finish or snooze it and the next one comes up.
@@ -1845,7 +1845,7 @@ const HANDOFF_MS = 2500;
  * on it or skip it. The session you answered keeps going on its own. X skips
  * the card to the end (keys rebindable in Settings > Keyboard).
  */
-function AutoPilot({
+function Cockpit({
 	yours,
 	moving,
 	now,
@@ -2014,8 +2014,8 @@ function AutoPilot({
 	const queue = ids.filter((id) => !handled.has(id));
 	return (
 		<section
-			aria-label="Auto pilot"
-			data-testid="auto-pilot"
+			aria-label="Cockpit"
+			data-testid="cockpit"
 			className="flex min-h-0 flex-1"
 		>
 			<nav
@@ -2025,7 +2025,7 @@ function AutoPilot({
 				<header className="flex items-center gap-2 px-2">
 					<h1 className="inline-flex items-center gap-2 whitespace-nowrap text-[18px] font-semibold tracking-[-.3px]">
 						<LuPlane className="size-4 text-primary-ink" aria-hidden />
-						Auto pilot
+						Cockpit
 					</h1>
 					{onNew && (
 						<button
@@ -2188,7 +2188,7 @@ function AutoPilot({
 }
 
 /**
- * A row in Auto pilot's queue: its number, the task, and on a second line
+ * A row in Cockpit's queue: its number, the task, and on a second line
  * what it asks of you, with the kind of ask (Answer, Approve, Do...) or its
  * status when it left no action item.
  */

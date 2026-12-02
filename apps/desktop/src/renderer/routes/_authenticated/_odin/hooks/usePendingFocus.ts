@@ -19,7 +19,7 @@ export const usePendingFocus = create<{
 	/** The session whose drawer is on screen now, or null. */
 	shown: string | null;
 	setShown: (paneId: string | null) => void;
-	/** Auto pilot is on screen: a task started there starts in the background. */
+	/** Cockpit is on screen: a task started there starts in the background. */
 	pilot: boolean;
 	setPilot: (pilot: boolean) => void;
 }>((set) => ({
@@ -34,7 +34,7 @@ export const usePendingFocus = create<{
 }));
 
 /**
- * Open the session a new task just started, unless Auto pilot is on screen.
+ * Open the session a new task just started, unless Cockpit is on screen.
  * False when it stays in the background.
  */
 export function focusStarted(paneId: string): boolean {

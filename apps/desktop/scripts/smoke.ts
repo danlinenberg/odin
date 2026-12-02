@@ -498,25 +498,25 @@ await step("the Today view opens from the top bar and back", async () => {
 	await todayShown(true);
 	await click("button", "Board view");
 	await todayShown(false);
-	// Auto pilot: its own experiment, no button until Settings > Advanced
+	// Cockpit: its own experiment, no button until Settings > Advanced
 	// turns it on.
-	if (await page<boolean>(`!!__find("button", "Auto pilot")`))
-		throw new Error("Auto pilot button shown while the setting is off");
+	if (await page<boolean>(`!!__find("button", "Cockpit")`))
+		throw new Error("Cockpit button shown while the setting is off");
 	await rail("Settings");
 	await click("a", "Advanced");
-	await waitForText("adds an auto pilot icon");
-	await page(`document.getElementById("auto-pilot")?.click()`);
+	await waitForText("adds a cockpit icon");
+	await page(`document.getElementById("cockpit")?.click()`);
 	await click("a", "Back");
 	await rail("Dev Board");
-	await click("button", "Auto pilot");
+	await click("button", "Cockpit");
 	for (const end = Date.now() + 15_000; ; await sleep(200)) {
 		if (
 			await page<boolean>(
-				`!!document.querySelector('[data-testid="auto-pilot"] h1')`,
+				`!!document.querySelector('[data-testid="cockpit"] h1')`,
 			)
 		)
 			break;
-		if (Date.now() > end) throw new Error("the Auto pilot page never appeared");
+		if (Date.now() > end) throw new Error("the Cockpit page never appeared");
 	}
 	await click("button", "Board view");
 	// Back off, as it ships: on, the board switches to Today by itself once a
@@ -525,7 +525,7 @@ await step("the Today view opens from the top bar and back", async () => {
 	await click("a", "Advanced");
 	await waitForText("adds a today icon");
 	await page(`document.getElementById("today-view")?.click()`);
-	await page(`document.getElementById("auto-pilot")?.click()`);
+	await page(`document.getElementById("cockpit")?.click()`);
 	if (
 		(await page<string | null>(
 			`document.getElementById("today-view")?.getAttribute("aria-checked") ?? null`,
@@ -1276,10 +1276,10 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 });
 
 await step(
-	"Away Mode hands a reply's open action items back to Claude by itself",
+	"Autopilot hands a reply's open action items back to Claude by itself",
 	async () => {
 		// A turn that ended on a choice, as a real session writes it: the reply
-		// in the transcript, then the Stop hook. With Away Mode on nobody clicks a
+		// in the transcript, then the Stop hook. With Autopilot on nobody clicks a
 		// choice - Odin sends the items back itself.
 		const run = fakeClaudeRuns().find((r) => r.args.includes(SESSION));
 		const sessionId = run?.args.match(/--session-id\n(\S+)/)?.[1];
@@ -1340,9 +1340,9 @@ await step(
 			.find((c) => c.textContent.includes(${JSON.stringify(SESSION)}))
 			?.click()`);
 		await waitForText("the export is ready.", true, 30_000);
-		// Away Mode is an experiment: no switch until Settings > Advanced turns it on.
-		if (await page<boolean>(`!!__find("button", "Away Mode")`))
-			throw new Error("Away Mode switch shown while the setting is off");
+		// Autopilot is an experiment: no switch until Settings > Advanced turns it on.
+		if (await page<boolean>(`!!__find("button", "Autopilot")`))
+			throw new Error("Autopilot switch shown while the setting is off");
 		await page(
 			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
 		);
@@ -1355,7 +1355,7 @@ await step(
 			return e?.getAttribute("aria-checked") ?? null;
 		})()`);
 		if (!gsdSwitch)
-			throw new Error("no Away Mode switch in Settings > Advanced");
+			throw new Error("no Autopilot switch in Settings > Advanced");
 		await click("a", "Back");
 		await rail("Dev Board");
 		await page(`[...document.querySelectorAll('[role="button"][draggable="true"]')]
@@ -1364,7 +1364,7 @@ await step(
 		await waitForText("the export is ready.", true, 30_000);
 		// The switch shows once the board has read the session as live.
 		await waitForText("gsd mode", true, 30_000);
-		await click("button", "Away Mode");
+		await click("button", "Autopilot");
 		// The item Claude can decide goes back, and the one it left for you is
 		// questioned: is it needed, is there a way around it.
 		// Odin's own message is one quiet line in the chat; opened, it reads in full.
@@ -1372,7 +1372,7 @@ await step(
 		// The line is drawn again once the message reaches the transcript,
 		// closed: open it until its text stays.
 		for (const end = Date.now() + 30_000; ; ) {
-			await click("button", "Away Mode told Claude to carry on");
+			await click("button", "Autopilot told Claude to carry on");
 			try {
 				await waitForText("odin won't wait on these action items", true, 3_000);
 				break;
@@ -1381,7 +1381,7 @@ await step(
 			}
 		}
 		await waitForText("try every way around it");
-		await click("button", "Away Mode");
+		await click("button", "Autopilot");
 		await page(
 			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
 		);

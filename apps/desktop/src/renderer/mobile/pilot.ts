@@ -1,4 +1,4 @@
-/** A board session as Auto pilot reads it. */
+/** A board session as Cockpit reads it. */
 export interface PilotSession {
 	paneId: string;
 	column: string;
@@ -9,7 +9,7 @@ export interface PilotSession {
 }
 
 /**
- * Auto pilot's queue: the sessions whose turn is yours. Final Review first
+ * Cockpit's queue: the sessions whose turn is yours. Final Review first
  * (most just need a look and Done, seconds each), then Needs you. Starred
  * first inside each, then the one waiting longest. Skipped ones go last, in
  * the order they were skipped.
