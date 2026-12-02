@@ -126,7 +126,7 @@ export function QuoteBlock({ children }: { children?: ReactNode }) {
 		setRtl(isRtlText(ref.current?.innerText.slice(0, 200) ?? ""));
 	});
 	const copy = async () => {
-		const text = ref.current?.innerText.trim() ?? "";
+		const text = quoteText(ref.current);
 		try {
 			const marked = markRtlLines(text);
 			if (!copyWithSlackTexty(marked, undefined))
@@ -147,12 +147,55 @@ export function QuoteBlock({ children }: { children?: ReactNode }) {
 				{children}
 			</blockquote>
 			<TuneVoice
-				draft={() => ref.current?.innerText.trim() ?? ""}
+				draft={() => quoteText(ref.current)}
 				prose={() => proseOf(ref.current)}
 			/>
 			<CopyButton copied={isCopied} onClick={copy} className="end-0 top-0" />
 		</div>
 	);
+}
+
+export function listMarker(
+	ordered: boolean,
+	position: number,
+	depth: number,
+): string {
+	return `${"   ".repeat(depth)}${ordered ? `${position}.` : "-"} `;
+}
+
+function listDepth(item: HTMLElement, root: HTMLElement): number {
+	let depth = 0;
+	for (
+		let node = item.parentElement?.parentElement;
+		node && node !== root;
+		node = node.parentElement
+	)
+		if (node.tagName === "OL" || node.tagName === "UL") depth++;
+	return depth;
+}
+
+function writeListMarkers(root: HTMLElement): void {
+	for (const item of root.querySelectorAll("li")) {
+		const list = item.parentElement;
+		if (!list) continue;
+		const ordered = list instanceof HTMLOListElement;
+		const firstNumber = ordered ? list.start : 1;
+		const position = firstNumber + [...list.children].indexOf(item);
+		const lead = item.firstElementChild;
+		const target = lead?.tagName === "P" ? lead : item;
+		target.prepend(listMarker(ordered, position, listDepth(item, root)));
+	}
+}
+
+function quoteText(quote: HTMLElement | null): string {
+	if (!quote) return "";
+	const copy = quote.cloneNode(true) as HTMLElement;
+	writeListMarkers(copy);
+	copy.style.cssText = `position:fixed;left:-10000px;top:0;width:${quote.clientWidth}px`;
+	document.body.append(copy);
+	const text = copy.innerText.trim();
+	copy.remove();
+	return text;
 }
 
 /** A quote's text without its code, which innerText would keep without the backticks. */
