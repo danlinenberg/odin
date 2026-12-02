@@ -65,7 +65,10 @@ import { useHostRulesSync } from "./hooks/useHostRulesSync";
 import { useNightAgentRunner } from "./hooks/useNightAgentRunner";
 import { useOdinFeeds } from "./hooks/useOdinFeeds";
 import { useOdinProfile } from "./hooks/useOdinProfile";
-import { usePendingFocus } from "./hooks/usePendingFocus";
+import {
+	focusSessionInItsProfile,
+	usePendingFocus,
+} from "./hooks/usePendingFocus";
 import { useRemoteAutoStart } from "./hooks/useRemoteAutoStart";
 import { useSlackAutoLaunch } from "./hooks/useStartReaction";
 
@@ -248,8 +251,14 @@ const ShellRunners = memo(function ShellRunners({
 	// "Ping me on replies" - same reason: it pings whatever screen is open.
 	// Clicking the banner opens the session it was set on.
 	const navigate = useNavigate();
+	const { switchTo: switchProfile } = useOdinProfile();
 	useReplyWatcher((paneId) => {
-		usePendingFocus.getState().focus(paneId);
+		focusSessionInItsProfile(
+			paneId,
+			useTabsStore.getState().panes[paneId]?.odinProfile,
+			activeProfileId,
+			switchProfile,
+		);
 		navigate({ to: "/board" });
 	});
 

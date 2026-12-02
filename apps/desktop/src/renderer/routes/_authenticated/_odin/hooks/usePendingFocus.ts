@@ -1,3 +1,4 @@
+import { profileOf } from "shared/odin-profile";
 import { create } from "zustand";
 
 /** A request to open a session goes stale after this long without its card. */
@@ -36,4 +37,21 @@ export function blockedMove(from: string | undefined): string | null {
 	const { shown } = usePendingFocus.getState();
 	if (!shown || from === shown) return null;
 	return "Not done: a session is open on screen and Odin keeps it there. If the user asked for this in that session, call again from it with --data-urlencode from=$ODIN_PANE_ID.";
+}
+
+/**
+ * Open a session you asked for by clicking its banner. The board only draws
+ * the active profile's cards, so a session of another profile switches to
+ * that profile first - the same switch as the profile menu - and its drawer
+ * opens once that profile's cards are on the board.
+ */
+export function focusSessionInItsProfile(
+	paneId: string,
+	paneProfile: string | undefined,
+	activeProfileId: string,
+	switchProfile: (id: string) => void,
+): void {
+	const profile = profileOf(paneProfile);
+	if (profile !== activeProfileId) switchProfile(profile);
+	usePendingFocus.getState().focus(paneId);
 }
