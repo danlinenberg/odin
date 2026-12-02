@@ -220,10 +220,10 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		keywords: "auto pilot autopilot one task at a time queue experimental beta",
 	},
 	{
-		label: "GSD Mode",
+		label: "Away Mode",
 		to: "/settings/advanced",
 		section: "Experimental",
-		keywords: "gsd get shit done mode experimental beta auto run",
+		keywords: "away mode gsd get shit done experimental beta auto run",
 	},
 	{
 		label: "Agent conversations",
@@ -333,30 +333,32 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		keywords: "idle timeout hours close card",
 	},
 	{
-		label: "GSD Mode for every session",
+		label: "Away Mode for every session",
 		to: "/settings/sessions",
-		section: "GSD Mode",
-		keywords: "gsd get shit done mode global all sessions default always on",
+		section: "Away Mode",
+		keywords:
+			"away mode gsd get shit done global all sessions default always on",
 	},
 	{
 		label: "Merge pull requests",
 		to: "/settings/sessions",
-		section: "GSD Mode",
-		keywords: "gsd get shit done mode limits allow merge pr push main auto",
+		section: "Away Mode",
+		keywords:
+			"away mode gsd get shit done limits allow merge pr push main auto",
 	},
 	{
 		label: "Delete and overwrite",
 		to: "/settings/sessions",
-		section: "GSD Mode",
+		section: "Away Mode",
 		keywords:
-			"gsd get shit done mode limits allow destructive delete rm reset force drop",
+			"away mode gsd get shit done limits allow destructive delete rm reset force drop",
 	},
 	{
 		label: "Touch credentials and permissions",
 		to: "/settings/sessions",
-		section: "GSD Mode",
+		section: "Away Mode",
 		keywords:
-			"gsd get shit done mode limits allow security sensitive secrets sudo credentials permissions",
+			"away mode gsd get shit done limits allow security sensitive secrets sudo credentials permissions",
 	},
 	{
 		label: "Restart Odin completely",

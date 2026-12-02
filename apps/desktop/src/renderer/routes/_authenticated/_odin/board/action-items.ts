@@ -265,7 +265,7 @@ export function viewTarget(
 }
 
 /**
- * The commands GSD Mode runs on its own from a reply: every `!`,
+ * The commands Away Mode runs on its own from a reply: every `!`,
  * `!local` and `!download` block, in the order written. A `!view` block opens
  * a screen rather than doing work, so it keeps its button.
  */
@@ -275,7 +275,7 @@ export function autoRunCommands(text: string): string[] {
 
 /**
  * An item Claude left for a major architecture decision (a new service or
- * storage, how parts talk, a new dependency, anything costly to undo): GSD
+ * storage, how parts talk, a new dependency, anything costly to undo): Away
  * Mode never decides it for you, so it is neither handed back nor questioned.
  */
 export function isArchitectureItem(item: string): boolean {
@@ -284,7 +284,7 @@ export function isArchitectureItem(item: string): boolean {
 
 /**
  * The items a reply left for you alone - "(you only)", or a move to your
- * computer - that GSD Mode may still question: not a merge while it may not
+ * computer - that Away Mode may still question: not a merge while it may not
  * merge.
  */
 export function gsdYouOnly(
@@ -303,7 +303,7 @@ export function gsdYouOnly(
 }
 
 /**
- * The items a reply left open that GSD Mode hands back for Claude to do or
+ * The items a reply left open that Away Mode hands back for Claude to do or
  * decide: not "(you only)", a move to your computer, an architecture decision,
  * a merge while it may not merge, or a send, booking or payment.
  */
@@ -324,11 +324,11 @@ export function gsdOpen(
 }
 
 /**
- * What GSD Mode answers when a turn stops on action items with nobody there.
+ * What Away Mode answers when a turn stops on action items with nobody there.
  * The items Claude can still move are handed back for it to do or decide, and
  * the ones it left for you alone are questioned - each once (`asked` says which
  * already were): does the job need it, and is there a way around it. Null
- * when nothing is left to send - no items, "none", merges while GSD Mode may
+ * when nothing is left to send - no items, "none", merges while Away Mode may
  * not merge, architecture decisions, or only items it already questioned.
  */
 export function gsdPush(
@@ -342,13 +342,13 @@ export function gsdPush(
 	return [
 		...(open.length
 			? [
-					"GSD Mode: nobody is here to answer, and Odin won't wait on these action items. Do each one yourself now - where it asks me to choose, approve or tell you something, take the answer you'd recommend and go on:",
+					"Away Mode: nobody is here to answer, and Odin won't wait on these action items. Do each one yourself now - where it asks me to choose, approve or tell you something, take the answer you'd recommend and go on:",
 					...open.map((item) => `- ${item}`),
 				]
 			: []),
 		...(mine.length
 			? [
-					"GSD Mode: you left these for me, and nobody is here. Before one stays open, check that the job really needs it - drop it if not. If it does, try every way around it: a `!local` command Odin runs on my computer, another tool or account you do have, another route to the same result. Leave it for me only when you hit a wall, and then say in one line what you tried:",
+					"Away Mode: you left these for me, and nobody is here. Before one stays open, check that the job really needs it - drop it if not. If it does, try every way around it: a `!local` command Odin runs on my computer, another tool or account you do have, another route to the same result. Leave it for me only when you hit a wall, and then say in one line what you tried:",
 					...mine.map((item) => `- ${item}`),
 				]
 			: []),
@@ -357,7 +357,7 @@ export function gsdPush(
 }
 
 /**
- * What Odin already told Claude in GSD Mode, read back from the messages it
+ * What Odin already told Claude in Away Mode, read back from the messages it
  * sent in the session (`told`): its own memory of them is lost when Odin
  * restarts, the transcript is not, and a forgotten push is sent again.
  */
@@ -370,20 +370,27 @@ export const gsdTold = {
 		told.some((text) => text.includes(`- \`${command}\`: `)),
 	/** The message handed back or questioned items: the reply to it settles them. */
 	handed: (text: string): boolean =>
-		/^GSD Mode: (nobody is here to answer|you left these for me)/m.test(text),
+		/^(Away|GSD) Mode: (nobody is here to answer|you left these for me)/m.test(
+			text,
+		),
 };
 
-/** How the command output Odin sends back in GSD Mode ends. */
-export const GSD_RAN = "GSD Mode ran your commands. Carry on.";
+/** How the command output Odin sends back in Away Mode ends. */
+export const GSD_RAN = "Away Mode ran your commands. Carry on.";
 
 /**
- * A message Odin typed to Claude in GSD Mode, not one of yours: every one
- * starts with "GSD Mode", or is command output that ends with GSD_RAN. The
+ * A message Odin typed to Claude in Away Mode, not one of yours: every one
+ * starts with "Away Mode", or is command output that ends with GSD_RAN. The
  * chat shows it as one quiet line instead of a bubble.
  */
 export function isGsdMessage(text: string): boolean {
 	const said = text.trim();
-	return said.startsWith("GSD Mode") || said.endsWith(GSD_RAN);
+	// "GSD Mode" is the old name: messages already in a chat still carry it.
+	return (
+		/^(Away|GSD) Mode/.test(said) ||
+		said.endsWith(GSD_RAN) ||
+		said.endsWith(GSD_RAN.replace("Away", "GSD"))
+	);
 }
 
 /**

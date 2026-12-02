@@ -5,11 +5,11 @@ import { briefForPrompt, guardToolCall, setGsdPanes } from "./gsd-guard";
 const context = (answer: string) =>
 	JSON.parse(answer).hookSpecificOutput.additionalContext;
 
-test("the brief rides with every prompt of a session in GSD Mode, and the news that it went off once", () => {
-	setGsdPanes(["a"], "GSD Mode is on.");
+test("the brief rides with every prompt of a session in Away Mode, and the news that it went off once", () => {
+	setGsdPanes(["a"], "Away Mode is on.");
 	expect(briefForPrompt("b")).toBe("");
-	expect(context(briefForPrompt("a"))).toBe("GSD Mode is on.");
-	expect(context(briefForPrompt("a"))).toBe("GSD Mode is on.");
+	expect(context(briefForPrompt("a"))).toBe("Away Mode is on.");
+	expect(context(briefForPrompt("a"))).toBe("Away Mode is on.");
 	// The list alone changes: the brief stays as it was sent.
 	setGsdPanes([]);
 	expect(context(briefForPrompt("a"))).toBe(GSD_OFF_NOTE);
@@ -72,7 +72,7 @@ test("an action you allowed in the session runs again without asking or a review
 	).toContain("deny");
 });
 
-test("the reviewer's pass runs without asking; a session not in GSD Mode is never checked", async () => {
+test("the reviewer's pass runs without asking; a session not in Away Mode is never checked", async () => {
 	setGsdPanes(["pane-1"]);
 	const call = { tool_name: "Bash", tool_input: { command: "node build.mjs" } };
 	expect(

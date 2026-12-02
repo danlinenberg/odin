@@ -6,7 +6,7 @@ import { transcriptOf } from "./claude-sessions/claude-sessions";
 import { briefError, claudePrint } from "./claude-sessions/summarize";
 
 /**
- * GSD Mode's reviewer: a second model reads the commands Odin is about to run
+ * Away Mode's reviewer: a second model reads the commands Odin is about to run
  * for a session with nobody there, and says which ones must wait for you.
  *
  * The patterns in shared/gsd-policy.ts catch the commands that look dangerous.
@@ -128,7 +128,7 @@ export async function judgeGsdCommands(
 }
 
 /**
- * The adversarial reviewer for one of a session's own tool calls (the GSD
+ * The adversarial reviewer for one of a session's own tool calls (the Away
  * guard's "review" calls). It sees the call and nothing the session said
  * about it, so it can't be argued into a yes, and it holds whatever it can't
  * show is safe.
@@ -163,7 +163,7 @@ export function judgeGsdToolCall(
 
 /**
  * The adversarial reviewer for an agent conversation turn (main/lib/agent-talk)
- * from a session in GSD Mode: the user turned agent conversations on, so a
+ * from a session in Away Mode: the user turned agent conversations on, so a
  * message in the thread is expected - the reviewer looks for what nobody
  * asked the agent to say.
  */

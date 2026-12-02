@@ -1075,8 +1075,8 @@ function PrPill({ card, live }: { card: BoardCard; live: boolean }) {
 }
 
 /**
- * The card's chip while its session is in GSD Mode; nothing when it is off,
- * or when GSD Mode is on for every session (Settings > Sessions): a chip on
+ * The card's chip while its session is in Away Mode; nothing when it is off,
+ * or when Away Mode is on for every session (Settings > Sessions): a chip on
  * every card then says nothing.
  */
 function GsdPill({ paneId }: { paneId: string }) {
@@ -1085,10 +1085,10 @@ function GsdPill({ paneId }: { paneId: string }) {
 	if (!on || global) return null;
 	return (
 		<span
-			title="GSD Mode is on: Claude makes the calls itself and Odin runs this session's commands without asking"
+			title="Away Mode is on: Claude makes the calls itself and Odin runs this session's commands without asking"
 			className="font-medium text-destructive"
 		>
-			⚡ GSD Mode
+			⚡ Away Mode
 		</span>
 	);
 }

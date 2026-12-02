@@ -206,9 +206,9 @@ export function replyToOdinAction(id: string, text: string): void {
 const ODIN_ACTIONS =
 	"Need action: guide, tasks, start, add, schedule, sessions, night, settings, setting, state, set, run, open, done, api, call, service, talk or worktree.\n";
 
-// GSD Mode's guard: the PreToolUse hook (GSD_GUARD_HOOK_COMMAND) posts each
+// Away Mode's guard: the PreToolUse hook (GSD_GUARD_HOOK_COMMAND) posts each
 // Bash, WebFetch and MCP call here and prints the answer. An empty answer
-// lets the call run; a session not in GSD Mode always gets one.
+// lets the call run; a session not in Away Mode always gets one.
 // Its own parser: a large MCP call refused at 100kb would fail the hook open.
 app.post("/gsd/guard", express.json({ limit: "10mb" }), async (req, res) => {
 	if (req.headers.origin) return res.status(403).send("Not from a browser.\n");
@@ -225,7 +225,7 @@ app.post("/gsd/guard", express.json({ limit: "10mb" }), async (req, res) => {
 	);
 });
 
-// GSD Mode's brief: the UserPromptSubmit hook (GSD_BRIEF_HOOK_COMMAND) asks
+// Away Mode's brief: the UserPromptSubmit hook (GSD_BRIEF_HOOK_COMMAND) asks
 // for it with each prompt, so it never shows as a message in the chat.
 app.get("/gsd/brief", async (req, res) => {
 	if (req.headers.origin) return res.status(403).send("Not from a browser.\n");

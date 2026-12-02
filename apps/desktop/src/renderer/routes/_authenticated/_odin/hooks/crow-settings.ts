@@ -78,7 +78,7 @@ const gsdLimit = (
 });
 
 const gsdGlobal: HuginnSetting = {
-	label: "GSD Mode for every session",
+	label: "Away Mode for every session",
 	kind: { type: "switch" },
 	read: () => useGsdModeEnabled.getState().global,
 	write: (value) => useGsdModeEnabled.getState().setGlobal(value as boolean),

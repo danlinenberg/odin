@@ -1276,10 +1276,10 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 });
 
 await step(
-	"GSD Mode hands a reply's open action items back to Claude by itself",
+	"Away Mode hands a reply's open action items back to Claude by itself",
 	async () => {
 		// A turn that ended on a choice, as a real session writes it: the reply
-		// in the transcript, then the Stop hook. With GSD Mode on nobody clicks a
+		// in the transcript, then the Stop hook. With Away Mode on nobody clicks a
 		// choice - Odin sends the items back itself.
 		const run = fakeClaudeRuns().find((r) => r.args.includes(SESSION));
 		const sessionId = run?.args.match(/--session-id\n(\S+)/)?.[1];
@@ -1340,9 +1340,9 @@ await step(
 			.find((c) => c.textContent.includes(${JSON.stringify(SESSION)}))
 			?.click()`);
 		await waitForText("the export is ready.", true, 30_000);
-		// GSD Mode is an experiment: no switch until Settings > Advanced turns it on.
-		if (await page<boolean>(`!!__find("button", "GSD (Get-Shit-Done) Mode")`))
-			throw new Error("GSD Mode switch shown while the setting is off");
+		// Away Mode is an experiment: no switch until Settings > Advanced turns it on.
+		if (await page<boolean>(`!!__find("button", "Away Mode")`))
+			throw new Error("Away Mode switch shown while the setting is off");
 		await page(
 			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
 		);
@@ -1355,7 +1355,7 @@ await step(
 			return e?.getAttribute("aria-checked") ?? null;
 		})()`);
 		if (!gsdSwitch)
-			throw new Error("no GSD Mode switch in Settings > Advanced");
+			throw new Error("no Away Mode switch in Settings > Advanced");
 		await click("a", "Back");
 		await rail("Dev Board");
 		await page(`[...document.querySelectorAll('[role="button"][draggable="true"]')]
@@ -1364,7 +1364,7 @@ await step(
 		await waitForText("the export is ready.", true, 30_000);
 		// The switch shows once the board has read the session as live.
 		await waitForText("gsd mode", true, 30_000);
-		await click("button", "GSD (Get-Shit-Done) Mode");
+		await click("button", "Away Mode");
 		// The item Claude can decide goes back, and the one it left for you is
 		// questioned: is it needed, is there a way around it.
 		// Odin's own message is one quiet line in the chat; opened, it reads in full.
@@ -1372,7 +1372,7 @@ await step(
 		// The line is drawn again once the message reaches the transcript,
 		// closed: open it until its text stays.
 		for (const end = Date.now() + 30_000; ; ) {
-			await click("button", "GSD Mode told Claude to carry on");
+			await click("button", "Away Mode told Claude to carry on");
 			try {
 				await waitForText("odin won't wait on these action items", true, 3_000);
 				break;
@@ -1381,7 +1381,7 @@ await step(
 			}
 		}
 		await waitForText("try every way around it");
-		await click("button", "GSD (Get-Shit-Done) Mode");
+		await click("button", "Away Mode");
 		await page(
 			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
 		);

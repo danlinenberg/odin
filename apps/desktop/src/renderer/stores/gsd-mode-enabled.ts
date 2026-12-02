@@ -3,10 +3,10 @@ import { persist } from "zustand/middleware";
 import { useDangerMode } from "./danger-mode";
 
 /**
- * EXPERIMENT: GSD Mode. Off by default - no GSD Mode switch under the reply
- * box and no GSD Mode section in Settings > Sessions. Settings > Advanced >
+ * EXPERIMENT: Away Mode. Off by default - no Away Mode switch under the reply
+ * box and no Away Mode section in Settings > Sessions. Settings > Advanced >
  * Experimental turns it on. `global` (Settings > Sessions) puts every session
- * in GSD Mode until you switch one off by hand. Renderer localStorage.
+ * in Away Mode until you switch one off by hand. Renderer localStorage.
  */
 export const useGsdModeEnabled = create<{
 	enabled: boolean;
@@ -19,7 +19,7 @@ export const useGsdModeEnabled = create<{
 			enabled: false,
 			global: false,
 			setEnabled: (enabled) => {
-				// Turned off: no session stays in GSD Mode with no switch to end it.
+				// Turned off: no session stays in Away Mode with no switch to end it.
 				if (!enabled) useDangerMode.setState({ on: {}, off: {} });
 				set(enabled ? { enabled } : { enabled, global: false });
 			},

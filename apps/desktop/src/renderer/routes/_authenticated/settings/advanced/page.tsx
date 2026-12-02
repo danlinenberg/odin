@@ -196,15 +196,15 @@ function AutoPilotRow() {
 	);
 }
 
-/** GSD Mode: off by default, no switch under the reply box until it is on. */
+/** Away Mode: off by default, no switch under the reply box until it is on. */
 function GsdModeRow() {
 	const enabled = useGsdModeEnabled((s) => s.enabled);
 	const setEnabled = useGsdModeEnabled((s) => s.setEnabled);
 	return (
 		<SettingRow
-			label="GSD Mode"
+			label="Away Mode"
 			htmlFor="gsd-mode"
-			description="Adds the GSD Mode switch under a session's reply box, and its limits to Settings > Sessions. Turning it off ends GSD Mode in every session."
+			description="Adds the Away Mode switch under a session's reply box, and its limits to Settings > Sessions. Turning it off ends Away Mode in every session."
 		>
 			<Switch id="gsd-mode" checked={enabled} onCheckedChange={setEnabled} />
 		</SettingRow>

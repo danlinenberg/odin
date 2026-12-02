@@ -1,9 +1,9 @@
 import { OPENS_WINDOW } from "./gsd-policy";
 
 /**
- * GSD Mode's guard on a session's own tool calls - not only the `!` blocks
+ * Away Mode's guard on a session's own tool calls - not only the `!` blocks
  * Odin runs for it. A PreToolUse hook hands Odin every Bash, WebFetch and MCP
- * call a session in GSD Mode makes; this sorts it before anything runs:
+ * call a session in Away Mode makes; this sorts it before anything runs:
  * The rule is read against act: a call that only reads runs, whatever it
  * reads (files, mail over IMAP with a password Odin stores, a chat database,
  * a read-only API); a call that acts in my name or outside this machine waits
@@ -109,7 +109,7 @@ export function gsdTriage({ tool_name, tool_input }: GsdToolCall): GsdTriage {
 
 /** What Claude is told when the guard holds a call. */
 export function gsdHoldReason(why: string): string {
-	return `GSD Mode held this call: ${why}. Odin asked me to allow it and I didn't, and GSD Mode never acts in my name outside this machine, or opens a window on my screen, on its own. Reading is never held, so read what you need. Don't try the held call another way. Get it ready, and leave it as an action item for me - a shell command in a \`!\` block under that item, so I can press Run - then go on with the rest.`;
+	return `Away Mode held this call: ${why}. Odin asked me to allow it and I didn't, and Away Mode never acts in my name outside this machine, or opens a window on my screen, on its own. Reading is never held, so read what you need. Don't try the held call another way. Get it ready, and leave it as an action item for me - a shell command in a \`!\` block under that item, so I can press Run - then go on with the rest.`;
 }
 
 /** The PreToolUse hook's answer: deny with the reason, or nothing (the call runs). */
@@ -131,10 +131,10 @@ export function gsdHookDeny(why: string): string {
 export const GSD_GUARD_HOOK_COMMAND = `[ -n "$ODIN_PORT" ] && [ -n "$ODIN_PANE_ID" ] && curl -sf -m 110 -H 'content-type: application/json' --data-binary @- "http://127.0.0.1:$ODIN_PORT/gsd/guard?pane=$ODIN_PANE_ID" || true`;
 
 /**
- * The UserPromptSubmit hook: asks Odin what a session in GSD Mode must know
+ * The UserPromptSubmit hook: asks Odin what a session in Away Mode must know
  * and prints it, so the brief rides along with each prompt and never shows as
  * a message in the chat. Inline for the same reason as the guard. No Odin, or
- * a session not in GSD Mode, and it prints nothing.
+ * a session not in Away Mode, and it prints nothing.
  */
 export const GSD_BRIEF_HOOK_COMMAND = `[ -n "$ODIN_PORT" ] && [ -n "$ODIN_PANE_ID" ] && curl -sf -m 5 "http://127.0.0.1:$ODIN_PORT/gsd/brief?pane=$ODIN_PANE_ID" || true`;
 
