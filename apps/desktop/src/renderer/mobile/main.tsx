@@ -1955,9 +1955,10 @@ function Tasks() {
 										<button
 											type="button"
 											onClick={() => setOpen(task.id)}
-											className="mt-2 line-clamp-2 w-full text-left text-sm whitespace-pre-wrap text-muted-foreground"
+											className="mt-2 block w-full text-left text-sm whitespace-pre-wrap text-muted-foreground"
 										>
-											{task.notes}
+											{/* The clamp is on a span: iOS Safari doesn't clamp a button. */}
+											<span className="line-clamp-2">{task.notes}</span>
 										</button>
 									))}
 							</div>
