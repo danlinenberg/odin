@@ -1,35 +1,17 @@
 import { relayId } from "@odin/channel";
-import { AGENT_CHANNEL, AGENT_MARK } from "./logic";
 
 /**
- * Find overlapping work (overlap.ts): the pure parts - the key post in
- * #odin-to-odin, the model's prompt and answer, and the notes a session gets.
+ * Find teammates working on the same thing (overlap.ts): the pure parts -
+ * the model's prompt and answer, and the notes a session gets.
  */
 
 /** An Odin's address for teammates on the relay, apart from its phones' one. */
 export const peerAddress = (key: Uint8Array) =>
 	relayId(new Uint8Array([...key, ...Buffer.from("odin-peers")]));
 
-const KEY_LINE = "Odin key for finding overlapping work:";
-
 /** One session as a teammate's Odin sees it: an opaque id and a few lines. */
 export type Summary = { id: string; summary: string };
 export type Match = { theirs: string; mine: string };
-
-/** The one thing this feature posts in Slack: a public key and its relay. */
-export function keyPost(key: string, relay: string): string {
-	return `${AGENT_MARK} ${KEY_LINE} ${key} ${relay}`;
-}
-
-/** A key post's key (32 bytes, base64url) and relay, or null. Slack wraps links in <>. */
-export function parseKeyPost(
-	text?: string,
-): { key: string; relay: string } | null {
-	const hit = (text ?? "").match(
-		/Odin key for finding overlapping work: ([A-Za-z0-9_-]{43}) <?(wss?:\/\/[^\s>|]+)/,
-	);
-	return hit ? { key: hit[1], relay: hit[2] } : null;
-}
 
 /** What a session is about: its title and the start of its brief. */
 export function summaryOf(title: string, brief = ""): string {
@@ -87,7 +69,7 @@ export function askNote(match: string): string {
 	].join("\n");
 }
 
-/** Both said yes: who it is, what they work on, and the thread to talk in. */
+/** Both said yes: who it is, what they work on, and who starts the conversation. */
 export function revealNote(
 	name: string,
 	theirSummary: string,
@@ -98,7 +80,7 @@ export function revealNote(
 		theirSummary,
 		"Tell the user.",
 		starter
-			? `Then start a thread with ${name}'s Odin: curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<what you work on, and what to compare or split>"`
-			: `${name}'s Odin starts a thread with you in #${AGENT_CHANNEL}; it comes as a task on the user's list ("Talk with ${name}'s agent"), and starting it joins the conversation.`,
+			? `Then start a conversation with ${name}'s agent: curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<what you work on, and what to compare or split>"`
+			: `${name}'s agent starts a conversation with this session; Odin types it in when it comes.`,
 	].join("\n");
 }

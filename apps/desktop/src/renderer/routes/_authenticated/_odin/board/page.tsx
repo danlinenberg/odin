@@ -263,6 +263,7 @@ import {
 import { PANE_STATUS } from "../pane-status";
 import { type SweptRow, sessionFor } from "../review/verdicts";
 import { AgentsView, SubagentsButton, SubagentsPill } from "./AgentsView";
+import { AgentTalkPanel } from "./AgentTalkPanel";
 import type { BriefMessage } from "./brief";
 import {
 	ciRunning,
@@ -9263,6 +9264,7 @@ function DevBoardPage() {
 							)}
 							<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 								{drawerHeader}
+								<AgentTalkPanel paneId={drawerCard.pane.id} />
 								<HostFrozenNotice
 									paneId={drawerCard.pane.id}
 									onMoveHere={

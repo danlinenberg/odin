@@ -310,13 +310,12 @@ export interface OdinFileConfig {
 	 */
 	slackSendAllowed?: boolean;
 	/**
-	 * Settings > Personalization > Agent conversations: sessions talk with
-	 * other people's Odin sessions in #odin-to-odin (main/lib/agent-talk).
-	 * `announce` also posts the ticket or PR each session works on there.
-	 * `overlap` swaps session summaries with teammates' Odins, encrypted, to
-	 * find the same work (main/lib/agent-talk/overlap).
+	 * Settings > Advanced > Agent to agent: sessions talk with teammates'
+	 * Odin sessions over the encrypted relay line (main/lib/agent-talk).
+	 * `overlap` swaps session summaries with teammates' Odins to find the
+	 * same work; `name` is the name teammates see (default: the OS user).
 	 */
-	agentTalk?: { on?: boolean; announce?: boolean; overlap?: boolean };
+	agentTalk?: { on?: boolean; overlap?: boolean; name?: string };
 	/**
 	 * Settings > Remote > Auto-start: the sources (AUTO_START_SOURCES) whose
 	 * new tasks start a session on their own while the remote host is on.
