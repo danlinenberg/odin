@@ -977,6 +977,32 @@ export function mergeConflicts(states: PrStates): string[] {
 }
 
 /**
+ * What stops a merge on your open PRs, one line each, red CI before
+ * conflicts: "app #12 fails e2e / pytest", "app #12 has merge conflicts with
+ * main". A session's action items can say "merge" while a second PR of the
+ * same task is red, so Auto pilot's card leads with these. A teammate's PR the
+ * session only linked isn't yours to fix.
+ */
+export function mergeBlockers(states: PrStates): string[] {
+	const open = Object.entries(states).flatMap(([url, pr]) => {
+		const [, repo, number] = url.match(/\/([^/]+)\/pull\/(\d+)/) ?? [];
+		return pr?.state === "OPEN" && pr.mine !== false && repo
+			? [{ name: `${repo} #${number}`, pr }]
+			: [];
+	});
+	return [
+		...open.flatMap(({ name, pr }) =>
+			pr.failed?.length ? [`${name} fails ${pr.failed.join(", ")}`] : [],
+		),
+		...open.flatMap(({ name, pr }) =>
+			pr.conflicting
+				? [`${name} has merge conflicts with ${pr.base ?? "its base"}`]
+				: [],
+		),
+	];
+}
+
+/**
  * What the brief's Fix merge conflicts sends the session: bring the base in,
  * resolve keeping both sides, check, push. A merge, not a rebase, so the
  * push needs no force and the PR's review stays.

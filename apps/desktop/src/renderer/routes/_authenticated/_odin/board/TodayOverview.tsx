@@ -39,8 +39,11 @@ import {
 import {
 	actionItems,
 	artifactLinks,
+	claimOpened,
 	droppedReason,
 	jiraIssue,
+	mergeBlockers,
+	mergeCheckUrls,
 	nothingLeft,
 	notionPage,
 	prLabel,
@@ -719,7 +722,8 @@ type PilotLink = { url: string; label: string };
 /**
  * What Auto pilot's card reads about a session, all from queries the board
  * already keeps warm: its action items, the brief's Your move and TL;DR of
- * the latest reply, its links, and whether nothing is left for you.
+ * the latest reply, its links, whether nothing is left for you, and what
+ * stops a merge on its open PRs (red CI, conflicts).
  */
 function usePilotBrief(sessionId: string | null | undefined) {
 	const { data: transcript } =
@@ -732,9 +736,20 @@ function usePilotBrief(sessionId: string | null | undefined) {
 			{ sessionId: sessionId ?? "" },
 			{ enabled: !!sessionId, retry: false, staleTime: 30_000 },
 		);
+	// The board's own query (same urls, so one answer serves both), which
+	// keeps it fresh: no polling here.
+	const urls = useMemo(
+		() => mergeCheckUrls(transcript?.messages ?? []),
+		[transcript],
+	);
+	const { data: states } = electronTrpc.terminal.pullRequestStates.useQuery(
+		{ urls },
+		{ enabled: urls.length > 0, retry: false, staleTime: 30_000 },
+	);
 	return useMemo(() => {
 		const messages = transcript?.messages ?? [];
 		const todo = transcript ? actionItems(messages) : [];
+		const blockers = states ? mergeBlockers(claimOpened(messages, states)) : [];
 		const last = latestReply(messages);
 		// Measured without its ACTION ITEMS: those are on the card already.
 		const tldr = freshTldr(
@@ -748,6 +763,7 @@ function usePilotBrief(sessionId: string | null | undefined) {
 		const settled =
 			!!transcript &&
 			todo.length === 0 &&
+			blockers.length === 0 &&
 			(!!dropped || nothingLeft(messages) || (!!move && !yourMove(move)));
 		const notion = notionPage(messages);
 		const jira = jiraIssue(messages);
@@ -765,6 +781,7 @@ function usePilotBrief(sessionId: string | null | undefined) {
 		];
 		return {
 			todo,
+			blockers,
 			tldr,
 			move,
 			goal: written?.goal?.trim() || null,
@@ -772,7 +789,7 @@ function usePilotBrief(sessionId: string | null | undefined) {
 			reason: dropped ?? move,
 			links,
 		};
-	}, [transcript, written]);
+	}, [transcript, written, states]);
 }
 
 /**
@@ -804,13 +821,17 @@ function PilotCard({
 	reply: ReactNode;
 }) {
 	const brief = usePilotBrief(task.items[0].sessionId);
-	const { todo, tldr, settled, reason, links } = brief;
+	const { todo, blockers, tldr, settled, reason, links } = brief;
 	const stands = standing(task);
 	// The headline: what the session is about, so the ask has its context.
 	const about = task.about?.trim() || brief.goal;
-	const ask = settled
-		? "Nothing needed from you"
-		: todayTitle(task, todo[0], brief.move);
+	// A PR that can't merge comes before whatever the session asked for: its
+	// items may say "merge" for one PR while another of the task is red.
+	const ask = blockers[0]
+		? `Fix first: ${blockers[0]}`
+		: settled
+			? "Nothing needed from you"
+			: todayTitle(task, todo[0], brief.move);
 	return (
 		<article
 			data-today-task={task.id}
@@ -829,7 +850,11 @@ function PilotCard({
 				>
 					{task.name}
 				</button>
-				{settled ? (
+				{blockers[0] ? (
+					<span className={cn(CHIP, "font-semibold text-danger-ink")}>
+						Blocked
+					</span>
+				) : settled ? (
 					<span className={cn(CHIP, "font-semibold text-success-ink")}>
 						Nothing needed
 					</span>
@@ -862,6 +887,20 @@ function PilotCard({
 					<p className="select-text cursor-text text-[14px] text-muted-foreground">
 						{sentence(reason)}
 					</p>
+				)}
+				{blockers.length > 0 && (
+					<ul
+						data-testid="pilot-blockers"
+						className="select-text cursor-text text-[14px] text-danger-ink"
+					>
+						{blockers.slice(1).map((line) => (
+							<li key={line}>{line}</li>
+						))}
+						<li className="text-muted-foreground">
+							Not ready to merge until this is green. Reply to have the session
+							fix it.
+						</li>
+					</ul>
 				)}
 			</div>
 			{(tldr || stands) && (
@@ -2166,11 +2205,15 @@ function PilotRow({
 	skipped: boolean;
 	onPick: () => void;
 }) {
-	const { todo, move, settled } = usePilotBrief(task.items[0].sessionId);
+	const { todo, blockers, move, settled } = usePilotBrief(
+		task.items[0].sessionId,
+	);
 	const { Icon, tone } = GROUP_MARK[task.group];
-	const ask = settled
-		? "Nothing needed from you"
-		: todayTitle(task, todo[0], move);
+	const ask = blockers[0]
+		? `Fix first: ${blockers[0]}`
+		: settled
+			? "Nothing needed from you"
+			: todayTitle(task, todo[0], move);
 	return (
 		<li>
 			<button
@@ -2210,6 +2253,8 @@ function PilotRow({
 				>
 					{skipped ? (
 						"skipped"
+					) : blockers[0] ? (
+						<span className="text-danger-ink">blocked</span>
 					) : settled ? (
 						<span className="text-success-ink">nothing needed</span>
 					) : todo[0] ? (
