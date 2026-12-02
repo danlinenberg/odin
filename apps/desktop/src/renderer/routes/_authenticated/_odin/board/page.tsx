@@ -1767,8 +1767,8 @@ function HostMark({
  * One line over the board when several sessions on a host can't log in: the
  * host itself is stuck (out of memory, sshd not answering), so one Reboot
  * for all of them, not R in each pane. A minute after it, every pane on the
- * host tries again by itself, stopped ones too. Reboot shows only when your
- * AWS role may reboot the host; anyone else is told to ask an administrator.
+ * host tries again by itself, stopped ones too. Reboot hides once AWS says
+ * your role may not reboot the host: that user is told to ask an administrator.
  */
 function HostDownBanner({
 	host,
@@ -1781,18 +1781,21 @@ function HostDownBanner({
 		onError: (error) => toast.error(error.message),
 	});
 	const allowed = electronTrpc.remoteHost.canRebootHost.useQuery({ host });
+	// Only a firm no hides Reboot. While AWS has not answered (slow network,
+	// the check failed) the line already says to reboot, so it keeps the button.
+	const mayReboot = allowed.data !== false;
 	return (
 		<div className="flex items-center gap-3 border-b border-border bg-danger/10 px-4 py-2 text-[12px] text-danger">
 			<span className="flex-1 select-text cursor-text">
 				{reboot.isSuccess
 					? `Rebooting ${host} - its sessions reconnect and resume once it is back.`
 					: `${host} isn't taking logins: ${sessions} sessions there can't reconnect. ${
-							allowed.data === false
-								? "Ask an administrator to reboot it."
-								: "Rebooting it ends what runs there; each session then resumes its conversation."
+							mayReboot
+								? "Rebooting it ends what runs there; each session then resumes its conversation."
+								: "Ask an administrator to reboot it."
 						}`}
 			</span>
-			{allowed.data && !reboot.isSuccess && (
+			{mayReboot && !reboot.isSuccess && (
 				<button
 					type="button"
 					disabled={reboot.isPending}
