@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
 	MAX_TURNS,
+	mergeHostTeam,
+	type Peer,
 	parseTeamLink,
 	pickPerson,
 	secretIn,
@@ -74,4 +76,43 @@ test("pickPerson finds one person by name, or says why not", () => {
 	expect(pickPerson(people, "riley j")).toEqual({ id: "U3" });
 	expect(pickPerson(people, "jones")).toHaveProperty("error");
 	expect(pickPerson(people, "sam")).toHaveProperty("error");
+});
+
+describe("teammates on my remote hosts", () => {
+	const mate = (n: number, name = `P${n}`) => ({
+		key: String(n).repeat(43),
+		relay: "wss://relay.example.com",
+		name,
+	});
+	test("everyone a host lists is a teammate with no Accept, never me, and goes when no host or link keeps them", () => {
+		const peers: Record<string, Peer> = {};
+		mergeHostTeam(peers, "i-a", [mate(1), mate(2), mate(9)], mate(9).key, 1);
+		expect(Object.keys(peers).sort()).toEqual([mate(1).key, mate(2).key]);
+		expect(peers[mate(1).key]).toMatchObject({
+			helloSent: true,
+			hosts: ["i-a"],
+		});
+		// The same person on a second host: one teammate, kept by both.
+		mergeHostTeam(peers, "i-b", [mate(1, "Alex")], mate(9).key, 2);
+		expect(peers[mate(1).key]).toMatchObject({
+			name: "Alex",
+			hosts: ["i-a", "i-b"],
+		});
+		// Off on host A: 2 goes, 1 stays for host B.
+		mergeHostTeam(peers, "i-a", [], mate(9).key, 3);
+		expect(Object.keys(peers)).toEqual([mate(1).key]);
+		expect(peers[mate(1).key].hosts).toEqual(["i-b"]);
+		mergeHostTeam(peers, "i-b", [], mate(9).key, 4);
+		expect(peers).toEqual({});
+	});
+	test("a teammate added by link stays when the host drops them, also one from before hosts listed anyone", () => {
+		const peers: Record<string, Peer> = {
+			[mate(1).key]: { name: "Old", relay: "wss://r", at: 0 },
+			[mate(2).key]: { name: "Linked", relay: "wss://r", at: 0, linked: true },
+		};
+		mergeHostTeam(peers, "i-a", [mate(1), mate(2)], "me", 1);
+		mergeHostTeam(peers, "i-a", [], "me", 2);
+		expect(Object.keys(peers).sort()).toEqual([mate(1).key, mate(2).key]);
+		expect(peers[mate(1).key]).toMatchObject({ linked: true, hosts: [] });
+	});
 });

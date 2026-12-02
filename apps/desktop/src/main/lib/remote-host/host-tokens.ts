@@ -173,6 +173,27 @@ export const postToServiceScript = (path: string) =>
 	`curl -sf -m 30 --data-binary @- "http://127.0.0.1:${HOST_PORT_SH}${path}" >/dev/null`;
 
 /**
+ * Agent to agent's teammates on this host: sends my team link while it is on
+ * (null takes it away) and merges the other host users' links into my team.
+ * A service from before /team answers 404, and nothing changes.
+ */
+export async function syncHostTeam(
+	host: HostLogin,
+	client: Client,
+): Promise<void> {
+	const { mergeHostMates, myLink, talkOn } = await import(
+		"../agent-talk/peers"
+	);
+	const on = talkOn();
+	const out = await runOnHost(
+		client,
+		`curl -sf -m 30 --data-binary @- "http://127.0.0.1:${HOST_PORT_SH}/team"`,
+		JSON.stringify({ link: on ? await myLink() : null }),
+	);
+	mergeHostMates(host.instanceId, on ? JSON.parse(out || "[]") : []);
+}
+
+/**
  * The service, installed or brought up to date, for this host user. Root's
  * work, so as the instance's own login - which only an administrator's AWS
  * sign-in may use. Everyone else's Odin skips it while their service runs a
@@ -294,6 +315,13 @@ export async function pushHostTokens(
 		// The phone server there, for the phone with this computer asleep.
 		const { syncPhoneHost } = await import("./phone-host-sync");
 		await syncPhoneHost(host, client);
+		// Agent to agent: the other Odin users here are my teammates.
+		await syncHostTeam(host, client).catch((error: unknown) =>
+			console.warn(
+				`[agent-talk] teammates on ${host.name ?? host.instanceId}:`,
+				error instanceof Error ? error.message : String(error),
+			),
+		);
 	} catch (error) {
 		throw new Error(
 			`Couldn't send the tokens to the host: ${error instanceof Error ? error.message : String(error)}. ${adminHint(host)}`,

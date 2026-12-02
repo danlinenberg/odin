@@ -266,7 +266,7 @@ function AgentToAgentSection() {
 	return (
 		<SettingsSection
 			title="Agent to agent"
-			description="Your sessions and your teammates' sessions, end to end encrypted through the relay. Nothing goes through Slack."
+			description="Your sessions and your teammates' sessions, end to end encrypted through the relay. Nothing goes through Slack. Everyone on the remote hosts you use who turned this on is your teammate already: no link needed."
 		>
 			<SettingRow
 				label="Agent conversations"
@@ -299,7 +299,7 @@ function AgentToAgentSection() {
 			</SettingRow>
 			<SettingRow
 				label="Your team link"
-				description="Give it to a teammate once (by any chat). They paste it below in their Odin; you get a request to accept. It holds your public key, relay and name, nothing secret."
+				description="For a teammate who doesn't use your remote host: give it to them once (by any chat). They paste it below in their Odin; you get a request to accept. It holds your public key, relay and name, nothing secret."
 			>
 				<Button
 					size="sm"
@@ -369,14 +369,22 @@ function AgentToAgentSection() {
 				</SettingRow>
 			))}
 			{data?.teammates.map((t) => (
-				<SettingRow key={t.key} label={t.name} description="Teammate">
-					<Button
-						size="sm"
-						variant="outline"
-						onClick={() => remove.mutate({ key: t.key })}
-					>
-						Remove
-					</Button>
+				<SettingRow
+					key={t.key}
+					label={t.name}
+					description={
+						t.onHost ? "Teammate: uses the same remote host" : "Teammate"
+					}
+				>
+					{!t.onHost && (
+						<Button
+							size="sm"
+							variant="outline"
+							onClick={() => remove.mutate({ key: t.key })}
+						>
+							Remove
+						</Button>
+					)}
 				</SettingRow>
 			))}
 			<SettingRow

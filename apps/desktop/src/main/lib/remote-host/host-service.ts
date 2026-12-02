@@ -10,6 +10,10 @@
  *   Odin sends them: over that user's login, never root's, so a host user
  *   needs no sudo. Answered to the owning Linux user alone; the service
  *   writes the files itself, mode 0600.
+ * - `POST /team` is Agent to agent's teammates on this host: the user's own
+ *   Odin sends its team link (or null, turned off) and gets the links of every
+ *   other host user whose Odin sent one. An administrator made each of their
+ *   Linux users, so sharing a host is what makes them teammates.
  * - `GET /token?service=github` is the GitHub token a session's git and gh
  *   sign in with, for the repo they name (an org's repo gets the account
  *   GitHub shows it to), read at each use (session.ts), so it never goes stale: the
@@ -127,6 +131,11 @@ NOTION_FILE = os.path.join(os.path.dirname(TOKENS), "notion.json")
 NOTION_TOKEN_URL = os.environ.get("ODIN_NOTION_TOKEN_URL") or "https://api.notion.com/v1/oauth/token"
 NOTION_API = os.environ.get("ODIN_NOTION_API") or "https://api.notion.com/v1/"
 notion_lock = threading.Lock()
+# Agent to agent: one file per host user who turned it on, holding their team link. Every user's
+# service runs as odin, so each reads all of them; a service writes only its own user's.
+USER = sys.argv[1]
+TEAM_DIR = os.environ.get("ODIN_TEAM_DIR") or os.path.join(os.path.dirname(os.path.dirname(TOKENS)), "team")
+TEAM_LINK = re.compile(r"odin-team:[A-Za-z0-9_-]{1,1000}")
 
 
 def peer_uid(peer_port):
@@ -617,6 +626,36 @@ class Handler(BaseHTTPRequestHandler):
             write_json(path, pair)
         return self.reply(200, "ok\\n")
 
+    def put_team(self, raw, uid):
+        """POST /team: {"link": my team link, or null to leave}. Answers the other host users' links."""
+        if not self.owner_only(uid):
+            return self.reply(403, "This is another user's Odin.\\n")
+        try:
+            link = json.loads(raw.decode("utf-8")).get("link")
+        except Exception:
+            return self.reply(400, "Expected {\\"link\\": ...}.\\n")
+        mine = os.path.join(TEAM_DIR, USER + ".json")
+        if link is None:
+            try:
+                os.remove(mine)
+            except OSError:
+                pass
+        elif isinstance(link, str) and TEAM_LINK.fullmatch(link):
+            os.makedirs(TEAM_DIR, 0o700, exist_ok=True)
+            write_json(mine, {"link": link})
+        else:
+            return self.reply(400, "Not an Odin team link.\\n")
+        links = []
+        try:
+            names = sorted(os.listdir(TEAM_DIR))
+        except OSError:
+            names = []
+        for name in names:
+            entry = read_json(os.path.join(TEAM_DIR, name)) if name.endswith(".json") and name != USER + ".json" else None
+            if isinstance(entry, dict) and isinstance(entry.get("link"), str):
+                links.append(entry["link"])
+        return self.reply(200, json.dumps(links), "application/json")
+
     def handle_any(self):
         if self.headers.get("Origin"):
             return self.reply(403, "Not from a browser.\\n")
@@ -632,6 +671,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.token(query, raw, uid)
         if path == "/tokens" and self.command == "POST":
             return self.put_tokens(raw, uid)
+        if path == "/team" and self.command == "POST":
+            return self.put_team(raw, uid)
         if path == "/github-pair" and self.command == "POST":
             return self.put_github_pair(query, raw, uid)
         if path == "/jira-pair" and self.command == "POST":
