@@ -77,6 +77,8 @@ test("the limits are told in words, and nothing when all are lifted", () => {
 test("an action item asking to send or submit is not GSD Mode's to answer", () => {
 	expect(isSendItem("Submit the talk to the conference form")).toBe(true);
 	expect(isSendItem("Send the draft reply to the customer")).toBe(true);
+	expect(isSendItem("Book the apartment, 14-18 Mar, 6 adults")).toBe(true);
+	expect(isSendItem("Pay the invoice before Friday")).toBe(true);
 	expect(isSendItem("Pick the export format [CSV | page]")).toBe(false);
 });
 

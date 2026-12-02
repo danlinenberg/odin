@@ -6,6 +6,7 @@ import {
 	describeCommand,
 	downloadPath,
 	GSD_RAN,
+	gsdOpen,
 	gsdPush,
 	gsdYouOnly,
 	isGsdMessage,
@@ -346,6 +347,14 @@ test("GSD Mode hands open action items back, and questions once what was left fo
 	expect(gsdYouOnly(mine)).toHaveLength(2);
 	expect(gsdPush(mine, undefined, () => true)).toBeNull();
 	expect(gsdYouOnly("ACTION ITEMS\n1. Merge PR #12 (you only)")).toEqual([]);
+});
+
+test("GSD Mode hands an open item back once, and never a booking", () => {
+	const reply =
+		"ACTION ITEMS\n1. Book the apartment, 14-18 Mar\n2. Restart the app to load the fix";
+	expect(gsdOpen(reply)).toEqual(["Restart the app to load the fix"]);
+	expect(gsdPush(reply)).not.toContain("Book the apartment");
+	expect(gsdPush(reply, undefined, () => true)).toBeNull();
 });
 
 test("GSD Mode leaves a merge to you unless its settings allow merging", () => {

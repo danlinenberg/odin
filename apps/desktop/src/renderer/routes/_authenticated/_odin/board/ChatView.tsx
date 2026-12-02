@@ -125,6 +125,7 @@ import {
 	describeCommand,
 	downloadPath,
 	GSD_RAN,
+	gsdOpen,
 	gsdPush,
 	gsdYouOnly,
 	isAnswerItem,
@@ -3086,7 +3087,7 @@ const gsdTold = new Set<string>();
 const gsdPushes = new Map<string, number>();
 const GSD_PUSH_MAX = 3;
 
-/** The "(you only)" items GSD Mode already questioned (`paneId:item`), so each is asked about once. */
+/** The items GSD Mode already handed back or questioned (`paneId:item`), so each is sent once. */
 const gsdAsked = new Set<string>();
 
 /**
@@ -3100,7 +3101,7 @@ const gsdRefused = new Set<string>();
 const gsdSaid = new Map<string, number>();
 
 /**
- * Sessions whose last push questioned "(you only)" items. The reply to it is
+ * Sessions whose last push handed back or questioned items. The reply to it is
  * Claude's answer: what it still leaves for you is settled, however reworded.
  */
 const gsdQuestioned = new Set<string>();
@@ -4231,13 +4232,14 @@ export function ChatView({
 			// changes can't loop forever.
 			// Exact text alone would question a reworded item again, and Claude
 			// would redo the same checks.
+			const items = [
+				...gsdOpen(lastText.text, allow),
+				...gsdYouOnly(lastText.text, allow),
+			];
 			if (gsdQuestioned.delete(paneId))
-				for (const item of gsdYouOnly(lastText.text, allow))
-					gsdAsked.add(`${paneId}:${item}`);
+				for (const item of items) gsdAsked.add(`${paneId}:${item}`);
 			const asked = (item: string) => gsdAsked.has(`${paneId}:${item}`);
-			const mine = gsdYouOnly(lastText.text, allow).filter(
-				(item) => !asked(item),
-			);
+			const mine = items.filter((item) => !asked(item));
 			const push = [heldNote, gsdPush(lastText.text, allow, asked)]
 				.filter(Boolean)
 				.join("\n\n");
