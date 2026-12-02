@@ -631,8 +631,9 @@ function OdinShell() {
 				{/* The board's view toggle portals in here: centred on the window,
 				    not on the free space, so it sits in the middle of the app
 				    whatever the left and right of the bar hold. It never moves when
-				    the session drawer opens. */}
-				<div className="absolute left-1/2 -translate-x-1/2">
+				    the session drawer opens. It lies over the drag filler, so it
+				    opts out of dragging: macOS gave its clicks to the window. */}
+				<div className="absolute left-1/2 -translate-x-1/2 [-webkit-app-region:no-drag]">
 					<ZoomStable enabled={isMac}>
 						<div id="odin-view-toggle" />
 					</ZoomStable>
