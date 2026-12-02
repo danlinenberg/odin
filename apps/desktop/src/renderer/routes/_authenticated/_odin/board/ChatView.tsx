@@ -127,6 +127,7 @@ import {
 	GSD_RAN,
 	gsdOpen,
 	gsdPush,
+	gsdTold as gsdSent,
 	gsdYouOnly,
 	isAnswerItem,
 	isApprovalItem,
@@ -4207,6 +4208,16 @@ export function ChatView({
 			.filter(Boolean);
 		// You said something since the last hold: it may be your go-ahead, so
 		// what was held is looked at again.
+		// Odin's own memory of what it told Claude is gone after a restart, and
+		// every session then got its last push again: the session's messages
+		// say it too. Held commands count since you last spoke, like the set.
+		const sent = itemsRef.current.flatMap((item) =>
+			item.kind === "user" && !item.shell ? [item.text] : [],
+		);
+		const told = sent.filter(isGsdMessage);
+		const toldSince = sent.slice(
+			sent.findLastIndex((text) => !isGsdMessage(text)) + 1,
+		);
 		if (gsdSaid.get(paneId) !== own.length) {
 			gsdSaid.set(paneId, own.length);
 			for (const refused of gsdRefused)
@@ -4215,7 +4226,12 @@ export function ChatView({
 		// One held before stays with its button: not judged or reported again,
 		// until you run it yourself - then it is approved, and runs.
 		const written = autoRunCommands(lastText.text).filter(
-			(command) => approved(command) || !gsdRefused.has(`${paneId}:${command}`),
+			(command) =>
+				approved(command) ||
+				!(
+					gsdRefused.has(`${paneId}:${command}`) ||
+					gsdSent.held(toldSince, command)
+				),
 		);
 		const commands = written.filter((command) => !heldWhy(command));
 		const held = written.filter(heldWhy).map((command) => {
@@ -4236,9 +4252,10 @@ export function ChatView({
 				...gsdOpen(lastText.text, allow),
 				...gsdYouOnly(lastText.text, allow),
 			];
-			if (gsdQuestioned.delete(paneId))
+			if (gsdQuestioned.delete(paneId) || gsdSent.handed(sent.at(-1) ?? ""))
 				for (const item of items) gsdAsked.add(`${paneId}:${item}`);
-			const asked = (item: string) => gsdAsked.has(`${paneId}:${item}`);
+			const asked = (item: string) =>
+				gsdAsked.has(`${paneId}:${item}`) || gsdSent.item(told, item);
 			const mine = items.filter((item) => !asked(item));
 			const push = [heldNote, gsdPush(lastText.text, allow, asked)]
 				.filter(Boolean)
