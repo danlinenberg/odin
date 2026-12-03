@@ -15,6 +15,7 @@ import {
 	getShellRuleScriptContent,
 	NOTIFY_SCRIPT_MARKER,
 	readScriptTemplate,
+	SESSION_START_CONTEXT_MAX,
 	sessionStartOutput,
 } from "./notify-hook";
 
@@ -480,6 +481,13 @@ describe("shell rule SessionStart hook", () => {
 			.additionalContext;
 		expect(context).toContain("How I write:\nShort, no sign-off.");
 		expect(context).not.toContain(VOICE_RULE);
+	});
+
+	it("fetches a guide too long for SessionStart instead of having it cut off", () => {
+		const context = sessionStartOutput("x".repeat(SESSION_START_CONTEXT_MAX))
+			.hookSpecificOutput.additionalContext;
+		expect(context.endsWith(VOICE_RULE)).toBe(true);
+		expect(context.length).toBeLessThanOrEqual(SESSION_START_CONTEXT_MAX);
 	});
 
 	it("says nothing outside Odin, where there's no Shell to run in", () => {
