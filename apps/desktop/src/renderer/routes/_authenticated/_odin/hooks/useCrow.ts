@@ -1073,7 +1073,7 @@ function runOdinAction(
 			nights: phoneNights(nightLog, offHours, paneOf),
 		});
 	}
-	// GSD Mode's guard held one of a session's own calls: you decide, here and now.
+	// Autopilot's guard held one of a session's own calls: you decide, here and now.
 	if (action === "gsd-approve") {
 		const pane = panes[args.paneId ?? ""];
 		const title =
@@ -1081,7 +1081,7 @@ function runOdinAction(
 		return confirmInWindow(
 			`"${title}" wants to ${args.app ? `use ${args.app}` : "run a command"}. Allow it?`,
 			{
-				note: `GSD Mode stopped it: ${args.why ?? "it may act in your name"}.\n\n${args.what ?? ""}\n\nNo answer in 90 seconds means no: Claude leaves it for you as an action item.`,
+				note: `Autopilot stopped it: ${args.why ?? "it may act in your name"}.\n\n${args.what ?? ""}\n\nNo answer in 90 seconds means no: Claude leaves it for you as an action item.`,
 				waitMs: 90_000,
 			},
 		).then((yes) => (yes ? "allow" : "deny"));

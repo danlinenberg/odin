@@ -980,7 +980,7 @@ export function mergeConflicts(states: PrStates): string[] {
  * What stops a merge on your open PRs, one line each, red CI before
  * conflicts: "app #12 fails e2e / pytest", "app #12 has merge conflicts with
  * main". A session's action items can say "merge" while a second PR of the
- * same task is red, so Auto pilot's card leads with these. A teammate's PR the
+ * same task is red, so Cockpit's card leads with these. A teammate's PR the
  * session only linked isn't yours to fix.
  */
 export function mergeBlockers(states: PrStates): string[] {

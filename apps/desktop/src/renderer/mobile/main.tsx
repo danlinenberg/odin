@@ -348,7 +348,7 @@ if (native?.Plugins?.App) {
 
 const POLL = 3_000;
 
-/** The screen the hash names: a session (#/s/<paneId>), the Night Agent, Recently ended, Tasks, Auto pilot, or the board. */
+/** The screen the hash names: a session (#/s/<paneId>), the Night Agent, Recently ended, Tasks, Cockpit, or the board. */
 const screenInHash = () => {
 	const paneId = location.hash.match(/^#\/s\/(.+)$/)?.[1] ?? null;
 	return {
@@ -823,7 +823,7 @@ function Home() {
 						<ProfilePicker macAway={!!away} />
 						<a
 							href="#/pilot"
-							aria-label="Auto pilot"
+							aria-label="Cockpit"
 							className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-primary"
 						>
 							<LuPlane className="size-[18px]" />
@@ -1988,7 +1988,7 @@ function Tasks() {
 }
 
 /**
- * Auto pilot: one card at a time, for the sessions whose turn is yours. Each
+ * Cockpit: one card at a time, for the sessions whose turn is yours. Each
  * card is what you need to move it on - the brief's TL;DR, its PRs, the
  * latest reply's action items with their buttons, Claude's question - and
  * Done, Skip or a reply. A reply or an answer sets the session working, so
@@ -2013,7 +2013,7 @@ function Pilot() {
 					<LuChevronLeft className="size-5" />
 					Board
 				</a>
-				<span className="text-[15px] font-semibold">Auto pilot</span>
+				<span className="text-[15px] font-semibold">Cockpit</span>
 				<span className="w-16 text-right text-[13px] text-muted-foreground">
 					{board.data ? `${queue.length} left` : ""}
 				</span>

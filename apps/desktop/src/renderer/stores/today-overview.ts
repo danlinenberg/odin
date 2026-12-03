@@ -5,14 +5,14 @@ import { persist } from "zustand/middleware";
  * The board's Today view. EXPERIMENT: off by default (`experiment`); Settings >
  * Advanced turns it on and adds the Today icon to the view toggle. With it on,
  * the board also switches to Today once a day, the first time it opens with
- * work on it (`enabled`; Settings → Running tasks turns that off). Auto pilot is
+ * work on it (`enabled`; Settings → Running tasks turns that off). Cockpit is
  * its own experiment (`autoPilot`), also off by default. A fixed-size
  * singleton: three switches and the last day it was shown.
  */
 export const useTodayOverview = create<{
 	/** The experiment: the Today view exists at all. */
 	experiment: boolean;
-	/** The Auto pilot experiment: its top bar icon exists at all. */
+	/** The Cockpit experiment: its top bar icon exists at all. */
 	autoPilot: boolean;
 	/** Switch to Today by itself once a day. */
 	enabled: boolean;

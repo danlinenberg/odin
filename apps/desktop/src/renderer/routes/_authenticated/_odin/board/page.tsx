@@ -468,7 +468,7 @@ function ViewToggle({
 	onBoard: () => void;
 	/** Opens the Today view. Unset while the Today experiment is off. */
 	onToday?: () => void;
-	/** Opens Auto pilot. Unset while the Auto pilot experiment is off. */
+	/** Opens Cockpit. Unset while the Cockpit experiment is off. */
 	onPilot?: () => void;
 }) {
 	const segment = (active: boolean) =>
@@ -516,9 +516,9 @@ function ViewToggle({
 			{onPilot && (
 				<button
 					type="button"
-					aria-label="Auto pilot"
+					aria-label="Cockpit"
 					aria-pressed={!sessionsOpen && pilotOpen}
-					title="Auto pilot - one task that needs you at a time, the most pressing first; answer it and the next one comes up"
+					title="Cockpit - one task that needs you at a time, the most pressing first; answer it and the next one comes up"
 					onClick={onPilot}
 					className={segment(!sessionsOpen && pilotOpen)}
 				>
@@ -1075,8 +1075,8 @@ function PrPill({ card, live }: { card: BoardCard; live: boolean }) {
 }
 
 /**
- * The card's chip while its session is in GSD Mode; nothing when it is off,
- * or when GSD Mode is on for every session (Settings > Sessions): a chip on
+ * The card's chip while its session is in Autopilot; nothing when it is off,
+ * or when Autopilot is on for every session (Settings > Sessions): a chip on
  * every card then says nothing.
  */
 function GsdPill({ paneId }: { paneId: string }) {
@@ -1085,10 +1085,10 @@ function GsdPill({ paneId }: { paneId: string }) {
 	if (!on || global) return null;
 	return (
 		<span
-			title="GSD Mode is on: Claude makes the calls itself and Odin runs this session's commands without asking"
+			title="Autopilot is on: Claude makes the calls itself and Odin runs this session's commands without asking"
 			className="font-medium text-destructive"
 		>
-			⚡ GSD Mode
+			⚡ Autopilot
 		</span>
 	);
 }
@@ -3663,7 +3663,7 @@ function DevBoardPage() {
 	// a fraction of the width beside the icon rail, not px: a px width measured
 	// once went stale when the window was minimized/resized, and the drawer
 	// stopped short of the rail or overran it. One width over the list, another
-	// beside Today and Auto pilot, each saved: a preview beside Today must not
+	// beside Today and Cockpit, each saved: a preview beside Today must not
 	// leave the list's drawer at half width.
 	const [drawerFractions, setDrawerFractions] = useState(() =>
 		loadDrawerFractions(localStorage),
@@ -3680,7 +3680,7 @@ function DevBoardPage() {
 	// The brief panel: open by default, because "what did I walk into?" is the
 	// question you have every single time you open a session.
 	const [isBriefOpen, setIsBriefOpen] = useState(true);
-	// Beside Auto pilot the card is the brief, so the session gets the room:
+	// Beside Cockpit the card is the brief, so the session gets the room:
 	// shut there until ⓘ Brief opens it.
 	const [isPilotBriefOpen, setIsPilotBriefOpen] = useState(false);
 	// The diff takes the terminal's place rather than a side panel - a diff needs
@@ -7729,15 +7729,15 @@ function DevBoardPage() {
 	// Opens by itself once a day, the first time the board has work on it.
 	// Experimental, off by default (Settings > Advanced > Today).
 	const todayExperiment = useTodayOverview((s) => s.experiment);
-	// Auto pilot is Today one task at a time: same sessions, same order. Its
-	// own experiment (Settings > Advanced > Auto pilot), off by default.
+	// Cockpit is Today one task at a time: same sessions, same order. Its
+	// own experiment (Settings > Advanced > Cockpit), off by default.
 	const pilotExperiment = useTodayOverview((s) => s.autoPilot);
 	const [todayShown, setTodayShown] = useState<"today" | "pilot" | null>(null);
 	const pilotOpen = pilotExperiment && todayShown === "pilot";
 	const todayOpen = pilotOpen || (todayExperiment && todayShown === "today");
 	drawerViewRef.current = todayOpen ? "today" : "list";
 	const briefShown = pilotOpen ? isPilotBriefOpen : isBriefOpen;
-	// Read by New task's Start now, which opens no session beside Auto pilot.
+	// Read by New task's Start now, which opens no session beside Cockpit.
 	useEffect(() => {
 		usePendingFocus.getState().setPilot(pilotOpen);
 		return () => usePendingFocus.getState().setPilot(false);
@@ -8337,7 +8337,7 @@ function DevBoardPage() {
 	return (
 		<div
 			className="flex h-full flex-col"
-			// In Auto pilot the session drawer sits over the right of the page with
+			// In Cockpit the session drawer sits over the right of the page with
 			// no backdrop: the header, reminders and queue all make room for it
 			// instead of running under it.
 			style={

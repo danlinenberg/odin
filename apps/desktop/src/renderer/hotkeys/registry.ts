@@ -397,23 +397,23 @@ export const HOTKEYS_REGISTRY = {
 	},
 	PILOT_PEEK: {
 		key: { mac: "space", windows: "space", linux: "space" },
-		label: "Auto pilot: Peek",
+		label: "Cockpit: Peek",
 		category: "Navigation",
 		description:
-			"Open the Auto pilot card's session beside the card, or close it again",
+			"Open the Cockpit card's session beside the card, or close it again",
 	},
 	PILOT_SKIP: {
 		key: { mac: L("x"), windows: L("x"), linux: L("x") },
-		label: "Auto pilot: Next",
+		label: "Cockpit: Next",
 		category: "Navigation",
 		description:
-			"Move on to the next Auto pilot card; this one goes to the end of the queue",
+			"Move on to the next Cockpit card; this one goes to the end of the queue",
 	},
 	PILOT_REPLY: {
 		key: { mac: L("r"), windows: L("r"), linux: L("r") },
-		label: "Auto pilot: Reply",
+		label: "Cockpit: Reply",
 		category: "Navigation",
-		description: "Put the cursor in the Auto pilot card's reply box",
+		description: "Put the cursor in the Cockpit card's reply box",
 	},
 	CLOSE_WORKSPACE: {
 		key: {

@@ -270,9 +270,9 @@ export function getClaudeGlobalSettingsJsonContent(
 			eventName: "PreCompact",
 			definition: { hooks: [{ type: "command", command: managedHookCommand }] },
 		},
-		// GSD Mode's brief: Odin hands a session in GSD Mode what that means
+		// Autopilot's brief: Odin hands a session in Autopilot what that means
 		// with each prompt, instead of typing it into the chat. Nothing for a
-		// session not in GSD Mode.
+		// session not in Autopilot.
 		{
 			eventName: "UserPromptSubmit",
 			definition: {
@@ -281,8 +281,8 @@ export function getClaudeGlobalSettingsJsonContent(
 				],
 			},
 		},
-		// GSD Mode's guard on a session's own tool calls (shared/gsd-guard.ts):
-		// Odin answers at once for a session not in GSD Mode. The reviewer can
+		// Autopilot's guard on a session's own tool calls (shared/gsd-guard.ts):
+		// Odin answers at once for a session not in Autopilot. The reviewer can
 		// take a minute, so the hook gets two.
 		{
 			eventName: "PreToolUse",

@@ -1,8 +1,8 @@
 import { create } from "zustand";
 
 /**
- * The sessions in GSD Mode: their replies' `!` commands run without a
- * click. `off` is the sessions you switched off by hand, so GSD Mode for
+ * The sessions in Autopilot: their replies' `!` commands run without a
+ * click. `off` is the sessions you switched off by hand, so Autopilot for
  * every session (Settings > Sessions) leaves them off. In memory only, so
  * both reset when Odin restarts.
  */
@@ -31,7 +31,7 @@ export const useDangerMode = create<{
 		}),
 }));
 
-/** Live sessions whose chat is on screen, counted: GSD Mode runs in that view. */
+/** Live sessions whose chat is on screen, counted: Autopilot runs in that view. */
 export const useOpenChats = create<{
 	count: Record<string, number>;
 	open: (paneId: string, on: boolean) => void;

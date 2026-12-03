@@ -10,7 +10,7 @@ import { usePaneMeta } from "../hooks/usePaneMeta";
 import { ChatView } from "./ChatView";
 
 /**
- * GSD Mode for sessions whose chat isn't on screen: their `!` commands run,
+ * Autopilot for sessions whose chat isn't on screen: their `!` commands run,
  * their menus get answered and Claude is told to carry on, on any page, with
  * nobody watching. A session's open chat does that itself, so it is skipped.
  */
@@ -19,7 +19,7 @@ export function GsdBackground() {
 	const open = useOpenChats((state) => state.count);
 	const ids = Object.keys(on).filter((paneId) => !open[paneId]);
 	useGsdForEverySession();
-	// The guard on sessions' own tool calls runs in main: tell it who is in GSD Mode.
+	// The guard on sessions' own tool calls runs in main: tell it who is in Autopilot.
 	// So does the brief its hook hands Claude with each prompt, with the limits.
 	const gsdPanes = Object.keys(on).sort().join("\n");
 	const merge = useGsdLimits((state) => state.merge);
@@ -43,7 +43,7 @@ export function GsdBackground() {
 }
 
 /**
- * GSD Mode for every session: each Claude session goes on as it appears,
+ * Autopilot for every session: each Claude session goes on as it appears,
  * except the ones you switched off by hand.
  */
 function useGsdForEverySession() {
@@ -89,7 +89,7 @@ function useGsdForEverySession() {
 }
 
 /**
- * The sessions GSD Mode for every session switches on now: live ones not on
+ * The sessions Autopilot for every session switches on now: live ones not on
  * yet, not switched off by hand, and not already switched on since their
  * terminal came up. So a session that ended goes on again when it is resumed,
  * and one whose terminal outlives Claude is not switched back on in a loop.

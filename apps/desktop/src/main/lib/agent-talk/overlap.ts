@@ -205,7 +205,7 @@ export async function overlapAnswer(
 	if (!m || m.paneId !== paneId) return "No such match for this session.";
 	const { inGsdMode } = await import("main/lib/gsd-guard");
 	if (inGsdMode(paneId))
-		return "GSD Mode is on: only the user answers this. Leave it as an action item starting with `Connect with a teammate?`.";
+		return "Autopilot is on: only the user answers this. Leave it as an action item starting with `Connect with a teammate?`.";
 	if (!yes) {
 		delete state.matches[id];
 		save(state);

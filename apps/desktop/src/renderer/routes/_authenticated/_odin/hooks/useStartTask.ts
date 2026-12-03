@@ -56,7 +56,7 @@ export function useStartTask() {
 		// The task keeps its row and gains a way into the session - starting one
 		// isn't finishing it, so it's still yours to ✕ when it's actually done.
 		setPane(task.id, result.paneId);
-		// In Auto pilot the card you are on stays: the new session starts in the
+		// In Cockpit the card you are on stays: the new session starts in the
 		// background and comes up in the queue when it needs you.
 		if (!focusStarted(result.paneId))
 			return toast.success("Started in the background");

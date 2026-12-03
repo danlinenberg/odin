@@ -1,5 +1,5 @@
 /** Where a session drawer opens: over the board or Sessions list, or beside
- * Today and Auto pilot. Each keeps its own width, so a session previewed
+ * Today and Cockpit. Each keeps its own width, so a session previewed
  * beside Today doesn't shrink the full-width drawer over the list. */
 export type DrawerView = "list" | "today";
 

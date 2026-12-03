@@ -58,7 +58,7 @@ function AdvancedSettingsPage() {
 				description="Early features, off until you turn them on."
 			>
 				<TodayViewRow />
-				<AutoPilotRow />
+				<CockpitRow />
 				<GsdModeRow />
 				<AgentTalkRow />
 			</SettingsSection>
@@ -181,30 +181,30 @@ function TodayViewRow() {
 	);
 }
 
-/** Auto pilot: off by default, no plane icon in the top bar until it is on. */
-function AutoPilotRow() {
+/** Cockpit: off by default, no plane icon in the top bar until it is on. */
+function CockpitRow() {
 	const enabled = useTodayOverview((s) => s.autoPilot);
 	const setEnabled = useTodayOverview((s) => s.setAutoPilot);
 	return (
 		<SettingRow
-			label="Auto pilot"
-			htmlFor="auto-pilot"
-			description="Adds an Auto pilot icon beside Board view in the top bar: the tasks that need you, one at a time, with the session beside each one."
+			label="Cockpit"
+			htmlFor="cockpit"
+			description="Adds a Cockpit icon beside Board view in the top bar: the tasks that need you, one at a time, with the session beside each one."
 		>
-			<Switch id="auto-pilot" checked={enabled} onCheckedChange={setEnabled} />
+			<Switch id="cockpit" checked={enabled} onCheckedChange={setEnabled} />
 		</SettingRow>
 	);
 }
 
-/** GSD Mode: off by default, no switch under the reply box until it is on. */
+/** Autopilot: off by default, no switch under the reply box until it is on. */
 function GsdModeRow() {
 	const enabled = useGsdModeEnabled((s) => s.enabled);
 	const setEnabled = useGsdModeEnabled((s) => s.setEnabled);
 	return (
 		<SettingRow
-			label="GSD Mode"
+			label="Autopilot"
 			htmlFor="gsd-mode"
-			description="Adds the GSD Mode switch under a session's reply box, and its limits to Settings > Sessions. Turning it off ends GSD Mode in every session."
+			description="Adds the Autopilot switch under a session's reply box, and its limits to Settings > Sessions. Turning it off ends Autopilot in every session."
 		>
 			<Switch id="gsd-mode" checked={enabled} onCheckedChange={setEnabled} />
 		</SettingRow>

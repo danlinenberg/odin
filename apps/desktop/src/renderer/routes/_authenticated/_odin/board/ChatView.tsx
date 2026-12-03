@@ -1590,7 +1590,7 @@ function ShellCard({ shell }: { shell: Shell }) {
 }
 
 /**
- * What Odin told Claude in GSD Mode: one quiet line, not a bubble of yours.
+ * What Odin told Claude in Autopilot: one quiet line, not a bubble of yours.
  * Click it to read the message.
  */
 function GsdRow({ text }: { text: string }) {
@@ -1609,7 +1609,7 @@ function GsdRow({ text }: { text: string }) {
 						open && "rotate-90",
 					)}
 				/>
-				<span className="shrink-0">GSD Mode told Claude to carry on</span>
+				<span className="shrink-0">Autopilot told Claude to carry on</span>
 				<span className="h-px flex-1 bg-border" />
 			</button>
 			{open && (
@@ -1621,7 +1621,7 @@ function GsdRow({ text }: { text: string }) {
 	);
 }
 
-/** A message in the chat: yours as a bubble, GSD Mode's own as a quiet line. */
+/** A message in the chat: yours as a bubble, Autopilot's own as a quiet line. */
 function UserBubble(props: Parameters<typeof YourBubble>[0]) {
 	// One Odin could not deliver keeps its bubble, with Resend and Dismiss.
 	if (isGsdMessage(props.text) && !props.lost)
@@ -3072,33 +3072,33 @@ export function needsAwsSsoLogin(text: string): boolean {
 	return /run 'aws sso login'/i.test(text);
 }
 
-/** Commands you ran yourself with their Run button (`paneId:command`): your approval, so GSD Mode runs the same one from then on. */
+/** Commands you ran yourself with their Run button (`paneId:command`): your approval, so Autopilot runs the same one from then on. */
 const gsdApproved = new Set<string>();
 
-/** Replies GSD Mode already ran (`paneId:replyId`), so a remount doesn't run them twice. */
+/** Replies Autopilot already ran (`paneId:replyId`), so a remount doesn't run them twice. */
 const dangerRan = new Set<string>();
 
 /**
- * Sessions Odin sent something to since GSD Mode was last turned on. What GSD
- * Mode means reaches Claude through a hook (shared/gsd-guard.ts), not a message.
+ * Sessions Odin sent something to since Autopilot was last turned on. What Autopilot
+ * means reaches Claude through a hook (shared/gsd-guard.ts), not a message.
  */
 const gsdTold = new Set<string>();
 
-/** How many times in a row GSD Mode hands a reply's action items back, per session. */
+/** How many times in a row Autopilot hands a reply's action items back, per session. */
 const gsdPushes = new Map<string, number>();
 const GSD_PUSH_MAX = 3;
 
-/** The items GSD Mode already handed back or questioned (`paneId:item`), so each is sent once. */
+/** The items Autopilot already handed back or questioned (`paneId:item`), so each is sent once. */
 const gsdAsked = new Set<string>();
 
 /**
- * Commands GSD Mode already held (`paneId:command`), by its settings or its
+ * Commands Autopilot already held (`paneId:command`), by its settings or its
  * reviewer. A later reply that carries the same one leaves it to its button:
  * it is not judged, run or reported again, so a held command can't loop.
  */
 const gsdRefused = new Set<string>();
 
-/** How many messages of your own a session had when GSD Mode last looked (by pane): a new one may be an approval. */
+/** How many messages of your own a session had when Autopilot last looked (by pane): a new one may be an approval. */
 const gsdSaid = new Map<string, number>();
 
 /**
@@ -3107,10 +3107,10 @@ const gsdSaid = new Map<string, number>();
  */
 const gsdQuestioned = new Set<string>();
 
-/** Menus GSD Mode already answered (`paneId:menu`), so a poll doesn't answer one twice. */
+/** Menus Autopilot already answered (`paneId:menu`), so a poll doesn't answer one twice. */
 const gsdAnswered = new Set<string>();
 
-/** How long a turn that ended without a reply stays quiet before GSD Mode tells Claude to carry on. */
+/** How long a turn that ended without a reply stays quiet before Autopilot tells Claude to carry on. */
 const GSD_QUIET_MS = 20_000;
 
 /** Replies whose sign-in already ran on its own, so a remount doesn't open another tab. */
@@ -3639,7 +3639,7 @@ export function ChatView({
 	resuming?: boolean;
 	/** Every reply folds on its TL;DR, with no Needs you / FYI mark - the raven's panel. */
 	tldrOnly?: boolean;
-	/** Draws nothing: only runs GSD Mode for a session whose chat isn't on screen. */
+	/** Draws nothing: only runs Autopilot for a session whose chat isn't on screen. */
 	headless?: boolean;
 }) {
 	const { data: home } = electronTrpc.window.getHomeDir.useQuery();
@@ -4129,17 +4129,17 @@ export function ChatView({
 	const lastText = items.findLast(
 		(item): item is Extract<Item, { kind: "text" }> => item.kind === "text",
 	);
-	// GSD Mode: once a turn ends, the reply's `!` blocks run one after
+	// Autopilot: once a turn ends, the reply's `!` blocks run one after
 	// another without a click, then their output goes to Claude in one
 	// message so it carries on. A `!local` run is awaited before the next;
 	// a `!` one typed into Claude gets a short pause instead, as the chat
 	// can't see it end. Each reply runs once, and only while it is still the
 	// last thing in the session - one you already answered or ran stays put.
 	const danger = useDangerMode((state) => !!state.on[paneId]);
-	// A card you dragged to Idle stays there: GSD Mode tells it nothing until
+	// A card you dragged to Idle stays there: Autopilot tells it nothing until
 	// you move it out, as the CI and conflict wakes and group notes already do.
 	const parked = useTabsStore((state) => !!state.panes[paneId]?.odinParked);
-	// What GSD Mode is doing right now, for its red line: the command it
+	// What Autopilot is doing right now, for its red line: the command it
 	// runs and since when, or where it stopped.
 	const [dangerStep, setDangerStep] = useState<DangerStep | null>(null);
 	// A new turn moves past where it stopped.
@@ -4189,10 +4189,10 @@ export function ChatView({
 		const key = `${paneId}:${lastText.id}`;
 		if (dangerRan.has(key)) return;
 		dangerRan.add(key);
-		// What the settings don't let GSD Mode do is never run: those commands
+		// What the settings don't let Autopilot do is never run: those commands
 		// keep their buttons, and Claude is told to leave them to you.
 		const allow = gsdAllow();
-		// A command you already ran yourself is approved: only what GSD Mode
+		// A command you already ran yourself is approved: only what Autopilot
 		// never does still holds it, and the reviewer is not asked about it.
 		const approved = (command: string) =>
 			gsdApproved.has(`${paneId}:${command}`);
@@ -4242,7 +4242,7 @@ export function ChatView({
 			return `- \`${command}\`: ${heldWhy(command)}`;
 		});
 		const heldNote = held.length
-			? `GSD Mode did not run these, and won't:\n${held.join("\n")}\nLeave each as an action item for me and go on with the rest.`
+			? `Autopilot did not run these, and won't:\n${held.join("\n")}\nLeave each as an action item for me and go on with the rest.`
 			: "";
 		if (!commands.length) {
 			// The turn stopped on action items Claude can still move: Odin
@@ -4312,7 +4312,7 @@ export function ChatView({
 			const judged = await judging;
 			if (judged instanceof Error) {
 				toast.error(
-					`GSD Mode ran nothing: its reviewer couldn't check the commands (${judged.message})`,
+					`Autopilot ran nothing: its reviewer couldn't check the commands (${judged.message})`,
 				);
 				setDangerStep({
 					text: `ran nothing: its reviewer couldn't check the commands (${judged.message}). Run them from the reply yourself.`,
@@ -4338,7 +4338,7 @@ export function ChatView({
 				...(heldNote ? [heldNote] : []),
 				...(refused.length
 					? [
-							`GSD Mode did not run these, and won't:\n${refused.join("\n")}\nLeave each as an action item for me and go on with the rest.`,
+							`Autopilot did not run these, and won't:\n${refused.join("\n")}\nLeave each as an action item for me and go on with the rest.`,
 						]
 					: []),
 			];
@@ -4391,18 +4391,18 @@ export function ChatView({
 					if (!result) throw new Error(`\`${local}\` never ended.`);
 					outputs.push(
 						(result.quiet
-							? `GSD Mode stopped the command below: it printed nothing for ${QUIET_STOP_MS / 60_000} minutes, so it was most likely waiting for input nobody is here to give. Run it another way that needs no input, or go on without it.\n\n`
+							? `Autopilot stopped the command below: it printed nothing for ${QUIET_STOP_MS / 60_000} minutes, so it was most likely waiting for input nobody is here to give. Run it another way that needs no input, or go on without it.\n\n`
 							: "") + localRunMessage(local, result),
 					);
 				} catch (error) {
 					const why = error instanceof Error ? error.message : String(error);
-					toast.error(`GSD Mode stopped: ${why}`);
+					toast.error(`Autopilot stopped: ${why}`);
 					setDangerStep({
 						text: `Stopped at ${step}: ${why}`,
 						since: Date.now(),
 						stopped: true,
 					});
-					outputs.push(`GSD Mode couldn't run \`${command}\`: ${why}`);
+					outputs.push(`Autopilot couldn't run \`${command}\`: ${why}`);
 					break;
 				}
 			}
@@ -4426,7 +4426,7 @@ export function ChatView({
 		sendToClaude,
 	]);
 	// A turn that ended with no reply to act on - cut short, or its last step a
-	// tool call - would leave GSD Mode waiting forever: after a quiet spell
+	// tool call - would leave Autopilot waiting forever: after a quiet spell
 	// Odin tells Claude to carry on. Counted with the other pushes, so a
 	// session that keeps stopping is left alone after a few.
 	const lastKind = items.at(-1)?.kind;
@@ -4452,7 +4452,7 @@ export function ChatView({
 			gsdPushes.set(paneId, pushes + 1);
 			gsdTold.add(paneId);
 			sendToClaude(
-				"GSD Mode: your turn ended without a reply, and nobody is here. Carry on from where you stopped and finish the job.",
+				"Autopilot: your turn ended without a reply, and nobody is here. Carry on from where you stopped and finish the job.",
 			);
 		}, GSD_QUIET_MS);
 		return () => clearTimeout(timer);
@@ -4468,7 +4468,7 @@ export function ChatView({
 		paneId,
 		sendToClaude,
 	]);
-	// What GSD Mode can't answer for you, for its red line: a check its
+	// What Autopilot can't answer for you, for its red line: a check its
 	// settings hold back, a menu with no Yes, or a dialog Odin can't read.
 	const gsdYes = screenMenu
 		? screenMenu.options.findIndex((option) => /^yes\b/i.test(option))
@@ -4492,7 +4492,7 @@ export function ChatView({
 	const [screenMovedAt, setScreenMovedAt] = useState(Date.now());
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the screen and the transcript are the triggers
 	useEffect(() => setScreenMovedAt(Date.now()), [screenText, lastItemId]);
-	// GSD Mode answers Claude's own menus too, as nobody is there to: a
+	// Autopilot answers Claude's own menus too, as nobody is there to: a
 	// question gets its first option (the one Claude recommends), a plan is
 	// approved, and a yes/no check (a permission, folder trust) gets its Yes.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: sendKeys and pickScreenMenu are new each render; each menu is answered once
@@ -4516,8 +4516,8 @@ export function ChatView({
 			);
 			toast.info(
 				plan
-					? "GSD Mode approved Claude's plan"
-					: "GSD Mode answered Claude's question with its first option",
+					? "Autopilot approved Claude's plan"
+					: "Autopilot answered Claude's question with its first option",
 			);
 		} else if (
 			screenMenu &&
@@ -4529,7 +4529,7 @@ export function ChatView({
 			if (!answer(`${screenMenu.title}\n${screenMenu.options.join("\n")}`))
 				return;
 			void pickScreenMenu(screenMenu, gsdYes);
-			toast.info(`GSD Mode answered "${screenMenu.options[gsdYes]}"`);
+			toast.info(`Autopilot answered "${screenMenu.options[gsdYes]}"`);
 		}
 	}, [danger, paneId, prompt, screenMenu]);
 	// It goes off with the session.
@@ -4664,7 +4664,7 @@ export function ChatView({
 		)
 			? compactStart
 			: null;
-	// A chat on screen runs GSD Mode itself, so the background one steps aside.
+	// A chat on screen runs Autopilot itself, so the background one steps aside.
 	useEffect(() => {
 		if (headless || !onShowTerminal) return;
 		useOpenChats.getState().open(paneId, true);
@@ -5288,7 +5288,7 @@ export function ChatView({
 	);
 }
 
-/** How long a run GSD Mode waits on may print nothing before it is stopped. */
+/** How long a run Autopilot waits on may print nothing before it is stopped. */
 const QUIET_STOP_MS = 5 * 60_000;
 
 /**
@@ -5565,7 +5565,7 @@ export async function hostPathsOf(
  * attachment and a video stays a path (Claude takes no video). Any other
  * file goes into the draft as its path, as the terminal does with a drop.
  */
-/** The composer's GSD Mode switch: on, the session's `!` commands run without a click. */
+/** The composer's Autopilot switch: on, the session's `!` commands run without a click. */
 function DangerModeToggle({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
 	// An experiment, off until Settings > Advanced turns it on.
@@ -5577,8 +5577,8 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 			aria-pressed={on}
 			title={
 				on
-					? "GSD (Get-Shit-Done) Mode is on: Claude makes the calls itself and Odin runs every command this session writes, without asking. Click to turn it off and stop Claude."
-					: "GSD (Get-Shit-Done) Mode: Claude stops waiting for you - Odin hands its open action items back to it, answers its questions and yes/no checks, and approves its plans - and Odin runs every command this session writes (Run, Run on my computer, Download) without asking, until you turn it off or the session ends. Only runs this session's commands on your computer, so use it on a session you trust."
+					? "Autopilot is on: Claude makes the calls itself and Odin runs every command this session writes, without asking. Click to turn it off and stop Claude."
+					: "Autopilot: Claude stops waiting for you - Odin hands its open action items back to it, answers its questions and yes/no checks, and approves its plans - and Odin runs every command this session writes (Run, Run on my computer, Download) without asking, until you turn it off or the session ends. Only runs this session's commands on your computer, so use it on a session you trust."
 			}
 			onClick={() => useDangerMode.getState().toggle(paneId, !on)}
 			className={cn(
@@ -5589,7 +5589,7 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 			)}
 		>
 			<LuZap className="size-3.5" />
-			GSD Mode
+			Autopilot
 		</button>
 	);
 }
@@ -5759,10 +5759,10 @@ function Composer({
 		setDraft(option.insert);
 		setSelected(0);
 	};
-	// Beside Auto pilot the keys belong to the card (X, Space, R): the box
+	// Beside Cockpit the keys belong to the card (X, Space, R): the box
 	// waits for a click instead of taking every keystroke.
 	useEffect(() => {
-		if (!document.querySelector('[data-testid="auto-pilot"]'))
+		if (!document.querySelector('[data-testid="cockpit"]'))
 			inputRef.current?.focus();
 	}, []);
 	// The picker's choice until a reply on the new model shows it.
@@ -6154,7 +6154,7 @@ function Composer({
 type DangerStep = { text: string; since: number; stopped?: boolean };
 
 /**
- * The GSD Mode line, shown only when it has something to say: the command
+ * The Autopilot line, shown only when it has something to say: the command
  * running now and for how long, what the terminal asks, a screen that stopped
  * moving, or where it stopped. A run past 30 seconds says when Odin gives up
  * on it. While Claude just works, a message is on its way to it, or it finished
@@ -6171,7 +6171,7 @@ function DangerStatus({
 	paneId: string;
 	step: DangerStep | null;
 	working: boolean;
-	/** What the terminal asks that GSD Mode won't answer for you. */
+	/** What the terminal asks that Autopilot won't answer for you. */
 	waits: string | null;
 	/** When Claude's screen last changed. */
 	stillSince: number;
@@ -6187,14 +6187,14 @@ function DangerStatus({
 	let text: string | null;
 	if (running) {
 		const seconds = Math.max(0, Math.round((now - running.since) / 1_000));
-		text = `GSD Mode: ${running.text} (${seconds}s)${seconds >= 30 ? " - Odin stops it if it prints nothing for 5 minutes" : ""}`;
-	} else if (waits) text = `GSD Mode: ${waits}`;
+		text = `Autopilot: ${running.text} (${seconds}s)${seconds >= 30 ? " - Odin stops it if it prints nothing for 5 minutes" : ""}`;
+	} else if (waits) text = `Autopilot: ${waits}`;
 	else if (working)
 		text =
 			still >= 2
-				? `GSD Mode: Claude's screen has not changed for ${still} minutes. It may be waiting on something - look in Terminal View.`
+				? `Autopilot: Claude's screen has not changed for ${still} minutes. It may be waiting on something - look in Terminal View.`
 				: null;
-	else if (step?.stopped) text = `GSD Mode: ${step.text}`;
+	else if (step?.stopped) text = `Autopilot: ${step.text}`;
 	else text = null;
 	if (!text) return null;
 	return (
