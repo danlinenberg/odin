@@ -200,6 +200,39 @@ async function withSftp(
 	}
 }
 
+/** A copy that moved no bytes for this long is on a dead connection. */
+const STALL_MS = 30_000;
+
+/**
+ * Runs one SFTP copy, failing it when no bytes move for `ms`. A kept
+ * connection that died without a word (the computer slept, the network
+ * changed) never answers and never errors: the copy hung for good, and so did
+ * every later one, since the dead connection stayed the kept one. A message
+ * with an attachment then never reached its session. Failing it has
+ * `withSftp` drop the connection and copy again on a new one.
+ */
+export function unlessStalled(
+	copy: (step: () => void, done: (err?: Error | null) => void) => void,
+	ms = STALL_MS,
+): Promise<void> {
+	return new Promise<void>((resolve, reject) => {
+		const stalled = () =>
+			reject(new Error("The copy to or from the host stopped moving"));
+		let timer = setTimeout(stalled, ms);
+		copy(
+			() => {
+				clearTimeout(timer);
+				timer = setTimeout(stalled, ms);
+			},
+			(err) => {
+				clearTimeout(timer);
+				if (err) reject(err);
+				else resolve();
+			},
+		);
+	});
+}
+
 /** Copies laptop files to the host over SFTP (paths relative to the login user's home). */
 export function copyFilesToHost(
 	host: HostLogin,
@@ -207,10 +240,8 @@ export function copyFilesToHost(
 ): Promise<void> {
 	return withSftp(host, async (sftp) => {
 		for (const file of files)
-			await new Promise<void>((resolve, reject) =>
-				sftp.fastPut(file.local, file.remote, (err) =>
-					err ? reject(err) : resolve(),
-				),
+			await unlessStalled((step, done) =>
+				sftp.fastPut(file.local, file.remote, { step }, done),
 			);
 	});
 }
@@ -225,11 +256,7 @@ export function copyFileFromHost(
 	remote: string,
 	local: string,
 ): Promise<void> {
-	return withSftp(
-		host,
-		(sftp) =>
-			new Promise<void>((resolve, reject) =>
-				sftp.fastGet(remote, local, (err) => (err ? reject(err) : resolve())),
-			),
+	return withSftp(host, (sftp) =>
+		unlessStalled((step, done) => sftp.fastGet(remote, local, { step }, done)),
 	);
 }
