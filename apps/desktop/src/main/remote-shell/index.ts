@@ -662,6 +662,15 @@ async function attach(
 		"setting up the session",
 		(async () => {
 			const dir = await exec(client, stashScript, env);
+			// The attach script goes over stdin, not on the command line: a long
+			// prompt is in it several times, and an exec request over sshd's
+			// 256 KB packet limit made sshd drop the connection ("Connection
+			// corrupted"), so that pane could never reconnect.
+			await exec(
+				client,
+				`cat > ${sh(`${dir}/attach.sh`)}`,
+				attachScript(spec, dir),
+			);
 			const sftp = await sftpOf(client);
 			await forwardOdin(client);
 			return { dir, sftp };
@@ -695,46 +704,42 @@ async function attach(
 			cols: paneCols(),
 			rows: paneRows(),
 		};
-		client.exec(
-			`bash -lc ${sh(attachScript(spec, dir))}`,
-			{ pty },
-			(err, stream) => {
-				clearTimeout(opening);
-				if (err) return reject(err);
-				opened = true;
-				// Only a command that finished sends an exit status; a dropped
-				// connection doesn't, and a killed tmux exits non-zero or by signal.
-				let exited = false;
-				const resize = () => stream.setWindow(paneRows(), paneCols(), 0, 0);
-				stdin.setRawMode?.(true);
-				stdin.pipe(stream);
-				stream.pipe(stdout, { end: false });
-				stream.stderr.pipe(process.stderr, { end: false });
-				stdout.on("resize", resize);
-				// A resize while the channel opened had no stream to go to, and the
-				// same size again never fires another one: send it now, or the host
-				// keeps drawing at the old width.
-				if (paneCols() !== pty.cols || paneRows() !== pty.rows) resize();
-				stream.on("exit", (code: number | null) => {
-					exited = code === 0;
-				});
-				// A connection that drops closes the client but not this stream.
-				let done = false;
-				const end = () => {
-					if (done) return;
-					done = true;
-					stdin.unpipe(stream);
-					stdout.off("resize", resize);
-					stopMirror();
-					stopLoad();
-					client.end();
-					stdout.write(LEAVE_TMUX_SCREEN);
-					resolve(!exited);
-				};
-				stream.on("close", end);
-				client.once("close", end);
-			},
-		);
+		client.exec(`bash -l ${sh(`${dir}/attach.sh`)}`, { pty }, (err, stream) => {
+			clearTimeout(opening);
+			if (err) return reject(err);
+			opened = true;
+			// Only a command that finished sends an exit status; a dropped
+			// connection doesn't, and a killed tmux exits non-zero or by signal.
+			let exited = false;
+			const resize = () => stream.setWindow(paneRows(), paneCols(), 0, 0);
+			stdin.setRawMode?.(true);
+			stdin.pipe(stream);
+			stream.pipe(stdout, { end: false });
+			stream.stderr.pipe(process.stderr, { end: false });
+			stdout.on("resize", resize);
+			// A resize while the channel opened had no stream to go to, and the
+			// same size again never fires another one: send it now, or the host
+			// keeps drawing at the old width.
+			if (paneCols() !== pty.cols || paneRows() !== pty.rows) resize();
+			stream.on("exit", (code: number | null) => {
+				exited = code === 0;
+			});
+			// A connection that drops closes the client but not this stream.
+			let done = false;
+			const end = () => {
+				if (done) return;
+				done = true;
+				stdin.unpipe(stream);
+				stdout.off("resize", resize);
+				stopMirror();
+				stopLoad();
+				client.end();
+				stdout.write(LEAVE_TMUX_SCREEN);
+				resolve(!exited);
+			};
+			stream.on("close", end);
+			client.once("close", end);
+		});
 	});
 }
 
