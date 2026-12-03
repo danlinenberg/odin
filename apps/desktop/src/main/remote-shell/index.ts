@@ -41,9 +41,11 @@ import {
 	userMissing,
 } from "../lib/remote-host/ssm";
 import {
+	holdForward,
 	keepAttached,
 	LEAVE_TMUX_SCREEN,
 	LOGIN_TIMEOUT_MS,
+	MAX_CRASHES,
 	retryCopy,
 	type StuckChoice,
 	settleWithin,
@@ -229,15 +231,7 @@ async function forwardOdin(client: Client): Promise<void> {
 		odin.on("error", () => remote.end());
 		remote.on("error", () => odin.destroy());
 	});
-	const bind = () =>
-		client.forwardIn("127.0.0.1", tunnel, (err) => {
-			if (err && !closed) setTimeout(bind, 15_000).unref();
-		});
-	let closed = false;
-	client.once("close", () => {
-		closed = true;
-	});
-	bind();
+	holdForward(client, tunnel);
 }
 
 /**
@@ -833,6 +827,7 @@ async function main(): Promise<void> {
 		{
 			connect: async () => {
 				const client = await connectOnce(spec, target);
+				current = client;
 				void markHostUp(spec.instanceId);
 				return client;
 			},
@@ -876,6 +871,21 @@ async function main(): Promise<void> {
 	);
 	process.exit(0);
 }
+
+/** The connection the pane is on, for the crash handler to close. */
+let current: Client | undefined;
+let crashes = 0;
+// An error nothing caught (a timer on a connection that went, a rejected
+// promise) ended the helper and the session's pane with it, while Claude kept
+// working on the host. The connection is closed instead, so the loop above
+// reconnects to it. A helper that keeps crashing (its pane is gone, so every
+// write fails) still exits.
+process.on("uncaughtException", (err: unknown) => {
+	if (++crashes > MAX_CRASHES) process.exit(1);
+	const why = (err instanceof Error ? err.message : String(err)).split("\n")[0];
+	say(`something went wrong (${why}) - reconnecting...`);
+	current?.end();
+});
 
 main().catch((err: unknown) => {
 	say(`could not connect: ${err instanceof Error ? err.message : String(err)}`);

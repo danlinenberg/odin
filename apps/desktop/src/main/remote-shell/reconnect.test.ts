@@ -4,6 +4,7 @@ import { Duplex, PassThrough } from "node:stream";
 import { Client } from "ssh2";
 import {
 	FILE_TRIES,
+	holdForward,
 	keepAttached,
 	MAX_TRIES,
 	type ReconnectIo,
@@ -307,5 +308,38 @@ describe("retryCopy", () => {
 		expect(
 			retryCopy(Object.assign(new Error("no file"), { code: "ENOENT" }), 1),
 		).toBe(false);
+	});
+});
+
+describe("holdForward", () => {
+	test("a forwardIn that throws on a connection that went is tried again, not thrown", async () => {
+		const client = new EventEmitter();
+		let calls = 0;
+		const forwardIn = (
+			_host: string,
+			_port: number,
+			done: (err?: Error) => void,
+		) => {
+			calls++;
+			if (calls === 1) throw new Error("Not connected");
+			if (calls === 2) return done(new Error("port taken"));
+			done();
+		};
+		holdForward(Object.assign(client, { forwardIn }), 4000, 1);
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(calls).toBe(3);
+	});
+
+	test("a closed connection is not asked again", async () => {
+		const client = new EventEmitter();
+		let calls = 0;
+		const forwardIn = () => {
+			calls++;
+			throw new Error("Not connected");
+		};
+		holdForward(Object.assign(client, { forwardIn }), 4000, 1);
+		client.emit("close");
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(calls).toBe(1);
 	});
 });
