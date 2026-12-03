@@ -21,7 +21,6 @@ import {
 } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
-import { usePersistedDraft } from "renderer/stores/chat-drafts";
 import { openUrl } from "renderer/stores/in-app-browser";
 import {
 	FEED_ROW,
@@ -34,16 +33,10 @@ import {
 	SyncButton,
 } from "../components/FeedChrome";
 import { effectiveDue, isDue, useReminders } from "../components/Reminders";
-import { NewTaskFieldsPicker, TaskBox } from "../components/TaskBox";
 import { useBacklogReview } from "../hooks/useBacklogReview";
 import { useDone } from "../hooks/useDone";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
-import {
-	PRIORITY_LABELS,
-	parseTask,
-	useMyTasks,
-	useOdinTasks,
-} from "../hooks/useOdinTasks";
+import { PRIORITY_LABELS, useOdinTasks } from "../hooks/useOdinTasks";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import {
 	type AllItem,
@@ -54,10 +47,10 @@ import {
 	type Urgency,
 } from "./all-items";
 import { useBulkTicks } from "./BulkBar";
+import { ComposeTask } from "./ComposeTask";
 import { ruleLabel, useDropRules } from "./drop-rules";
 import { droppedWhy, putAwayWhy } from "./graveyard";
 import { useMetaOptions } from "./MetaOptionSelect";
-import { applyNewTaskFields, NO_NEW_TASK_FIELDS } from "./new-task-fields";
 import { revealRow, rowPlace } from "./reveal-row";
 import { TaskBoard, TaskViewSwitch } from "./TaskBoard";
 import { TaskSidePanel } from "./TaskSidePanel";
@@ -244,18 +237,10 @@ function AllFeedPage() {
 		},
 		[readingKeys, statuses, livePaneFor],
 	);
-	// The compose box, same as Mine's - a task written here lands on this list.
-	const { add } = useMyTasks();
 	const tasks = useOdinTasks((s) => s.tasks);
 	const { setPriority } = useOdinTasks.getState();
 	// Slack, Jira and the rest: your level over the source's, kept in Odin.
 	const setRowPriority = useTitleOverrides((s) => s.setPriority);
-	const [draft, setDraft, markSent] = usePersistedDraft("all-tasks-box");
-	const [draftRepo, setDraftRepo] = useState("");
-	const [draftFields, setDraftFields] = useState(NO_NEW_TASK_FIELDS);
-	const { data: skills } = electronTrpc.skills.list.useQuery();
-	const { data: docs } = electronTrpc.system.listDocs.useQuery();
-	const { data: repos } = electronTrpc.repos.list.useQuery();
 	const sensors = useSensors(
 		useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
 	);
@@ -754,38 +739,7 @@ function AllFeedPage() {
 			)}
 
 			<div className="border-b border-border px-[18px] py-2">
-				<TaskBox
-					compact
-					value={draft}
-					skills={skills}
-					docs={docs}
-					repos={repos}
-					repo={draftRepo}
-					onRepoChange={setDraftRepo}
-					placeholder="What needs doing?"
-					onChange={setDraft}
-					onSubmit={() => {
-						const id = add(draft, undefined, draftRepo);
-						if (id)
-							applyNewTaskFields(
-								`task:${id}`,
-								parseTask(draft).title,
-								draftFields,
-							);
-						markSent();
-						setDraft("");
-						setDraftRepo("");
-						setDraftFields(NO_NEW_TASK_FIELDS);
-					}}
-					onCancel={() => setDraft("")}
-					submitLabel="Add task"
-					extraFields={
-						<NewTaskFieldsPicker
-							value={draftFields}
-							onChange={setDraftFields}
-						/>
-					}
-				/>
+				<ComposeTask draftKey="all-tasks-box" fields />
 			</div>
 
 			<div className="flex min-h-0 flex-1">
