@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { gsdCallSummary, gsdHookDeny, gsdTriage } from "./gsd-guard";
+import {
+	allowedByRules,
+	gsdCallSummary,
+	gsdHookDeny,
+	gsdTriage,
+} from "./gsd-guard";
 
 const bash = (command: string) =>
 	gsdTriage({ tool_name: "Bash", tool_input: { command } }).kind;
@@ -27,7 +32,29 @@ test("mail or a chat send is held outright", () => {
 	).toBe("block");
 	expect(mcp("mcp__claude_ai_Gmail__send_message")).toBe("block");
 	expect(mcp("mcp__claude_ai_Gmail__reply")).toBe("block");
-	expect(mcp("mcp__claude_ai_Slack__slack_send_message_draft")).toBe("block");
+	expect(mcp("mcp__acme__send_draft")).toBe("block");
+});
+
+test("a draft is getting it ready, not a send: it runs", () => {
+	expect(mcp("mcp__claude_ai_Slack__slack_send_message_draft")).toBe("pass");
+	expect(mcp("mcp__claude_ai_Gmail__create_draft")).toBe("pass");
+});
+
+test("a connector tool that is not a send runs, as it does without Autopilot", () => {
+	expect(mcp("mcp__claude-artifacts__publish_files")).toBe("pass");
+	expect(mcp("mcp__claude_ai_Atlassian_MCP__createJiraIssue")).toBe("pass");
+	expect(mcp("mcp__claude_ai_Notion__notion-update-page")).toBe("pass");
+});
+
+test("a tool Claude's settings allow is allowed in Autopilot too", () => {
+	const rules = ["mcp__acme__send_message", "mcp__notion", "mcp__jira__*", 7];
+	expect(allowedByRules("mcp__acme__send_message", rules)).toBe(true);
+	expect(allowedByRules("mcp__notion__update_page", rules)).toBe(true);
+	expect(allowedByRules("mcp__jira__create_issue", rules)).toBe(true);
+	expect(allowedByRules("mcp__acme__send_message_now", rules)).toBe(false);
+	expect(allowedByRules("mcp__notion2__update_page", rules)).toBe(false);
+	expect(allowedByRules("mcp__acme__send_message", undefined)).toBe(false);
+	expect(allowedByRules("Bash", ["Bash"])).toBe(false);
 });
 
 // A read-only mailbox script: signs in with a stored app password, SEARCH and FETCH only.
@@ -48,6 +75,12 @@ test("reading mail over IMAP is a read: it runs, and is not taken for a send", (
 		bash("sqlite3 ~/Library/Messages/chat.db 'select count(*) from message'"),
 	).toBe("pass");
 	expect(bash("grep -ril mail ~/notes | head")).toBe("pass");
+	// Prose in a commit message or a PR body is not the mail program.
+	expect(
+		bash("git commit -m 'Not changed: shell commands (mail from the shell).'"),
+	).toBe("pass");
+	expect(bash("cat <<'EOF'\nmail is held in Autopilot\nEOF")).toBe("pass");
+	expect(bash("sendmail -t < message.txt")).toBe("block");
 });
 
 test("a script that sends mail is held, and so is printing a stored password", () => {
@@ -60,20 +93,13 @@ test("a script that sends mail is held, and so is printing a stored password", (
 	expect(bash("security find-generic-password -s odin -w")).toBe("block");
 });
 
-test("anything else that could act outside goes to the reviewer", () => {
-	// The incident: a script that drove a browser to submit a form.
-	expect(bash("cd ~/tools && node fill.mjs submit")).toBe("review");
+test("any other shell command runs, as it does without Autopilot", () => {
+	expect(bash("cd ~/tools && node fill.mjs submit")).toBe("pass");
 	expect(bash("curl -X POST https://api.example.com/v1/things -d x=1")).toBe(
-		"review",
+		"pass",
 	);
-	expect(bash("python3 -c 'import requests; requests.post(u)'")).toBe("review");
-	expect(mcp("mcp__claude_ai_Atlassian_MCP__createJiraIssue")).toBe("review");
-	expect(mcp("mcp__claude_ai_Notion__notion-update-page")).toBe("review");
-	// Naming a form site is not a send: reading or filling one is preparation.
-	expect(bash("node fill.mjs 'https://form.asana.com/?k=abc'")).toBe("review");
-	expect(bash("osascript -e 'tab whose URL contains \"sessionize.com\"'")).toBe(
-		"review",
-	);
+	expect(bash("python3 -c 'import requests; requests.post(u)'")).toBe("pass");
+	expect(bash("node fill.mjs 'https://form.asana.com/?k=abc'")).toBe("pass");
 });
 
 test("connector reads pass", () => {
