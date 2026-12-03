@@ -1,5 +1,12 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { open, readdir, readFile, realpath, stat } from "node:fs/promises";
+import {
+	access,
+	open,
+	readdir,
+	readFile,
+	realpath,
+	stat,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { launchRequest } from "renderer/routes/_authenticated/_odin/board/launch-request";
@@ -2308,15 +2315,45 @@ function editedFilesOf(message: unknown): string[] {
  */
 export interface CheckoutResolver {
 	/** The checkout holding `dir`, or null outside one. */
-	rootOf(dir: string): string | null;
+	rootOf(dir: string): string | null | Promise<string | null>;
 	/** The repo owning a checkout: itself for a clone, the clone for a worktree. */
 	ownerOf(checkout: string): string;
 }
 
+const onDisk = (path: string) =>
+	access(path).then(
+		() => true,
+		() => false,
+	);
+
+/**
+ * repoRootOf off the main thread. A transcript names hundreds of folders, and
+ * a remote session's are the host's: on a Mac each lookup under `/home` goes
+ * through the automounter, and the sync walk held main (and every keystroke
+ * in the window) for seconds per card.
+ */
+async function checkoutOf(dir: string): Promise<string | null> {
+	let current = dir;
+	while (true) {
+		if (await onDisk(join(current, ".git"))) return current;
+		const parent = dirname(current);
+		if (parent === current) return null;
+		current = parent;
+	}
+}
+
 const localCheckouts: CheckoutResolver = {
-	rootOf: repoRootOf,
+	rootOf: checkoutOf,
 	ownerOf: ownerRepoOf,
 };
+
+type Tallied = { winner: string; perCheckout: Map<string, Tally> } | null;
+
+/** This computer's tally per transcript, until the file changes. */
+const tallyCache = new Map<
+	string,
+	{ mtimeMs: number; tallied: Promise<Tallied> }
+>();
 
 /** Each transcript line's folders: its cwd first, then the folders of the files it edited. */
 function votingDirs(text: string): { dirs: string[]; index: number }[] {
@@ -2351,18 +2388,41 @@ async function tallyCheckouts(
 	sessionId: string,
 	root: string,
 	checkouts: CheckoutResolver = localCheckouts,
-): Promise<{ winner: string; perCheckout: Map<string, Tally> } | null> {
+): Promise<Tallied> {
 	const found = await transcriptOf(sessionId, root);
 	if (!found) return null;
+	// A host's resolver is built per call, with that call's answers.
+	if (checkouts !== localCheckouts)
+		return tallyTranscript(found.path, checkouts);
+	// Each card asks twice a minute (repo, then worktree): one read and one
+	// walk per change of the file, not a full parse per ask.
+	const cached = tallyCache.get(found.path);
+	if (cached?.mtimeMs === found.mtimeMs) {
+		const tallied = await cached.tallied;
+		// A pruned worktree resolves to its clone on a fresh walk.
+		const kept = await Promise.all(
+			[...(tallied?.perCheckout.keys() ?? [])].map((dir) => onDisk(dir)),
+		);
+		if (kept.every(Boolean)) return tallied;
+	}
+	const tallied = tallyTranscript(found.path, checkouts);
+	tallyCache.delete(found.path);
+	tallyCache.set(found.path, { mtimeMs: found.mtimeMs, tallied });
+	if (tallyCache.size > 200)
+		tallyCache.delete(tallyCache.keys().next().value as string);
+	return tallied;
+}
 
+async function tallyTranscript(
+	path: string,
+	checkouts: CheckoutResolver,
+): Promise<Tallied> {
 	const perCheckout = new Map<string, Tally>();
 	const checkoutOfDir = new Map<string, string | null>();
-	for (const { dirs, index } of votingDirs(
-		await readFile(found.path, "utf-8"),
-	)) {
+	for (const { dirs, index } of votingDirs(await readFile(path, "utf-8"))) {
 		for (const dir of dirs) {
 			if (!checkoutOfDir.has(dir))
-				checkoutOfDir.set(dir, checkouts.rootOf(dir));
+				checkoutOfDir.set(dir, await checkouts.rootOf(dir));
 			const checkout = checkoutOfDir.get(dir);
 			if (!checkout) continue;
 

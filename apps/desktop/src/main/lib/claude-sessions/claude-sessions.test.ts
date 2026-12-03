@@ -4,6 +4,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	rmSync,
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
@@ -1012,6 +1013,22 @@ describe("workingRepoOf", () => {
 		]);
 		expect(await workingRepoOf(SESSION, root)).toBe(join(tree, "app"));
 		expect(await workingWorktreeOf(SESSION, root)).toBe(worktree);
+	});
+
+	/** The tally is kept while the transcript is unchanged - but not past a pruned worktree. */
+	test("a worktree pruned since the last ask resolves to its clone", async () => {
+		const { root, tree } = dirs();
+		repos(tree, { app: "clone" });
+		const worktree = join(tree, "app/.worktrees/fix");
+		mkdirSync(worktree, { recursive: true });
+		writeFileSync(
+			join(worktree, ".git"),
+			`gitdir: ${join(tree, "app")}/.git/worktrees/fix\n`,
+		);
+		transcript(root, Array(3).fill(worktree));
+		expect(await workingRepoOf(SESSION, root)).toBe(worktree);
+		rmSync(worktree, { recursive: true });
+		expect(await workingRepoOf(SESSION, root)).toBe(join(tree, "app"));
 	});
 
 	/**
