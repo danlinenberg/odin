@@ -1491,8 +1491,13 @@ export async function readTranscript({
 		// and judged by those alone, Resume sent it back to the host, where
 		// Claude picked up the host's copy without anything it had done here
 		// since. The start still counts, so a session that ended in a folder
-		// since deleted (a temp dir) isn't read as the host's.
-		local: ranHere(cwd) || ranHere(state.lastRan),
+		// since deleted (a temp dir) isn't read as the host's. A host's mirror
+		// (filed under a host folder) is the reverse case: a short Run here in
+		// its middle doesn't make it local, only a last turn here does.
+		local:
+			state.filed && !ranHere(state.filed)
+				? ranHere(state.lastRan)
+				: ranHere(cwd) || ranHere(state.lastRan),
 		filedCwd: state.filed,
 	};
 }
