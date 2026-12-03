@@ -38,7 +38,12 @@ test("mail or a chat send is held outright", () => {
 test("a draft is getting it ready, not a send: it runs", () => {
 	expect(mcp("mcp__claude_ai_Slack__slack_send_message_draft")).toBe("pass");
 	expect(mcp("mcp__claude_ai_Gmail__create_draft")).toBe("pass");
-	expect(mcp("mcp__claude_ai_Gmail__delete_draft")).toBe("review");
+});
+
+test("a connector tool that is not a send runs, as it does without Autopilot", () => {
+	expect(mcp("mcp__claude-artifacts__publish_files")).toBe("pass");
+	expect(mcp("mcp__claude_ai_Atlassian_MCP__createJiraIssue")).toBe("pass");
+	expect(mcp("mcp__claude_ai_Notion__notion-update-page")).toBe("pass");
 });
 
 test("a tool Claude's settings allow is allowed in Autopilot too", () => {
@@ -89,8 +94,6 @@ test("anything else that could act outside goes to the reviewer", () => {
 		"review",
 	);
 	expect(bash("python3 -c 'import requests; requests.post(u)'")).toBe("review");
-	expect(mcp("mcp__claude_ai_Atlassian_MCP__createJiraIssue")).toBe("review");
-	expect(mcp("mcp__claude_ai_Notion__notion-update-page")).toBe("review");
 	// Naming a form site is not a send: reading or filling one is preparation.
 	expect(bash("node fill.mjs 'https://form.asana.com/?k=abc'")).toBe("review");
 	expect(bash("osascript -e 'tab whose URL contains \"sessionize.com\"'")).toBe(

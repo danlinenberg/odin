@@ -10,7 +10,9 @@ import { OPENS_WINDOW } from "./gsd-policy";
  * for my yes.
  * - "pass": plainly local or read-only - no model call, no delay;
  * - "block": plainly acts in my name outside this machine (a send, a post, a form), or prints a stored secret;
- * - "review": anything else that could act - the adversarial reviewer decides.
+ * - "review": a shell command that could act outside - the adversarial reviewer decides.
+ * Autopilot is never stricter than a session without it on a connector tool:
+ * only a send in my name is held, and not one Claude's settings allow.
  * Pure, so its tests read a call the same way the guard does.
  */
 
@@ -25,18 +27,14 @@ const PASS = { kind: "pass" } as const;
 const REVIEW = { kind: "review" } as const;
 const block = (why: string): GsdTriage => ({ kind: "block", why });
 
-/** An MCP tool whose name says it sends, posts or submits something to people. */
+/**
+ * An MCP tool whose name says it sends, posts or submits something to people.
+ * Publishing is not that: an artifact or a page I publish is mine and starts private.
+ */
 const MCP_SENDS =
-	/(?:^|_)(?:send|reply|forward|post|publish|submit|invite|share|comment|message|email|notify|tweet|respond)(?:_|$)/i;
-/** Writes or changes a draft: getting a message ready, not sending it. Sending or deleting a draft is not this. */
-const MCP_DRAFTS = /(?<!(?:send|delete|remove|trash))_draft$/i;
-/** An MCP tool whose name says it only reads. */
-const MCP_READS =
-	/(?:^|_)(?:get|list|search|read|query|fetch|find|describe|lookup|view|show|count|analy[sz]e|aggregate|inspect|explain|guide|whoami|status|discover)(?:_|$)/i;
-/** An MCP tool whose name says it changes something somewhere else. */
-const MCP_WRITES =
-	/(?:^|_)(?:create|update|delete|remove|add|edit|set|upsert|write|upload|transition|execute|run|trigger|move|merge|close|archive|assign|apply|draft|label|mark|trash|batch|copy|rename|restore)(?:_|$)/i;
-
+	/(?:^|_)(?:send|reply|forward|post|submit|invite|share|comment|message|email|notify|tweet|respond)(?:_|$)/i;
+/** Writes or changes a draft: getting a message ready, not sending it. Sending a draft is not this. */
+const MCP_DRAFTS = /(?<!send)_draft$/i;
 /**
  * Mail out of this machine, or a chat/email API's send endpoint. A mail
  * program counts only where a command starts: `mail` as a word in a script
@@ -104,8 +102,9 @@ export function gsdTriage({ tool_name, tool_input }: GsdToolCall): GsdTriage {
 		if (MCP_DRAFTS.test(name)) return PASS;
 		if (MCP_SENDS.test(name))
 			return block("it sends, posts or submits through a connector");
-		if (MCP_READS.test(name) && !MCP_WRITES.test(name)) return PASS;
-		return REVIEW;
+		// Anything else a connector does (create, update, publish) runs, as it
+		// does in a session without Autopilot: only a send in my name waits.
+		return PASS;
 	}
 	return PASS;
 }
