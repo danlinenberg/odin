@@ -8711,7 +8711,6 @@ function DevBoardPage() {
 					cards={todayCards}
 					openPaneId={drawerCard?.pane.id}
 					pilot={pilotOpen}
-					onNew={openComposerOnCurrentRepo}
 					onOpen={(paneId) => {
 						const card = cardById(paneId);
 						if (!card) return;
