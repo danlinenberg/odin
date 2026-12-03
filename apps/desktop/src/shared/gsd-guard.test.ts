@@ -75,6 +75,12 @@ test("reading mail over IMAP is a read: it runs, and is not taken for a send", (
 		bash("sqlite3 ~/Library/Messages/chat.db 'select count(*) from message'"),
 	).toBe("pass");
 	expect(bash("grep -ril mail ~/notes | head")).toBe("pass");
+	// Prose in a commit message or a PR body is not the mail program.
+	expect(
+		bash("git commit -m 'Not changed: shell commands (mail from the shell).'"),
+	).toBe("pass");
+	expect(bash("cat <<'EOF'\nmail is held in Autopilot\nEOF")).toBe("pass");
+	expect(bash("sendmail -t < message.txt")).toBe("block");
 });
 
 test("a script that sends mail is held, and so is printing a stored password", () => {

@@ -38,10 +38,12 @@ const MCP_DRAFTS = /(?<!send)_draft$/i;
 /**
  * Mail out of this machine, or a chat/email API's send endpoint. A mail
  * program counts only where a command starts: `mail` as a word in a script
- * that reads a mailbox (`mail.select("INBOX")`) is not a send.
+ * that reads a mailbox (`mail.select("INBOX")`) is not a send, and neither is
+ * a line of prose that starts with the word (a commit message, a PR body):
+ * a send has a flag or an address on its line.
  */
 const SHELL_SENDS =
-	/(?:^|[;&|(\n])\s*(?:sudo\s+)?(?:sendmail|mailx?|mutt|msmtp|swaks)(?=\s+[^=\s]|\s*$)|\bsmtplib\b|\bnodemailer\b|chat\.(?:postMessage|update|scheduleMessage)|\/messages\/send\b|\/gmail\/v1\/[^\s'"]*\/send\b|api\.sendgrid\.com|api\.mailgun\.net|api\.postmarkapp\.com/i;
+	/(?:^|[;&|(\n])\s*(?:sudo\s+)?(?:sendmail|mailx?|mutt|msmtp|swaks)(?=\s+(?!=)(?:-\w|[^\n]*(?:\s-\w|@)))|\bsmtplib\b|\bnodemailer\b|chat\.(?:postMessage|update|scheduleMessage)|\/messages\/send\b|\/gmail\/v1\/[^\s'"]*\/send\b|api\.sendgrid\.com|api\.mailgun\.net|api\.postmarkapp\.com/i;
 /** Prints a password out of the keychain: a read, but of a secret that isn't the session's. */
 const DUMPS_SECRETS = /\bsecurity\s+(?:find-\w+-password|dump-keychain)\b/i;
 /** A script that reads a mailbox over IMAP, */
