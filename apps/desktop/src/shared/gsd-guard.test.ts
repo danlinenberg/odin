@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { gsdCallSummary, gsdHookDeny, gsdTriage } from "./gsd-guard";
+import {
+	allowedByRules,
+	gsdCallSummary,
+	gsdHookDeny,
+	gsdTriage,
+} from "./gsd-guard";
 
 const bash = (command: string) =>
 	gsdTriage({ tool_name: "Bash", tool_input: { command } }).kind;
@@ -27,7 +32,24 @@ test("mail or a chat send is held outright", () => {
 	).toBe("block");
 	expect(mcp("mcp__claude_ai_Gmail__send_message")).toBe("block");
 	expect(mcp("mcp__claude_ai_Gmail__reply")).toBe("block");
-	expect(mcp("mcp__claude_ai_Slack__slack_send_message_draft")).toBe("block");
+	expect(mcp("mcp__acme__send_draft")).toBe("block");
+});
+
+test("a draft is getting it ready, not a send: it runs", () => {
+	expect(mcp("mcp__claude_ai_Slack__slack_send_message_draft")).toBe("pass");
+	expect(mcp("mcp__claude_ai_Gmail__create_draft")).toBe("pass");
+	expect(mcp("mcp__claude_ai_Gmail__delete_draft")).toBe("review");
+});
+
+test("a tool Claude's settings allow is allowed in Autopilot too", () => {
+	const rules = ["mcp__acme__send_message", "mcp__notion", "mcp__jira__*", 7];
+	expect(allowedByRules("mcp__acme__send_message", rules)).toBe(true);
+	expect(allowedByRules("mcp__notion__update_page", rules)).toBe(true);
+	expect(allowedByRules("mcp__jira__create_issue", rules)).toBe(true);
+	expect(allowedByRules("mcp__acme__send_message_now", rules)).toBe(false);
+	expect(allowedByRules("mcp__notion2__update_page", rules)).toBe(false);
+	expect(allowedByRules("mcp__acme__send_message", undefined)).toBe(false);
+	expect(allowedByRules("Bash", ["Bash"])).toBe(false);
 });
 
 // A read-only mailbox script: signs in with a stored app password, SEARCH and FETCH only.

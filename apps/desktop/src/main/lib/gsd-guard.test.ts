@@ -83,3 +83,13 @@ test("the reviewer's pass runs without asking; a session not in Autopilot is nev
 	).toBe("");
 	expect(await guardToolCall("pane-2", send, { ask: never })).toBe("");
 });
+
+test("a tool Claude's settings allow runs in Autopilot without asking", async () => {
+	setGsdPanes(["pane-allow"]);
+	expect(
+		await guardToolCall("pane-allow", send, {
+			ask: never,
+			allowRules: () => [send.tool_name],
+		}),
+	).toBe("");
+});

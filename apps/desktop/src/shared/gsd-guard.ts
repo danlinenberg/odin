@@ -28,6 +28,8 @@ const block = (why: string): GsdTriage => ({ kind: "block", why });
 /** An MCP tool whose name says it sends, posts or submits something to people. */
 const MCP_SENDS =
 	/(?:^|_)(?:send|reply|forward|post|publish|submit|invite|share|comment|message|email|notify|tweet|respond)(?:_|$)/i;
+/** Writes or changes a draft: getting a message ready, not sending it. Sending or deleting a draft is not this. */
+const MCP_DRAFTS = /(?<!(?:send|delete|remove|trash))_draft$/i;
 /** An MCP tool whose name says it only reads. */
 const MCP_READS =
 	/(?:^|_)(?:get|list|search|read|query|fetch|find|describe|lookup|view|show|count|analy[sz]e|aggregate|inspect|explain|guide|whoami|status|discover)(?:_|$)/i;
@@ -99,6 +101,7 @@ export function gsdTriage({ tool_name, tool_input }: GsdToolCall): GsdTriage {
 	if (tool_name === "WebFetch" || tool_name === "WebSearch") return PASS;
 	if (tool_name.startsWith("mcp__")) {
 		const name = tool_name.split("__").pop() ?? tool_name;
+		if (MCP_DRAFTS.test(name)) return PASS;
 		if (MCP_SENDS.test(name))
 			return block("it sends, posts or submits through a connector");
 		if (MCP_READS.test(name) && !MCP_WRITES.test(name)) return PASS;
@@ -139,6 +142,25 @@ export function gsdCallSummary({ tool_name, tool_input }: GsdToolCall): {
 /** What Claude is told when the guard holds a call. */
 export function gsdHoldReason(why: string): string {
 	return `Autopilot held this call: ${why}. Odin asked me to allow it and I didn't, and Autopilot never acts in my name outside this machine, or opens a window on my screen, on its own. Reading is never held, so read what you need. Don't try the held call another way. Get it ready, and leave it as an action item for me - a shell command in a \`!\` block under that item, so I can press Run - then go on with the rest.`;
+}
+
+/**
+ * Whether Claude's own permissions.allow rules name this tool: what a session
+ * outside Autopilot runs without asking, Autopilot runs too.
+ * shortcut: connector tools only ("mcp__server__tool", "mcp__server",
+ * "mcp__server__*"); a Bash(...) rule needs Claude Code's command parser,
+ * add it when a shell command it allows gets held.
+ */
+export function allowedByRules(tool_name: string, rules: unknown): boolean {
+	// A bare "Bash" rule would switch the whole shell guard off (mail, forms, windows on my screen).
+	if (!tool_name.startsWith("mcp__")) return false;
+	return (Array.isArray(rules) ? rules : []).some(
+		(rule) =>
+			typeof rule === "string" &&
+			(rule === tool_name ||
+				(rule.startsWith("mcp__") &&
+					tool_name.startsWith(`${rule.replace(/__\*$/, "")}__`))),
+	);
 }
 
 /** The PreToolUse hook's answer: deny with the reason, or nothing (the call runs). */

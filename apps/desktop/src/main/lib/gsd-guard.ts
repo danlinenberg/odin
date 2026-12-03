@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import {
+	allowedByRules,
 	type GsdToolCall,
 	gsdCallSummary,
 	gsdHookContext,
@@ -71,6 +75,17 @@ const askInWindow: GsdAsk = async (paneId, call, why) => {
 	return answer === "allow";
 };
 
+/** permissions.allow in Claude's settings on this computer (a remote host gets a copy of them). */
+function settingsAllowRules(): unknown {
+	try {
+		return JSON.parse(
+			readFileSync(join(homedir(), ".claude", "settings.json"), "utf8"),
+		).permissions?.allow;
+	} catch {
+		return [];
+	}
+}
+
 /**
  * The PreToolUse hook's answer for one call: "" lets it run, else Claude
  * Code's deny JSON. A session not in Autopilot always runs. A call the guard
@@ -84,11 +99,17 @@ export async function guardToolCall(
 	{
 		ask = askInWindow,
 		judge = judgeGsdToolCall,
-	}: { ask?: GsdAsk; judge?: typeof judgeGsdToolCall } = {},
+		allowRules = settingsAllowRules,
+	}: {
+		ask?: GsdAsk;
+		judge?: typeof judgeGsdToolCall;
+		allowRules?: () => unknown;
+	} = {},
 ): Promise<string> {
 	if (!gsdPanes.has(paneId)) return "";
 	const triage = gsdTriage(call);
 	if (triage.kind === "pass") return "";
+	if (allowedByRules(call.tool_name, allowRules())) return "";
 	const key = `${paneId}\n${call.tool_name}\n${JSON.stringify(call.tool_input)}`;
 	if (allowed.has(key)) return "";
 	let why: string | null;
