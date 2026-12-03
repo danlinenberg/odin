@@ -10,7 +10,6 @@ import {
 	LuPause,
 	LuPlane,
 	LuPlay,
-	LuPlus,
 	LuRefreshCw,
 } from "react-icons/lu";
 import { useHotkey, useHotkeyDisplay } from "renderer/hotkeys";
@@ -174,7 +173,6 @@ export function TodayOverview({
 	cards,
 	openPaneId,
 	pilot,
-	onNew,
 	onOpen,
 	onClose,
 	onDone,
@@ -185,8 +183,6 @@ export function TodayOverview({
 	openPaneId?: string;
 	/** Cockpit: one task at a time instead of the whole page. */
 	pilot?: boolean;
-	/** Cockpit: opens the New session composer. */
-	onNew?: () => void;
 } & TodayActions) {
 	const now = Date.now();
 	const today = dayAfter(now, 0);
@@ -328,7 +324,6 @@ export function TodayOverview({
 				now={now}
 				openPaneId={openPaneId}
 				actions={actions}
-				onNew={onNew}
 			/>
 		);
 
@@ -1851,14 +1846,12 @@ function Cockpit({
 	now,
 	openPaneId,
 	actions,
-	onNew,
 }: {
 	yours: TodayTaskView<TodayItem>[];
 	moving: TodayTaskView<TodayItem>[];
 	now: number;
 	openPaneId?: string;
 	actions: TodayActions;
-	onNew?: () => void;
 }) {
 	const [handled, setHandled] = useState<ReadonlySet<string>>(new Set());
 	const [skipped, setSkipped] = useState<string[]>([]);
@@ -2027,20 +2020,6 @@ function Cockpit({
 						<LuPlane className="size-4 text-primary-ink" aria-hidden />
 						Cockpit
 					</h1>
-					{onNew && (
-						<button
-							type="button"
-							title="New task - describe it and start an agent on it"
-							onClick={onNew}
-							className={cn(
-								"ml-auto inline-flex items-center gap-1 whitespace-nowrap rounded-[7px] px-2 py-1 text-[12px] font-semibold",
-								BUTTON.secondary,
-							)}
-						>
-							<LuPlus className="size-3" aria-hidden />
-							New task
-						</button>
-					)}
 				</header>
 				<div className="flex flex-col gap-1">
 					<p className={cn(LABEL, "px-2")}>Needs you · {left}</p>
