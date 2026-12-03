@@ -7,6 +7,7 @@ import {
 	backgroundAgentsOnScreen,
 	backgroundShellsOnScreen,
 	blockedOnAwsSignIn,
+	compactingOnScreen,
 	escIsHandledOnScreen,
 	inputBoxEmpty,
 	inputBoxRows,
@@ -539,6 +540,18 @@ describe("odinActivity", () => {
 	it("is undefined when the turn is over", () => {
 		const screen = `✻ Cooked for 1m 30s\n${box}\n> \n${box}`;
 		expect(odinActivity(screen)).toBeUndefined();
+	});
+});
+
+describe("compactingOnScreen", () => {
+	const box = "─".repeat(40);
+	it("sees a compaction in the spinner", () => {
+		const screen = `⏺ Done.\n\n✽ Compacting conversation… (1m 7s · ↓ 4.7k tokens)\n  ⎿  Compacting at auto window (400k tokens) · /autocompact to configure\n● full  $0.00  9m 48s\n${box}\n❯ Press up to edit queued messages\n${box}`;
+		expect(compactingOnScreen(screen)).toBe(true);
+	});
+	it("is false for any other turn, and for the words in the transcript", () => {
+		const screen = `⏺ Compacting conversation… (it said)\n${"\nline".repeat(12)}\n✻ Cogitating… (5m 0s · ↑ 12.1k tokens)\n${box}\n> \n${box}`;
+		expect(compactingOnScreen(screen)).toBe(false);
 	});
 });
 

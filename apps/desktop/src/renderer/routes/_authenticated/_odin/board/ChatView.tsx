@@ -90,6 +90,7 @@ import {
 	backgroundShellsOnScreen,
 	blockedOnAwsSignIn,
 	claudeDrawn,
+	compactingOnScreen,
 	inputBoxText,
 	odinScreenStatus,
 	reconnectStopped,
@@ -4657,13 +4658,18 @@ export function ChatView({
 	// Claude's PreCompact hook marked the start; the boundary it writes when
 	// done ends it.
 	const compactStart = useCompacting((state) => state.since[paneId]);
-	const compacting =
+	const compactingSince =
 		compactStart !== undefined &&
 		!items.some(
 			(item) => item.kind === "compact" && (item.at ?? 0) >= compactStart,
 		)
 			? compactStart
 			: null;
+	// The hook's mark is dropped by any later hook or a reload: the screen
+	// still says it.
+	const compacting =
+		compactingSince !== null ||
+		(!!screenText && compactingOnScreen(screenText));
 	// A chat on screen runs Autopilot itself, so the background one steps aside.
 	useEffect(() => {
 		if (headless || !onShowTerminal) return;
@@ -5175,7 +5181,7 @@ export function ChatView({
 									)}
 									<div className="flex min-w-0 gap-3 text-[13px] text-working">
 										<WorkingMark />
-										{compacting === null ? (
+										{!compacting ? (
 											<div className="flex min-w-0 flex-1 flex-col">
 												{liveCommand && !stepsShown && (
 													// The command running now, before the transcript has it: the
@@ -5228,7 +5234,9 @@ export function ChatView({
 										) : (
 											<div className="flex h-7 items-center gap-3">
 												Compacting conversation…
-												<Elapsed since={compacting} />
+												{compactingSince !== null && (
+													<Elapsed since={compactingSince} />
+												)}
 											</div>
 										)}
 									</div>

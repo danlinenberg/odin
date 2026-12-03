@@ -125,6 +125,15 @@ export function odinActivity(screen: string): string | undefined {
 	return elapsed ? `${match[1]} ${elapsed}` : match[1];
 }
 
+/**
+ * Claude is compacting the conversation: its spinner says so
+ * ("✻ Compacting conversation… (1m 7s · ↓ 4.7k tokens)"). The PreCompact hook
+ * is the fast path, but any later hook (a background agent's tool call) or a
+ * reload drops its mark, and a compaction runs for minutes.
+ */
+export const compactingOnScreen = (screen: string): boolean =>
+	/^Compacting conversation/.test(odinActivity(screen) ?? "");
+
 export function odinScreenStatus(screen: string): PaneStatus | undefined {
 	const footer = footerOf(screen);
 	// Order matters: a permission dialog is drawn *over* the spinner, so it has
