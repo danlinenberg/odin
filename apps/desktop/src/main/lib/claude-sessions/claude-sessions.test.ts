@@ -1274,6 +1274,16 @@ describe("readTranscript's local", () => {
 		expect((await readTranscript({ sessionId: id, root })).local).toBe(false);
 	});
 
+	test("a host's mirror with a short run here in its middle is not", async () => {
+		const root = mkdtempSync(join(tmpdir(), "claude-mirror-"));
+		mkdirSync(join(root, "-home-odin-host"));
+		writeFileSync(
+			join(root, "-home-odin-host", `${id}.jsonl`),
+			`${row("/home/odin-host", "Task: x")}\n${row(homedir(), "run here")}\n${row("/home/odin-host/repos/app", "back on the host")}\n`,
+		);
+		expect((await readTranscript({ sessionId: id, root })).local).toBe(false);
+	});
+
 	test("a session that started here and ended in a folder since deleted is still local", async () => {
 		const root = mkdtempSync(join(tmpdir(), "claude-tmp-"));
 		mkdirSync(join(root, "-Users-dan-dev-app"));
