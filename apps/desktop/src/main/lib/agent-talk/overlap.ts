@@ -203,9 +203,24 @@ export async function overlapAnswer(
 	const state = load();
 	const m = state.matches[id];
 	if (!m || m.paneId !== paneId) return "No such match for this session.";
-	const { inGsdMode } = await import("main/lib/gsd-guard");
-	if (inGsdMode(paneId))
-		return "Autopilot is on: only the user answers this. Leave it as an action item starting with `Connect with a teammate?`.";
+	const { inGsdMode, GSD_ASK_MS } = await import("main/lib/gsd-guard");
+	// Autopilot: the session may not decide this, so Odin asks the user in its window.
+	if (inGsdMode(paneId)) {
+		const { askRenderer } = await import("main/lib/notifications/server");
+		const answer = await askRenderer(
+			"gsd-approve",
+			{
+				paneId,
+				why: "only you decide whether to connect with a teammate",
+				what: yes
+					? "Say yes to: someone on your team may be working on the same thing as this session. Names are shown once you both say yes."
+					: "Say no to connecting with a teammate who may work on the same thing. They are never told.",
+			},
+			GSD_ASK_MS,
+		).catch(() => "");
+		if (answer !== "allow")
+			return "Not answered: the user didn't allow it in Odin's window. Leave it as an action item starting with `Connect with a teammate?`.";
+	}
 	if (!yes) {
 		delete state.matches[id];
 		save(state);

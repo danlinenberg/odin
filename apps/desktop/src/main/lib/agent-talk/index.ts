@@ -28,6 +28,8 @@ export type Turn = {
 };
 export type Conversation = {
 	peer: string;
+	/** Their name when it started: still shown after they leave the team. */
+	name?: string;
 	paneId?: string;
 	messages: Turn[];
 	paused?: boolean;
@@ -131,7 +133,13 @@ handle("/talk", async (key, body) => {
 	if (c?.paused) return { paused: true };
 	if (!c) {
 		const { matchedPane } = await import("./overlap");
-		c = all[id] = { peer: key, paneId: matchedPane(key), messages: [], at: 0 };
+		c = all[id] = {
+			peer: key,
+			name: peerName(key),
+			paneId: matchedPane(key),
+			messages: [],
+			at: 0,
+		};
 	}
 	c.messages.push({ mine: false, text, at: Date.now(), unseen: true });
 	c.at = Date.now();
@@ -181,7 +189,13 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 		const who = pickPerson(peers, invite);
 		if ("error" in who) return who.error;
 		id = randomBytes(12).toString("hex");
-		c = { peer: who.id, paneId, messages: [], at: Date.now() };
+		c = {
+			peer: who.id,
+			name: peerName(who.id),
+			paneId,
+			messages: [],
+			at: Date.now(),
+		};
 	}
 	const why = turnRefusal(c, text);
 	if (why) return why;
@@ -221,7 +235,7 @@ export function conversationsOf(paneId: string) {
 		.filter(([, c]) => c.paneId === paneId)
 		.map(([id, c]) => ({
 			id,
-			name: peerName(c.peer),
+			name: team().peers[c.peer]?.name ?? c.name ?? peerName(c.peer),
 			paused: !!c.paused,
 			messages: c.messages,
 		}));

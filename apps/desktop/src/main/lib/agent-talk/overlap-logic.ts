@@ -63,7 +63,7 @@ const answer = (match: string, yes: "yes" | "no") =>
 export function askNote(match: string): string {
 	return [
 		"Odin: someone on your team may be working on the same thing as this session. Odin doesn't know who yet: names and what each of you works on are shown only once you both say yes.",
-		"Ask the user whether to connect. This is the user's decision only: never answer it yourself, in Autopilot either - there, leave it as an action item starting with `Connect with a teammate?`.",
+		"Ask the user whether to connect. This is the user's decision only: never answer it yourself. In Autopilot, run the Yes command: Odin asks the user in its window, and nothing is sent unless they allow it. If they don't, leave it as an action item starting with `Connect with a teammate?`.",
 		`Yes: ${answer(match, "yes")}`,
 		`No: ${answer(match, "no")} (the other person is never told).`,
 	].join("\n");
