@@ -15,7 +15,11 @@ export const createAgentTalkRouter = () =>
 			const { myName, myLink, team } = await peers();
 			const state = team();
 			const list = (from: typeof state.peers) =>
-				Object.entries(from).map(([key, p]) => ({ key, name: p.name }));
+				Object.entries(from).map(([key, p]) => ({
+					key,
+					name: p.name,
+					onHost: !!p.hosts?.length,
+				}));
 			return {
 				on: readOdinConfig().agentTalk?.on === true,
 				overlap: readOdinConfig().agentTalk?.overlap === true,
@@ -50,6 +54,10 @@ export const createAgentTalkRouter = () =>
 								}
 							: undefined,
 				});
+				// Teammates on my hosts find me now, and lose me when it's off.
+				void import("./remote-host")
+					.then(({ syncHostTeams }) => syncHostTeams())
+					.catch((error) => console.warn("[agent-talk] hosts:", error));
 			}),
 		addTeammate: publicProcedure
 			.input(z.object({ link: z.string().max(2000) }))

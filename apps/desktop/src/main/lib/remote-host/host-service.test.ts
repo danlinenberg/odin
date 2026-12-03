@@ -194,6 +194,7 @@ beforeAll(async () => {
 				ODIN_NOTION_TOKEN_URL: `http://127.0.0.1:${notion.port}/v1/oauth/token`,
 				ODIN_NOTION_API: `http://127.0.0.1:${notion.port}/v1/`,
 				ODIN_TUNNEL_TIMEOUT: "1",
+				ODIN_TEAM_DIR: join(dir, "team"),
 			},
 		},
 	);
@@ -505,6 +506,29 @@ describe.skipIf(!live)("Odin's host service", () => {
 		const res = await token("service=github&login=dan-work");
 		expect(res.status).toBe(404);
 		expect(await res.text()).toContain("GitHub accounts on the host");
+	});
+
+	test("Agent to agent: the user's Odin posts its team link and gets the other host users' links", async () => {
+		const team = (link: unknown) =>
+			fetch(`${url}/team`, { method: "POST", body: JSON.stringify({ link }) });
+		const other = "odin-team:eyJrIjoib3RoZXIifQ";
+		mkdirSync(join(dir, "team"), { recursive: true });
+		writeFileSync(
+			join(dir, "team", "alex.json"),
+			JSON.stringify({ link: other }),
+		);
+		const res = await team("odin-team:bWluZQ");
+		expect(res.status).toBe(200);
+		// Mine isn't in the answer, only theirs.
+		expect(await res.json()).toEqual([other]);
+		const mine = join(dir, "team", `${userInfo().username}.json`);
+		expect(JSON.parse(readFileSync(mine, "utf8"))).toEqual({
+			link: "odin-team:bWluZQ",
+		});
+		expect((await team("https://example.com")).status).toBe(400);
+		// Turned off: mine goes, theirs is still listed.
+		expect(await (await team(null)).json()).toEqual([other]);
+		expect(existsSync(mine)).toBe(false);
 	});
 
 	test("the user's own Odin sends its tokens and sign-ins to the service, which writes them 0600 and drops accounts turned off", async () => {

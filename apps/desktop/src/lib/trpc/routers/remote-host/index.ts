@@ -127,6 +127,7 @@ import {
 	pushHostMcpSignIn,
 	pushHostOwnPair,
 	pushHostTokens,
+	syncHostTeam,
 } from "main/lib/remote-host/host-tokens";
 import { markHostUp } from "main/lib/remote-host/host-up";
 import { bringProblem } from "main/lib/remote-host/local-credentials";
@@ -793,6 +794,21 @@ async function removeClusterMember(instanceId: string): Promise<void> {
 	// No connector tokens stay behind on it.
 	if (leaving?.connectors?.length)
 		await pushHostTokens(leaving, []).catch(() => {});
+}
+
+/** Agent to agent's teammates on every host I use, now (main/lib/agent-talk/peers). */
+export async function syncHostTeams(): Promise<void> {
+	if (!readOdinConfig().remoteHost?.on) return;
+	await Promise.all(
+		clusterHostsNow().map(async (host) => {
+			const client = await connectHost(host);
+			try {
+				await syncHostTeam(host, client);
+			} finally {
+				client.end();
+			}
+		}),
+	);
 }
 
 let clusterSyncing: Promise<void> | null = null;

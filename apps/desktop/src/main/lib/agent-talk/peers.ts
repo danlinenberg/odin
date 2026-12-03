@@ -13,21 +13,27 @@ import { readOdinConfig } from "lib/trpc/routers/odin-config";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import { dialRelay } from "main/lib/phone/channel-host";
 import { identity } from "main/lib/phone/trust";
-import { cleanName, parseTeamLink, type Teammate, teamLink } from "./logic";
+import {
+	cleanName,
+	mergeHostTeam,
+	type Peer,
+	parseTeamLink,
+	type Teammate,
+	teamLink,
+} from "./logic";
 import { peerAddress } from "./overlap-logic";
 
 /**
  * My team in Odin, and the encrypted line to each teammate's Odin: Noise IK
  * through the phone relay (packages/odin-relay only forwards ciphertext),
- * on an address apart from my phones'. A teammate is added by pasting their
- * team link; they get a request to accept mine. Only accepted teammates get
- * past /hello.
+ * on an address apart from my phones'. Teammates are the other Odin users
+ * on the remote hosts I use (no Accept: an administrator made their Linux
+ * users), and anyone added by pasting their team link, who then gets a
+ * request to accept mine. Only teammates get past /hello.
  */
 
 /** Requests waiting for my OK: anyone with my link can send one, so they're capped. */
 const MAX_REQUESTS = 20;
-
-type Peer = { name: string; relay: string; at: number; helloSent?: boolean };
 
 interface TeamState {
 	peers: Record<string, Peer>;
@@ -81,9 +87,11 @@ export async function addTeammate(link: string): Promise<Teammate> {
 		throw new Error("That's your own team link.");
 	const state = team();
 	state.peers[mate.key] = {
+		...state.peers[mate.key],
 		name: mate.name,
 		relay: mate.relay,
 		at: Date.now(),
+		linked: true,
 	};
 	delete state.requests[mate.key];
 	saveTeam();
@@ -96,13 +104,48 @@ export function acceptRequest(key: string, yes: boolean) {
 	const request = state.requests[key];
 	if (!request) return;
 	delete state.requests[key];
-	if (yes) state.peers[key] = { ...request, helloSent: true, at: Date.now() };
+	if (yes)
+		state.peers[key] = {
+			...request,
+			helloSent: true,
+			at: Date.now(),
+			linked: true,
+		};
 	saveTeam();
 }
 
 export function removeTeammate(key: string) {
 	delete team().peers[key];
 	saveTeam();
+}
+
+/** A host's list of its other Odin users' team links (POST /team on the host service). */
+export function mergeHostMates(host: string, links: unknown) {
+	const mates = (Array.isArray(links) ? links : [])
+		.map((link) => (typeof link === "string" ? parseTeamLink(link) : null))
+		.filter((mate): mate is Teammate => mate !== null);
+	const state = team();
+	mergeHostTeam(
+		state.peers,
+		host,
+		mates,
+		b64(identity().publicKey),
+		Date.now(),
+	);
+	for (const key of Object.keys(state.peers)) delete state.requests[key];
+	saveTeam();
+}
+
+/**
+ * Someone not in my team called: they may have just turned Agent to agent
+ * on, on a host I use. Asks my hosts again, at most every two minutes.
+ */
+let hostsAskedAt = 0;
+async function askHostsAgain() {
+	if (Date.now() - hostsAskedAt < 2 * 60_000) return;
+	hostsAskedAt = Date.now();
+	const { syncHostTeams } = await import("lib/trpc/routers/remote-host");
+	await syncHostTeams().catch(() => {});
 }
 
 async function sayHello(key: string) {
@@ -138,6 +181,7 @@ async function answer(
 		return json(400, {});
 	}
 	const state = team();
+	if (!state.peers[key]) await askHostsAgain();
 	if (request.path === "/hello") {
 		const name = cleanName(body.name);
 		const relayUrl =

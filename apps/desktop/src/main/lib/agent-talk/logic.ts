@@ -36,6 +36,59 @@ export function parseTeamLink(text: string): Teammate | null {
 	}
 }
 
+/** A teammate in my team: added by link (linked) or found on hosts I use (hosts). */
+export type Peer = {
+	name: string;
+	relay: string;
+	at: number;
+	helloSent?: boolean;
+	/** The remote hosts we both use, by instance: each found them there. */
+	hosts?: string[];
+	/** Added by their team link or my Accept: stays when no host lists them. */
+	linked?: boolean;
+};
+
+/**
+ * One host's list of its other Odin users (teammates without an Accept: an
+ * administrator made each of their Linux users), merged into my team. Who
+ * no longer shows up on this host loses it, and goes once no host and no
+ * link keeps them.
+ */
+export function mergeHostTeam(
+	peers: Record<string, Peer>,
+	host: string,
+	mates: Teammate[],
+	me: string,
+	now: number,
+): void {
+	const listed = new Set<string>();
+	for (const mate of mates) {
+		if (mate.key === me || listed.has(mate.key)) continue;
+		listed.add(mate.key);
+		const known = peers[mate.key];
+		if (!known) {
+			peers[mate.key] = {
+				name: mate.name,
+				relay: mate.relay,
+				at: now,
+				helloSent: true,
+				hosts: [host],
+			};
+			continue;
+		}
+		// A teammate from before hosts listed anyone came by link.
+		if (!known.hosts) known.linked = true;
+		known.name = mate.name;
+		known.relay = mate.relay;
+		known.hosts = [...new Set([...(known.hosts ?? []), host])];
+	}
+	for (const [key, peer] of Object.entries(peers)) {
+		if (listed.has(key) || !peer.hosts?.includes(host)) continue;
+		peer.hosts = peer.hosts.filter((h) => h !== host);
+		if (!peer.hosts.length && !peer.linked) delete peers[key];
+	}
+}
+
 /** A name another Odin sent: one line, short. */
 export function cleanName(name: unknown): string {
 	return typeof name === "string"
