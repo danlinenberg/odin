@@ -8,23 +8,20 @@ import { OPENS_WINDOW } from "./gsd-policy";
  * reads (files, mail over IMAP with a password Odin stores, a chat database,
  * a read-only API); a call that acts in my name or outside this machine waits
  * for my yes.
- * - "pass": plainly local or read-only - no model call, no delay;
- * - "block": plainly acts in my name outside this machine (a send, a post, a form), or prints a stored secret;
- * - "review": a shell command that could act outside - the adversarial reviewer decides.
- * Autopilot is never stricter than a session without it on a connector tool:
- * only a send in my name is held, and not one Claude's settings allow.
+ * - "pass": it runs, as it does in a session without Autopilot;
+ * - "block": plainly acts in my name outside this machine (a send, a post), prints
+ *   a stored secret, or opens a window on my screen.
+ * Autopilot is never stricter than a session without it past that: nothing
+ * else is held or reviewed, and a connector tool Claude's settings allow is
+ * not held at all.
  * Pure, so its tests read a call the same way the guard does.
  */
 
 export type GsdToolCall = { tool_name: string; tool_input: unknown };
 
-export type GsdTriage =
-	| { kind: "pass" }
-	| { kind: "block"; why: string }
-	| { kind: "review" };
+export type GsdTriage = { kind: "pass" } | { kind: "block"; why: string };
 
 const PASS = { kind: "pass" } as const;
-const REVIEW = { kind: "review" } as const;
 const block = (why: string): GsdTriage => ({ kind: "block", why });
 
 /**
@@ -46,29 +43,6 @@ const SHELL_SENDS =
 	/(?:^|[;&|(\n])\s*(?:sudo\s+)?(?:sendmail|mailx?|mutt|msmtp|swaks)(?=\s+(?!=)(?:-\w|[^\n]*(?:\s-\w|@)))|\bsmtplib\b|\bnodemailer\b|chat\.(?:postMessage|update|scheduleMessage)|\/messages\/send\b|\/gmail\/v1\/[^\s'"]*\/send\b|api\.sendgrid\.com|api\.mailgun\.net|api\.postmarkapp\.com/i;
 /** Prints a password out of the keychain: a read, but of a secret that isn't the session's. */
 const DUMPS_SECRETS = /\bsecurity\s+(?:find-\w+-password|dump-keychain)\b/i;
-/** A script that reads a mailbox over IMAP, */
-const IMAP = /\bimaplib\b/;
-/** and what would make it more than a read: a change to the mailbox, or another network call. */
-const IMAP_ACTS =
-	/\.(?:append|store|copy|expunge|delete|create|rename|setacl)\(|\b(?:STORE|COPY|MOVE|EXPUNGE)\b|\brequests\.|\burllib|https?:\/\//;
-/** A hosted form or a talk/application platform: the reviewer decides whether the call submits. */
-const FORM_SITES =
-	/\b(?:form\.asana\.com|docs\.google\.com\/forms|forms\.gle|typeform\.com|jotform\.com|tally\.so|airtable\.com\/shr|sessionize\.com|cfp\.dev|papercall\.io|pretalx)\b/i;
-/** Something that can reach the network from a shell command. */
-const NETWORK =
-	/\b(?:curl|wget|http|https|xh|nc|ncat|ssh|scp|rsync|ftp|aws|gcloud|az|stripe|twilio|slack|ngrok)\b|\b(?:playwright|puppeteer|selenium|chromium|webdriver)\b|\bfetch\(|\brequests\.|\burllib|\baxios\b|\bsmtplib\b/i;
-/** A curl/wget/httpie that writes (a body, or a non-GET method). */
-const WRITE_REQUEST =
-	/\b(?:curl|wget|http|xh)\b[^|;&]*(?:\s-X\s*(?:POST|PUT|PATCH|DELETE)\b|\s--request\s+(?:POST|PUT|PATCH|DELETE)\b|\s-(?:d|F)\b|\s--(?:data|data-\w+|form|form-string|json|post-data|post-file|upload-file)\b|\s-T\b)/i;
-/** Only this machine and Odin's tunnel: 127.0.0.1, localhost. */
-const LOCAL_ONLY = /^(?:(?!https?:\/\/(?!(?:127\.0\.0\.1|localhost)[:/])).)*$/s;
-/** Running a script, a one-liner or a package binary: can do anything, the command doesn't say what. */
-const RUNS_CODE =
-	/\b(?:node|bun|deno|python3?|ruby|perl|php|npx|bunx|pnpx|tsx|ts-node|osascript)\b/;
-/** Ordinary development work that runs code but only in the checkout. */
-const DEV_WORK =
-	/^\s*(?:cd\s+\S+\s*&&\s*)?(?:bunx?|npx|pnpm|npm|yarn|node|python3?|uv)\s+(?:run\s+)?(?:test|tests|tsc|biome|eslint|prettier|vitest|jest|pytest|ruff|mypy|lint|typecheck|build|install|i|add|ci|format|check|-m\s+(?:pytest|py_compile|json\.tool)|--version|-v)\b/;
-
 function shellTriage(command: string): GsdTriage {
 	if (SHELL_SENDS.test(command))
 		return block("it sends mail or a chat message from the shell");
@@ -76,20 +50,6 @@ function shellTriage(command: string): GsdTriage {
 		return block("it prints a stored password or key");
 	if (OPENS_WINDOW.test(command))
 		return block("it opens a browser, app or terminal window on my screen");
-	// Reading or filling one is preparation; only its submit is a send. The reviewer tells them apart.
-	if (FORM_SITES.test(command)) return REVIEW;
-	if (WRITE_REQUEST.test(command) && !LOCAL_ONLY.test(command)) return REVIEW;
-	if (DEV_WORK.test(command)) return PASS;
-	// Signing in to read a mailbox is a read, whichever stored password it signs in with.
-	if (IMAP.test(command) && !IMAP_ACTS.test(command)) return PASS;
-	if (RUNS_CODE.test(command) && NETWORK.test(command)) return REVIEW;
-	// A script by file name: what it does isn't in the command.
-	if (
-		/\b(?:node|bun|deno|python3?|ruby|tsx|ts-node)\s+(?:-\S+\s+)*[\w./-]+\.(?:m?js|cjs|ts|mts|py|rb)\b/.test(
-			command,
-		)
-	)
-		return REVIEW;
 	return PASS;
 }
 

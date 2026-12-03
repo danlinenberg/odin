@@ -41,46 +41,33 @@ test("a held call stays held until you allow it", async () => {
 	expect(asked).toHaveLength(1);
 });
 
-test("an action you allowed in the session runs again without asking or a review", async () => {
+test("an action you allowed in the session runs again without asking", async () => {
 	setGsdPanes(["pane-9"]);
-	const post = {
-		tool_name: "Bash",
-		tool_input: { command: "curl -X POST https://api.example.com/v1/x -d a=1" },
-	};
-	const hold = async () => "it posts to an outside service";
-	// Held while nobody answers.
+	const none = () => [];
 	expect(
-		await guardToolCall("pane-9", post, {
-			ask: async () => false,
-			judge: hold,
+		await guardToolCall("pane-9", send, {
+			ask: async () => true,
+			allowRules: none,
 		}),
-	).toContain("deny");
-	expect(
-		await guardToolCall("pane-9", post, { ask: async () => true, judge: hold }),
 	).toBe("");
 	// Approved once: the same call runs, with nobody asked.
 	expect(
-		await guardToolCall("pane-9", post, { ask: never, judge: never }),
+		await guardToolCall("pane-9", send, { ask: never, allowRules: none }),
 	).toBe("");
-	// A different call, or another session, is still held.
-	const other = {
-		...post,
-		tool_input: { command: `${post.tool_input.command}0` },
-	};
+	// A different call is still held.
+	const other = { ...send, tool_input: { to: "riley@example.com" } };
 	expect(
-		await guardToolCall("pane-9", other, { ask: never, judge: hold }),
+		await guardToolCall("pane-9", other, { ask: never, allowRules: none }),
 	).toContain("deny");
 });
 
-test("the reviewer's pass runs without asking; a session not in Autopilot is never checked", async () => {
+test("a call that is not a send runs without asking; a session not in Autopilot is never checked", async () => {
 	setGsdPanes(["pane-1"]);
-	const call = { tool_name: "Bash", tool_input: { command: "node build.mjs" } };
-	expect(
-		await guardToolCall("pane-1", call, {
-			ask: never,
-			judge: async () => null,
-		}),
-	).toBe("");
+	const call = {
+		tool_name: "Bash",
+		tool_input: { command: "curl -X POST https://api.example.com/v1/x -d a=1" },
+	};
+	expect(await guardToolCall("pane-1", call, { ask: never })).toBe("");
 	expect(await guardToolCall("pane-2", send, { ask: never })).toBe("");
 });
 

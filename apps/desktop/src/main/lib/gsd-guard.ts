@@ -10,7 +10,6 @@ import {
 	gsdTriage,
 } from "shared/gsd-guard";
 import { GSD_OFF_NOTE } from "shared/gsd-policy";
-import { judgeGsdToolCall } from "./gsd-judge";
 
 /**
  * Which sessions are in Autopilot. The renderer owns that (Settings and each
@@ -47,12 +46,9 @@ export function briefForPrompt(paneId: string): string {
 /** Whether this session is in Autopilot now. */
 export const inGsdMode = (paneId: string): boolean => gsdPanes.has(paneId);
 
-/** Verdicts already given in a session, so a retried call isn't reviewed twice. */
-const verdicts = new Map<string, string | null>();
-const MAX_VERDICTS = 500;
-
 /** Calls you allowed in a session: the same call runs from then on without asking again. */
 const allowed = new Set<string>();
+const MAX_ALLOWED = 500;
 
 /** How long Odin's Allow / Don't allow waits for you: under the hook's own 110s curl limit. */
 export const GSD_ASK_MS = 95_000;
@@ -98,11 +94,9 @@ export async function guardToolCall(
 	call: GsdToolCall & { cwd?: string },
 	{
 		ask = askInWindow,
-		judge = judgeGsdToolCall,
 		allowRules = settingsAllowRules,
 	}: {
 		ask?: GsdAsk;
-		judge?: typeof judgeGsdToolCall;
 		allowRules?: () => unknown;
 	} = {},
 ): Promise<string> {
@@ -112,26 +106,10 @@ export async function guardToolCall(
 	if (allowedByRules(call.tool_name, allowRules())) return "";
 	const key = `${paneId}\n${call.tool_name}\n${JSON.stringify(call.tool_input)}`;
 	if (allowed.has(key)) return "";
-	let why: string | null;
-	if (triage.kind === "block") why = triage.why;
-	else {
-		const known = verdicts.get(key);
-		if (known !== undefined) why = known;
-		else {
-			try {
-				why = await judge(call);
-				if (verdicts.size >= MAX_VERDICTS) verdicts.clear();
-				verdicts.set(key, why);
-			} catch {
-				// No verdict is not a pass: you decide. Not kept, so a retry asks the reviewer again.
-				why = "the reviewer could not check it";
-			}
-		}
-	}
-	if (!why) return "";
+	const { why } = triage;
 	if (!(await ask(paneId, call, why).catch(() => false)))
 		return gsdHookDeny(why);
-	if (allowed.size >= MAX_VERDICTS) allowed.clear();
+	if (allowed.size >= MAX_ALLOWED) allowed.clear();
 	allowed.add(key);
 	return "";
 }

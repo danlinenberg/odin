@@ -93,18 +93,13 @@ test("a script that sends mail is held, and so is printing a stored password", (
 	expect(bash("security find-generic-password -s odin -w")).toBe("block");
 });
 
-test("anything else that could act outside goes to the reviewer", () => {
-	// The incident: a script that drove a browser to submit a form.
-	expect(bash("cd ~/tools && node fill.mjs submit")).toBe("review");
+test("any other shell command runs, as it does without Autopilot", () => {
+	expect(bash("cd ~/tools && node fill.mjs submit")).toBe("pass");
 	expect(bash("curl -X POST https://api.example.com/v1/things -d x=1")).toBe(
-		"review",
+		"pass",
 	);
-	expect(bash("python3 -c 'import requests; requests.post(u)'")).toBe("review");
-	// Naming a form site is not a send: reading or filling one is preparation.
-	expect(bash("node fill.mjs 'https://form.asana.com/?k=abc'")).toBe("review");
-	expect(bash("osascript -e 'tab whose URL contains \"sessionize.com\"'")).toBe(
-		"review",
-	);
+	expect(bash("python3 -c 'import requests; requests.post(u)'")).toBe("pass");
+	expect(bash("node fill.mjs 'https://form.asana.com/?k=abc'")).toBe("pass");
 });
 
 test("connector reads pass", () => {
