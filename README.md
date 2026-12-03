@@ -8,6 +8,18 @@
 </p>
 
 <p align="center">
+  Running a dozen agents at once is easy now. Seeing all of them is not. Odin keeps
+  every agent next to the work that drives them, on your Mac or a cloud host, and
+  tells you the moment one needs you.
+</p>
+
+<p align="center">
+  <a href="https://github.com/danlinenberg/odin/releases/latest/download/Odin-arm64.dmg"><b>Download for macOS (.dmg)</b></a> ·
+  <a href="https://github.com/danlinenberg/odin/releases/latest/download/Odin-Setup-x64.exe"><b>Download for Windows (.exe)</b></a> ·
+  <a href="https://apps.apple.com/app/odin-ade/id6827314961?platform=iphone">iPhone app</a>
+</p>
+
+<p align="center">
   <a href="LICENSE.md"><img alt="License: Elastic 2.0" src="https://img.shields.io/badge/license-Elastic%202.0-1d212c"></a>
   <a href="#install"><img alt="macOS, Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-1d212c"></a>
   <a href="#windows-x64"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-1d212c"></a>
@@ -16,32 +28,137 @@
 
 <p align="center">
   <a href="https://danlinenberg.github.io/odin/">Website</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#the-idea">The idea</a> ·
   <a href="#the-loop">The loop</a> ·
   <a href="#everything-in-odin">Everything in Odin</a> ·
-  <a href="#where-its-going">Where it's going</a>
+  <a href="#odin-for-iphone">iPhone</a> ·
+  <a href="#private-by-design">Privacy</a> ·
+  <a href="#install">Install</a>
+</p>
+
+<p align="center">
+  <a href="https://danlinenberg.github.io/odin/trailer.html"><img src="site/demo.jpg" alt="Odin's 60-second trailer: Slack, Jira and GitHub in one queue, dozens of agents on one board, pings, briefs and action items" width="800"></a>
 </p>
 
 ---
 
-Odin sat on a high seat and saw all nine worlds at once. Two ravens flew out
-every morning and came back with everything that happened.
+## The loop
 
-That is the job now. Running a dozen agents at once is easy. Seeing all of them,
-knowing which one needs you, and sending the next one out before you lose the
-thought is not. The only limit left on parallel agents is **your attention**,
-and Odin exists to spend as little of it as possible.
+**Your queue and your agents, on one screen.** A row in the queue becomes a
+running session. The session remembers the row it came from. Each step costs you
+as little attention as Odin can manage.
 
-Odin runs many CLI agents in parallel - on your machine, or on a cloud host when
-the machine runs out of room - and keeps them next to the work that drives them:
-a Slack thread, a Jira issue, a review request, a meeting tomorrow. One queue,
-one board, one chat per agent, and a ping on your Mac or your phone the moment
-one of them needs you.
+1. **See what's on you.** Every source lands in one queue. React :eyes: to a
+   Slack message and it becomes a row. Badges count what waits on you, not every
+   row.
+2. **Hand it to an agent.** One click starts a real terminal agent in its own git
+   worktree, with a prompt built from the thread, the issue or the PR.
+3. **Notice when it needs you.** The board sorts sessions by live agent state.
+   Odin pings you when one asks a question, and lists its action items.
+4. **Pick it back up.** Each session keeps a written brief and the row it came
+   from, so an hour later you know what happened and why.
+
+<p align="center">
+  <img src="site/shots/session.png" alt="A session in Odin: the session list grouped by state, the agent's reply, and its action items with Approve and Do it buttons" width="800">
+</p>
+
+## Everything in Odin
+
+Every part buys back a little of your attention.
+
+- **One queue** - Slack, Jira, GitHub, Notion, Email, Calendar, ClickUp and your
+  own tasks in one list. Badges count what waits on you, not every row.
+- **A board by agent state** - Working, Needs you, Final review, Idle. Cards move
+  by what the agent is doing, read from its own hooks.
+- **Chat view** - each session reads as a conversation: replies folded to a
+  TL;DR, its steps while it works, screenshots and files in, the reply read aloud.
+- **Remote host** - when the laptop is full, run sessions on an EC2 host in your
+  own account. Set up over SSM, no open port. Run here brings one back.
+- **Ping me** - Odin watches a session's Slack thread and pull requests, and pings
+  you when someone replies or a PR is approved.
+- **Action items** - every reply ends with what you have to do next. A choice is
+  a row of buttons, a command gets a Run button.
+- **Briefs** - a written answer to "what did I walk into?" for every session, so
+  coming back takes seconds, not a reread.
+- **Huginn** - Odin's raven. Ask in plain words for anything Odin can do, and he
+  does it. He writes standing rules for your agents too.
+- **Drafts in your voice** - Odin learns how you write from your own Slack
+  messages, so the replies agents draft for you sound like you.
+- **Diff review** - a session's changes since main, PR or not. Comment on lines,
+  send them to the agent, tick files as reviewed.
+- **Night Agent** - queue tonight's work. It runs in parallel overnight, on the
+  Mac or the host, and waits for review in the morning.
+- **Session History** - search every agent conversation on the machine by what
+  was said in it. Read it, resume it.
+- **Search all** - ⌘⇧F finds any row, board card or past conversation, through a
+  typo, with its actions one key away.
+- **Reminders** - bring back a row, a thread or a note of your own on the day you
+  pick. Snooze it if today is not the day.
+- **Insights** - how much lands on you, how much you hand over, how long things
+  wait, and who asks most.
+- **Paced launches** - a new session waits for room when the machine is loaded,
+  instead of starting a sixth agent into a swap storm.
+- **Sessions that survive** - a background daemon owns every terminal, so
+  sessions live through a closed window, a restart and an update.
+- **Profiles** - work and personal accounts kept apart, one click to switch, on
+  the Mac and on the phone.
+
+## Sources, first class
+
+**Where the work comes from stays part of the work.** A Slack thread, a Jira
+issue or a pull request is not a link you paste into a prompt. In Odin it is the
+session's origin: the agent starts from it, the session keeps it attached, and
+the board shows where every agent's job came from.
+
+- **Slack** - react :eyes: to a message. The thread, and what was said in it,
+  becomes the prompt.
+- **Jira and ClickUp** - issues assigned to you, with the key and the description.
+- **GitHub** - pull requests waiting on your review, with what they change. Bots
+  filtered out.
+- **Notion and Email** - rows from a database you pick, and mail that asks
+  something of you.
+
+## Night Agent
+
+**Your agents keep going after you stop.** Queue the work you won't get to today.
+The Night Agent runs those tasks in parallel overnight, on power, while the
+computer stays awake. The morning starts with finished sessions waiting for
+review, not a backlog.
+
+## Odin for iPhone
+
+**Your board, in your pocket.** Pair once by scanning a QR code on your Mac. Then
+answer an agent from the train, or start a task from a meeting, on Wi-Fi or
+mobile data. **[Download on the App Store](https://apps.apple.com/app/odin-ade/id6827314961?platform=iphone)**
+
+- **The whole board** - every column, with stars and briefs.
+- **Reply in the chat** - type, dictate with the Action Button, or attach photos.
+- **Action items** - approve, run or dismiss, and swipe a card for its actions.
+- **New tasks** - pick the repo and start an agent.
+- **Every profile** - work and personal, one tap apart.
+
+<p align="center">
+  <img src="site/shots/phone-board.png" alt="The Odin iPhone app: the board, with sessions under Needs you, Working and Final review" width="260">
+  <img src="site/shots/phone-session.png" alt="A session in the Odin iPhone app: its TL;DR, the agent's reply and its action items with Approve buttons" width="260">
+</p>
+
+## Private by design
+
+**Your machine. Your agents. Your keys.**
+
+- **Runs on hardware you own** - your queue, sessions and briefs stay in your home
+  folder, and a remote host lives in your own cloud account. Released builds send
+  no analytics and no crash reports.
+- **Your agents, your accounts** - Odin drives the agent CLI you already use, with
+  your own subscription. Nothing is proxied.
+- **End to end encrypted phone** - only your Mac and your paired phones can read
+  what passes between them. The relay sees encrypted bytes.
+  [Read the design](docs/phone-encryption.md).
 
 ## Install
 
 ### macOS (Apple Silicon)
+
+Download **[Odin-arm64.dmg](https://github.com/danlinenberg/odin/releases/latest/download/Odin-arm64.dmg)**, open it and drag Odin to Applications. Or with Homebrew:
 
 ```sh
 brew trust --tap danlinenberg/odin && brew tap danlinenberg/odin && brew install --cask odin
@@ -126,169 +243,6 @@ there under emulation.
 Terminal daemons listen on named pipes (`\\.\pipe\odin-*`) instead of socket
 files.
 
-## The idea
-
-Most people run two systems and hold both in their head at once.
-
-One is where the **work** lives: tickets, threads, review requests, a list
-somewhere. The other is where the **agents** live: terminals, worktrees,
-sessions. Neither knows the other exists. You read the first to work out what
-matters, retype it into the second, and then pay for the gap in both directions -
-the agent can't tell you which request it came from, and the request can't tell
-you an agent ever touched it.
-
-That split is a tax on the only thing that's actually scarce.
-
-Running agents is no longer the hard part. What runs out is **your attention** -
-deciding what to hand over, noticing which one is stuck, remembering what a
-session was even about when you come back to it an hour later. Every agent you
-add costs a little more of it, so your attention, not the hardware, sets how many
-agents you can really run.
-
-Odin's job is to make each agent cost less attention. Then you can run more of
-them, at the pace you think of the work.
-
-**Odin is one system.** Your queue and your agents are the same screen: a row in
-the queue becomes a running session, the session remembers the row it came from,
-and the board and the queue are two views of one pile of work rather than two
-piles you reconcile by hand.
-
-| | what it saves you |
-|---|---|
-| One queue across every source | "where do I even look" |
-| A board by agent state | "which of these needs me" |
-| A chat view with action items | "what do I have to do here" |
-| Written briefs and provenance | "what was happening, and why did I start this" |
-| Ping me and the phone app | "is it my turn yet" |
-| The remote host | "my laptop can't take another one" |
-| Huginn and rules | "how do I do that in Odin, again" |
-| Drafts in your voice | "now I have to write the reply" |
-| Night Agent | "when will I get to that" |
-| Insights | "what's piling up" |
-
-## The loop
-
-**See what's on you → send out an agent → notice when it needs you → pick it
-back up.**
-
-That's the whole product. Everything below is one of those four steps.
-
-### See what's on you
-
-Every source lands in one queue:
-
-- **Slack** - react `:eyes:` to a message and it becomes a row. The gesture you
-  already make is the capture.
-- **Jira** - issues assigned to or reported by you.
-- **GitHub** - pull requests waiting on your review, bots filtered out.
-- **Notion** - rows from a database you pick.
-- **Email** - mail that asks something of you; calendar and service noise stay out.
-- **Calendar** - today's and tomorrow's meetings, as things to prepare for.
-- **ClickUp** - tasks assigned to you.
-- **Tasks** - things you type in yourself, screenshots and files included.
-
-The **All** tab is every source at once. Tab badges count what is genuinely
-waiting on you, not how many rows exist, so a dependency-bump spree doesn't read
-as work. **Search all** (⌘K) finds any row, card or past conversation, through a
-typo. **Reminders** bring a row, a thread or a note of your own back on the day
-you picked.
-
-### Send out an agent
-
-One click on any row starts a session: a real terminal agent, in its own git
-worktree, with a prompt built from the item - the Slack thread and what was said
-in it, the issue key and its description, the PR and what it changes. Tick a
-dozen rows and launch them together.
-
-Launches are paced to the hardware. If the Mac is already loaded, a new session
-waits for room instead of starting into a swap storm, and says what it is
-waiting for.
-
-When the laptop is full, send the session to the **remote host** instead - an
-EC2 instance you tag once. Odin sets it up over SSM (no open port, no SSH key),
-syncs your Claude setup and connectors, keeps each session under its own memory
-limit, and reconnects on its own when the link drops. Several people can share
-one host, each as their own Linux user with their own git identity. **Run here**
-pulls a session and its code back to your Mac mid-conversation. How to make a
-host: [docs/remote-host.md](docs/remote-host.md).
-
-Odin drives whichever agent CLI you use, with your own subscription. Nothing is
-proxied. When the plan's limit hits, it can switch to your API key and keep
-going.
-
-Work you won't get to today can wait for the **Night Agent**. It runs your queued
-tasks overnight, on the Mac or the host, so the morning starts with finished
-sessions and a "Last night" card of what ran, instead of a backlog.
-
-### Notice when it needs you
-
-The **Dev Board** is a kanban over live agent state, not ticket state:
-
-```
-Working        Needs you        Final review        Idle
-```
-
-Cards group by where the work came from, so nine cards read as "four Slack
-threads, two Jira, three of mine" rather than an undifferentiated list. Statuses
-come from agent lifecycle hooks, with the session's own screen read as a fallback
-so a card stranded by a lost hook still corrects itself. A conversation is
-compacted as it goes idle, so picking it up later is cheap.
-
-You don't have to watch the board to know when to look:
-
-- **Action items** - every agent reply ends with the few things only you can do
-  next. A choice is a row of buttons. A command for you gets a **Run** button,
-  on this machine or **Run on my computer** for a remote session. Dismiss one
-  and it's gone.
-- **Ping me** - Odin watches a session's Slack thread, the DMs it drafted into
-  and its pull requests, and pings you when someone replies or a PR is approved.
-  **Ping me when...** lets the agent watch for anything you describe.
-- **On your phone** - the Odin iPhone app has the whole board, every session's
-  chat, brief and action items, search, and new tasks. Dictate a reply (the
-  Action Button starts it), attach a photo, swipe a card for its actions. Traffic
-  is end-to-end encrypted through a relay that can't read it:
-  [the phone and Odin](docs/phone-encryption.md).
-
-### Pick it back up
-
-Re-entry is where the time actually goes, so it gets real machinery:
-
-- **Chat view** - each session reads as a conversation, not a terminal: your
-  messages, the agent's replies folded to a TL;DR, its steps while it works, and
-  its subagents in their own tab. Paste a screenshot, drop a file, or `@` a file
-  from the checkout. The terminal is one click away.
-- **Briefs** - a model reads the transcript and answers "what did I walk into?",
-  including the session's PRs, whether one has conflicts, and whether it runs on
-  your plan or an API key.
-- **Diff review** - the session's changes since main, PR or not. Comment on
-  lines, send the comments to the agent, tick files as reviewed.
-- **Session History** - search every agent conversation on the machine by what
-  was *said* in it, read it, resume it. Each row is tagged with where it came
-  from.
-- **Docs** - save a session as a knowledge doc and hand it to the next task.
-
-Terminal sessions are owned by a background daemon, so they survive the window
-closing, the app restarting, and the app being updated under them.
-
-## Everything in Odin
-
-Beyond the loop:
-
-- **Huginn** - Odin's raven. Ask him in plain words to do anything Odin can do,
-  and he does it, so you never stop to look for the right screen.
-- **Rules** - standing orders for every session, scoped to a repo if you like:
-  "when you open a PR in this repo, auto-merge it". Tell Huginn and he writes
-  them.
-- **Drafts in your voice** - Odin learns how you write from your own Slack
-  messages and your corrections, so the replies agents draft for you sound like
-  you.
-- **In-app browser** - open a Slack thread or a PR without leaving Odin, signed in
-  with your browser's sessions, logins filled from the 1Password app.
-- **Insights** - how much lands on you, how much you hand over, how long things
-  sit, who asks most, and how many agents ran side by side each week.
-- **Profiles** - work and personal kept apart, one click to switch, on the Mac and
-  the phone.
-- **Updates** - Odin updates itself, and live sessions survive the update.
 
 ## What Odin is not
 
