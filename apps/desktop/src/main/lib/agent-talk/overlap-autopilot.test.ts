@@ -1,22 +1,22 @@
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as env from "main/lib/app-environment";
-import { setGsdPanes } from "main/lib/gsd-guard";
-import {
-	notificationsEmitter,
-	replyToOdinAction,
-} from "main/lib/notifications/server";
 import { NOTIFICATION_EVENTS } from "shared/constants";
 
+// Before the imports: ODIN_HOME_DIR is resolved at module load (as in listen.test.ts).
 const home = mkdtempSync(join(tmpdir(), "overlap-autopilot-"));
-const file = join(home, "agent-overlap.json");
-mock.module("main/lib/app-environment", () => ({
-	...env,
-	ODIN_HOME_DIR: home,
-}));
+process.env.ODIN_HOME_DIR = home;
+const { ODIN_HOME_DIR } = await import("main/lib/app-environment");
+// Never write the real ~/.odin/agent-overlap.json.
+if (ODIN_HOME_DIR !== home)
+	throw new Error(`ODIN_HOME_DIR is ${ODIN_HOME_DIR}`);
+const { setGsdPanes } = await import("main/lib/gsd-guard");
+const { notificationsEmitter, replyToOdinAction } = await import(
+	"main/lib/notifications/server"
+);
 const { overlapAnswer } = await import("./overlap");
+const file = join(home, "agent-overlap.json");
 
 // Odin's window: answers each Allow / Don't allow ask with `answer`.
 const asked: Record<string, string>[] = [];
