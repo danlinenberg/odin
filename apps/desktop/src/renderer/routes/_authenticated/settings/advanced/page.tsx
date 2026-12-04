@@ -204,7 +204,7 @@ function GsdModeRow() {
 		<SettingRow
 			label="Autopilot"
 			htmlFor="gsd-mode"
-			description="Adds the Autopilot switch under a session's reply box, and its limits to Settings > Sessions. Turning it off ends Autopilot in every session."
+			description="Adds the Autopilot switch under a session's reply box, and its limits to Settings → Running tasks. Turning it off ends Autopilot in every session."
 		>
 			<Switch id="gsd-mode" checked={enabled} onCheckedChange={setEnabled} />
 		</SettingRow>

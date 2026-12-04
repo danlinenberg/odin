@@ -558,7 +558,7 @@ class Handler(BaseHTTPRequestHandler):
             fresh_from_laptop(force=True)
             token = github_token(account, token) or token
         if not token:
-            return self.reply(404, "No GitHub token for this account on the host. Odin: Settings > Sessions > Remote host > GitHub accounts on the host.\\n")
+            return self.reply(404, "No GitHub token for this account on the host. Odin: Settings → Remote → GitHub accounts on the host.\\n")
         return self.reply(200, token)
 
     def owner_only(self, uid):

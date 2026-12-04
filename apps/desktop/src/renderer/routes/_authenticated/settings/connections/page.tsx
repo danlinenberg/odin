@@ -154,7 +154,7 @@ function ConnectionsSettings() {
 		>
 			<SettingsSection
 				title="Profiles"
-				description="Each profile has its own accounts - and its own board sessions, Slack queue and tasks. Only the active one shows anywhere in Odin."
+				description="Each profile has its own accounts - and its own board sessions, Slack queue and tasks. The Claude sign-in is the one this computer has, shared by every profile. Only the active one shows anywhere in Odin."
 			>
 				<Profiles onSwitched={() => void status.refetch()} />
 			</SettingsSection>
