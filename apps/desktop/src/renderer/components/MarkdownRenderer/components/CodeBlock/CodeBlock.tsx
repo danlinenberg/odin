@@ -286,10 +286,11 @@ function TuneVoice({
 		setRewrite(draft());
 		setMode("rewrite");
 	};
-	const linkClass = "text-xs text-muted-foreground hover:text-foreground";
+	const linkClass =
+		"flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent/60 hover:text-foreground";
 	if (mode === "closed")
 		return (
-			<div className="mt-2 flex items-center gap-3">
+			<div className="-ms-1.5 mt-2 flex items-center gap-1">
 				<button
 					type="button"
 					onClick={() => {
@@ -297,7 +298,7 @@ function TuneVoice({
 						setChange(null);
 						setMode("rule");
 					}}
-					className={`flex items-center gap-1 ${linkClass}`}
+					className={linkClass}
 				>
 					<SparklesIcon className="size-3" />
 					{saved ?? "Tune voice"}
@@ -310,7 +311,7 @@ function TuneVoice({
 							setChange(null);
 							setSaved("Regenerating");
 						}}
-						className={`flex items-center gap-1 ${linkClass}`}
+						className={linkClass}
 					>
 						<RefreshCwIcon className="size-3" />
 						Regenerate
@@ -329,7 +330,7 @@ function TuneVoice({
 									send(redraftMessage(draft(), language));
 									setSaved(`Redrafting in ${language}`);
 								}}
-								className={`flex items-center gap-1 ${linkClass}`}
+								className={linkClass}
 							>
 								<LanguagesIcon className="size-3" />
 								In {language}
