@@ -2022,7 +2022,7 @@ function Cockpit({
 					</h1>
 				</header>
 				<div className="flex flex-col gap-1">
-					<p className={cn(LABEL, "px-2")}>Needs you · {left}</p>
+					<p className={cn(LABEL, "px-2")}>Queue · {left}</p>
 					{queue.length === 0 && (
 						<p className="px-2 text-[13px] text-muted-foreground">
 							Nothing right now.

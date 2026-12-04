@@ -87,7 +87,7 @@ const SENSITIVE = new RegExp(
 	"i",
 );
 
-const SETTING = "Settings > Sessions > Autopilot";
+const SETTING = "Settings → Running tasks → Autopilot";
 
 /**
  * Why Autopilot won't run this by itself, or null when it may. `text` is a
