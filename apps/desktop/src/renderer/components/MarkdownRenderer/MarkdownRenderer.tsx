@@ -34,6 +34,8 @@ export const keepAttachmentUrls = (url: string, key?: string) => {
 	const localPath = key === "src" && url.match(LOCAL_IMAGE)?.[1];
 	if (localPath)
 		return `${ATTACHMENT_SCHEME}://local${encodeURI(safeDecode(localPath))}`;
+	// A file an agent links to (a report it saved): main opens it on click.
+	if (key === "href" && url.startsWith("file:///")) return url;
 	return defaultUrlTransform(url);
 };
 
@@ -42,6 +44,7 @@ export const sanitizeSchema = {
 	protocols: {
 		...defaultSchema.protocols,
 		src: [...(defaultSchema.protocols?.src ?? []), ATTACHMENT_SCHEME],
+		href: [...(defaultSchema.protocols?.href ?? []), "file"],
 	},
 };
 

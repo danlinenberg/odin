@@ -41,6 +41,18 @@ test("serves an agent's local image path through the attachment scheme", () => {
 	expect(html).toContain('href="/tmp/a.png"');
 });
 
+test("keeps a file:// link an agent wrote so a click can open it", () => {
+	const html = renderToStaticMarkup(
+		<ReactMarkdown
+			rehypePlugins={[[rehypeSanitize, sanitizeSchema]]}
+			urlTransform={keepAttachmentUrls}
+		>
+			{"[plan](file:///Users/me/Desktop/AI%20EDP%20Plan.numbers)"}
+		</ReactMarkdown>,
+	);
+	expect(html).toContain('href="file:///Users/me/Desktop/AI%20EDP%20Plan.numbers"');
+});
+
 test("shows an image as a thumbnail that a click enlarges", () => {
 	const html = renderToStaticMarkup(<SafeImage src="https://x.test/a.png" />);
 	expect(html).toContain("cursor-zoom-in");
