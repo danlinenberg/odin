@@ -29,3 +29,21 @@ export function projectSections<T extends { key: string }>(
 	}
 	return [...sections.values()];
 }
+
+/**
+ * The All-feed keys of the tasks whose sessions sit in session group `group`:
+ * what "Make this group a project" files under the new project.
+ */
+export function groupTaskKeys(
+	tasks: readonly { id: string; paneId?: string; paneIds?: string[] }[],
+	panes: Record<string, { odinGroup?: { name: string } } | undefined>,
+	group: string,
+): string[] {
+	return tasks
+		.filter((task) =>
+			[task.paneId, ...(task.paneIds ?? [])].some(
+				(id) => id && panes[id]?.odinGroup?.name === group,
+			),
+		)
+		.map((task) => `task:${task.id}`);
+}

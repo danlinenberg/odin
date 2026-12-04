@@ -48,6 +48,7 @@ import stripAnsi from "strip-ansi";
 import { create } from "zustand";
 import { type AllItem, rowFinishedWith } from "../all/all-items";
 import {
+	existingProject,
 	MAX_CUSTOM_OPTIONS,
 	parseDueDay,
 	parseQueuePlace,
@@ -856,9 +857,15 @@ function runOdinAction(
 		const due = parseDueDay(args.due);
 		if (due === null) return "due must be a day as YYYY-MM-DD.";
 		// Before the task is added: a project that can't be made adds nothing.
+		// No project named: a session of a group that was made a project files
+		// what it starts in that project.
 		const project = args.project?.trim()
 			? projectNamed(args.project)
-			: undefined;
+			: args.start === "true" && args.from
+				? existingProject(
+						useTabsStore.getState().panes[args.from]?.odinGroup?.name,
+					)
+				: undefined;
 		if (project === null)
 			return `No room for a new project (${MAX_CUSTOM_OPTIONS} at most). Use one that exists, or remove one on the Projects page.`;
 		const before = useOdinTasks.getState().tasks[0];
@@ -883,7 +890,7 @@ function runOdinAction(
 		}
 		if (project && added) {
 			useTaskMeta.getState().setProject(`task:${added.id}`, project);
-			lined += `, in project ${args.project?.trim()}`;
+			if (args.project?.trim()) lined += `, in project ${args.project.trim()}`;
 		}
 		if (place !== undefined && added) {
 			const key = `task:${added.id}`;

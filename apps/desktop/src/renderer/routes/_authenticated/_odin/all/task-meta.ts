@@ -121,12 +121,18 @@ export function typeOptions(
  * when the name is empty, or it's new and the list is full.
  */
 export function projectNamed(name: string): string | null {
-	const state = useTaskMeta.getState();
-	const label = name.trim().replace(/\s+/g, " ").toLowerCase();
 	return (
-		state.customProjects.find((p) => p.label.toLowerCase() === label)?.id ??
-		state.addCustomOption("project", name)
+		existingProject(name) ??
+		useTaskMeta.getState().addCustomOption("project", name)
 	);
+}
+
+/** The id of the project already named `name`, if there is one. */
+export function existingProject(name: string | undefined): string | undefined {
+	const label = name?.trim().replace(/\s+/g, " ").toLowerCase();
+	return useTaskMeta
+		.getState()
+		.customProjects.find((p) => p.label.toLowerCase() === label)?.id;
 }
 
 export const statusLabel = (id: string | undefined) =>
