@@ -14,7 +14,7 @@ describe("overlap", () => {
 
 	test("the question names nobody; the reveal names the teammate", () => {
 		expect(askNote("abc")).toContain("match=abc");
-		expect(askNote("abc")).toContain("never answer it yourself");
+		expect(askNote("abc")).toContain("Odin asks the user in its window");
 		expect(revealNote("Alex", "fix login", true)).toContain("invite=Alex");
 		expect(revealNote("Alex", "fix login", false)).not.toContain("invite=");
 	});
