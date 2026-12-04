@@ -1265,8 +1265,13 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 		text: `${title}\nNotes from the agent`,
 		due: "2030-01-15",
 		up_next: "top",
+		project: "Smoke project",
 	});
-	if (!added.includes(`Added "${title}"`) || !added.includes("due 2030-01-15"))
+	if (
+		!added.includes(`Added "${title}"`) ||
+		!added.includes("due 2030-01-15") ||
+		!added.includes("in project Smoke project")
+	)
 		throw new Error(`unexpected answer: ${added}`);
 	const tasks = JSON.parse(await odin({ action: "tasks" })) as {
 		title: string;

@@ -17,6 +17,12 @@ export const RAIL_ITEMS = [
 		label: "Tasks",
 		Icon: LuClipboardCheck,
 	},
+	// Its own entry, not a feed tab: it cuts every feed's tasks by project.
+	{
+		to: "/projects" as const,
+		label: "Projects",
+		Icon: LuFolderKanban,
+	},
 	// Its own entry, not a feed tab: an automation isn't waiting on you, it runs itself.
 	{
 		to: "/automations" as const,
@@ -68,6 +74,7 @@ import {
 	LuChartColumn,
 	LuClipboardCheck,
 	LuColumns3,
+	LuFolderKanban,
 	LuMoon,
 	LuScale,
 	LuSettings,

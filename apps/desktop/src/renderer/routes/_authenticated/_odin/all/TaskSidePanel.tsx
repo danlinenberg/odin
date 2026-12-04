@@ -75,10 +75,12 @@ export function TaskSidePanel({
 	const {
 		statuses,
 		types,
+		projects,
 		notes: rowNotes,
 		queue,
 		setStatus: setRowStatus,
 		setType: setRowType,
+		setProject: setRowProject,
 		setNote: setRowNote,
 		enqueue,
 		dequeue,
@@ -106,6 +108,8 @@ export function TaskSidePanel({
 				<TaskFields
 					status={statuses[item.key] ?? ""}
 					type={typeOf(item, types) ?? ""}
+					project={projects[item.key] ?? ""}
+					onProject={(value) => setRowProject(item.key, value || null)}
 					priority={
 						task
 							? String(priorityOf(task))
@@ -463,6 +467,8 @@ function TaskFields({
 	queued,
 	onStatus,
 	onType,
+	project,
+	onProject,
 	onPriority,
 	onQueue,
 	waiting,
@@ -477,6 +483,8 @@ function TaskFields({
 	queued: boolean;
 	onStatus: (value: string) => void;
 	onType: (value: string) => void;
+	project: string;
+	onProject: (value: string) => void;
 	onPriority: (value: string) => void;
 	onQueue: () => void;
 	waiting: Waiting | undefined;
@@ -510,6 +518,20 @@ function TaskFields({
 						inputClassName={PANEL_INPUT}
 						select={(value, onChange, options) => (
 							<FeedSelect value={value} onChange={onChange} title="Task type">
+								{options}
+							</FeedSelect>
+						)}
+					/>
+				</PanelField>
+				<PanelField label="Project">
+					<MetaOptionSelect
+						kind="project"
+						value={project}
+						onChange={onProject}
+						empty={<option value="">No project</option>}
+						inputClassName={PANEL_INPUT}
+						select={(value, onChange, options) => (
+							<FeedSelect value={value} onChange={onChange} title="Project">
 								{options}
 							</FeedSelect>
 						)}
