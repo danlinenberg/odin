@@ -19,7 +19,10 @@ export function exitCause(
 		? `killed by ${signalName ?? `signal ${signal}`}`
 		: exitCode === 0
 			? "exited"
-			: `crashed (exit ${exitCode})`;
+			: // 127 is the shell's "command not found": nothing crashed, nothing ran.
+				exitCode === 127
+				? "command not found (exit 127)"
+				: `crashed (exit ${exitCode})`;
 	try {
 		const { bavail, bsize } = statfsSync(homedir());
 		const freeGb = (bavail * bsize) / 1024 ** 3;
@@ -35,6 +38,8 @@ if (import.meta.main) {
 	assert(exitCause(0, undefined, "killed") === undefined, "Odin's own kill");
 	const crashed = exitCause(1, undefined, "exited") ?? "";
 	assert(crashed.startsWith("crashed (exit 1)"), crashed);
+	const missing = exitCause(127, undefined, "exited") ?? "";
+	assert(missing.startsWith("command not found (exit 127)"), missing);
 	const killed = exitCause(0, 9, "exited") ?? "";
 	assert(killed.startsWith("killed by SIGKILL"), killed);
 	console.log("ok");

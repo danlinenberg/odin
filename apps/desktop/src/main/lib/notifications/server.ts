@@ -18,7 +18,7 @@ import { recordHostLoad } from "../remote-host/host-load";
 import type { HostConnector } from "../remote-host/host-service";
 import { hostTokens, hostTunnelSecret } from "../remote-host/host-tokens";
 import { redeemTicket } from "../remote-host/session";
-import { createSessionWorktree } from "../session-worktree";
+import { createSessionWorktree, whyNoWorktree } from "../session-worktree";
 import { HOOK_PROTOCOL_VERSION } from "../terminal/env";
 import { mapEventType } from "./map-event-type";
 import { resolvePaneId } from "./resolve-pane-id";
@@ -289,11 +289,7 @@ app.post("/odin", express.urlencoded({ extended: false }), async (req, res) => {
 		).catch((error) => `Failed: ${error.message ?? error}`);
 		if (typeof made === "string") return res.status(500).send(`${made}\n`);
 		if (!made)
-			return res
-				.status(400)
-				.send(
-					`Not a main git checkout: ${rest.repo}. Already in a worktree? Work there.\n`,
-				);
+			return res.status(400).send(`${await whyNoWorktree(rest.repo)}\n`);
 		return res.send(`${made.path}\n`);
 	}
 	const args = Object.fromEntries(
