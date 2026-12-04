@@ -831,7 +831,9 @@ async function main(): Promise<void> {
 	const again = reconnectSpec(spec, startedAt);
 	// Set as each wait starts: only a pane that got in after it counts.
 	let waitingSince = Date.now();
-	const back = () => hostUpSince(spec.instanceId, waitingSince);
+	// This pane's share of the spread when another pane gets in (hostUpSince).
+	const wakeDelay = Math.random() * 30_000;
+	const back = () => hostUpSince(spec.instanceId, waitingSince, wakeDelay);
 	await keepAttached<Client>(
 		{
 			connect: async () => {
