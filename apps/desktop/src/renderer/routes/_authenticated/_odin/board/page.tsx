@@ -50,6 +50,7 @@ import {
 	LuEyeOff,
 	LuFileText,
 	LuFlame,
+	LuFolderKanban,
 	LuGitMerge,
 	LuGitPullRequest,
 	LuHourglass,
@@ -203,6 +204,11 @@ import {
 import { openUrl, useInAppBrowser } from "renderer/stores/in-app-browser";
 import { rowFinishedWith } from "../all/all-items";
 import { nextSelection, visibleSelection } from "../all/selection";
+import {
+	MAX_CUSTOM_OPTIONS,
+	projectNamed,
+	useTaskMeta,
+} from "../all/task-meta";
 import { useSearchableItems } from "../all/use-all-items";
 import { paneWorksOn } from "../all/use-start-item";
 import { DropHint, useDropTask } from "../components/DropHint";
@@ -261,6 +267,7 @@ import {
 	usePendingFocus,
 } from "../hooks/usePendingFocus";
 import { PANE_STATUS } from "../pane-status";
+import { groupTaskKeys } from "../projects/project-sections";
 import { type SweptRow, sessionFor } from "../review/verdicts";
 import { AgentsView, SubagentsButton, SubagentsPill } from "./AgentsView";
 import { AgentTalkPanel } from "./AgentTalkPanel";
@@ -2044,6 +2051,7 @@ function GroupSection({
 	onLeader,
 	onNotify,
 	onColor,
+	onProject,
 }: {
 	group?: SessionGroup;
 	groups: GroupSummary[];
@@ -2051,6 +2059,7 @@ function GroupSection({
 	onLeader: (leader: boolean) => void;
 	onNotify: (notify: boolean) => void;
 	onColor: (color: GroupColor) => void;
+	onProject: () => void;
 }) {
 	const [isOpen, setIsOpen] = useState(false);
 	const [draft, setDraft] = useState("");
@@ -2161,6 +2170,15 @@ function GroupSection({
 								/>
 								Leader notes the others
 							</label>
+							<button
+								type="button"
+								title="File the task of every session in this group under a project named after the group, on the Projects page"
+								onClick={onProject}
+								className="flex w-full items-center gap-2 px-1.5 py-0.5 text-left text-[12px] text-muted-foreground hover:text-foreground"
+							>
+								<LuFolderKanban className="size-3" aria-hidden />
+								Make this group a project
+							</button>
 						</>
 					)}
 				</div>
@@ -2245,6 +2263,7 @@ function TagMenu({
 	onLeader,
 	onGroupNotify,
 	onGroupColor,
+	onGroupProject,
 	onDone,
 	onPark,
 	onDocs,
@@ -2292,6 +2311,7 @@ function TagMenu({
 	onLeader: (leader: boolean) => void;
 	onGroupNotify: (notify: boolean) => void;
 	onGroupColor: (color: GroupColor) => void;
+	onGroupProject: () => void;
 	onDone: () => void;
 	/** Set unless it already sits in Idle. */
 	onPark?: () => void;
@@ -2745,6 +2765,7 @@ function TagMenu({
 				onLeader={onLeader}
 				onNotify={onGroupNotify}
 				onColor={onGroupColor}
+				onProject={onGroupProject}
 			/>
 			<button
 				type="button"
@@ -8581,6 +8602,25 @@ function DevBoardPage() {
 						const name = panes[tagMenu.paneId]?.odinGroup?.name;
 						if (name)
 							updatePanes((current) => withGroupColor(current, name, color));
+					}}
+					onGroupProject={() => {
+						const name = panes[tagMenu.paneId]?.odinGroup?.name;
+						if (!name) return;
+						const project = projectNamed(name);
+						if (!project)
+							return toast.error(
+								`No room for a new project (${MAX_CUSTOM_OPTIONS} at most)`,
+							);
+						const keys = groupTaskKeys(
+							useOdinTasks.getState().tasks,
+							panes,
+							name,
+						);
+						for (const key of keys)
+							useTaskMeta.getState().setProject(key, project);
+						toast.success(
+							`${keys.length} ${keys.length === 1 ? "task" : "tasks"} filed under project "${name}"`,
+						);
 					}}
 					onDone={() =>
 						tagMenuCard &&

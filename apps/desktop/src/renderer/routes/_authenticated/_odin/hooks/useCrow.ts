@@ -47,7 +47,14 @@ import {
 import stripAnsi from "strip-ansi";
 import { create } from "zustand";
 import { type AllItem, rowFinishedWith } from "../all/all-items";
-import { parseDueDay, parseQueuePlace, useTaskMeta } from "../all/task-meta";
+import {
+	existingProject,
+	MAX_CUSTOM_OPTIONS,
+	parseDueDay,
+	parseQueuePlace,
+	projectNamed,
+	useTaskMeta,
+} from "../all/task-meta";
 import { useSearchableItems } from "../all/use-all-items";
 import { paneWorksOn } from "../all/use-start-item";
 import { useCardFlags } from "../board/card-flags";
@@ -849,6 +856,18 @@ function runOdinAction(
 			return "up_next must be top, end or a place from 1 (1 is the top).";
 		const due = parseDueDay(args.due);
 		if (due === null) return "due must be a day as YYYY-MM-DD.";
+		// Before the task is added: a project that can't be made adds nothing.
+		// No project named: a session of a group that was made a project files
+		// what it starts in that project.
+		const project = args.project?.trim()
+			? projectNamed(args.project)
+			: args.start === "true" && args.from
+				? existingProject(
+						useTabsStore.getState().panes[args.from]?.odinGroup?.name,
+					)
+				: undefined;
+		if (project === null)
+			return `No room for a new project (${MAX_CUSTOM_OPTIONS} at most). Use one that exists, or remove one on the Projects page.`;
 		const before = useOdinTasks.getState().tasks[0];
 		// Asked by a session of another profile: the task goes on that
 		// profile's list, not the one on screen.
@@ -868,6 +887,10 @@ function runOdinAction(
 		if (due && added) {
 			useReminders.getState().setDue(`task:${added.id}`, due, added.title);
 			lined += `, due ${due}`;
+		}
+		if (project && added) {
+			useTaskMeta.getState().setProject(`task:${added.id}`, project);
+			if (args.project?.trim()) lined += `, in project ${args.project.trim()}`;
 		}
 		if (place !== undefined && added) {
 			const key = `task:${added.id}`;

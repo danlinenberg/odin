@@ -26,14 +26,20 @@ export const TASK_TYPES = [
 /** A built-in type id, or one you added (`custom:...`). */
 export type TaskType = string;
 
-/** One choice in the Status or Type dropdown. */
+/**
+ * The piece of work a task belongs to, when it takes several: a name you
+ * add, nothing built in. Odin-only, like status and type.
+ */
+export type TaskProject = string;
+
+/** One choice in the Status, Type or Project dropdown. */
 export interface MetaOption {
 	id: string;
 	label: string;
 }
 
 /** Which dropdown a value you added belongs to. */
-export type MetaKind = "status" | "type";
+export type MetaKind = "status" | "type" | "project";
 
 /** Values you can add to one dropdown. Small, so the store stays a singleton. */
 export const MAX_CUSTOM_OPTIONS = 40;
@@ -86,8 +92,15 @@ export function addOption(
 	return { list: [...custom, { id, label: name }], id };
 }
 
-const builtInOf = (kind: MetaKind): readonly MetaOption[] =>
-	kind === "status" ? TASK_STATUSES : TASK_TYPES;
+/** Each dropdown's built-in values, and where the store keeps yours and the rows'. */
+export const META_KINDS = {
+	status: { builtIn: TASK_STATUSES, list: "customStatuses", map: "statuses" },
+	type: { builtIn: TASK_TYPES, list: "customTypes", map: "types" },
+	project: { builtIn: [], list: "customProjects", map: "projects" },
+} as const satisfies Record<
+	MetaKind,
+	{ builtIn: readonly MetaOption[]; list: string; map: string }
+>;
 
 /** The Status dropdown's choices, built-in and yours. */
 export function statusOptions(
@@ -101,6 +114,25 @@ export function typeOptions(
 	custom = useTaskMeta.getState().customTypes,
 ): MetaOption[] {
 	return mergeOptions(TASK_TYPES, custom);
+}
+
+/**
+ * The id of the project named `name`, added to the list when it's new. null
+ * when the name is empty, or it's new and the list is full.
+ */
+export function projectNamed(name: string): string | null {
+	return (
+		existingProject(name) ??
+		useTaskMeta.getState().addCustomOption("project", name)
+	);
+}
+
+/** The id of the project already named `name`, if there is one. */
+export function existingProject(name: string | undefined): string | undefined {
+	const label = name?.trim().replace(/\s+/g, " ").toLowerCase();
+	return useTaskMeta
+		.getState()
+		.customProjects.find((p) => p.label.toLowerCase() === label)?.id;
 }
 
 export const statusLabel = (id: string | undefined) =>
@@ -255,6 +287,8 @@ function drop<T>(map: Record<string, T>, key: string): Record<string, T> {
 export const useTaskMeta = create<{
 	statuses: Record<string, TaskStatus>;
 	types: Record<string, TaskType>;
+	/** Each row's project. Capped at KEEP rows like the other maps: past that, the oldest picks fall off. */
+	projects: Record<string, TaskProject>;
 	notes: Record<string, string>;
 	queue: string[];
 	/** Rows waiting on someone else, off Up next until their day. */
@@ -266,6 +300,7 @@ export const useTaskMeta = create<{
 	unhideToday: () => void;
 	setStatus: (key: string, status: TaskStatus | null) => void;
 	setType: (key: string, type: TaskType | null) => void;
+	setProject: (key: string, project: TaskProject | null) => void;
 	/** Your notes on a row, kept in Odin only; empty clears them. */
 	setNote: (key: string, note: string) => void;
 	enqueue: (key: string) => void;
@@ -283,7 +318,9 @@ export const useTaskMeta = create<{
 	customStatuses: MetaOption[];
 	/** Types you added to the dropdown, after the built-in ones. */
 	customTypes: MetaOption[];
-	/** Add a value to the Status or Type dropdown. Returns its id, or null when it isn't added. */
+	/** Your projects, in the order you added them. */
+	customProjects: MetaOption[];
+	/** Add a value to the Status, Type or Project dropdown. Returns its id, or null when it isn't added. */
 	addCustomOption: (kind: MetaKind, label: string) => string | null;
 	/** Take a value you added off its dropdown; rows set to it go back to none. */
 	removeCustomOption: (kind: MetaKind, id: string) => void;
@@ -292,6 +329,7 @@ export const useTaskMeta = create<{
 		(set) => ({
 			statuses: {},
 			types: {},
+			projects: {},
 			notes: {},
 			queue: [],
 			waiting: {},
@@ -305,9 +343,12 @@ export const useTaskMeta = create<{
 			unhideToday: () => set({ hiddenToday: [] }),
 			customStatuses: [],
 			customTypes: [],
+			customProjects: [],
 			setStatus: (key, status) =>
 				set((s) => ({ statuses: put(s.statuses, key, status) })),
 			setType: (key, type) => set((s) => ({ types: put(s.types, key, type) })),
+			setProject: (key, project) =>
+				set((s) => ({ projects: put(s.projects, key, project) })),
 			setNote: (key, note) =>
 				set((s) => ({ notes: put(s.notes, key, note.trim() || null) })),
 			// Lining a row up again ends its wait: it's back to being yours.
@@ -364,16 +405,15 @@ export const useTaskMeta = create<{
 			},
 			addCustomOption: (kind, label) => {
 				const state = useTaskMeta.getState();
-				const listKey = kind === "status" ? "customStatuses" : "customTypes";
-				const added = addOption(builtInOf(kind), state[listKey], label);
+				const { builtIn, list: listKey } = META_KINDS[kind];
+				const added = addOption(builtIn, state[listKey], label);
 				if (!added) return null;
 				set({ [listKey]: added.list });
 				return added.id;
 			},
 			removeCustomOption: (kind, id) => {
 				if (!isCustomOption(id)) return;
-				const listKey = kind === "status" ? "customStatuses" : "customTypes";
-				const mapKey = kind === "status" ? "statuses" : "types";
+				const { list: listKey, map: mapKey } = META_KINDS[kind];
 				set((s) => ({
 					[listKey]: s[listKey].filter((o) => o.id !== id),
 					[mapKey]: Object.fromEntries(

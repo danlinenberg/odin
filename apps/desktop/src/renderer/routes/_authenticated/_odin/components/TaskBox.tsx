@@ -1127,6 +1127,26 @@ export function NewTaskFieldsPicker({
 					)}
 				/>
 			</div>
+			<div className={FIELD}>
+				<span className={FIELD_LABEL}>Project</span>
+				<MetaOptionSelect
+					kind="project"
+					value={value.project}
+					onChange={(project) => onChange({ ...value, project })}
+					empty={<option value="">No project</option>}
+					inputClassName={cn(FIELD_INPUT, "w-[140px] text-foreground")}
+					select={(current, pick, options) => (
+						<select
+							aria-label="Project"
+							value={current}
+							onChange={(event) => pick(event.target.value)}
+							className={cn(FIELD_SELECT, "text-foreground")}
+						>
+							{options}
+						</select>
+					)}
+				/>
+			</div>
 		</>
 	);
 }

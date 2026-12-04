@@ -1,9 +1,14 @@
 import { useReminders } from "../components/Reminders";
-import { type TaskStatus, type TaskType, useTaskMeta } from "./task-meta";
+import {
+	type TaskProject,
+	type TaskStatus,
+	type TaskType,
+	useTaskMeta,
+} from "./task-meta";
 
 /**
  * What the side panel sets on a task, picked while you write it: Up next
- * (start or end of the queue), a due date, status and type. Priority isn't
+ * (start or end of the queue), a due date, status, type and project. Priority isn't
  * here - the box writes it into the text as "!"s.
  */
 export interface NewTaskFields {
@@ -12,6 +17,7 @@ export interface NewTaskFields {
 	due: string;
 	status: TaskStatus | "";
 	type: TaskType | "";
+	project: TaskProject | "";
 }
 
 export const NO_NEW_TASK_FIELDS: NewTaskFields = {
@@ -19,6 +25,7 @@ export const NO_NEW_TASK_FIELDS: NewTaskFields = {
 	due: "",
 	status: "",
 	type: "",
+	project: "",
 };
 
 /** Set the picks on the row `key` (`task:<id>`), the same stores the panel writes. */
@@ -31,5 +38,6 @@ export function applyNewTaskFields(
 	if (fields.upNext) meta.enqueueAt(key, fields.upNext);
 	if (fields.status) meta.setStatus(key, fields.status);
 	if (fields.type) meta.setType(key, fields.type);
+	if (fields.project) meta.setProject(key, fields.project);
 	if (fields.due) useReminders.getState().setDue(key, fields.due, title);
 }
