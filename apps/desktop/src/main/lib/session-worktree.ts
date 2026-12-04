@@ -50,6 +50,15 @@ async function excludeWorktrees(repo: string): Promise<void> {
 // A launch waits this long for the fetch; a hung network must not hold the session.
 const FETCH_WAIT_MS = 10_000;
 
+/** Why createSessionWorktree gave none for `repo`, for the agent that asked. */
+export async function whyNoWorktree(repo: string): Promise<string> {
+	if (!isMainCheckout(repo))
+		return `Not a main git checkout: ${repo}. Already in a worktree? Work there.`;
+	if (!(await hasOriginRemote(repo)))
+		return `No worktree: ${repo} has no "origin" remote, and Odin branches a worktree from origin. Work in ${repo} itself, or add the remote (git remote add origin <url>) and ask again.`;
+	return `No worktree for ${repo}.`;
+}
+
 // Null when `repo` isn't a main checkout with an origin: the pruner can only judge work against origin.
 export async function createSessionWorktree(
 	repo: string,

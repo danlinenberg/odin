@@ -658,6 +658,7 @@ function HistoryView({
 	// transcripts; when the file is gone, the saved screen is all that's left.
 	const { error } = useCardTranscript(card, false);
 	const chatView = useSessionView((s) => s.chat);
+	const pane = useTabsStore((s) => s.panes[card.pane.id]) ?? card.pane;
 	if (sessionId && !live && !error && chatView) {
 		return (
 			<ChatView
@@ -677,7 +678,9 @@ function HistoryView({
 	// turn, and the daemon poll hasn't seen the PTY yet. Not one that already
 	// exited: a remote session that failed to connect stays "working" with no
 	// transcript, and showed "Starting session..." for good.
-	if (error && card.pane.status === "working" && !card.pane.odinExitCause)
+	// The live pane: the drawer's card is a copy from when it opened, from
+	// before a launch that died at once (command not found) had its exit cause.
+	if (error && pane.status === "working" && !pane.odinExitCause)
 		return <StartingView label="Starting…" />;
 	if (sessionId && !live && !error) {
 		return (

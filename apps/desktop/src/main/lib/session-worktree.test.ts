@@ -14,6 +14,7 @@ import {
 	mainCheckoutOf,
 	reviveSessionWorktree,
 	trustForClaude,
+	whyNoWorktree,
 	worktreeName,
 } from "./session-worktree";
 
@@ -75,6 +76,8 @@ test("a repo with no origin gets none - the pruner could never judge it", async 
 	const dir = mkdtempSync(path.join(tmpdir(), "session-wt-"));
 	git(dir, "init", "-q", "-b", "main");
 	expect(await createSessionWorktree(dir, "local")).toBeNull();
+	expect(await whyNoWorktree(dir)).toContain('no "origin" remote');
+	expect(await whyNoWorktree(tmpdir())).toContain("Not a main git checkout");
 });
 
 test("a pruned session worktree comes back on its branch for a resume", async () => {
