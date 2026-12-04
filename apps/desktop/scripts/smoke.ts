@@ -498,16 +498,7 @@ await step("the Today view opens from the top bar and back", async () => {
 	await todayShown(true);
 	await click("button", "Board view");
 	await todayShown(false);
-	// Cockpit: its own experiment, no button until Settings > Advanced
-	// turns it on.
-	if (await page<boolean>(`!!__find("button", "Cockpit")`))
-		throw new Error("Cockpit button shown while the setting is off");
-	await rail("Settings");
-	await click("a", "Advanced");
-	await waitForText("adds a cockpit icon");
-	await page(`document.getElementById("cockpit")?.click()`);
-	await click("a", "Back");
-	await rail("Dev Board");
+	// Cockpit has no switch: its button is in the top bar from the start.
 	await click("button", "Cockpit");
 	for (const end = Date.now() + 15_000; ; await sleep(200)) {
 		if (
@@ -525,7 +516,6 @@ await step("the Today view opens from the top bar and back", async () => {
 	await click("a", "Advanced");
 	await waitForText("adds a today icon");
 	await page(`document.getElementById("today-view")?.click()`);
-	await page(`document.getElementById("cockpit")?.click()`);
 	if (
 		(await page<string | null>(
 			`document.getElementById("today-view")?.getAttribute("aria-checked") ?? null`,
