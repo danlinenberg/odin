@@ -708,6 +708,10 @@ async function attach(
 			clearTimeout(opening);
 			if (err) return reject(err);
 			opened = true;
+			// Only a terminal that opened wakes the host's other waiting panes. A
+			// login whose attach then failed woke them all again each time, so
+			// none of them ever waited out its retry.
+			void markHostUp(spec.instanceId);
 			// Only a command that finished sends an exit status; a dropped
 			// connection doesn't, and a killed tmux exits non-zero or by signal.
 			let exited = false;
@@ -827,13 +831,14 @@ async function main(): Promise<void> {
 	const again = reconnectSpec(spec, startedAt);
 	// Set as each wait starts: only a pane that got in after it counts.
 	let waitingSince = Date.now();
-	const back = () => hostUpSince(spec.instanceId, waitingSince);
+	// This pane's share of the spread when another pane gets in (hostUpSince).
+	const wakeDelay = Math.random() * 30_000;
+	const back = () => hostUpSince(spec.instanceId, waitingSince, wakeDelay);
 	await keepAttached<Client>(
 		{
 			connect: async () => {
 				const client = await connectOnce(spec, target);
 				current = client;
-				void markHostUp(spec.instanceId);
 				return client;
 			},
 			attach: (client, _first, fresh) => {
