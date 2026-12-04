@@ -7729,11 +7729,9 @@ function DevBoardPage() {
 	// Opens by itself once a day, the first time the board has work on it.
 	// Experimental, off by default (Settings > Advanced > Today).
 	const todayExperiment = useTodayOverview((s) => s.experiment);
-	// Cockpit is Today one task at a time: same sessions, same order. Its
-	// own experiment (Settings > Advanced > Cockpit), off by default.
-	const pilotExperiment = useTodayOverview((s) => s.autoPilot);
+	// Cockpit is Today one task at a time: same sessions, same order.
 	const [todayShown, setTodayShown] = useState<"today" | "pilot" | null>(null);
-	const pilotOpen = pilotExperiment && todayShown === "pilot";
+	const pilotOpen = todayShown === "pilot";
 	const todayOpen = pilotOpen || (todayExperiment && todayShown === "today");
 	drawerViewRef.current = todayOpen ? "today" : "list";
 	const briefShown = pilotOpen ? isPilotBriefOpen : isBriefOpen;
@@ -8489,14 +8487,10 @@ function DevBoardPage() {
 										}
 									: undefined
 							}
-							onPilot={
-								pilotExperiment
-									? () => {
-											setDrawerCard(null);
-											setTodayShown("pilot");
-										}
-									: undefined
-							}
+							onPilot={() => {
+								setDrawerCard(null);
+								setTodayShown("pilot");
+							}}
 						/>,
 						viewToggleSlot,
 					)}

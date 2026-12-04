@@ -58,7 +58,6 @@ function AdvancedSettingsPage() {
 				description="Early features, off until you turn them on."
 			>
 				<TodayViewRow />
-				<CockpitRow />
 				<GsdModeRow />
 				<AgentTalkRow />
 			</SettingsSection>
@@ -177,21 +176,6 @@ function TodayViewRow() {
 			description="Adds a Today icon beside Board view in the top bar: your open work in plain words on a page of its own, grouped by where each piece stands, with due dates."
 		>
 			<Switch id="today-view" checked={enabled} onCheckedChange={setEnabled} />
-		</SettingRow>
-	);
-}
-
-/** Cockpit: off by default, no plane icon in the top bar until it is on. */
-function CockpitRow() {
-	const enabled = useTodayOverview((s) => s.autoPilot);
-	const setEnabled = useTodayOverview((s) => s.setAutoPilot);
-	return (
-		<SettingRow
-			label="Cockpit"
-			htmlFor="cockpit"
-			description="Adds a Cockpit icon beside Board view in the top bar: the tasks that need you, one at a time, with the session beside each one."
-		>
-			<Switch id="cockpit" checked={enabled} onCheckedChange={setEnabled} />
 		</SettingRow>
 	);
 }

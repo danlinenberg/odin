@@ -214,12 +214,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 			"today daily overview morning summary board view experimental beta",
 	},
 	{
-		label: "Cockpit",
-		to: "/settings/advanced",
-		section: "Experimental",
-		keywords: "cockpit auto pilot one task at a time queue experimental beta",
-	},
-	{
 		label: "Autopilot",
 		to: "/settings/advanced",
 		section: "Experimental",
