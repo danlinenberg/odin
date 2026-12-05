@@ -50,7 +50,9 @@ test("keeps a file:// link an agent wrote so a click can open it", () => {
 			{"[plan](file:///Users/me/Desktop/AI%20EDP%20Plan.numbers)"}
 		</ReactMarkdown>,
 	);
-	expect(html).toContain('href="file:///Users/me/Desktop/AI%20EDP%20Plan.numbers"');
+	expect(html).toContain(
+		'href="file:///Users/me/Desktop/AI%20EDP%20Plan.numbers"',
+	);
 });
 
 test("shows an image as a thumbnail that a click enlarges", () => {

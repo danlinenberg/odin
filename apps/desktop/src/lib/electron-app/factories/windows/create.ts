@@ -30,9 +30,29 @@ export function createWindow({ id, ...settings }: WindowProps) {
 
 /** Files a click could run rather than open: shown in Finder instead. */
 const RUNNABLE = new Set([
-	".app", ".command", ".sh", ".zsh", ".bash", ".tool", ".terminal", ".pkg",
-	".mpkg", ".dmg", ".scpt", ".applescript", ".workflow", ".jar", ".exe",
-	".bat", ".cmd", ".ps1", ".msi", ".url", ".webloc", ".inetloc", "",
+	".app",
+	".command",
+	".sh",
+	".zsh",
+	".bash",
+	".tool",
+	".terminal",
+	".pkg",
+	".mpkg",
+	".dmg",
+	".scpt",
+	".applescript",
+	".workflow",
+	".jar",
+	".exe",
+	".bat",
+	".cmd",
+	".ps1",
+	".msi",
+	".url",
+	".webloc",
+	".inetloc",
+	"",
 ]);
 
 /** A file link in a chat (a report an agent saved): open it like a double-click in Finder. */
