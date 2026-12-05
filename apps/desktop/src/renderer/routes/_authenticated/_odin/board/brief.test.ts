@@ -11,6 +11,7 @@ import {
 	droppedReason,
 	elapsedLabel,
 	emailLink,
+	fileUrl,
 	fixConflictsMessage,
 	jiraIssue,
 	jiraKey,
@@ -515,6 +516,15 @@ describe("linkLabel", () => {
 			"Google Sheet",
 		);
 		expect(linkLabel("https://docs.google.com/a/b")).toBe("docs.google.com");
+	});
+});
+
+describe("fileUrl", () => {
+	it("turns a dropped file's path into a link that opens it", () => {
+		expect(fileUrl("/Users/me/dev/app/Q3 plan #2?.pdf")).toBe(
+			"file:///Users/me/dev/app/Q3%20plan%20%232%3F.pdf",
+		);
+		expect(fileUrl("C:\\me\\notes.txt")).toBe("file:///C:/me/notes.txt");
 	});
 });
 

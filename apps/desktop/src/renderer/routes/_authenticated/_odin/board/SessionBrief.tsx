@@ -41,6 +41,7 @@ import {
 	claimOpened,
 	credentialFacts,
 	emailLink,
+	fileUrl,
 	fixConflictsMessage,
 	jiraIssue,
 	jiraKey,
@@ -1367,7 +1368,22 @@ export function SessionBrief({
 	);
 
 	return (
-		<div className="flex w-[340px] shrink-0 flex-col border-l border-border bg-tertiary">
+		// biome-ignore lint/a11y/noStaticElementInteractions: drop zone - a file dropped anywhere on the brief becomes one of your links
+		<div
+			onDragOver={(event) => {
+				if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+			}}
+			onDrop={(event) => {
+				const files = [...event.dataTransfer.files];
+				if (!files.length) return;
+				event.preventDefault();
+				for (const file of files) {
+					const path = window.webUtils.getPathForFile(file);
+					if (path) addLink(paneId, fileUrl(path), file.name);
+				}
+			}}
+			className="flex w-[340px] shrink-0 flex-col border-l border-border bg-tertiary"
+		>
 			<div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-4 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
 				{/* Closes the brief from the brief itself: the drawer header's own
 				    ⓘ Brief toggle can be pushed out of a narrow session column. */}
@@ -1559,7 +1575,7 @@ export function SessionBrief({
 							for (const link of parsed) addLink(paneId, link.url, link.name);
 							if (parsed.length) setDraftLink("");
 						}}
-						placeholder="Add a link (+ a name), Enter"
+						placeholder="Add a link (+ a name), Enter, or drop a file"
 						className="rounded-[7px] border border-border bg-background px-2 py-1 text-[12px] text-soft-foreground placeholder:text-faint-foreground focus:border-primary focus:outline-none"
 					/>
 				</div>
