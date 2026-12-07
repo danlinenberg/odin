@@ -6,7 +6,6 @@ import Speech
 /// The app's bridge, with Odin's own plugins registered on it.
 class OdinViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
-        webView?.allowsBackForwardNavigationGestures = true
         bridge?.registerPluginInstance(OdinSpeechPlugin())
         bridge?.registerPluginInstance(OdinKeychainPlugin())
         bridge?.registerPluginInstance(OdinSharePlugin())
