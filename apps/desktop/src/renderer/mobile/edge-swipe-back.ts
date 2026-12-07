@@ -53,6 +53,8 @@ export function releaseGoesBack(
 	screenWidth: number,
 	speed: number,
 ): boolean {
+	const flickedBackToCancel = speed < 0;
+	if (flickedBackToCancel) return false;
 	return (
 		dx > screenWidth * GO_BACK_PAST_SCREEN_FRACTION || speed > FLICK_PX_PER_MS
 	);
@@ -99,8 +101,10 @@ function springBack() {
 }
 
 function goToBoard() {
+	const leavingHash = location.hash;
 	slideTo(innerWidth, () => {
-		location.hash = "#/";
+		const nothingElseOpenedMeanwhile = location.hash === leavingHash;
+		if (nothingElseOpenedMeanwhile) location.hash = "#/";
 		afterNextPaint(() => {
 			settleScreen();
 			sliding = false;
@@ -130,7 +134,6 @@ function onTouchStart(event: TouchEvent) {
 function onTouchMove(event: TouchEvent) {
 	const touch = event.touches[0];
 	if (!drag || !touch) return;
-	event.preventDefault();
 	const dx = touch.clientX - drag.startX;
 	const dy = touch.clientY - drag.startY;
 	if (drag.isHorizontal === null) {
@@ -146,6 +149,7 @@ function onTouchMove(event: TouchEvent) {
 			return;
 		}
 	}
+	event.preventDefault();
 	drag.samples.push({ x: touch.clientX, time: event.timeStamp });
 	drag.dx = Math.max(0, dx);
 	moveScreen(drag.dx, false);
@@ -166,7 +170,13 @@ function onTouchCancel() {
 	if (cancelled?.isHorizontal) springBack();
 }
 
+function listenToMovesOffTheBoard() {
+	if (onBoard()) document.removeEventListener("touchmove", onTouchMove);
+	else document.addEventListener("touchmove", onTouchMove, { passive: false });
+}
+
 function onHashChange() {
+	listenToMovesOffTheBoard();
 	if (!drag) return;
 	drag = null;
 	settleScreen();
@@ -175,7 +185,7 @@ function onHashChange() {
 export function startEdgeSwipeBack() {
 	if (!inNativeApp()) return;
 	document.addEventListener("touchstart", onTouchStart, { passive: true });
-	document.addEventListener("touchmove", onTouchMove, { passive: false });
+	listenToMovesOffTheBoard();
 	document.addEventListener("touchend", onTouchEnd);
 	document.addEventListener("touchcancel", onTouchCancel);
 	window.addEventListener("hashchange", onHashChange);

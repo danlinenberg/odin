@@ -2,13 +2,17 @@ import { describe, expect, it } from "bun:test";
 import { flickSpeed, releaseGoesBack } from "./edge-swipe-back";
 
 describe("edge swipe back", () => {
-	it("goes back past a third of the screen, and springs back short of it", () => {
+	it("goes back past 35% of the screen, and springs back short of it", () => {
 		expect(releaseGoesBack(150, 390, 0)).toBe(true);
 		expect(releaseGoesBack(100, 390, 0)).toBe(false);
 	});
 
 	it("goes back on a quick flick even when short", () => {
 		expect(releaseGoesBack(60, 390, 0.8)).toBe(true);
+	});
+
+	it("springs back when flicked back left, however far it went", () => {
+		expect(releaseGoesBack(300, 390, -0.3)).toBe(false);
 	});
 
 	it("reads the flick from the last moments of the drag", () => {
