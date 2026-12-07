@@ -63,6 +63,7 @@ import {
 	pickAwayProfile,
 	rememberProfiles,
 } from "./away-profiles";
+import { startBackNavigation } from "./back";
 import { BriefCard, PrStrip } from "./brief-card";
 import {
 	boardSections,
@@ -2416,6 +2417,8 @@ function VoiceSaver({ children }: { children: ReactNode }) {
 	const save = phone.voice.useMutation().mutateAsync;
 	return <SaveVoice.Provider value={save}>{children}</SaveVoice.Provider>;
 }
+
+startBackNavigation();
 
 ReactDom.createRoot(document.getElementById("root") as HTMLElement, {
 	onUncaughtError: showCrash,
