@@ -12,7 +12,11 @@ describe("edge swipe back", () => {
 	});
 
 	it("springs back when flicked back left, however far it went", () => {
-		expect(releaseGoesBack(300, 390, -0.3)).toBe(false);
+		expect(releaseGoesBack(300, 390, -0.8)).toBe(false);
+	});
+
+	it("still goes back when the finger rolls back a little as it lets go", () => {
+		expect(releaseGoesBack(300, 390, -0.05)).toBe(true);
 	});
 
 	it("reads the flick from the last moments of the drag", () => {

@@ -53,7 +53,7 @@ export function releaseGoesBack(
 	screenWidth: number,
 	speed: number,
 ): boolean {
-	const flickedBackToCancel = speed < 0;
+	const flickedBackToCancel = speed < -FLICK_PX_PER_MS;
 	if (flickedBackToCancel) return false;
 	return (
 		dx > screenWidth * GO_BACK_PAST_SCREEN_FRACTION || speed > FLICK_PX_PER_MS
@@ -65,8 +65,10 @@ const screen = () => document.getElementById("root");
 function moveScreen(dx: number, animate: boolean) {
 	const root = screen();
 	if (!root) return;
-	document.documentElement.style.overflowX = "clip";
-	document.body.style.overflowX = "clip";
+	for (const page of [document.documentElement, document.body]) {
+		page.style.overflowX = "hidden";
+		page.style.overflowX = "clip";
+	}
 	root.style.position = "relative";
 	root.style.transition = animate ? `left ${SLIDE_MS}ms ease-out` : "";
 	root.style.left = `${dx}px`;
