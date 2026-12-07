@@ -1,20 +1,24 @@
 const EDGE_ZONE_PX = 24;
 const DECIDE_DIRECTION_AFTER_PX = 10;
+const LONG_PRESS_MS = 300;
 const GO_BACK_PAST_SCREEN_FRACTION = 0.35;
 const FLICK_PX_PER_MS = 0.5;
+const FLICK_WINDOW_MS = 80;
 const SLIDE_MS = 220;
+
+type Sample = { x: number; time: number };
 
 type Drag = {
 	startX: number;
 	startY: number;
+	startTime: number;
 	isHorizontal: boolean | null;
 	dx: number;
-	lastX: number;
-	lastTime: number;
-	speed: number;
+	samples: Sample[];
 };
 
 let drag: Drag | null = null;
+let sliding = false;
 
 const onBoard = () =>
 	location.hash === "" || location.hash === "#" || location.hash === "#/";
@@ -32,45 +36,109 @@ function inFixedLayer(element: Element | null) {
 	return false;
 }
 
-function slideScreen(dx: number, animate: boolean) {
-	const screen = document.getElementById("root");
-	if (!screen) return;
-	screen.style.transition = animate ? `transform ${SLIDE_MS}ms ease-out` : "";
-	screen.style.transform = `translateX(${dx}px)`;
-	screen.style.boxShadow = "-8px 0 24px rgb(0 0 0 / 0.35)";
+const hasTextSelected = () => !!getSelection()?.toString();
+
+export function flickSpeed(samples: Sample[], releasedAt: number): number {
+	const recent = samples.filter(
+		(sample) => releasedAt - sample.time <= FLICK_WINDOW_MS,
+	);
+	const first = recent[0];
+	const last = recent.at(-1);
+	if (!first || !last || last.time === first.time) return 0;
+	return (last.x - first.x) / (last.time - first.time);
+}
+
+export function releaseGoesBack(
+	dx: number,
+	screenWidth: number,
+	speed: number,
+): boolean {
+	return (
+		dx > screenWidth * GO_BACK_PAST_SCREEN_FRACTION || speed > FLICK_PX_PER_MS
+	);
+}
+
+const screen = () => document.getElementById("root");
+
+function moveScreen(dx: number, animate: boolean) {
+	const root = screen();
+	if (!root) return;
+	document.documentElement.style.overflowX = "clip";
+	document.body.style.overflowX = "clip";
+	root.style.position = "relative";
+	root.style.transition = animate ? `left ${SLIDE_MS}ms ease-out` : "";
+	root.style.left = `${dx}px`;
+	root.style.boxShadow = "-8px 0 24px rgb(0 0 0 / 0.35)";
 }
 
 function settleScreen() {
-	const screen = document.getElementById("root");
-	if (!screen) return;
-	screen.style.transition = "";
-	screen.style.transform = "";
-	screen.style.boxShadow = "";
+	const root = screen();
+	if (!root) return;
+	document.documentElement.style.overflowX = "";
+	document.body.style.overflowX = "";
+	root.style.position = "";
+	root.style.transition = "";
+	root.style.left = "";
+	root.style.boxShadow = "";
+}
+
+const afterNextPaint = (run: () => void) =>
+	requestAnimationFrame(() => requestAnimationFrame(run));
+
+function slideTo(dx: number, then: () => void) {
+	sliding = true;
+	moveScreen(dx, true);
+	setTimeout(then, SLIDE_MS);
+}
+
+function springBack() {
+	slideTo(0, () => {
+		settleScreen();
+		sliding = false;
+	});
+}
+
+function goToBoard() {
+	slideTo(innerWidth, () => {
+		location.hash = "#/";
+		afterNextPaint(() => {
+			settleScreen();
+			sliding = false;
+		});
+	});
 }
 
 function onTouchStart(event: TouchEvent) {
+	if (drag) {
+		onTouchCancel();
+		return;
+	}
 	const touch = event.touches[0];
-	const startsAtLeftEdge =
-		event.touches.length === 1 && touch && touch.clientX <= EDGE_ZONE_PX;
-	if (!startsAtLeftEdge || onBoard()) return;
+	if (sliding || !touch || event.touches.length !== 1) return;
+	if (touch.clientX > EDGE_ZONE_PX || onBoard() || hasTextSelected()) return;
 	if (inFixedLayer(event.target as Element | null)) return;
 	drag = {
 		startX: touch.clientX,
 		startY: touch.clientY,
+		startTime: event.timeStamp,
 		isHorizontal: null,
 		dx: 0,
-		lastX: touch.clientX,
-		lastTime: event.timeStamp,
-		speed: 0,
+		samples: [{ x: touch.clientX, time: event.timeStamp }],
 	};
 }
 
 function onTouchMove(event: TouchEvent) {
 	const touch = event.touches[0];
 	if (!drag || !touch) return;
+	event.preventDefault();
 	const dx = touch.clientX - drag.startX;
 	const dy = touch.clientY - drag.startY;
 	if (drag.isHorizontal === null) {
+		const tooLongForASwipe = event.timeStamp - drag.startTime > LONG_PRESS_MS;
+		if (tooLongForASwipe) {
+			drag = null;
+			return;
+		}
 		if (Math.hypot(dx, dy) < DECIDE_DIRECTION_AFTER_PX) return;
 		drag.isHorizontal = dx > Math.abs(dy);
 		if (!drag.isHorizontal) {
@@ -78,27 +146,30 @@ function onTouchMove(event: TouchEvent) {
 			return;
 		}
 	}
-	event.preventDefault();
-	const elapsed = event.timeStamp - drag.lastTime;
-	if (elapsed > 0) drag.speed = (touch.clientX - drag.lastX) / elapsed;
-	drag.lastX = touch.clientX;
-	drag.lastTime = event.timeStamp;
+	drag.samples.push({ x: touch.clientX, time: event.timeStamp });
 	drag.dx = Math.max(0, dx);
-	slideScreen(drag.dx, false);
+	moveScreen(drag.dx, false);
 }
 
-function onTouchEnd() {
+function onTouchEnd(event: TouchEvent) {
 	const ended = drag;
 	drag = null;
 	if (!ended?.isHorizontal) return;
-	const goesBack =
-		ended.dx > innerWidth * GO_BACK_PAST_SCREEN_FRACTION ||
-		ended.speed > FLICK_PX_PER_MS;
-	slideScreen(goesBack ? innerWidth : 0, true);
-	setTimeout(() => {
-		if (goesBack) location.hash = "#/";
-		requestAnimationFrame(settleScreen);
-	}, SLIDE_MS);
+	const speed = flickSpeed(ended.samples, event.timeStamp);
+	if (releaseGoesBack(ended.dx, innerWidth, speed)) goToBoard();
+	else springBack();
+}
+
+function onTouchCancel() {
+	const cancelled = drag;
+	drag = null;
+	if (cancelled?.isHorizontal) springBack();
+}
+
+function onHashChange() {
+	if (!drag) return;
+	drag = null;
+	settleScreen();
 }
 
 export function startEdgeSwipeBack() {
@@ -106,5 +177,6 @@ export function startEdgeSwipeBack() {
 	document.addEventListener("touchstart", onTouchStart, { passive: true });
 	document.addEventListener("touchmove", onTouchMove, { passive: false });
 	document.addEventListener("touchend", onTouchEnd);
-	document.addEventListener("touchcancel", onTouchEnd);
+	document.addEventListener("touchcancel", onTouchCancel);
+	window.addEventListener("hashchange", onHashChange);
 }
