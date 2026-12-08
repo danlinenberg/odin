@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	askNext,
 	dueLabel,
 	itemEffort,
 	itemKind,
@@ -357,5 +358,19 @@ describe("lowHangingFirst", () => {
 			"2026-01-02",
 		).map((t) => t.id);
 		expect(order).toEqual(["due", "easy"]);
+	});
+});
+
+describe("askNext", () => {
+	const was = [{ key: "a", group: "Running" }];
+	const now = [{ key: "a", group: "Needs you" }];
+	it("a board that changes while Claude writes does not start the write over", () => {
+		expect(askNext(was, now, true)).toBe(was);
+	});
+	it("once it answered, the board as it is now is asked", () => {
+		expect(askNext(was, now, false)).toBe(now);
+	});
+	it("an unchanged board is not asked again", () => {
+		expect(askNext(was, [{ ...was[0] }], false)).toBe(was);
 	});
 });
