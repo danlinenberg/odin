@@ -12,6 +12,7 @@ import {
 	askNote,
 	overlapPrompt,
 	parseMatches,
+	recentSessions,
 	revealNote,
 	type Summary,
 	summaryOf,
@@ -86,14 +87,14 @@ export const overlapOn = () =>
 
 function mySessions(): (Summary & { paneId: string })[] {
 	const panes = appState.data.tabsState.panes ?? {};
-	return Object.values(panes)
-		.filter((p) => p.odinTaskTitle && !p.completed)
-		.slice(0, MAX_SESSIONS)
-		.map((p) => ({
-			id: p.id,
-			paneId: p.id,
-			summary: summaryOf(p.odinTaskTitle ?? "", p.odinBrief ?? ""),
-		}));
+	return recentSessions(
+		Object.values(panes).filter((p) => p.odinTaskTitle && !p.completed),
+		MAX_SESSIONS,
+	).map((p) => ({
+		id: p.id,
+		paneId: p.id,
+		summary: summaryOf(p.odinTaskTitle ?? "", p.odinBrief ?? ""),
+	}));
 }
 
 const deliver = async (paneId: string, text: string) =>
