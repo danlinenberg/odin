@@ -2963,9 +2963,12 @@ function RunCommand({
 }
 
 /** Claude on Bedrock stops on an expired AWS SSO token and says to run this. */
-/** Claude Code's reply when it has no sign-in: "Not logged in · Please run /login". */
+/**
+ * Claude Code's reply when it has no sign-in, or one that ran out:
+ * "Not logged in · Please run /login", "Login expired · Please run /login".
+ */
 export function needsClaudeLogin(text: string): boolean {
-	return /^Not logged in\b.*\/login/im.test(text.trim());
+	return /^(Not logged in|Login expired)\b.*\/login/im.test(text.trim());
 }
 
 /** What the restarted session opens with: the turn that failed is still unanswered. */
