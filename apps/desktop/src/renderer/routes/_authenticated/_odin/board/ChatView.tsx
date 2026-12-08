@@ -1431,6 +1431,27 @@ export function currentTurn(items: Item[], landed: boolean) {
 	};
 }
 
+/**
+ * The session went to Working after the last thing in the transcript, a
+ * finished reply: a new turn whose message Claude hasn't written down yet. A
+ * question asked from outside this view (Huginn's ask box, which may resume
+ * his session first) has no bubble here to say so, and the Working row
+ * counted from the turn before: its steps, and "358h" on a 30 second wait.
+ * The slack covers a remote host's clock.
+ */
+export function turnNotRecorded(
+	items: Item[],
+	workingSince: number | undefined,
+): boolean {
+	const last = items.at(-1);
+	return (
+		workingSince !== undefined &&
+		last?.kind === "text" &&
+		last.at !== undefined &&
+		last.at + 5_000 < workingSince
+	);
+}
+
 /** Time since a moment, ticking: "42s", then "3m 05s", then "1h 02m". */
 function Elapsed({ since }: { since: number }) {
 	const [now, setNow] = useState(Date.now);
@@ -3845,9 +3866,17 @@ export function ChatView({
 	// shows every step Claude has run since. The steps are open while Claude
 	// works, so you watch them land; "Hide the steps" folds them for this turn,
 	// and the next turn opens them again.
+	const workingSince = useTabsStore((state) =>
+		working ? state.panes[paneId]?.odinStatusAt : undefined,
+	);
 	const turn = useMemo(
-		() => currentTurn(items, !pending.some((sent) => !sent.lost)),
-		[items, pending],
+		() =>
+			currentTurn(
+				items,
+				!pending.some((sent) => !sent.lost) &&
+					!turnNotRecorded(items, workingSince),
+			),
+		[items, pending, workingSince],
 	);
 	const [hiddenTurn, setHiddenTurn] = useState<string | null>(null);
 	const showSteps = hiddenTurn !== turn.id;
