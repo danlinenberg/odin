@@ -39,8 +39,7 @@ let typedInSessionAt = 0;
 if (typeof window !== "undefined")
 	window.addEventListener(
 		"keydown",
-		(event) => {
-			if (event.metaKey || event.ctrlKey) return; // a shortcut is not typing
+		() => {
 			if (usePendingFocus.getState().shown) typedInSessionAt = Date.now();
 		},
 		true,
