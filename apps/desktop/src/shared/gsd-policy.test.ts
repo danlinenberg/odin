@@ -4,6 +4,7 @@ import {
 	GSD_NEVER_SEND,
 	GSD_NO_WINDOWS,
 	GSD_READS,
+	gsdBrief,
 	gsdHeld,
 	gsdLimitsLine,
 	isMergeItem,
@@ -99,4 +100,13 @@ test("opening a browser, app or terminal window stays held with every setting on
 		"osascript -e 'display dialog \"Restart?\"'",
 	])
 		expect(gsdHeld(command, all)).toBeNull();
+});
+
+test("the brief has Claude answer its own questions before it asks anyone", () => {
+	const brief = gsdBrief(GSD_ALLOW_NOTHING);
+	expect(brief).toContain("Before you ask anyone a question");
+	expect(brief).toContain("go find it");
+	expect(brief).toContain("Ask only what that person alone knows");
+	expect(brief).toContain("is not the job done");
+	expect(brief).toContain("Architecture decision:");
 });
