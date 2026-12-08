@@ -41,6 +41,7 @@ import {
 	claimOpened,
 	droppedReason,
 	jiraIssue,
+	linkLabel,
 	mergeBlockers,
 	mergeCheckUrls,
 	nothingLeft,
@@ -67,7 +68,12 @@ import {
 	todayTitle,
 	yourMove,
 } from "./today";
-import { moveSelection, type SideRow, todaySide } from "./today-side";
+import {
+	linkParts,
+	moveSelection,
+	type SideRow,
+	todaySide,
+} from "./today-side";
 
 /** A board session, as the board hands it to the overview. */
 export interface TodayCard {
@@ -1142,7 +1148,24 @@ function AnswerItem({
 				) : (
 					<span className="font-semibold text-attention-ink">{number}.</span>
 				)}
-				<span className="min-w-0 break-words">{text}</span>
+				<span className="min-w-0 break-words">
+					{linkParts(text).map((part, i) =>
+						i % 2 ? (
+							<button
+								// biome-ignore lint/suspicious/noArrayIndexKey: parts of one fixed sentence
+								key={i}
+								type="button"
+								title={part}
+								onClick={() => openUrl(part)}
+								className="text-link hover:underline"
+							>
+								{linkLabel(part)}
+							</button>
+						) : (
+							part
+						),
+					)}
+				</span>
 			</p>
 			{sent ? (
 				<p className="pl-5 text-[12px] text-muted-foreground">Sent.</p>
