@@ -57,6 +57,7 @@ import {
 	tokenLabel,
 	toolDescription,
 	transcriptPath,
+	turnNotRecorded,
 	userText,
 	withoutAttachments,
 	withoutDraftCopies,
@@ -1254,6 +1255,25 @@ describe("currentTurn - the turn the Working row shows", () => {
 		expect(turn.start).toBeUndefined();
 		expect(turn.tokens).toBe(0);
 		expect(turn.id).not.toBe("u2");
+	});
+
+	test("Working that began after the last reply is a turn not recorded yet", () => {
+		const replied = applyLines(items, [
+			{
+				type: "assistant",
+				uuid: "a4",
+				timestamp: "2026-10-10T10:06:00Z",
+				message: { id: "m4", content: [{ type: "text", text: "Done." }] },
+			},
+		]);
+		const at = Date.parse("2026-10-10T10:06:00Z");
+		// Asked two weeks later from outside the view: no bubble, no row yet.
+		expect(turnNotRecorded(replied, at + 14 * 86_400_000)).toBe(true);
+		// The same turn, still working when the reply landed.
+		expect(turnNotRecorded(replied, at - 60_000)).toBe(false);
+		// Mid-turn, a command is the last thing written.
+		expect(turnNotRecorded(items, at + 60_000)).toBe(false);
+		expect(turnNotRecorded(replied, undefined)).toBe(false);
 	});
 
 	test("a message still on its way keeps the landed ones as the prompt on screen", () => {
