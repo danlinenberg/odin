@@ -419,3 +419,10 @@ test("a message under the old name, GSD Mode, is still Odin's", () => {
 	expect(isGsdMessage("Autopilot: your turn ended")).toBe(true);
 	expect(isGsdMessage("Rename GSD Mode please")).toBe(false);
 });
+
+test("an item whose command Autopilot held stays with you: not handed back or questioned", () => {
+	const reply =
+		"Done.\n\nACTION ITEMS\n1. Click Run on this block to send the install:\n   ```\n   !local aws ssm send-command --instance-ids i-123\n   ```\n2. Restart the app to load the fix\n3. Paste it in Terminal (you only):\n   ```\n   !local aws secretsmanager put-secret-value --secret-id x\n   ```";
+	expect(gsdOpen(reply)).toEqual(["Restart the app to load the fix"]);
+	expect(gsdYouOnly(reply)).toEqual([]);
+});
