@@ -1,6 +1,6 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	LuCircleCheck,
@@ -49,6 +49,7 @@ import {
 	pullRequests,
 } from "./brief";
 import { phoneReply } from "./phone-resume";
+import { ChecksChip, StateChip } from "./SessionBrief";
 import {
 	dueLabel,
 	itemKind,
@@ -713,7 +714,12 @@ function StartHere({
 }
 
 /** A link on Cockpit's card: where it goes and what it is called. */
-type PilotLink = { url: string; label: string };
+type PilotLink = {
+	url: string;
+	label: string;
+	/** A pull request's state on GitHub, once it came: shown as chips. */
+	pr?: ComponentProps<typeof ChecksChip>["status"];
+};
 
 /**
  * What Cockpit's card reads about a session, all from queries the board
@@ -766,7 +772,11 @@ function usePilotBrief(sessionId: string | null | undefined) {
 		const links: PilotLink[] = [
 			...pullRequests(messages)
 				.slice(-3)
-				.map((pr) => ({ url: pr.url, label: prLabel(pr) })),
+				.map((pr) => ({
+					url: pr.url,
+					label: prLabel(pr),
+					pr: states?.[pr.url] ?? null,
+				})),
 			...(notion
 				? [{ url: notion.url, label: notion.title ?? "Notion page" }]
 				: []),
@@ -922,15 +932,18 @@ function PilotCard({
 			{links.length > 0 && (
 				<div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
 					{links.map((link) => (
-						<button
-							key={link.url}
-							type="button"
-							title={link.url}
-							onClick={() => openUrl(link.url)}
-							className={cn(LINK, "max-w-[260px] truncate")}
-						>
-							{link.label} ↗
-						</button>
+						<span key={link.url} className="flex items-center gap-1.5">
+							<button
+								type="button"
+								title={link.url}
+								onClick={() => openUrl(link.url)}
+								className={cn(LINK, "max-w-[260px] truncate")}
+							>
+								{link.label} ↗
+							</button>
+							<StateChip status={link.pr} />
+							<ChecksChip status={link.pr ?? null} />
+						</span>
 					))}
 				</div>
 			)}

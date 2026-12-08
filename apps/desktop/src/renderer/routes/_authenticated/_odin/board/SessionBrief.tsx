@@ -377,7 +377,7 @@ function Chip({
 	);
 }
 
-function StateChip({
+export function StateChip({
 	status,
 }: {
 	status:
@@ -442,7 +442,7 @@ function JiraChip({
  * While something is running it names the check rather than counting them -
  * one pending check is the whole answer, and it's usually the bot.
  */
-function ChecksChip({
+export function ChecksChip({
 	status,
 }: {
 	status: {
