@@ -46,6 +46,7 @@ import {
 	LuClock,
 	LuCode,
 	LuCoffee,
+	LuCornerDownRight,
 	LuEye,
 	LuEyeOff,
 	LuFileText,
@@ -62,6 +63,7 @@ import {
 	LuMessageCircleQuestion,
 	LuMessageSquare,
 	LuMoon,
+	LuNetwork,
 	LuPause,
 	LuPencil,
 	LuPlane,
@@ -1981,7 +1983,7 @@ function PriorityMark({
 
 /**
  * A session's group as a chip in its colour, before the title on the card;
- * `short` is the drawer row's dot. The leader's chip carries a crown.
+ * `short` is the drawer row's dot. The parent's chip carries a tree icon.
  */
 function GroupMark({
 	group,
@@ -1992,7 +1994,7 @@ function GroupMark({
 }) {
 	if (!group) return null;
 	const hex = GROUP_HEX[group.color];
-	const title = `Group: ${group.name}${group.leader ? " (leader)" : ""} - right-click to change`;
+	const title = `Group: ${group.name}${group.leader ? " (parent)" : ""} - right-click to change`;
 	if (short)
 		return (
 			<>
@@ -2003,13 +2005,11 @@ function GroupMark({
 					style={{ background: hex }}
 				/>
 				{group.leader && (
-					<span
+					<LuNetwork
 						title={title}
-						className="mr-1 text-[10px]"
+						className="mr-1 inline size-2.5 align-[-1px]"
 						style={{ color: hex }}
-					>
-						♛
-					</span>
+					/>
 				)}
 			</>
 		);
@@ -2023,7 +2023,12 @@ function GroupMark({
 				background: `color-mix(in oklab, ${hex} 18%, transparent)`,
 			}}
 		>
-			{group.leader && "♛ Leader · "}
+			{group.leader && (
+				<>
+					<LuNetwork className="mr-1 inline size-2.5 align-[-1px]" />
+					Parent ·{" "}
+				</>
+			)}
 			{group.name}
 		</span>
 	);
@@ -2043,14 +2048,15 @@ function LedBy({ paneId, actions }: { paneId: string; actions: CardActions }) {
 		<button
 			type="button"
 			data-led-by={leaderId}
-			title={`Led by "${title}" - open it`}
+			title={`Child of "${title}" - open it`}
 			onClick={(event) => {
 				event.stopPropagation();
 				actions.openPane(leaderId);
 			}}
 			className="mt-0.5 block max-w-full truncate text-left text-[11px] font-medium text-muted-foreground hover:text-foreground hover:underline"
 		>
-			♛ Led by {title}
+			<LuCornerDownRight className="mr-1 inline size-3 align-[-2px]" />
+			Child of {title}
 		</button>
 	);
 }
@@ -2163,7 +2169,7 @@ function GroupSection({
 								))}
 							</fieldset>
 							<label
-								title="The group's leader: one session that the others follow, and that hears from each of them when its turn ends"
+								title="The group's parent: one session that the others follow, and that hears from each of them when its turn ends"
 								className="mt-1.5 flex cursor-pointer items-center gap-2 px-1.5 py-0.5 text-[12px] text-muted-foreground hover:text-foreground"
 							>
 								<input
@@ -2172,10 +2178,10 @@ function GroupSection({
 									onChange={(event) => onLeader(event.target.checked)}
 									className="size-3 accent-primary"
 								/>
-								Leader of this group
+								Parent of this group
 							</label>
 							<label
-								title="Each time the leader's turn ends, Odin types a short note into the other sessions in the group (the ones at their prompt), pointing at the leader's transcript"
+								title="Each time the parent's turn ends, Odin types a short note into the other sessions in the group (the ones at their prompt), pointing at the parent's transcript"
 								className="flex cursor-pointer items-center gap-2 px-1.5 py-0.5 text-[12px] text-muted-foreground hover:text-foreground"
 							>
 								<input
@@ -2184,7 +2190,7 @@ function GroupSection({
 									onChange={(event) => onNotify(event.target.checked)}
 									className="size-3 accent-primary"
 								/>
-								Leader notes the others
+								Parent notes the others
 							</label>
 							<button
 								type="button"
@@ -6823,7 +6829,7 @@ function DevBoardPage() {
 		const id = setInterval(() => void ciWakeRef.current(), 30_000);
 		return () => clearInterval(id);
 	}, []);
-	// A group leader's turn ended: with "Leader notes the others" on, each
+	// A group leader's turn ended: with "Parent notes the others" on, each
 	// other member gets a short note typed at its prompt, pointing at the
 	// leader's transcript (shared/session-group.ts). A member that is closed,
 	// asking you something, or has text in its input box is skipped.

@@ -207,7 +207,7 @@ export function leaderNoteTargets(
 }
 
 /** How every leader note starts, so a member's answer to one can be told apart. */
-const LEADER_NOTE_START = "[Odin] The leader of your session group";
+const LEADER_NOTE_START = "[Odin] The parent of your session group";
 
 /**
  * The note typed into a member when the leader's turn ends: which session,
@@ -292,7 +292,7 @@ export function memberNote({
 	const where = sessionId
 		? ` Its transcript is ~/.claude/projects/*/${sessionId}.jsonl.`
 		: "";
-	return `[Odin] "${memberTitle}", a session in the group "${group}" you lead, just finished a turn.${said}${where} If it needs a next step from you, take it; if not, carry on.`;
+	return `[Odin] "${memberTitle}", a session in the group "${group}" you are the parent of, just finished a turn.${said}${where} If it needs a next step from you, take it; if not, carry on.`;
 }
 
 /** A free group name for a session's own group: its title, or the title and a number. */
