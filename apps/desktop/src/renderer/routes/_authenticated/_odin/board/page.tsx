@@ -64,7 +64,6 @@ import {
 	LuMoon,
 	LuPause,
 	LuPencil,
-	LuPlane,
 	LuPlay,
 	LuPlus,
 	LuRadioTower,
@@ -460,23 +459,18 @@ function ViewToggle({
 	sessionsDisabled,
 	sessionsKey,
 	todayOpen,
-	pilotOpen,
 	onSessions,
 	onBoard,
 	onToday,
-	onPilot,
 }: {
 	sessionsOpen: boolean;
 	sessionsDisabled?: boolean;
 	sessionsKey: string;
 	todayOpen: boolean;
-	pilotOpen: boolean;
 	onSessions: () => void;
 	onBoard: () => void;
 	/** Opens the Today view. Unset while the Today experiment is off. */
 	onToday?: () => void;
-	/** Opens Cockpit. Unset while the Cockpit experiment is off. */
-	onPilot?: () => void;
 }) {
 	const segment = (active: boolean) =>
 		cn(
@@ -512,24 +506,12 @@ function ViewToggle({
 				<button
 					type="button"
 					aria-label="Today view"
-					aria-pressed={!sessionsOpen && todayOpen && !pilotOpen}
+					aria-pressed={!sessionsOpen && todayOpen}
 					title="Today view - your open work in plain words: what needs you, what is running, what waits on someone, and what is due"
 					onClick={onToday}
-					className={segment(!sessionsOpen && todayOpen && !pilotOpen)}
+					className={segment(!sessionsOpen && todayOpen)}
 				>
 					<LuSun className="size-3.5" aria-hidden />
-				</button>
-			)}
-			{onPilot && (
-				<button
-					type="button"
-					aria-label="Cockpit"
-					aria-pressed={!sessionsOpen && pilotOpen}
-					title="Cockpit - one task that needs you at a time, the most pressing first; answer it and the next one comes up"
-					onClick={onPilot}
-					className={segment(!sessionsOpen && pilotOpen)}
-				>
-					<LuPlane className="size-3.5" aria-hidden />
 				</button>
 			)}
 		</div>
@@ -3703,7 +3685,7 @@ function DevBoardPage() {
 	// a fraction of the width beside the icon rail, not px: a px width measured
 	// once went stale when the window was minimized/resized, and the drawer
 	// stopped short of the rail or overran it. One width over the list, another
-	// beside Today and Cockpit, each saved: a preview beside Today must not
+	// beside Today, each saved: a preview beside Today must not
 	// leave the list's drawer at half width.
 	const [drawerFractions, setDrawerFractions] = useState(() =>
 		loadDrawerFractions(localStorage),
@@ -3720,9 +3702,6 @@ function DevBoardPage() {
 	// The brief panel: open by default, because "what did I walk into?" is the
 	// question you have every single time you open a session.
 	const [isBriefOpen, setIsBriefOpen] = useState(true);
-	// Beside Cockpit the card is the brief, so the session gets the room:
-	// shut there until ⓘ Brief opens it.
-	const [isPilotBriefOpen, setIsPilotBriefOpen] = useState(false);
 	// The diff takes the terminal's place rather than a side panel - a diff needs
 	// the width, and you read one instead of watching the session, not alongside.
 	const [isDiffOpen, setIsDiffOpen] = useState(false);
@@ -3777,7 +3756,7 @@ function DevBoardPage() {
 	// the whole time, and the terminal first mounts (stale) only on this
 	// switch - so terminalPaneId and chatView are triggers too, without them
 	// the terminal opens at 80 columns and Claude's TUI wraps.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: isBriefOpen, isPilotBriefOpen, terminalPaneId and chatView are triggers - each changes the terminal's size
+	// biome-ignore lint/correctness/useExhaustiveDependencies: isBriefOpen, terminalPaneId and chatView are triggers - each changes the terminal's size
 	useEffect(() => {
 		if (!drawerCard || drawerCard.pane.type !== "terminal") return;
 		const paneId = drawerCard.pane.id;
@@ -3807,14 +3786,7 @@ function DevBoardPage() {
 		return () => {
 			for (const timer of timers) clearTimeout(timer);
 		};
-	}, [
-		drawerCard,
-		utils,
-		isBriefOpen,
-		isPilotBriefOpen,
-		terminalPaneId,
-		chatView,
-	]);
+	}, [drawerCard, utils, isBriefOpen, terminalPaneId, chatView]);
 
 	// Read by the Esc handler below, set once the helpers it needs exist.
 	const drawerEscRef = useRef<{
@@ -7766,19 +7738,9 @@ function DevBoardPage() {
 	// Opens by itself once a day, the first time the board has work on it.
 	// Experimental, off by default (Settings > Advanced > Today).
 	const todayExperiment = useTodayOverview((s) => s.experiment);
-	// Cockpit is Today one task at a time: same sessions, same order. Its
-	// own experiment (Settings > Advanced > Cockpit), off by default.
-	const pilotExperiment = useTodayOverview((s) => s.autoPilot);
-	const [todayShown, setTodayShown] = useState<"today" | "pilot" | null>(null);
-	const pilotOpen = pilotExperiment && todayShown === "pilot";
-	const todayOpen = pilotOpen || (todayExperiment && todayShown === "today");
+	const [todayShown, setTodayShown] = useState<"today" | null>(null);
+	const todayOpen = todayExperiment && todayShown === "today";
 	drawerViewRef.current = todayOpen ? "today" : "list";
-	const briefShown = pilotOpen ? isPilotBriefOpen : isBriefOpen;
-	// Read by New task's Start now, which opens no session beside Cockpit.
-	useEffect(() => {
-		usePendingFocus.getState().setPilot(pilotOpen);
-		return () => usePendingFocus.getState().setPilot(false);
-	}, [pilotOpen]);
 	const drawerFraction = drawerFractions[drawerViewRef.current];
 	const drawerWidth = `max(${MIN_DRAWER_W}px, calc((100vw - ${RAIL_W}px) * ${drawerFraction}))`;
 	// The drawer's list of the other sessions, with 2 or more in flight. Not
@@ -7860,8 +7822,7 @@ function DevBoardPage() {
 	const { text: nextSessionKey } = useHotkey("NEXT_SESSION", () =>
 		stepSession(1),
 	);
-	const toggleBrief = () =>
-		(pilotOpen ? setIsPilotBriefOpen : setIsBriefOpen)((open) => !open);
+	const toggleBrief = () => setIsBriefOpen((open) => !open);
 	const { text: toggleBriefKey } = useHotkey("TOGGLE_BRIEF", () => {
 		if (drawerCard) toggleBrief();
 	});
@@ -8350,7 +8311,7 @@ function DevBoardPage() {
 					onClick={toggleBrief}
 					className={cn(
 						"shrink-0 rounded-md px-2 py-1 text-xs font-semibold",
-						briefShown
+						isBriefOpen
 							? "bg-primary/15 text-primary"
 							: "bg-secondary text-muted-foreground hover:text-foreground",
 					)}
@@ -8372,15 +8333,7 @@ function DevBoardPage() {
 	);
 
 	return (
-		<div
-			className="flex h-full flex-col"
-			// In Cockpit the session drawer sits over the right of the page with
-			// no backdrop: the header, reminders and queue all make room for it
-			// instead of running under it.
-			style={
-				pilotOpen && drawerCard ? { paddingRight: drawerWidth } : undefined
-			}
-		>
+		<div className="flex h-full flex-col">
 			{hostsDown.map(({ host, sessions }) => (
 				<HostDownBanner key={host} host={host} sessions={sessions} />
 			))}
@@ -8509,7 +8462,6 @@ function DevBoardPage() {
 							sessionsDisabled={switchCards.length === 0}
 							sessionsKey={openSessionsKey}
 							todayOpen={todayOpen}
-							pilotOpen={pilotOpen}
 							onSessions={() => {
 								setTodayShown(null);
 								if (!drawerCard) openSessions();
@@ -8523,14 +8475,6 @@ function DevBoardPage() {
 									? () => {
 											setDrawerCard(null);
 											setTodayShown("today");
-										}
-									: undefined
-							}
-							onPilot={
-								pilotExperiment
-									? () => {
-											setDrawerCard(null);
-											setTodayShown("pilot");
 										}
 									: undefined
 							}
@@ -8766,7 +8710,6 @@ function DevBoardPage() {
 				<TodayOverview
 					cards={todayCards}
 					openPaneId={drawerCard?.pane.id}
-					pilot={pilotOpen}
 					onOpen={(paneId) => {
 						const card = cardById(paneId);
 						if (!card) return;
@@ -9542,7 +9485,7 @@ function DevBoardPage() {
 									/>
 								)}
 							</div>
-							{briefShown && (
+							{isBriefOpen && (
 								<SessionBrief
 									key={drawerCard.pane.id}
 									paneId={drawerCard.pane.id}

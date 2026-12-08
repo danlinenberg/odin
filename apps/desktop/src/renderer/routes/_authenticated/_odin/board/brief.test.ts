@@ -23,7 +23,6 @@ import {
 	linkLabel,
 	linkRefs,
 	listedPullRequests,
-	mergeBlockers,
 	mergeConflicts,
 	mergeReady,
 	mergeTargets,
@@ -782,26 +781,6 @@ describe("mergeConflicts", () => {
 				[url(4)]: null,
 			}),
 		).toEqual(["PR #1293 has merge conflicts with main"]);
-	});
-});
-
-describe("mergeBlockers", () => {
-	const url = (repo: string, n: number) =>
-		`https://github.com/acme/${repo}/pull/${n}`;
-	it("names each open PR of yours that can't merge yet, red CI first", () => {
-		expect(
-			mergeBlockers({
-				[url("web", 822)]: { state: "OPEN", approved: true, failed: [] },
-				[url("web", 5)]: { state: "OPEN", conflicting: true, base: "main" },
-				[url("server", 7655)]: { state: "OPEN", failed: ["e2e / pytest"] },
-				[url("server", 2)]: { state: "OPEN", failed: ["lint"], mine: false },
-				[url("server", 3)]: { state: "MERGED", failed: ["lint"] },
-				[url("server", 4)]: null,
-			}),
-		).toEqual([
-			"server #7655 fails e2e / pytest",
-			"web #5 has merge conflicts with main",
-		]);
 	});
 });
 

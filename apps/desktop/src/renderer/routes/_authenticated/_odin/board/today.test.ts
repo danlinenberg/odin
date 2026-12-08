@@ -1,10 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
 	dueLabel,
-	itemEffort,
 	itemKind,
-	lowHangingFirst,
-	pilotPick,
 	plainLine,
 	rankToday,
 	shouldShowToday,
@@ -303,59 +300,5 @@ describe("todayTitle and itemKind", () => {
 		expect(itemKind("Pick one [A | B]")).toBe("Answer");
 		expect(itemKind("Merge the pull request")).toBe("Merge");
 		expect(itemKind("Test it on your phone")).toBe("Do");
-	});
-});
-
-describe("pilotPick", () => {
-	it("takes the first task you haven't answered", () => {
-		expect(pilotPick(["a", "b", "c"], new Set(["a"]), [])).toBe("b");
-	});
-	it("puts skipped tasks last, in the order skipped", () => {
-		expect(pilotPick(["a", "b", "c"], new Set(), ["b", "a"])).toBe("c");
-		expect(pilotPick(["a", "b"], new Set(), ["b", "a"])).toBe("b");
-	});
-	it("is null when nothing is left", () => {
-		expect(pilotPick(["a"], new Set(["a"]), [])).toBeNull();
-		expect(pilotPick([], new Set(), ["x"])).toBeNull();
-	});
-});
-
-describe("lowHangingFirst", () => {
-	const task = (id: string, group: TodayGroup, due?: string) => ({
-		id,
-		group,
-		items: [{ due }],
-	});
-	it("a click costs less than a typed answer, and that less than work", () => {
-		expect(itemEffort("Approve the merge of #12")).toBe(1);
-		expect(itemEffort("Pick the format [CSV | page]")).toBe(1);
-		expect(itemEffort("Tell me the export format")).toBe(2);
-		expect(itemEffort("Run the migration (you only)")).toBe(3);
-	});
-	it("puts the task that asks the least first, ties in Today's order", () => {
-		const todo: Record<string, string[]> = {
-			work: ["Run the migration (you only)"],
-			two: ["Approve #1", "Approve #2"],
-			click: ["Approve the merge of #12"],
-		};
-		const order = lowHangingFirst(
-			[
-				task("work", "needs-you"),
-				task("unread", "needs-you"),
-				task("two", "needs-you"),
-				task("click", "needs-you"),
-				task("look", "almost-done"),
-			],
-			(id) => todo[id],
-		).map((t) => t.id);
-		expect(order).toEqual(["look", "click", "unread", "two", "work"]);
-	});
-	it("keeps what is due today on top", () => {
-		const order = lowHangingFirst(
-			[task("easy", "almost-done"), task("due", "needs-you", "2026-01-02")],
-			() => undefined,
-			"2026-01-02",
-		).map((t) => t.id);
-		expect(order).toEqual(["due", "easy"]);
 	});
 });

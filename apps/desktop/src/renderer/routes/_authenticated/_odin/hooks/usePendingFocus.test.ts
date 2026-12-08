@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from "bun:test";
 import {
 	blockedMove,
 	focusSessionInItsProfile,
-	focusStarted,
 	usePendingFocus,
 } from "./usePendingFocus";
 
@@ -22,24 +21,6 @@ describe("blockedMove", () => {
 	it("lets the open session itself move the window", () => {
 		usePendingFocus.getState().setShown("pane-a");
 		expect(blockedMove("pane-a")).toBeNull();
-	});
-});
-
-describe("focusStarted", () => {
-	afterEach(() => {
-		usePendingFocus.getState().clear();
-		usePendingFocus.getState().setPilot(false);
-	});
-
-	it("opens the session a new task started", () => {
-		expect(focusStarted("pane-a")).toBe(true);
-		expect(usePendingFocus.getState().paneId).toBe("pane-a");
-	});
-
-	it("leaves it in the background while Cockpit is on screen", () => {
-		usePendingFocus.getState().setPilot(true);
-		expect(focusStarted("pane-a")).toBe(false);
-		expect(usePendingFocus.getState().paneId).toBeNull();
 	});
 });
 

@@ -5799,11 +5799,8 @@ function Composer({
 		setDraft(option.insert);
 		setSelected(0);
 	};
-	// Beside Cockpit the keys belong to the card (X, Space, R): the box
-	// waits for a click instead of taking every keystroke.
 	useEffect(() => {
-		if (!document.querySelector('[data-testid="cockpit"]'))
-			inputRef.current?.focus();
+		inputRef.current?.focus();
 	}, []);
 	// The picker's choice until a reply on the new model shows it.
 	const [pickedModel, setPickedModel] = useState<string | null>(null);

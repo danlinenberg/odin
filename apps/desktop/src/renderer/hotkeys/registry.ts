@@ -395,26 +395,6 @@ export const HOTKEYS_REGISTRY = {
 		category: "Navigation",
 		description: "Open the picked task's session on the Today page",
 	},
-	PILOT_PEEK: {
-		key: { mac: "space", windows: "space", linux: "space" },
-		label: "Cockpit: Peek",
-		category: "Navigation",
-		description:
-			"Open the Cockpit card's session beside the card, or close it again",
-	},
-	PILOT_SKIP: {
-		key: { mac: L("x"), windows: L("x"), linux: L("x") },
-		label: "Cockpit: Next",
-		category: "Navigation",
-		description:
-			"Move on to the next Cockpit card; this one goes to the end of the queue",
-	},
-	PILOT_REPLY: {
-		key: { mac: L("r"), windows: L("r"), linux: L("r") },
-		label: "Cockpit: Reply",
-		category: "Navigation",
-		description: "Put the cursor in the Cockpit card's reply box",
-	},
 	CLOSE_WORKSPACE: {
 		key: {
 			mac: "meta+shift+backspace",
