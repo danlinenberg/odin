@@ -1,0 +1,216 @@
+import { toast } from "@odin/ui/sonner";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { LuArrowLeft, LuListPlus, LuPencil, LuTrash2 } from "react-icons/lu";
+import { ComposeTask } from "../../all/ComposeTask";
+import { useMetaOptions } from "../../all/MetaOptionSelect";
+import {
+	TABLE_LIST,
+	TaskRow,
+	TaskTableHeader,
+	useTaskRows,
+} from "../../all/TaskTable";
+import { useTaskMeta } from "../../all/task-meta";
+import { useAllItems, useSearchableItems } from "../../all/use-all-items";
+import { ROW_LINK_BUTTON } from "../../components/FeedChrome";
+import { BUTTON } from "../../components/pill";
+import { AddTasksDialog } from "../AddTasksDialog";
+
+export const Route = createFileRoute(
+	"/_authenticated/_odin/projects/$projectId/",
+)({
+	component: ProjectPage,
+});
+
+const HEADER_BUTTON =
+	"flex items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-xs font-semibold";
+
+/**
+ * One project: its open tasks in All's table, the finished ones folded under
+ * them, a box that writes a new task straight into it, and Add existing tasks
+ * to pick from what is already on your list. Rename and Delete sit in the
+ * header; deleting leaves the tasks on your list.
+ */
+function ProjectPage() {
+	const { projectId } = Route.useParams();
+	const navigate = useNavigate();
+	const projects = useMetaOptions("project");
+	const project = projects.find((p) => p.id === projectId);
+	const projectOf = useTaskMeta((s) => s.projects);
+	const open = useAllItems();
+	const every = useSearchableItems();
+	const rows = useTaskRows();
+	const now = Date.now();
+	const [isAdding, setIsAdding] = useState(false);
+	const [isDoneShown, setIsDoneShown] = useState(false);
+	const [draftName, setDraftName] = useState<string | null>(null);
+	const items = useMemo(
+		() => open.filter((item) => projectOf[item.key] === projectId),
+		[open, projectOf, projectId],
+	);
+	const done = useMemo(
+		() => every.filter((row) => row.done && projectOf[row.key] === projectId),
+		[every, projectOf, projectId],
+	);
+
+	const back = (
+		<Link
+			to="/projects"
+			className="flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground"
+		>
+			<LuArrowLeft className="size-3.5" aria-hidden />
+			Projects
+		</Link>
+	);
+	if (!project)
+		return (
+			<div className="flex h-full flex-col items-center justify-center gap-3 text-[13px] text-muted-foreground">
+				This project is not on the list any more.
+				{back}
+			</div>
+		);
+
+	const rename = () => {
+		if (draftName === null) return;
+		const { renameCustomOption } = useTaskMeta.getState();
+		if (
+			draftName.trim() !== project.label &&
+			!renameCustomOption("project", project.id, draftName)
+		)
+			return toast.error("That name is empty, or another project has it");
+		setDraftName(null);
+	};
+	const remove = () => {
+		const { customProjects, projects: filed } = useTaskMeta.getState();
+		useTaskMeta.getState().removeCustomOption("project", project.id);
+		void navigate({ to: "/projects" });
+		toast.success(`Deleted project "${project.label}"`, {
+			description: "Its tasks stay on your list",
+			action: {
+				label: "Undo",
+				onClick: () =>
+					useTaskMeta.setState({ customProjects, projects: filed }),
+			},
+		});
+	};
+
+	return (
+		<div className="flex h-full flex-col">
+			<div className="flex items-center gap-3 border-b border-border px-[18px] py-2.5">
+				{back}
+				<span className="text-faint-foreground">/</span>
+				{draftName === null ? (
+					<button
+						type="button"
+						title="Rename this project"
+						onClick={() => setDraftName(project.label)}
+						className="group flex min-w-0 items-center gap-1.5 text-[14px] font-semibold text-foreground"
+					>
+						<span className="truncate">{project.label}</span>
+						<LuPencil
+							className="size-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100"
+							aria-hidden
+						/>
+					</button>
+				) : (
+					<input
+						// Opened by the click on the name: take the typing.
+						ref={(el) => el?.focus()}
+						aria-label="Project name"
+						value={draftName}
+						maxLength={40}
+						onChange={(event) => setDraftName(event.target.value)}
+						onBlur={rename}
+						onKeyDown={(event) => {
+							if (event.key === "Enter") rename();
+							if (event.key === "Escape") setDraftName(null);
+						}}
+						className="w-[240px] rounded-md border border-primary bg-card px-2 py-0.5 text-[14px] font-semibold text-foreground outline-none"
+					/>
+				)}
+				<span className="shrink-0 text-[12px] text-muted-foreground">
+					{items.length} open · {done.length} done
+				</span>
+				<span className="flex-1" />
+				<button
+					type="button"
+					title="Pick tasks already on your list, from any feed"
+					aria-label="Add existing tasks"
+					onClick={() => setIsAdding(true)}
+					className={`${HEADER_BUTTON} ${BUTTON.primary}`}
+				>
+					<LuListPlus className="size-3.5" aria-hidden />
+					Add existing tasks
+				</button>
+				<button
+					type="button"
+					title="Take this project off the list. Its tasks stay on your list."
+					onClick={remove}
+					className={`${HEADER_BUTTON} ${BUTTON.secondary}`}
+				>
+					<LuTrash2 className="size-3.5" aria-hidden />
+					Delete project
+				</button>
+			</div>
+
+			<div className="border-b border-border px-[18px] py-2">
+				<ComposeTask
+					draftKey={`project-box:${project.id}`}
+					project={project.id}
+					placeholder={`New task in ${project.label}`}
+				/>
+			</div>
+
+			<div className={TABLE_LIST}>
+				{items.length === 0 && done.length === 0 ? (
+					<div className="flex flex-col items-center gap-3 px-2 py-12 text-center text-xs text-muted-foreground">
+						No tasks in this project yet. Write a new one above, or pick from
+						the tasks already on your list.
+						<button
+							type="button"
+							onClick={() => setIsAdding(true)}
+							className={`${HEADER_BUTTON} ${BUTTON.secondary}`}
+						>
+							<LuListPlus className="size-3.5" aria-hidden />
+							Add existing tasks
+						</button>
+					</div>
+				) : (
+					<TaskTableHeader />
+				)}
+				{items.map((item) => (
+					<TaskRow key={item.key} item={item} rows={rows} now={now} />
+				))}
+				{items.length === 0 && done.length > 0 && (
+					<div className="px-2 py-6 text-center text-xs text-muted-foreground">
+						Every task in this project is done.
+					</div>
+				)}
+				{done.length > 0 && (
+					<button
+						type="button"
+						aria-expanded={isDoneShown}
+						onClick={() => setIsDoneShown(!isDoneShown)}
+						className={`${ROW_LINK_BUTTON} mt-2 self-start px-3.5`}
+					>
+						{isDoneShown ? "Hide" : "Show"} {done.length} done
+					</button>
+				)}
+				{isDoneShown &&
+					done.map((item) => (
+						<TaskRow key={item.key} item={item} rows={rows} now={now} done />
+					))}
+			</div>
+
+			{isAdding && (
+				<AddTasksDialog
+					project={project}
+					projects={projects}
+					projectOf={projectOf}
+					open={open}
+					onClose={() => setIsAdding(false)}
+				/>
+			)}
+		</div>
+	);
+}

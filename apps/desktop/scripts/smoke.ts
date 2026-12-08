@@ -1259,6 +1259,42 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 });
 
 await step(
+	"Projects: a card opens the project's page, which takes existing tasks",
+	async () => {
+		await rail("Projects");
+		await waitForText("smoke project");
+		await click("button", "New project");
+		await fill('[role="dialog"] input[aria-label="Project name"]', "Picked");
+		await click('[role="dialog"] button', "Create project");
+		// A new project opens on its own page, empty.
+		await waitForText("no tasks in this project yet");
+		await click("button", "Add existing tasks");
+		await waitForText("your open tasks, from every feed");
+		const ticked = await page<boolean>(`(() => {
+			const box = document.querySelector('[role="dialog"] [data-add-task] input');
+			box?.click();
+			return !!box;
+		})()`);
+		if (!ticked) throw new Error("no open task to pick");
+		await click('[role="dialog"] button', "Add 1 task");
+		await waitForText("1 open · 0 done");
+		await click("a", "Projects");
+		const cards = await page<string[]>(
+			`[...document.querySelectorAll("[data-project-card]")].map((e) => e.dataset.projectCard)`,
+		);
+		for (const name of ["Smoke project", "Picked"])
+			if (!cards.includes(name))
+				throw new Error(`no card for ${name}: ${cards.join(", ")}`);
+		await page(
+			`document.querySelector('[data-project-card="Smoke project"]').click()`,
+		);
+		await waitForText("add existing tasks");
+		if (!(await page<string>("location.hash")).startsWith("#/projects/"))
+			throw new Error("the card did not open its project's page");
+	},
+);
+
+await step(
 	"Autopilot hands a reply's open action items back to Claude by itself",
 	async () => {
 		// A turn that ended on a choice, as a real session writes it: the reply

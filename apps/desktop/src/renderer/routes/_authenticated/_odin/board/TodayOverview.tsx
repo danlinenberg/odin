@@ -744,7 +744,7 @@ function SessionItems({
 					</span>
 				)}
 				{item.facts && (
-					<span className="inline-flex flex-wrap items-baseline gap-x-1.5">
+					<span className="inline-flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1.5">
 						<span>-</span>
 						{item.facts}
 					</span>

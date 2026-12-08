@@ -51,7 +51,6 @@ import {
 	LuEyeOff,
 	LuFileText,
 	LuFlame,
-	LuFolderKanban,
 	LuGitMerge,
 	LuGitPullRequest,
 	LuHourglass,
@@ -267,6 +266,7 @@ import {
 	usePendingFocus,
 } from "../hooks/usePendingFocus";
 import { PANE_STATUS } from "../pane-status";
+import { BoardProjectSection } from "../projects/BoardProjectSection";
 import { groupTaskKeys } from "../projects/project-sections";
 import { type SweptRow, sessionFor } from "../review/verdicts";
 import { AgentsView, SubagentsButton, SubagentsPill } from "./AgentsView";
@@ -354,7 +354,7 @@ import {
 	planLimitResumeKey,
 	restartedOnKey,
 } from "./plan-limit-resume";
-import { HoverBrief, SessionBrief } from "./SessionBrief";
+import { HoverBrief, PrLine, SessionBrief } from "./SessionBrief";
 import {
 	PREFIX as REMIND_PREFIX,
 	RemindButton,
@@ -379,7 +379,7 @@ import {
 import { mergePrompt, parkable, resumable } from "./session-pick";
 import { type TodayCard, TodayOverview } from "./TodayOverview";
 import { shouldShowToday } from "./today";
-import { ownPullRequests, prStateLabel } from "./today-side";
+import { ownPullRequests } from "./today-side";
 import { TRANSIENT_RETRY, transientRetryKey } from "./transient-retry";
 import { moveToVsCode } from "./vscode-move";
 
@@ -1018,33 +1018,17 @@ function TodayFacts({ card }: { card: BoardCard }) {
 				prefix="last message "
 				className={sep}
 			/>
-			{prs.map((pr) => {
-				const { label, tone } = prStateLabel(data?.[pr.url]);
-				return (
-					<span key={pr.url} className={sep}>
-						<button
-							type="button"
-							title={data?.[pr.url]?.title ?? pr.url}
-							onClick={() => openUrl(pr.url)}
-							className="text-link hover:underline"
-						>
-							PR #{pr.number}
-						</button>
-						{label && <span className={PR_TONE[tone]}> {label}</span>}
-					</span>
-				);
-			})}
+			{prs.length > 0 && (
+				// Under the facts, one line each, as the session's brief shows them.
+				<span className="flex min-w-0 basis-full flex-col gap-0.5 pt-0.5">
+					{prs.map((pr) => (
+						<PrLine key={pr.url} pr={pr} status={data?.[pr.url]} />
+					))}
+				</span>
+			)}
 		</>
 	);
 }
-
-/** A pull request's state on a Today line, in the colour of what it means. */
-const PR_TONE = {
-	success: "text-success-ink",
-	danger: "text-danger-ink",
-	attention: "text-attention-ink",
-	neutral: "",
-} as const;
 
 /** Someone else's PR, waiting on my review. The pill opens it on GitHub. */
 function ReviewPill({ card }: { card: BoardCard }) {
@@ -2054,7 +2038,6 @@ function GroupSection({
 	onLeader,
 	onNotify,
 	onColor,
-	onProject,
 }: {
 	group?: SessionGroup;
 	groups: GroupSummary[];
@@ -2062,7 +2045,6 @@ function GroupSection({
 	onLeader: (leader: boolean) => void;
 	onNotify: (notify: boolean) => void;
 	onColor: (color: GroupColor) => void;
-	onProject: () => void;
 }) {
 	const [isOpen, setIsOpen] = useState(false);
 	const [draft, setDraft] = useState("");
@@ -2173,15 +2155,6 @@ function GroupSection({
 								/>
 								Parent notes the others
 							</label>
-							<button
-								type="button"
-								title="File the task of every session in this group under a project named after the group, on the Projects page"
-								onClick={onProject}
-								className="flex w-full items-center gap-2 px-1.5 py-0.5 text-left text-[12px] text-muted-foreground hover:text-foreground"
-							>
-								<LuFolderKanban className="size-3" aria-hidden />
-								Make this group a project
-							</button>
 						</>
 					)}
 				</div>
@@ -2267,6 +2240,7 @@ function TagMenu({
 	onGroupNotify,
 	onGroupColor,
 	onGroupProject,
+	taskKey,
 	onDone,
 	onPark,
 	onDocs,
@@ -2315,6 +2289,8 @@ function TagMenu({
 	onGroupNotify: (notify: boolean) => void;
 	onGroupColor: (color: GroupColor) => void;
 	onGroupProject: () => void;
+	/** The All-feed key of the task this session was started on, if any. */
+	taskKey: string | undefined;
 	onDone: () => void;
 	/** Set unless it already sits in Idle. */
 	onPark?: () => void;
@@ -2768,7 +2744,12 @@ function TagMenu({
 				onLeader={onLeader}
 				onNotify={onGroupNotify}
 				onColor={onGroupColor}
-				onProject={onGroupProject}
+			/>
+			<BoardProjectSection
+				taskKey={taskKey}
+				groupName={group?.name}
+				onGroupProject={onGroupProject}
+				onClose={onClose}
 			/>
 			<button
 				type="button"
@@ -8552,6 +8533,10 @@ function DevBoardPage() {
 						if (name)
 							updatePanes((current) => withGroupColor(current, name, color));
 					}}
+					taskKey={
+						tagMenuCard &&
+						allTasks.find((item) => paneWorksOn(tagMenuCard.pane, item))?.key
+					}
 					onGroupProject={() => {
 						const name = panes[tagMenu.paneId]?.odinGroup?.name;
 						if (!name) return;
