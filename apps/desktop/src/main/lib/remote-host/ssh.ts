@@ -1,4 +1,5 @@
 import { Client, utils } from "ssh2";
+import { isLanHost, LAN_LOGIN_HELP, lanConnectConfig } from "./lan-login";
 import { keyRefused, openSsmStream, pushOneTimeKey } from "./ssm";
 
 /**
@@ -25,6 +26,10 @@ export interface HostLogin {
 	name?: string | null;
 	profile?: string | null;
 	region?: string | null;
+	/** Set for a host reached straight over SSH instead of through AWS (lan-login). */
+	address?: string | null;
+	/** That host's SSH port; 22 when unset. */
+	port?: number | null;
 	/** The Linux user sessions run as: this Odin user's own on the host. */
 	user: string;
 	/** The instance's own login, with sudo (ubuntu), for root's work. Unset: `user`, from when users shared one login. */
@@ -42,6 +47,7 @@ export const adminLogin = (host: HostLogin): HostLogin => ({
  * to finish the handshake in time gets two more tries, 10s apart.
  */
 export async function connectHost(host: HostLogin): Promise<Client> {
+	if (isLanHost(host)) return connectLan(host);
 	for (let attempt = 1; ; attempt++) {
 		try {
 			return await connectOnce(host);
@@ -53,6 +59,27 @@ export async function connectHost(host: HostLogin): Promise<Client> {
 			await new Promise((resolve) => setTimeout(resolve, 10_000));
 		}
 	}
+}
+
+/** An SSH connection straight to a host on the user's network. */
+export async function connectLan(host: HostLogin): Promise<Client> {
+	const client = new Client();
+	await new Promise<void>((resolve, reject) => {
+		client.once("ready", resolve).on("error", (err) => {
+			reject(
+				keyRefused(err)
+					? new Error(`${host.address} refused the login. ${LAN_LOGIN_HELP}`)
+					: err,
+			);
+		});
+		client.connect({
+			...lanConnectConfig(host),
+			readyTimeout: 20_000,
+			keepaliveInterval: 10_000,
+			keepaliveCountMax: 3,
+		});
+	});
+	return client;
 }
 
 async function connectOnce(

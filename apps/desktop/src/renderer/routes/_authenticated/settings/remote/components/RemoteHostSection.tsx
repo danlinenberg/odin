@@ -120,6 +120,21 @@ export function RemoteHostSection() {
 		},
 		onError,
 	});
+	const [ssh, setSsh] = useState({ address: "", user: "", port: "" });
+	const sshReady = ssh.address.trim() !== "" && ssh.user.trim() !== "";
+	const useSshMachine = () => {
+		const address = ssh.address.trim();
+		const port = Number.parseInt(ssh.port, 10);
+		use.mutate({
+			on: true,
+			name: address,
+			instanceId: `ssh-${address}${port ? `:${port}` : ""}`,
+			user: ssh.user.trim(),
+			reposRoot: "~/repos",
+			address,
+			...(port ? { port } : {}),
+		});
+	};
 	const setOn = electronTrpc.remoteHost.setOn.useMutation({
 		onSuccess: refresh,
 		onError,
@@ -566,6 +581,39 @@ export function RemoteHostSection() {
 			description="Run new sessions on an EC2 instance in your AWS account, so they keep going with this computer shut. Odin connects with your AWS sign-in over Systems Manager: no open port or SSH key."
 			info={<SetUpYourOwnHost />}
 		>
+			<SettingRow
+				label="A machine on your network"
+				stacked
+				description="Run new sessions on any Linux machine you can SSH to, with no AWS. It needs tmux and Claude Code installed. Odin logs in with your ssh-agent's keys or an unprotected ~/.ssh/id_ed25519, id_ecdsa or id_rsa, and trusts the machine's key the first time it sees it."
+			>
+				<span className="flex flex-wrap items-center gap-2">
+					<Input
+						className="w-56"
+						placeholder="Address, e.g. 192.168.1.20"
+						value={ssh.address}
+						onChange={(e) => setSsh({ ...ssh, address: e.target.value })}
+					/>
+					<Input
+						className="w-36"
+						placeholder="Login user"
+						value={ssh.user}
+						onChange={(e) => setSsh({ ...ssh, user: e.target.value })}
+					/>
+					<Input
+						className="w-20"
+						placeholder="Port"
+						value={ssh.port}
+						onChange={(e) => setSsh({ ...ssh, port: e.target.value })}
+					/>
+					<Button
+						size="sm"
+						disabled={!sshReady || use.isPending}
+						onClick={useSshMachine}
+					>
+						Use this machine
+					</Button>
+				</span>
+			</SettingRow>
 			{signInPrompt && (
 				<SettingRow
 					label="Sign in to Claude for the host"

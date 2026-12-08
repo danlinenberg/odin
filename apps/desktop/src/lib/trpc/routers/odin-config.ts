@@ -84,6 +84,10 @@ export interface OdinFileConfig {
 		name: string;
 		profile?: string;
 		region?: string;
+		/** Set for a machine reached straight over SSH, no AWS (main/lib/remote-host/lan-login). */
+		address?: string;
+		/** That machine's SSH port; 22 when unset. */
+		port?: number;
 		/** The Linux user sessions run as: this Odin user's own (linuxUserName). */
 		user: string;
 		/** The instance's own login with sudo (ubuntu), for root's work. Unset: from when users shared `user`. */

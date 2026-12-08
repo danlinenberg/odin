@@ -319,7 +319,8 @@ const paneHost = z.string().nullable().optional();
  */
 function hostUser(): string {
 	const config = readOdinConfig();
-	if (config.remoteHost?.adminUser) return config.remoteHost.user;
+	if (config.remoteHost?.adminUser || config.remoteHost?.address)
+		return config.remoteHost.user;
 	return linuxUserName(config.githubLogin || userInfo().username);
 }
 
@@ -843,7 +844,8 @@ function syncAutoCluster(): Promise<void> {
 	if (clusterSyncing) return clusterSyncing;
 	clusterSyncing = (async () => {
 		const host = readOdinConfig().remoteHost;
-		if (!host) return;
+		// A host reached by address has no AWS cluster to follow.
+		if (!host || host.address) return;
 		const target = {
 			...(host.profile ? { profile: host.profile } : {}),
 			...(host.region ? { region: host.region } : {}),
@@ -1239,6 +1241,9 @@ export const createRemoteHostRouter = () =>
 					name: z.string(),
 					user: z.string().min(1),
 					reposRoot: z.string().min(1),
+					/** A machine reached straight over SSH: its address and port (lan-login). */
+					address: z.string().min(1).optional(),
+					port: z.number().int().min(1).max(65535).optional(),
 				}),
 			)
 			.mutation(async ({ input }) => {
@@ -1251,8 +1256,11 @@ export const createRemoteHostRouter = () =>
 				);
 				// `user` from the picker is the instance's login; sessions run as this user's own.
 				// A host picked before gets back the settings it had there.
+				// A machine reached by address runs sessions as the login itself and has no admin login.
 				const { host, restored } = pickedHost(
-					{ ...input, user: hostUser(), adminUser: input.user },
+					input.address
+						? { ...input, adminUser: undefined }
+						: { ...input, user: hostUser(), adminUser: input.user },
 					[previous, ...pastRemoteHosts],
 				);
 				const { clusterHosts = [] } = readOdinConfig();

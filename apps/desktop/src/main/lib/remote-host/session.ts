@@ -34,6 +34,9 @@ export interface RemoteSessionSpec {
 	name?: string | null;
 	profile?: string | null;
 	region?: string | null;
+	/** Set for a host reached straight over SSH (lan-login). */
+	address?: string | null;
+	port?: number | null;
 	user: string;
 	/** The Odin pane; its tmux session is `odin-<pane>`. */
 	pane: string;
