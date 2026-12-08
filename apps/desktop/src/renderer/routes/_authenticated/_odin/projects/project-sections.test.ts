@@ -1,4 +1,5 @@
 import { expect, it } from "bun:test";
+import { addableTasks } from "./AddTasksDialog";
 import { groupTaskKeys, projectSections } from "./project-sections";
 
 it("files open rows under their project and counts the finished ones", () => {
@@ -39,4 +40,20 @@ it("finds the tasks whose sessions are in a group", () => {
 			"Billing",
 		),
 	).toEqual(["task:a", "task:c"]);
+});
+
+it("the picker offers open tasks not in the project, narrowed by search", () => {
+	const open = [
+		{ key: "task:1", title: "Review cloud bill", source: "Tasks" },
+		{ key: "jira:2", title: "Rightsize nodes", source: "Jira" },
+		{ key: "pr:3", title: "Drop idle volumes", source: "GitHub" },
+	];
+	const projectOf = { "task:1": "custom:cost", "jira:2": "custom:other" };
+	const keys = (search: string) =>
+		addableTasks(open, projectOf, "custom:cost", search).map((t) => t.key);
+	// In it already: left out. In another project: still offered, to move.
+	expect(keys("")).toEqual(["jira:2", "pr:3"]);
+	expect(keys(" NODES ")).toEqual(["jira:2"]);
+	expect(keys("github")).toEqual(["pr:3"]);
+	expect(keys("nothing")).toEqual([]);
 });

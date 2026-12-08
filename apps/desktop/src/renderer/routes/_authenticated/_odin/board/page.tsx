@@ -51,7 +51,6 @@ import {
 	LuEyeOff,
 	LuFileText,
 	LuFlame,
-	LuFolderKanban,
 	LuGitMerge,
 	LuGitPullRequest,
 	LuHourglass,
@@ -268,6 +267,7 @@ import {
 	usePendingFocus,
 } from "../hooks/usePendingFocus";
 import { PANE_STATUS } from "../pane-status";
+import { BoardProjectSection } from "../projects/BoardProjectSection";
 import { groupTaskKeys } from "../projects/project-sections";
 import { type SweptRow, sessionFor } from "../review/verdicts";
 import { AgentsView, SubagentsButton, SubagentsPill } from "./AgentsView";
@@ -2072,7 +2072,6 @@ function GroupSection({
 	onLeader,
 	onNotify,
 	onColor,
-	onProject,
 }: {
 	group?: SessionGroup;
 	groups: GroupSummary[];
@@ -2080,7 +2079,6 @@ function GroupSection({
 	onLeader: (leader: boolean) => void;
 	onNotify: (notify: boolean) => void;
 	onColor: (color: GroupColor) => void;
-	onProject: () => void;
 }) {
 	const [isOpen, setIsOpen] = useState(false);
 	const [draft, setDraft] = useState("");
@@ -2191,15 +2189,6 @@ function GroupSection({
 								/>
 								Parent notes the others
 							</label>
-							<button
-								type="button"
-								title="File the task of every session in this group under a project named after the group, on the Projects page"
-								onClick={onProject}
-								className="flex w-full items-center gap-2 px-1.5 py-0.5 text-left text-[12px] text-muted-foreground hover:text-foreground"
-							>
-								<LuFolderKanban className="size-3" aria-hidden />
-								Make this group a project
-							</button>
 						</>
 					)}
 				</div>
@@ -2285,6 +2274,7 @@ function TagMenu({
 	onGroupNotify,
 	onGroupColor,
 	onGroupProject,
+	taskKey,
 	onDone,
 	onPark,
 	onDocs,
@@ -2333,6 +2323,8 @@ function TagMenu({
 	onGroupNotify: (notify: boolean) => void;
 	onGroupColor: (color: GroupColor) => void;
 	onGroupProject: () => void;
+	/** The All-feed key of the task this session was started on, if any. */
+	taskKey: string | undefined;
 	onDone: () => void;
 	/** Set unless it already sits in Idle. */
 	onPark?: () => void;
@@ -2786,7 +2778,12 @@ function TagMenu({
 				onLeader={onLeader}
 				onNotify={onGroupNotify}
 				onColor={onGroupColor}
-				onProject={onGroupProject}
+			/>
+			<BoardProjectSection
+				taskKey={taskKey}
+				groupName={group?.name}
+				onGroupProject={onGroupProject}
+				onClose={onClose}
 			/>
 			<button
 				type="button"
@@ -8608,6 +8605,10 @@ function DevBoardPage() {
 						if (name)
 							updatePanes((current) => withGroupColor(current, name, color));
 					}}
+					taskKey={
+						tagMenuCard &&
+						allTasks.find((item) => paneWorksOn(tagMenuCard.pane, item))?.key
+					}
 					onGroupProject={() => {
 						const name = panes[tagMenu.paneId]?.odinGroup?.name;
 						if (!name) return;
