@@ -360,3 +360,13 @@ export function shouldShowToday({
 }): boolean {
 	return enabled && count > 0 && lastShown !== today;
 }
+
+/**
+ * What to ask Claude to write up next: the board as it is now, but only once
+ * the write under way has answered. Same content keeps the same array, so the
+ * question is not asked again.
+ */
+export function askNext<T>(asked: T[], live: T[], writing: boolean): T[] {
+	if (writing || JSON.stringify(asked) === JSON.stringify(live)) return asked;
+	return live;
+}

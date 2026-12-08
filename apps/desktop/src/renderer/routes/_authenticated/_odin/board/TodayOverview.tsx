@@ -35,6 +35,7 @@ import {
 import { actionItems, linkLabel } from "./brief";
 import { phoneReply } from "./phone-resume";
 import {
+	askNext,
 	dueLabel,
 	itemKind,
 	rankToday,
@@ -176,29 +177,36 @@ export function TodayOverview({
 	const board = useTodayItems(cards);
 	const items = useMemo(() => rankToday(board, today), [board, today]);
 	const [refresh, setRefresh] = useState(0);
+	const live = items.map((item) => ({
+		key: item.key,
+		sessionId: item.sessionId,
+		title: item.title,
+		group: todayGroupLabel(item.group),
+		due: item.due ?? null,
+		priority: item.priority,
+		waitingOn: item.waitingOn,
+		from: item.from ? `${item.from.source}: ${item.from.title}` : null,
+	}));
+	// What Claude is asked about stays the same until it answers. Writing a
+	// full board takes a minute or two, and a session changing state in that
+	// time used to start the write over, so on a busy board it never ended.
+	const [asked, setAsked] = useState(live);
 	const { data, isFetching, error } =
 		electronTrpc.terminal.todayOverviewLines.useQuery(
+			{ items: asked, refresh: refresh || undefined },
 			{
-				items: items.map((item) => ({
-					key: item.key,
-					sessionId: item.sessionId,
-					title: item.title,
-					group: todayGroupLabel(item.group),
-					due: item.due ?? null,
-					priority: item.priority,
-					waitingOn: item.waitingOn,
-					from: item.from ? `${item.from.source}: ${item.from.title}` : null,
-				})),
-				refresh: refresh || undefined,
-			},
-			{
-				enabled: items.length > 0,
+				enabled: asked.length > 0,
 				staleTime: 30 * 60_000,
 				retry: false,
 				refetchOnWindowFocus: false,
 				placeholderData: (previous) => previous,
 			},
 		);
+	const liveKey = JSON.stringify(live);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: liveKey stands for live, which is a new array every render
+	useEffect(() => {
+		setAsked((was) => askNext(was, live, isFetching));
+	}, [liveKey, isFetching]);
 	// Each session's goal from its brief: what a task is about at once, and
 	// wherever the written overview is missing or failed.
 	const sessionIds = items.flatMap((item) =>
