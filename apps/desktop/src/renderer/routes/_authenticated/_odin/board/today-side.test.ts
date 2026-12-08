@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
+	linkParts,
 	moveSelection,
+	ownPullRequests,
 	prStateLabel,
 	type SideRow,
 	todaySide,
@@ -130,5 +132,32 @@ describe("prStateLabel", () => {
 	});
 	test("no state yet says nothing", () => {
 		expect(prStateLabel(undefined).label).toBe("");
+	});
+});
+
+describe("ownPullRequests", () => {
+	const api = { repo: "acme/api", number: 1 };
+	const web = { repo: "acme/web", number: 2 };
+	test("keeps the session's own repo, drops the pull request it only quoted", () => {
+		expect(ownPullRequests([api, web], "web")).toEqual([web]);
+	});
+	test("a session with none in its repo keeps them all", () => {
+		expect(ownPullRequests([api, web], "docs")).toEqual([api, web]);
+	});
+});
+
+describe("linkParts", () => {
+	test("cuts a url out of the sentence, without its closing punctuation", () => {
+		expect(
+			linkParts("Merge https://github.com/acme/web/pull/2 (you only)"),
+		).toEqual(["Merge ", "https://github.com/acme/web/pull/2", " (you only)"]);
+		expect(linkParts("See (https://example.com/a).")).toEqual([
+			"See (",
+			"https://example.com/a",
+			").",
+		]);
+	});
+	test("text with no link is one part", () => {
+		expect(linkParts("Approve the plan")).toEqual(["Approve the plan"]);
 	});
 });

@@ -379,7 +379,7 @@ import {
 import { mergePrompt, parkable, resumable } from "./session-pick";
 import { type TodayCard, TodayOverview } from "./TodayOverview";
 import { shouldShowToday } from "./today";
-import { prStateLabel } from "./today-side";
+import { ownPullRequests, prStateLabel } from "./today-side";
 import { TRANSIENT_RETRY, transientRetryKey } from "./transient-retry";
 import { moveToVsCode } from "./vscode-move";
 
@@ -1004,7 +1004,15 @@ function useCardPrs(card: BoardCard, live: boolean) {
  */
 function TodayFacts({ card }: { card: BoardCard }) {
 	const live = card.status === "working";
-	const { prs } = useCardPrs(card, live);
+	const sessionId = useCardSessionId(card);
+	const { data: working } = electronTrpc.repos.workingRepoName.useQuery(
+		{ claudeSessionId: sessionId ?? "" },
+		{ enabled: !!sessionId, retry: false, staleTime: 60_000 },
+	);
+	const prs = ownPullRequests(
+		useCardPrs(card, live).prs,
+		working?.name ?? repoName(card),
+	).slice(0, 3);
 	const urls = prs.map((pr) => pr.url);
 	const { data } = electronTrpc.terminal.pullRequestStates.useQuery(
 		{ urls },
@@ -1027,8 +1035,8 @@ function TodayFacts({ card }: { card: BoardCard }) {
 				prefix="last message "
 				className={sep}
 			/>
-			{prs.slice(0, 3).map((pr, i) => {
-				const { label } = prStateLabel(data?.[pr.url]);
+			{prs.map((pr) => {
+				const { label, tone } = prStateLabel(data?.[pr.url]);
 				return (
 					<span key={pr.url} className={sep}>
 						<button
@@ -1037,15 +1045,23 @@ function TodayFacts({ card }: { card: BoardCard }) {
 							onClick={() => openUrl(pr.url)}
 							className="text-link hover:underline"
 						>
-							{prs.length > 1 ? `pull request ${i + 1}` : "pull request"}
-							{label ? `: ${label}` : ""}
+							PR #{pr.number}
 						</button>
+						{label && <span className={PR_TONE[tone]}> {label}</span>}
 					</span>
 				);
 			})}
 		</>
 	);
 }
+
+/** A pull request's state on a Today line, in the colour of what it means. */
+const PR_TONE = {
+	success: "text-success-ink",
+	danger: "text-danger-ink",
+	attention: "text-attention-ink",
+	neutral: "",
+} as const;
 
 /** Someone else's PR, waiting on my review. The pill opens it on GitHub. */
 function ReviewPill({ card }: { card: BoardCard }) {
