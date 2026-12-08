@@ -1101,10 +1101,13 @@ function runOdinAction(
 		const pane = panes[args.paneId ?? ""];
 		const title =
 			pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name ?? "A session";
+		// A question of its own (a teammate match) is asked with or without Autopilot.
 		return confirmInWindow(
-			`"${title}" wants to ${args.app ? `use ${args.app}` : "run a command"}. Allow it?`,
+			args.question
+				? `"${title}" ${args.question}`
+				: `"${title}" wants to ${args.app ? `use ${args.app}` : "run a command"}. Allow it?`,
 			{
-				note: `Autopilot stopped it: ${args.why ?? "it may act in your name"}.\n\n${args.what ?? ""}\n\nNo answer in 90 seconds means no: Claude leaves it for you as an action item.`,
+				note: `${args.question ? "" : `Autopilot stopped it: ${args.why ?? "it may act in your name"}.\n\n`}${args.what ?? ""}\n\nNo answer in 90 seconds means no: Claude leaves it for you as an action item.`,
 				waitMs: 90_000,
 			},
 		).then((yes) => (yes ? "allow" : "deny"));
