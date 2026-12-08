@@ -13,6 +13,22 @@ export const peerAddress = (key: Uint8Array) =>
 export type Summary = { id: string; summary: string };
 export type Match = { theirs: string; mine: string };
 
+/**
+ * The sessions sent to teammates: the `max` most recently active (status
+ * changed last; else opened last, from the pane id), in a fixed order so a
+ * status change alone doesn't resend the list.
+ */
+export function recentSessions<T extends { id: string; odinStatusAt?: number }>(
+	sessions: T[],
+	max: number,
+): T[] {
+	const at = (s: T) => s.odinStatusAt ?? (Number(s.id.split("-")[1]) || 0);
+	return [...sessions]
+		.sort((a, b) => at(b) - at(a))
+		.slice(0, max)
+		.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 /** What a session is about: its title and the start of its brief. */
 export function summaryOf(title: string, brief = ""): string {
 	return `${title}\n${brief}`.trim().slice(0, 600);
