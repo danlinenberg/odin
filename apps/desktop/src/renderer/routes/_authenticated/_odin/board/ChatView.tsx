@@ -97,6 +97,7 @@ import {
 	remoteConnectLine,
 	stoppedParts,
 } from "shared/odin-screen-status";
+import { CROW_TAG } from "shared/odin-tags";
 import { typedText } from "shared/typed-text";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
 import {
@@ -5610,7 +5611,11 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
 	// An experiment, off until Settings > Advanced turns it on.
 	const enabled = useGsdModeEnabled((s) => s.enabled);
-	if (!enabled) return null;
+	// Huginn's own session, shown on the board: no Autopilot for him.
+	const crow = useTabsStore(
+		(s) => !!s.panes[paneId]?.odinTags?.includes(CROW_TAG),
+	);
+	if (!enabled || crow) return null;
 	return (
 		<button
 			type="button"

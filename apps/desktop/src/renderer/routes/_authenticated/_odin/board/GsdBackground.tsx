@@ -6,6 +6,7 @@ import { useGsdLimits } from "renderer/stores/gsd-limits";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { gsdBrief } from "shared/gsd-policy";
+import { CROW_TAG } from "shared/odin-tags";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { ChatView } from "./ChatView";
 
@@ -67,7 +68,10 @@ function useGsdForEverySession() {
 		if (!daemonSessions) return;
 		const add = gsdToSwitchOn(
 			Object.keys(panes).filter(
-				(paneId) => panes[paneId]?.claudeSessionId || metaIds[paneId],
+				(paneId) =>
+					// Huginn answers questions and changes settings: never in Autopilot.
+					!panes[paneId]?.odinTags?.includes(CROW_TAG) &&
+					(panes[paneId]?.claudeSessionId || metaIds[paneId]),
 			),
 			new Set(
 				daemonSessions.sessions
