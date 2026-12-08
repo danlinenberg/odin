@@ -43,6 +43,7 @@ import {
 	messageAttachments,
 	modelAlias,
 	movedHere,
+	needsClaudeLogin,
 	nextHostStep,
 	opensTerminalScreen,
 	outputTokens,
@@ -1629,5 +1630,17 @@ describe("latestView", () => {
 			]),
 		).toEqual({ screen: { port: 5902, password: "new" }, at: 2 });
 		expect(latestView([text("a", "```\n!git status\n```", 1)])).toBeNull();
+	});
+});
+
+describe("needsClaudeLogin", () => {
+	test("a missing or expired Claude sign-in, not an API error", () => {
+		expect(needsClaudeLogin("Not logged in · Please run /login")).toBe(true);
+		expect(needsClaudeLogin("Login expired · Please run /login")).toBe(true);
+		expect(
+			needsClaudeLogin(
+				"Please run /login · API Error: 403 Attention Required!",
+			),
+		).toBe(false);
 	});
 });
