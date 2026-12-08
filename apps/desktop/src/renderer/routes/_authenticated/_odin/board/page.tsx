@@ -6439,12 +6439,9 @@ function DevBoardPage() {
 					.get(host)
 					?.names?.includes(tmuxSession(sessionId));
 			const startIn = host && !reattach ? hostStartDelay(host) : 0;
-			if (startIn > 0) {
-				toast.info(
-					`Starting on ${card.pane.odinRemote} in ${Math.ceil(startIn / 1000)}s - one session at a time`,
-				);
+			// No toast for the wait: the card already shows it is resuming.
+			if (startIn > 0)
 				await new Promise((resolve) => setTimeout(resolve, startIn));
-			}
 			// Free the pane (dead or a live cold-restored shell) so the respawn
 			// re-runs the command. Ignore errors - pane may already be dead.
 			await terminalKill
