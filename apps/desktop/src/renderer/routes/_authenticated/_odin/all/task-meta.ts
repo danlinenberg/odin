@@ -92,6 +92,24 @@ export function addOption(
 	return { list: [...custom, { id, label: name }], id };
 }
 
+/**
+ * The list with the value `id` named `label` instead, or null when the name is
+ * empty or another value already has it. The id stays, so its rows keep it.
+ */
+export function renameOption(
+	builtIn: readonly MetaOption[],
+	custom: readonly MetaOption[],
+	id: string,
+	label: string,
+): MetaOption[] | null {
+	const name = label.trim().replace(/\s+/g, " ").slice(0, MAX_LABEL);
+	const taken = mergeOptions(builtIn, custom).some(
+		(o) => o.id !== id && o.label.toLowerCase() === name.toLowerCase(),
+	);
+	if (!name || taken || !custom.some((o) => o.id === id)) return null;
+	return custom.map((o) => (o.id === id ? { id, label: name } : o));
+}
+
 /** Each dropdown's built-in values, and where the store keeps yours and the rows'. */
 export const META_KINDS = {
 	status: { builtIn: TASK_STATUSES, list: "customStatuses", map: "statuses" },
@@ -322,6 +340,8 @@ export const useTaskMeta = create<{
 	customProjects: MetaOption[];
 	/** Add a value to the Status, Type or Project dropdown. Returns its id, or null when it isn't added. */
 	addCustomOption: (kind: MetaKind, label: string) => string | null;
+	/** Give a value you added another name. False when the name is empty or taken. */
+	renameCustomOption: (kind: MetaKind, id: string, label: string) => boolean;
 	/** Take a value you added off its dropdown; rows set to it go back to none. */
 	removeCustomOption: (kind: MetaKind, id: string) => void;
 }>()(
@@ -410,6 +430,17 @@ export const useTaskMeta = create<{
 				if (!added) return null;
 				set({ [listKey]: added.list });
 				return added.id;
+			},
+			renameCustomOption: (kind, id, label) => {
+				const { builtIn, list: listKey } = META_KINDS[kind];
+				const list = renameOption(
+					builtIn,
+					useTaskMeta.getState()[listKey],
+					id,
+					label,
+				);
+				if (list) set({ [listKey]: list });
+				return !!list;
 			},
 			removeCustomOption: (kind, id) => {
 				if (!isCustomOption(id)) return;

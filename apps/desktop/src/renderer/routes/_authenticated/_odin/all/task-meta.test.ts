@@ -8,6 +8,7 @@ import {
 	parseDueDay,
 	parseQueuePlace,
 	placeKey,
+	renameOption,
 	TASK_TYPES,
 	typeLabel,
 	typeOf,
@@ -212,4 +213,20 @@ test("a status you add sits after the built-in ones", () => {
 		"jira:A-1": "custom:blocked",
 	});
 	useTaskMeta.setState({ statuses: {}, customStatuses: [] });
+});
+
+test("renaming a value keeps its id, and refuses an empty or taken name", () => {
+	const custom = [
+		{ id: "custom:a", label: "A" },
+		{ id: "custom:b", label: "B" },
+	];
+	expect(renameOption([], custom, "custom:a", "  New   name ")).toEqual([
+		{ id: "custom:a", label: "New name" },
+		{ id: "custom:b", label: "B" },
+	]);
+	expect(renameOption([], custom, "custom:a", "b")).toBeNull();
+	expect(renameOption([], custom, "custom:a", " ")).toBeNull();
+	expect(renameOption([], custom, "custom:x", "C")).toBeNull();
+	// Its own name in another case is a rename, not a clash.
+	expect(renameOption([], custom, "custom:a", "a")?.[0]?.label).toBe("a");
 });

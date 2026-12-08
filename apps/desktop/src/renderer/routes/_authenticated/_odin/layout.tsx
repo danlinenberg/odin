@@ -71,6 +71,7 @@ import {
 } from "./hooks/usePendingFocus";
 import { useRemoteAutoStart } from "./hooks/useRemoteAutoStart";
 import { useSlackAutoLaunch } from "./hooks/useStartReaction";
+import { NewProjectDialog } from "./projects/NewProjectDialog";
 
 /**
  * Odin's shell - minimal chrome for the Dev Board, My Tasks, Slack, Session
@@ -731,6 +732,7 @@ function OdinShell() {
 
 			<SessionContextDialog />
 			<OpenTodosDialog />
+			<NewProjectDialog />
 			{isQuickAddOpen && <QuickAddTask onClose={closeQuickAdd} />}
 			{isSearchAllOpen && (
 				<SearchAll onClose={() => setIsSearchAllOpen(false)} />
