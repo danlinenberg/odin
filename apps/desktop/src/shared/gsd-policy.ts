@@ -46,9 +46,11 @@ const NEVER: [RegExp, string][] = [
  * Opens a browser tab, an app or a terminal window on my screen: `open`,
  * `xdg-open`, or AppleScript that activates or tells an app. Never on its own
  * in Autopilot, whatever the settings: I may be in the middle of something else.
+ * `open` counts only with a flag, a path or a link after it: "(open source, ...)"
+ * in text a command writes to a file is prose, not the program.
  */
 export const OPENS_WINDOW =
-	/(?:^|[;&|(])\s*(?:(?:then|do|exec|local)\s+)*(?:open|xdg-open)\s+\S|\bosascript\b[^|;&]*\b(?:activate|tell\s+application|open\s+location)\b/i;
+	/(?:^|[;&|(])\s*(?:(?:then|do|exec|local)\s+)*(?:open|xdg-open)\s+(?:-\w|["'$~/.]|\S*(?:[/:]|\.\w))|\bosascript\b[^|;&]*\b(?:activate|tell\s+application|open\s+location)\b/i;
 
 const MERGE =
 	/\bgh\s+pr\s+merge\b|\bglab\s+mr\s+merge\b|\/pulls\/\d+\/merge\b|\bgit\s+push\b[^|;&]*\b(?:main|master)\b|\bgit\s+merge\b/;
