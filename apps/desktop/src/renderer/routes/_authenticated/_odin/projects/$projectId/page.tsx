@@ -135,6 +135,7 @@ function ProjectPage() {
 				<button
 					type="button"
 					title="Pick tasks already on your list, from any feed"
+					aria-label="Add existing tasks"
 					onClick={() => setIsAdding(true)}
 					className={`${HEADER_BUTTON} ${BUTTON.primary}`}
 				>
