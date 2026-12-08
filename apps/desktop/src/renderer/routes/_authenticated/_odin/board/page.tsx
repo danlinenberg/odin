@@ -51,7 +51,6 @@ import {
 	LuFileText,
 	LuFlame,
 	LuFolderKanban,
-	LuGitCompare,
 	LuGitMerge,
 	LuGitPullRequest,
 	LuHourglass,
@@ -325,7 +324,7 @@ import {
 	wakesColumn,
 	woke,
 } from "./ci-wake";
-import { DiffView } from "./DiffView";
+import { DiffIcon, DiffView } from "./DiffView";
 import { drawerEscAction, escStaysWithTarget } from "./drawer-esc";
 import { drawerViewSwitch } from "./drawer-view-switch";
 import {
@@ -8284,7 +8283,7 @@ function DevBoardPage() {
 								: "bg-secondary text-muted-foreground hover:text-foreground",
 						)}
 					>
-						<LuGitCompare className="size-3.5" />
+						<DiffIcon className="size-3.5" />
 						Diff
 					</button>
 				)}

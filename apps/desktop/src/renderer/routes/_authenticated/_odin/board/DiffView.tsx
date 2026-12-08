@@ -28,6 +28,9 @@ import {
 /** A comment being written: placed on the lines, no text or id yet. */
 type Draft = Omit<ReviewComment, "id" | "text">;
 
+/** Diff's icon, for the drawer's Diff button too. */
+export const DiffIcon = LuGitCompare;
+
 /**
  * "What did this session actually change?" - the diff for the checkout a card
  * runs in, one file at a time, rendered by @pierre/diffs (the app's own diff
@@ -324,7 +327,7 @@ export function DiffView({
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="flex items-center gap-2 border-b border-border px-4 py-1.5 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
 				<span className="inline-flex items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary">
-					<LuGitCompare className="size-3" />
+					<DiffIcon className="size-3" />
 					Diff
 				</span>
 				<select
