@@ -183,7 +183,14 @@ function writeListMarkers(root: HTMLElement): void {
 		const position = firstNumber + [...list.children].indexOf(item);
 		const lead = item.firstElementChild;
 		const target = lead?.tagName === "P" ? lead : item;
-		target.prepend(listMarker(ordered, position, listDepth(item, root)));
+		// innerText drops plain spaces at the start of a line, so the indent
+		// goes in as no-break spaces and quoteText turns them back.
+		target.prepend(
+			listMarker(ordered, position, listDepth(item, root)).replace(
+				/^ +/,
+				(indent) => "\u00a0".repeat(indent.length),
+			),
+		);
 	}
 }
 
@@ -193,7 +200,9 @@ function quoteText(quote: HTMLElement | null): string {
 	writeListMarkers(copy);
 	copy.style.cssText = `position:fixed;left:-10000px;top:0;width:${quote.clientWidth}px`;
 	document.body.append(copy);
-	const text = copy.innerText.trim();
+	const text = copy.innerText
+		.replace(/^\u00a0+/gm, (indent) => " ".repeat(indent.length))
+		.trim();
 	copy.remove();
 	return text;
 }
