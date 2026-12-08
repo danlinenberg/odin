@@ -4277,7 +4277,7 @@ export function ChatView({
 			return `- \`${command}\`: ${heldWhy(command)}`;
 		});
 		const heldNote = held.length
-			? `Autopilot did not run these, and won't:\n${held.join("\n")}\nLeave each as an action item for me and go on with the rest.`
+			? `Autopilot did not run these, and won't:\n${held.join("\n")}\nLeave each as an action item for me, its command still in its own \`!\` or \`!local\` block so I get its Run button (not a plain code block), and go on with the rest.`
 			: "";
 		if (!commands.length) {
 			// The turn stopped on action items Claude can still move: Odin
@@ -4373,7 +4373,7 @@ export function ChatView({
 				...(heldNote ? [heldNote] : []),
 				...(refused.length
 					? [
-							`Autopilot did not run these, and won't:\n${refused.join("\n")}\nLeave each as an action item for me and go on with the rest.`,
+							`Autopilot did not run these, and won't:\n${refused.join("\n")}\nLeave each as an action item for me, its command still in its own \`!\` or \`!local\` block so I get its Run button (not a plain code block), and go on with the rest.`,
 						]
 					: []),
 			];
