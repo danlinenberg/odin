@@ -76,6 +76,7 @@ import {
 } from "./cards";
 import { useConnectStep } from "./connect-step";
 import { demoAnswer } from "./demo";
+import { startEdgeSwipeBack } from "./edge-swipe-back";
 import { Markdown, SaveVoice } from "./markdown";
 import { NATIVE_API } from "./native-api";
 import { NightPage } from "./night";
@@ -2416,6 +2417,8 @@ function VoiceSaver({ children }: { children: ReactNode }) {
 	const save = phone.voice.useMutation().mutateAsync;
 	return <SaveVoice.Provider value={save}>{children}</SaveVoice.Provider>;
 }
+
+startEdgeSwipeBack();
 
 ReactDom.createRoot(document.getElementById("root") as HTMLElement, {
 	onUncaughtError: showCrash,
