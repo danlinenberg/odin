@@ -1949,10 +1949,16 @@ export const createRemoteHostRouter = () =>
 		/**
 		 * A `!download` block's file: copied from the session's host to this
 		 * computer's Downloads folder (a new name when one is taken), and
-		 * shown in Finder. Returns where it landed.
+		 * shown in Finder unless `reveal` is off. Returns where it landed.
 		 */
 		downloadFromHost: publicProcedure
-			.input(z.object({ host: paneHost, path: z.string().trim().min(1) }))
+			.input(
+				z.object({
+					host: paneHost,
+					path: z.string().trim().min(1),
+					reveal: z.boolean().default(true),
+				}),
+			)
 			.mutation(async ({ input }) => {
 				const host = hostNamed(input.host);
 				if (!host) throw new Error("No remote host is set up.");
@@ -1968,7 +1974,7 @@ export const createRemoteHostRouter = () =>
 					const why = error instanceof Error ? error.message : String(error);
 					throw new Error(`Couldn't download ${input.path}: ${why}`);
 				}
-				shell.showItemInFolder(local);
+				if (input.reveal) shell.showItemInFolder(local);
 				return { path: local };
 			}),
 
