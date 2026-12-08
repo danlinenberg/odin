@@ -257,6 +257,41 @@ export function itemKind(item: string): string {
 	return "Do";
 }
 
+/** What one action item costs you: 1 a click, 2 a typed answer, 3 work of your own. */
+export function itemEffort(item: string): number {
+	const kind = itemKind(item);
+	if (kind === "Do") return 3;
+	return kind === "Answer" && !itemOptions(item).options.length ? 2 : 1;
+}
+
+/**
+ * Cockpit's order: low-hanging fruit first. Overdue or due today stays on
+ * top; after that the task that asks the least of you (its action items'
+ * effort added up) comes first, and ties keep Today's order. A task whose
+ * items are not read yet, or that left none, counts as nothing when only a
+ * merge or a look is left and as one typed answer otherwise.
+ */
+export function lowHangingFirst<
+	T extends { id: string; group: TodayGroup; items: { due?: string | null }[] },
+>(
+	tasks: readonly T[],
+	todoOf: (id: string) => readonly string[] | undefined,
+	today = "",
+): T[] {
+	const now = (task: T) =>
+		task.items.some((item) => item.due && item.due <= today) ? 0 : 1;
+	const effort = (task: T) => {
+		const todo = todoOf(task.id);
+		if (todo?.length)
+			return todo.reduce((sum, item) => sum + itemEffort(item), 0);
+		return task.group === "almost-done" ? 0 : 2;
+	};
+	return tasks
+		.map((task, i) => ({ task, i, now: now(task), effort: effort(task) }))
+		.sort((a, b) => a.now - b.now || a.effort - b.effort || a.i - b.i)
+		.map(({ task }) => task);
+}
+
 /**
  * A card's title: the session's first action item (its own words, cut at a
  * word near 120 characters), else the model's next step when it is yours,
