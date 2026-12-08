@@ -90,17 +90,19 @@ export function isDoneItem(item: string): boolean {
  * them. The launch prompt asks for that shape; no brackets means no choices.
  */
 export function itemOptions(item: string): { text: string; options: string[] } {
-	// Claude sometimes writes the choices as separate brackets, "[A] [B] [C]": read
-	// two or more of them (not links) at the end as "[A | B | C]".
+	// Claude sometimes writes the choices as separate brackets, "[A] [B] [C]" or
+	// "[A] / [B]": read two or more of them (not links) at the end as "[A | B | C]".
+	// One bracket alone is a choice only right after a colon ("Reviewers: [ask ____]").
 	const run = item.match(
-		/((?:\[[^[\]|]+\](?!\()\s*){2,})(?=(?:\(you only\))?(?:\s*(?:https?:\/\/\S+|\[[^\]]*\]\([^)]*\)))?\W*$)/i,
+		/((?:\[[^[\]|]+\](?!\()\s*(?:(?:\/|,|or\b)\s*)?){2,}|(?<=:\s*)\[[^[\]|]+\](?!\()\s*)(?=(?:\(you only\))?(?:\s*(?:https?:\/\/\S+|\[[^\]]*\]\([^)]*\)))?\W*$)/i,
 	);
 	if (run?.index !== undefined) {
 		const options = [...(run[1] ?? "").matchAll(/\[([^\]]*)\]/g)].map((m) =>
 			m[1]?.trim(),
 		);
+		// The trailing "|" lets a single choice pass the "[A | B]" match below.
 		item =
-			`${item.slice(0, run.index)}[${options.join(" | ")}] ${item.slice(run.index + (run[1] ?? "").length)}`.trim();
+			`${item.slice(0, run.index)}[${options.join(" | ")}${options.length === 1 ? " |" : ""}] ${item.slice(run.index + (run[1] ?? "").length)}`.trim();
 	}
 	// An option may hold a link ("after [#826](url) merges"); a button shows its words.
 	// A trailing "(you only)" still counts: you pick, so the choices are buttons.

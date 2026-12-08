@@ -538,6 +538,16 @@ describe("ChatView transcript", () => {
 			options: ["CSV", "shareable page"],
 		});
 		expect(itemOptions("Open [the PR](https://x)").options).toEqual([]);
+		expect(itemOptions("(you only) Double scan: [skip it] / [fix it]")).toEqual(
+			{ text: "(you only) Double scan:", options: ["skip it", "fix it"] },
+		);
+		expect(itemOptions("Reviewers: [ask ____ to review the 3 PRs]")).toEqual({
+			text: "Reviewers:",
+			options: ["ask ____ to review the 3 PRs"],
+		});
+		expect(itemOptions("Free 17 GB more [Claude app data]").options).toEqual(
+			[],
+		);
 		expect(
 			itemOptions(
 				"Update main now. [yes | after [#826](https://x/826) merges]",
