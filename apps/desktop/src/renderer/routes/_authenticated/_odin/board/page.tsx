@@ -215,7 +215,6 @@ import { DropHint, useDropTask } from "../components/DropHint";
 import { useSearchHotkey } from "../components/FeedChrome";
 import {
 	cardBody,
-	OdinPromptDialog,
 	type PromptImage,
 	restartPrompt,
 	sessionTitle,
@@ -3622,9 +3621,6 @@ function DevBoardPage() {
 
 	const [isComposerOpen, setIsComposerOpen] = useState(false);
 	const [composerRepo, setComposerRepo] = useState("");
-	// A card whose conversation Claude no longer has. Resume stops and puts this
-	// here; the dialog it opens asks whether to start over from the card's brief.
-	const [lostCard, setLostCard] = useState<BoardCard | null>(null);
 	const [drawerCard, setDrawerCard] = useState<BoardCard | null>(null);
 	// Switching profile closes an open session that belongs to the old one, so
 	// the new profile's board shows instead of the other profile's session.
@@ -6025,12 +6021,10 @@ function DevBoardPage() {
 	 * on an ended session reopens it already working on that item. `restart`
 	 * respawns a live session too, so Claude picks up a new login or API key.
 	 * `auto` is the board's own Resume (a session that died working, a remote
-	 * reconnect): no drawer, no dialog. "bulk" is a Resume over ticked rows:
-	 * no dialog either, but someone pressed it, so a conversation that is gone
-	 * starts over from its brief - what the dialog would have offered.
-	 * "phone" is a reply from the phone: nobody is at this Mac to answer a
-	 * dialog, so a conversation that is gone starts over from its brief with
-	 * the reply under it, instead of leaving both screens waiting on the Mac.
+	 * reconnect): no drawer, and a conversation that is gone stays as it is.
+	 * Any Resume someone pressed starts a gone conversation over from its
+	 * brief. "bulk" is a Resume over ticked rows and "phone" a reply from the
+	 * phone (the reply goes under the brief): both leave you where you are.
 	 */
 	/**
 	 * Panes Run here just moved from the remote host: their resume runs here,
@@ -6296,19 +6290,17 @@ function DevBoardPage() {
 							ids.filter((id) => id !== card.pane.id),
 						);
 						if (onHost === null) return;
-						// The board's own Resume asks nobody - don't pop a dialog at
-						// them; the card keeps its Resume button for when they do. A
-						// bulk Resume was pressed, and the only way back for a lost
-						// conversation is a new session from its brief - the dialog's
-						// offer, taken for each row rather than asked a dozen times.
-						if (auto === "bulk" || auto === "phone")
+						// The board's own Resume asks nobody - the card keeps its Resume
+						// button for when they do. A Resume someone pressed has one way
+						// back from a lost conversation: a new session from its brief.
+						// Start it rather than ask.
+						if (auto !== true)
 							await startOverFromLost(
 								card,
 								[lostCardPrompt(card), prompt].filter(Boolean).join("\n\n"),
 								[],
-								true,
+								!!auto,
 							);
-						else if (!auto) setLostCard(card);
 						return;
 					}
 				}
@@ -7353,8 +7345,7 @@ function DevBoardPage() {
 	 * The dead card is left alone - its scrollback is the only record of what
 	 * happened, and Done'ing it for you would throw that away.
 	 *
-	 * `bulk`: one of many from a bulk Resume - you stay where you are, and the
-	 * toast says why this one started over.
+	 * `bulk`: one of many from a bulk Resume - you stay where you are.
 	 */
 	const startOverFromLost = async (
 		card: BoardCard,
@@ -7376,10 +7367,7 @@ function DevBoardPage() {
 			source: card.pane.odinSource,
 			tags: card.pane.odinTags,
 			brief: prompt,
-			// The new card is up: the dialog has nothing more to wait for.
-			onCreated: () => setLostCard(null),
 		});
-		setLostCard(null);
 		if (!result.ok) {
 			toast.error(result.error);
 			return;
@@ -7399,9 +7387,7 @@ function DevBoardPage() {
 		// toast that long covers the cards under it.
 		const shown = title.length > 60 ? `${title.slice(0, 59)}…` : title;
 		toast.success(
-			bulk
-				? `Started over on "${shown}" - Claude kept no transcript to resume`
-				: `Started over on "${shown}"`,
+			`Started over on "${shown}" - Claude kept no transcript to resume`,
 		);
 	};
 
@@ -7923,7 +7909,7 @@ function DevBoardPage() {
 		// leaves queued cards alone, which made a bulk Resume over them do
 		// nothing while its toast said otherwise. So did a row whose
 		// conversation is gone: "bulk" has resumeCard start it over from its
-		// brief instead of waiting for a dialog nobody sees.
+		// brief.
 		resumablePicked.forEach((card, i) => {
 			setTimeout(() => {
 				void (card.pane.odinQueued
@@ -9717,19 +9703,6 @@ function DevBoardPage() {
 						</div>
 					</div>
 				</>
-			)}
-
-			{lostCard && (
-				<OdinPromptDialog
-					heading="That conversation is gone"
-					note={`Claude kept no transcript for "${cardTitle(lostCard)}", so there is nothing to resume. Start a new session from its brief instead?`}
-					defaultPrompt={lostCardPrompt(lostCard)}
-					placeholder="What should the new session pick up?"
-					onCancel={() => setLostCard(null)}
-					onSubmit={(prompt, images) =>
-						startOverFromLost(lostCard, prompt, images)
-					}
-				/>
 			)}
 
 			{isComposerOpen && (
