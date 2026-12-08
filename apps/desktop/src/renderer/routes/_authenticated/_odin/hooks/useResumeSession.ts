@@ -65,13 +65,21 @@ export function useResumeSession() {
 	const { launch, isLaunching } = useLaunchTaskSession();
 
 	const resume = async (row: ResumableSession): Promise<boolean> => {
-		const result = await resumeSession(row, { ensureWorkspace, launch });
+		// Said at the click: a session on a remote host takes seconds to start,
+		// and until then nothing on screen moved.
+		const id = toast.loading(`Resuming "${row.title}"...`);
+		const result = await resumeSession(row, { ensureWorkspace, launch }).catch(
+			(error) => ({
+				ok: false as const,
+				error: error instanceof Error ? error.message : String(error),
+			}),
+		);
 		if (!result.ok) {
-			toast.error(result.error);
+			toast.error(result.error, { id });
 			return false;
 		}
 		usePendingFocus.getState().focus(result.paneId);
-		toast.success(`Resuming "${row.title}"`);
+		toast.success(`Resuming "${row.title}"`, { id });
 		void navigate({ to: "/board" });
 		return true;
 	};
