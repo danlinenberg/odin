@@ -94,6 +94,8 @@ test("opening a browser, app or terminal window stays held with every setting on
 	for (const command of [
 		"curl -sf http://127.0.0.1:4000/odin --data-urlencode action=open",
 		"grep -n open src/app.ts",
+		"cat > note.md <<'EOF'\nZen Browser (open source, Firefox-based)\nEOF",
+		"echo 'tabs; open them later'",
 		"osascript -e 'display dialog \"Restart?\"'",
 	])
 		expect(gsdHeld(command, all)).toBeNull();
