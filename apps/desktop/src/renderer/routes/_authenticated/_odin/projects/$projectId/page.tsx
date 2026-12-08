@@ -11,10 +11,10 @@ import {
 	useTaskRows,
 } from "../../all/TaskTable";
 import { useTaskMeta } from "../../all/task-meta";
-import { useAllItems, useSearchableItems } from "../../all/use-all-items";
 import { ROW_LINK_BUTTON } from "../../components/FeedChrome";
 import { BUTTON } from "../../components/pill";
 import { AddTasksDialog } from "../AddTasksDialog";
+import { useProjectItems } from "../use-project-items";
 
 export const Route = createFileRoute(
 	"/_authenticated/_odin/projects/$projectId/",
@@ -37,8 +37,7 @@ function ProjectPage() {
 	const projects = useMetaOptions("project");
 	const project = projects.find((p) => p.id === projectId);
 	const projectOf = useTaskMeta((s) => s.projects);
-	const open = useAllItems();
-	const every = useSearchableItems();
+	const { open, every, onBoard } = useProjectItems();
 	const rows = useTaskRows();
 	const now = Date.now();
 	const [isAdding, setIsAdding] = useState(false);
@@ -208,6 +207,7 @@ function ProjectPage() {
 					projects={projects}
 					projectOf={projectOf}
 					open={open}
+					onBoard={onBoard}
 					onClose={() => setIsAdding(false)}
 				/>
 			)}
