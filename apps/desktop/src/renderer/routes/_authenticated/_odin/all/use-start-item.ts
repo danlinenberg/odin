@@ -14,7 +14,7 @@ import {
 } from "../hooks/useOdinTasks";
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
 import { usePaneMeta } from "../hooks/usePaneMeta";
-import { usePendingFocus } from "../hooks/usePendingFocus";
+import { focusStarted, usePendingFocus } from "../hooks/usePendingFocus";
 import { type AllItem, livePanesOn, paneMatchRule } from "./all-items";
 import { useTaskMeta } from "./task-meta";
 
@@ -131,6 +131,7 @@ export function useStartAllItem(onSlackStarted?: () => void) {
 				? {}
 				: await askSessionContext(item.launch.title, taskOnHost(item)));
 		if (!context) return { ok: false, error: "Cancelled" };
+		const asked = Date.now();
 		const ensured = await ensureWorkspace();
 		if (!ensured.ok) {
 			toast.error(ensured.error);
@@ -171,8 +172,9 @@ export function useStartAllItem(onSlackStarted?: () => void) {
 			sessionId: result.sessionId,
 		};
 		if (offHours || picked) return started;
-		usePendingFocus.getState().focus(result.paneId);
-		navigate({ to: "/board" });
+		// You went on typing in another session: this one stays in the background.
+		if (focusStarted(result.paneId, asked)) navigate({ to: "/board" });
+		else toast.success("Started in the background");
 		return started;
 	};
 

@@ -3,6 +3,7 @@ import {
 	blockedMove,
 	focusSessionInItsProfile,
 	focusStarted,
+	setTypedInSessionAt,
 	usePendingFocus,
 } from "./usePendingFocus";
 
@@ -29,6 +30,8 @@ describe("focusStarted", () => {
 	afterEach(() => {
 		usePendingFocus.getState().clear();
 		usePendingFocus.getState().setPilot(false);
+		usePendingFocus.getState().setShown(null);
+		setTypedInSessionAt(0);
 	});
 
 	it("opens the session a new task started", () => {
@@ -40,6 +43,21 @@ describe("focusStarted", () => {
 		usePendingFocus.getState().setPilot(true);
 		expect(focusStarted("pane-a")).toBe(false);
 		expect(usePendingFocus.getState().paneId).toBeNull();
+	});
+
+	it("leaves it in the background when you typed in another session since asking", () => {
+		usePendingFocus.getState().setShown("pane-b");
+		setTypedInSessionAt(2000);
+		expect(focusStarted("pane-a", 1000)).toBe(false);
+		expect(usePendingFocus.getState().paneId).toBeNull();
+	});
+
+	it("opens it when the typing came before the start, or no session is open", () => {
+		setTypedInSessionAt(2000);
+		expect(focusStarted("pane-a", 1000)).toBe(true); // no drawer open
+		usePendingFocus.getState().setShown("pane-b");
+		expect(focusStarted("pane-c", 3000)).toBe(true); // typed before asking
+		expect(usePendingFocus.getState().paneId).toBe("pane-c");
 	});
 });
 
