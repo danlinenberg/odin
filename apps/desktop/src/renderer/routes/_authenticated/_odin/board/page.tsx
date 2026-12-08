@@ -46,6 +46,7 @@ import {
 	LuClock,
 	LuCode,
 	LuCoffee,
+	LuCornerDownRight,
 	LuEye,
 	LuEyeOff,
 	LuFileText,
@@ -62,6 +63,7 @@ import {
 	LuMessageCircleQuestion,
 	LuMessageSquare,
 	LuMoon,
+	LuNetwork,
 	LuPause,
 	LuPencil,
 	LuPlay,
@@ -214,7 +216,6 @@ import { DropHint, useDropTask } from "../components/DropHint";
 import { useSearchHotkey } from "../components/FeedChrome";
 import {
 	cardBody,
-	OdinPromptDialog,
 	type PromptImage,
 	restartPrompt,
 	sessionTitle,
@@ -1963,7 +1964,7 @@ function PriorityMark({
 
 /**
  * A session's group as a chip in its colour, before the title on the card;
- * `short` is the drawer row's dot. The leader's chip carries a crown.
+ * `short` is the drawer row's dot. The parent's chip carries a tree icon.
  */
 function GroupMark({
 	group,
@@ -1974,7 +1975,7 @@ function GroupMark({
 }) {
 	if (!group) return null;
 	const hex = GROUP_HEX[group.color];
-	const title = `Group: ${group.name}${group.leader ? " (leader)" : ""} - right-click to change`;
+	const title = `Group: ${group.name}${group.leader ? " (parent)" : ""} - right-click to change`;
 	if (short)
 		return (
 			<>
@@ -1985,13 +1986,11 @@ function GroupMark({
 					style={{ background: hex }}
 				/>
 				{group.leader && (
-					<span
+					<LuNetwork
 						title={title}
-						className="mr-1 text-[10px]"
+						className="mr-1 inline size-2.5 align-[-1px]"
 						style={{ color: hex }}
-					>
-						♛
-					</span>
+					/>
 				)}
 			</>
 		);
@@ -2005,7 +2004,12 @@ function GroupMark({
 				background: `color-mix(in oklab, ${hex} 18%, transparent)`,
 			}}
 		>
-			{group.leader && "♛ Leader · "}
+			{group.leader && (
+				<>
+					<LuNetwork className="mr-1 inline size-2.5 align-[-1px]" />
+					Parent ·{" "}
+				</>
+			)}
 			{group.name}
 		</span>
 	);
@@ -2025,14 +2029,15 @@ function LedBy({ paneId, actions }: { paneId: string; actions: CardActions }) {
 		<button
 			type="button"
 			data-led-by={leaderId}
-			title={`Led by "${title}" - open it`}
+			title={`Child of "${title}" - open it`}
 			onClick={(event) => {
 				event.stopPropagation();
 				actions.openPane(leaderId);
 			}}
 			className="mt-0.5 block max-w-full truncate text-left text-[11px] font-medium text-muted-foreground hover:text-foreground hover:underline"
 		>
-			♛ Led by {title}
+			<LuCornerDownRight className="mr-1 inline size-3 align-[-2px]" />
+			Child of {title}
 		</button>
 	);
 }
@@ -2145,7 +2150,7 @@ function GroupSection({
 								))}
 							</fieldset>
 							<label
-								title="The group's leader: one session that the others follow, and that hears from each of them when its turn ends"
+								title="The group's parent: one session that the others follow, and that hears from each of them when its turn ends"
 								className="mt-1.5 flex cursor-pointer items-center gap-2 px-1.5 py-0.5 text-[12px] text-muted-foreground hover:text-foreground"
 							>
 								<input
@@ -2154,10 +2159,10 @@ function GroupSection({
 									onChange={(event) => onLeader(event.target.checked)}
 									className="size-3 accent-primary"
 								/>
-								Leader of this group
+								Parent of this group
 							</label>
 							<label
-								title="Each time the leader's turn ends, Odin types a short note into the other sessions in the group (the ones at their prompt), pointing at the leader's transcript"
+								title="Each time the parent's turn ends, Odin types a short note into the other sessions in the group (the ones at their prompt), pointing at the parent's transcript"
 								className="flex cursor-pointer items-center gap-2 px-1.5 py-0.5 text-[12px] text-muted-foreground hover:text-foreground"
 							>
 								<input
@@ -2166,7 +2171,7 @@ function GroupSection({
 									onChange={(event) => onNotify(event.target.checked)}
 									className="size-3 accent-primary"
 								/>
-								Leader notes the others
+								Parent notes the others
 							</label>
 							<button
 								type="button"
@@ -3620,9 +3625,6 @@ function DevBoardPage() {
 
 	const [isComposerOpen, setIsComposerOpen] = useState(false);
 	const [composerRepo, setComposerRepo] = useState("");
-	// A card whose conversation Claude no longer has. Resume stops and puts this
-	// here; the dialog it opens asks whether to start over from the card's brief.
-	const [lostCard, setLostCard] = useState<BoardCard | null>(null);
 	const [drawerCard, setDrawerCard] = useState<BoardCard | null>(null);
 	// Switching profile closes an open session that belongs to the old one, so
 	// the new profile's board shows instead of the other profile's session.
@@ -6013,12 +6015,10 @@ function DevBoardPage() {
 	 * on an ended session reopens it already working on that item. `restart`
 	 * respawns a live session too, so Claude picks up a new login or API key.
 	 * `auto` is the board's own Resume (a session that died working, a remote
-	 * reconnect): no drawer, no dialog. "bulk" is a Resume over ticked rows:
-	 * no dialog either, but someone pressed it, so a conversation that is gone
-	 * starts over from its brief - what the dialog would have offered.
-	 * "phone" is a reply from the phone: nobody is at this Mac to answer a
-	 * dialog, so a conversation that is gone starts over from its brief with
-	 * the reply under it, instead of leaving both screens waiting on the Mac.
+	 * reconnect): no drawer, and a conversation that is gone stays as it is.
+	 * Any Resume someone pressed starts a gone conversation over from its
+	 * brief. "bulk" is a Resume over ticked rows and "phone" a reply from the
+	 * phone (the reply goes under the brief): both leave you where you are.
 	 */
 	/**
 	 * Panes Run here just moved from the remote host: their resume runs here,
@@ -6284,19 +6284,17 @@ function DevBoardPage() {
 							ids.filter((id) => id !== card.pane.id),
 						);
 						if (onHost === null) return;
-						// The board's own Resume asks nobody - don't pop a dialog at
-						// them; the card keeps its Resume button for when they do. A
-						// bulk Resume was pressed, and the only way back for a lost
-						// conversation is a new session from its brief - the dialog's
-						// offer, taken for each row rather than asked a dozen times.
-						if (auto === "bulk" || auto === "phone")
+						// The board's own Resume asks nobody - the card keeps its Resume
+						// button for when they do. A Resume someone pressed has one way
+						// back from a lost conversation: a new session from its brief.
+						// Start it rather than ask.
+						if (auto !== true)
 							await startOverFromLost(
 								card,
 								[lostCardPrompt(card), prompt].filter(Boolean).join("\n\n"),
 								[],
-								true,
+								!!auto,
 							);
-						else if (!auto) setLostCard(card);
 						return;
 					}
 				}
@@ -6792,7 +6790,7 @@ function DevBoardPage() {
 		const id = setInterval(() => void ciWakeRef.current(), 30_000);
 		return () => clearInterval(id);
 	}, []);
-	// A group leader's turn ended: with "Leader notes the others" on, each
+	// A group leader's turn ended: with "Parent notes the others" on, each
 	// other member gets a short note typed at its prompt, pointing at the
 	// leader's transcript (shared/session-group.ts). A member that is closed,
 	// asking you something, or has text in its input box is skipped.
@@ -7338,8 +7336,7 @@ function DevBoardPage() {
 	 * The dead card is left alone - its scrollback is the only record of what
 	 * happened, and Done'ing it for you would throw that away.
 	 *
-	 * `bulk`: one of many from a bulk Resume - you stay where you are, and the
-	 * toast says why this one started over.
+	 * `bulk`: one of many from a bulk Resume - you stay where you are.
 	 */
 	const startOverFromLost = async (
 		card: BoardCard,
@@ -7361,10 +7358,7 @@ function DevBoardPage() {
 			source: card.pane.odinSource,
 			tags: card.pane.odinTags,
 			brief: prompt,
-			// The new card is up: the dialog has nothing more to wait for.
-			onCreated: () => setLostCard(null),
 		});
-		setLostCard(null);
 		if (!result.ok) {
 			toast.error(result.error);
 			return;
@@ -7384,9 +7378,7 @@ function DevBoardPage() {
 		// toast that long covers the cards under it.
 		const shown = title.length > 60 ? `${title.slice(0, 59)}…` : title;
 		toast.success(
-			bulk
-				? `Started over on "${shown}" - Claude kept no transcript to resume`
-				: `Started over on "${shown}"`,
+			`Started over on "${shown}" - Claude kept no transcript to resume`,
 		);
 	};
 
@@ -7897,7 +7889,7 @@ function DevBoardPage() {
 		// leaves queued cards alone, which made a bulk Resume over them do
 		// nothing while its toast said otherwise. So did a row whose
 		// conversation is gone: "bulk" has resumeCard start it over from its
-		// brief instead of waiting for a dialog nobody sees.
+		// brief.
 		resumablePicked.forEach((card, i) => {
 			setTimeout(() => {
 				void (card.pane.odinQueued
@@ -9673,19 +9665,6 @@ function DevBoardPage() {
 						</div>
 					</div>
 				</>
-			)}
-
-			{lostCard && (
-				<OdinPromptDialog
-					heading="That conversation is gone"
-					note={`Claude kept no transcript for "${cardTitle(lostCard)}", so there is nothing to resume. Start a new session from its brief instead?`}
-					defaultPrompt={lostCardPrompt(lostCard)}
-					placeholder="What should the new session pick up?"
-					onCancel={() => setLostCard(null)}
-					onSubmit={(prompt, images) =>
-						startOverFromLost(lostCard, prompt, images)
-					}
-				/>
 			)}
 
 			{isComposerOpen && (

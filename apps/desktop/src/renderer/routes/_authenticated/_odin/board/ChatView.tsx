@@ -97,6 +97,7 @@ import {
 	remoteConnectLine,
 	stoppedParts,
 } from "shared/odin-screen-status";
+import { CROW_TAG } from "shared/odin-tags";
 import { typedText } from "shared/typed-text";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
 import {
@@ -4127,11 +4128,12 @@ export function ChatView({
 	// with no session to run in says so, rather than the button claiming it
 	// started.
 	const runCommand = useCallback(
-		(command: string) =>
+		(command: string, unattended = false) =>
 			runSessionCommand({
 				paneId,
 				workspaceId,
 				command,
+				unattended,
 				runInClaude,
 				sendToClaude,
 				onShellStarted: () => onShellStartedRef.current?.("local"),
@@ -4389,7 +4391,7 @@ export function ChatView({
 						since: Date.now(),
 					});
 					if (!local) {
-						await runCommand(command);
+						await runCommand(command, true);
 						if (!downloadPath(command))
 							await new Promise((resolve) => setTimeout(resolve, 1_500));
 						continue;
@@ -5408,6 +5410,7 @@ export async function runSessionCommand({
 	paneId,
 	workspaceId,
 	command,
+	unattended,
 	runInClaude,
 	sendToClaude,
 	onShellStarted,
@@ -5416,6 +5419,8 @@ export async function runSessionCommand({
 	paneId: string;
 	workspaceId: string;
 	command: string;
+	/** Autopilot ran it, not a click: a download doesn't open Finder. */
+	unattended?: boolean;
 	runInClaude: (command: string) => Promise<void>;
 	sendToClaude: (text: string) => void;
 	onShellStarted?: () => void;
@@ -5427,6 +5432,7 @@ export async function runSessionCommand({
 			await electronTrpcClient.remoteHost.downloadFromHost.mutate({
 				host: useTabsStore.getState().panes[paneId]?.odinRemote,
 				path: download,
+				reveal: !unattended,
 			});
 		toast.success(`Downloaded to ${path}`);
 		return;
@@ -5610,7 +5616,11 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
 	// An experiment, off until Settings > Advanced turns it on.
 	const enabled = useGsdModeEnabled((s) => s.enabled);
-	if (!enabled) return null;
+	// Huginn's own session, shown on the board: no Autopilot for him.
+	const crow = useTabsStore(
+		(s) => !!s.panes[paneId]?.odinTags?.includes(CROW_TAG),
+	);
+	if (!enabled || crow) return null;
 	return (
 		<button
 			type="button"

@@ -259,6 +259,26 @@ function clusterExtras(config = readOdinConfig()): RemoteHost[] {
 		.map((extra) => clusterMember(remoteHost, extra));
 }
 
+/** A remote session's launch spec: one file per conversation, rewritten each launch. */
+function specFile(pane: string) {
+	return join(
+		ODIN_HOME_DIR,
+		"remote-specs",
+		`${pane.replace(/[^\w-]/g, "_")}.json`,
+	);
+}
+
+/** The spec of a session's last launch on a host; null when it never ran on one. */
+function lastSpec(
+	pane: string,
+): { instanceId?: unknown; user?: unknown } | null {
+	try {
+		return JSON.parse(readFileSync(specFile(pane), "utf8"));
+	} catch {
+		return null;
+	}
+}
+
 /** Every host new sessions may start on: the main host first, then its cluster. */
 function clusterHostsNow(): RemoteHost[] {
 	const host = readOdinConfig().remoteHost;
@@ -1827,6 +1847,11 @@ export const createRemoteHostRouter = () =>
 				if (!id) return nameOf((await pickHost(3_000))?.host ?? main);
 				if (!/^[\w-]+$/.test(id)) return nameOf(main);
 				const cluster = clusterHostsNow();
+				// Its last launch names the host: no login to every host to ask,
+				// which held Resume back for many seconds with nothing on screen.
+				const last = lastSpec(id)?.instanceId;
+				const ranOn = cluster.find((host) => host.instanceId === last);
+				if (ranOn) return nameOf(ranOn);
 				const hosts = [...cluster, ...(readOdinConfig().pastRemoteHosts ?? [])];
 				const silent = new Set<string>();
 				const keeps = async (host: RemoteHost) => {
@@ -1949,10 +1974,16 @@ export const createRemoteHostRouter = () =>
 		/**
 		 * A `!download` block's file: copied from the session's host to this
 		 * computer's Downloads folder (a new name when one is taken), and
-		 * shown in Finder. Returns where it landed.
+		 * shown in Finder unless `reveal` is off. Returns where it landed.
 		 */
 		downloadFromHost: publicProcedure
-			.input(z.object({ host: paneHost, path: z.string().trim().min(1) }))
+			.input(
+				z.object({
+					host: paneHost,
+					path: z.string().trim().min(1),
+					reveal: z.boolean().default(true),
+				}),
+			)
 			.mutation(async ({ input }) => {
 				const host = hostNamed(input.host);
 				if (!host) throw new Error("No remote host is set up.");
@@ -1968,7 +1999,7 @@ export const createRemoteHostRouter = () =>
 					const why = error instanceof Error ? error.message : String(error);
 					throw new Error(`Couldn't download ${input.path}: ${why}`);
 				}
-				shell.showItemInFolder(local);
+				if (input.reveal) shell.showItemInFolder(local);
 				return { path: local };
 			}),
 
@@ -2012,20 +2043,10 @@ export const createRemoteHostRouter = () =>
 				// The spec goes in a file, not on the command line: Git Bash on
 				// Windows cuts a long command line short, and the prompt alone
 				// runs to several KB. One file per pane, rewritten each launch.
-				const spec = join(
-					ODIN_HOME_DIR,
-					"remote-specs",
-					`${input.pane.replace(/[^\w-]/g, "_")}.json`,
-				);
+				const spec = specFile(input.pane);
 				// The pane's last spec names the Linux user it ran as; the active
 				// profile may name another one now.
-				const last = (() => {
-					try {
-						return JSON.parse(readFileSync(spec, "utf8"));
-					} catch {
-						return null;
-					}
-				})();
+				const last = lastSpec(input.pane);
 				const host = asLastRun(named, last);
 				// A skill or setting changed here since the host's last copy goes
 				// first; a slow copy carries on behind the session, never holding it.
