@@ -47,6 +47,28 @@ describe("todaySide", () => {
 		]);
 	});
 
+	test("a repeating meeting is listed once, at its next occurrence", () => {
+		const meeting = (start: string, due: string) =>
+			row(`meeting:standup@${start}`, { source: "Calendar", due });
+		const side = todaySide({
+			rows: [
+				meeting("2026-01-03T09:00:00.000Z", "2026-01-03"),
+				meeting("2026-01-05T09:00:00.000Z", "2026-01-05"),
+				row("meeting:other@2026-01-05T10:00:00.000Z", {
+					source: "Calendar",
+					due: "2026-01-05",
+				}),
+			],
+			queue: [],
+			waiting: {},
+			daysUntil,
+		});
+		expect(side.due.map((r) => r.key)).toEqual([
+			"meeting:standup@2026-01-03T09:00:00.000Z",
+			"meeting:other@2026-01-05T10:00:00.000Z",
+		]);
+	});
+
 	test("up next keeps the queue's order, skips started, due and waiting rows", () => {
 		const side = todaySide({
 			rows: [
