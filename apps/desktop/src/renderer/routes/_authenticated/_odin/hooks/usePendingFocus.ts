@@ -33,14 +33,34 @@ export const usePendingFocus = create<{
 	setPilot: (pilot) => set({ pilot }),
 }));
 
+// When you last pressed a key with a session's drawer open. Capture phase:
+// xterm stops its own keydowns before they bubble.
+let typedInSessionAt = 0;
+if (typeof window !== "undefined")
+	window.addEventListener(
+		"keydown",
+		() => {
+			if (usePendingFocus.getState().shown) typedInSessionAt = Date.now();
+		},
+		true,
+	);
+
+/** For tests: you typed in the open session at this time. */
+export const setTypedInSessionAt = (at: number) => {
+	typedInSessionAt = at;
+};
+
 /**
- * Open the session a new task just started, unless Cockpit is on screen.
- * False when it stays in the background.
+ * Open the session a new task just started, unless Cockpit is on screen or
+ * you typed in the session on screen after asking for the start (`since`): a
+ * launch takes seconds, and opening the new session then sends the rest of
+ * your sentence to it. False when it stays in the background.
  */
-export function focusStarted(paneId: string): boolean {
-	const { pilot, focus } = usePendingFocus.getState();
-	if (!pilot) focus(paneId);
-	return !pilot;
+export function focusStarted(paneId: string, since = Date.now()): boolean {
+	const { pilot, shown, focus } = usePendingFocus.getState();
+	const stay = pilot || (!!shown && typedInSessionAt >= since);
+	if (!stay) focus(paneId);
+	return !stay;
 }
 
 /**
