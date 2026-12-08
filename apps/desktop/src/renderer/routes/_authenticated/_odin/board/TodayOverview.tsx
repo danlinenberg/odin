@@ -52,6 +52,7 @@ import { phoneReply } from "./phone-resume";
 import {
 	dueLabel,
 	itemKind,
+	lowHangingFirst,
 	pilotPick,
 	rankToday,
 	type TodayEntry,
@@ -1874,7 +1875,38 @@ function Cockpit({
 	}, [yoursKey]);
 	const stays = (task: TodayTaskView<TodayItem>) =>
 		kept.has(task.id) && task.group !== "running";
-	const queued = [...yours, ...moving.filter(stays)];
+	const waitingOnYou = [...yours, ...moving.filter(stays)];
+	// Low-hanging fruit first: each task's action items say how much it asks
+	// of you (the queue's rows read the same transcripts, so one answer
+	// serves both). The card on screen stays put while they come in.
+	const reads = electronTrpc.useQueries((t) =>
+		waitingOnYou.map((task) =>
+			t.terminal.readClaudeTranscript(
+				{ sessionId: task.items[0].sessionId ?? "" },
+				{ enabled: !!task.items[0].sessionId, retry: false, staleTime: 60_000 },
+			),
+		),
+	);
+	// Until every task's items are read, the order may still change: the card
+	// isn't held and its session isn't opened yet.
+	const reading = reads.some((read) => read.isLoading);
+	const readsKey = waitingOnYou
+		.map((task, i) => `${task.id}:${reads[i]?.dataUpdatedAt ?? 0}`)
+		.join(" ");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: readsKey stands for the tasks and their transcripts
+	const queued = useMemo(() => {
+		const todo = new Map(
+			waitingOnYou.map((task, i) => {
+				const read = reads[i]?.data;
+				return [task.id, read ? actionItems(read.messages) : undefined];
+			}),
+		);
+		return lowHangingFirst(
+			waitingOnYou,
+			(id) => todo.get(id),
+			dayAfter(now, 0),
+		);
+	}, [readsKey, yours, moving]);
 	const others = moving.filter((task) => !stays(task));
 	const ids = queued.map((task) => task.id);
 	const idsKey = ids.join(" ");
@@ -1907,8 +1939,8 @@ function Cockpit({
 			? chosen
 			: pilotPick(ids, handled, skipped);
 	useEffect(() => {
-		if (pick) setChosen(pick);
-	}, [pick]);
+		if (pick && !reading) setChosen(pick);
+	}, [pick, reading]);
 	const top = queued.find((t) => t.id === pick) ?? null;
 	// A session open beside the card that isn't the top card's (one from
 	// Moving without you, or one already answered): its card shows instead, so
@@ -1935,12 +1967,12 @@ function Cockpit({
 			opened.current = null;
 			return;
 		}
-		if (shut || opened.current === taskPane) return;
+		if (shut || reading || opened.current === taskPane) return;
 		opened.current = taskPane;
 		actions.onOpen(taskPane);
 		// Opens once per card (opened), so a session you open from Moving
 		// without you stays.
-	}, [taskPane, shut, openPaneId, actions]);
+	}, [taskPane, shut, reading, openPaneId, actions]);
 	// The card follows the session open beside it: switch sessions any way
 	// (the queue, ⌘⌥↑/↓, the drawer) and the card for that session comes up.
 	// Only when the open session changes, so skipping a card keeps it skipped.
