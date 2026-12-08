@@ -354,7 +354,7 @@ import {
 	planLimitResumeKey,
 	restartedOnKey,
 } from "./plan-limit-resume";
-import { HoverBrief, SessionBrief } from "./SessionBrief";
+import { HoverBrief, PrLine, SessionBrief } from "./SessionBrief";
 import {
 	PREFIX as REMIND_PREFIX,
 	RemindButton,
@@ -379,7 +379,7 @@ import {
 import { mergePrompt, parkable, resumable } from "./session-pick";
 import { type TodayCard, TodayOverview } from "./TodayOverview";
 import { shouldShowToday } from "./today";
-import { ownPullRequests, prStateLabel } from "./today-side";
+import { ownPullRequests } from "./today-side";
 import { TRANSIENT_RETRY, transientRetryKey } from "./transient-retry";
 import { moveToVsCode } from "./vscode-move";
 
@@ -1035,33 +1035,17 @@ function TodayFacts({ card }: { card: BoardCard }) {
 				prefix="last message "
 				className={sep}
 			/>
-			{prs.map((pr) => {
-				const { label, tone } = prStateLabel(data?.[pr.url]);
-				return (
-					<span key={pr.url} className={sep}>
-						<button
-							type="button"
-							title={data?.[pr.url]?.title ?? pr.url}
-							onClick={() => openUrl(pr.url)}
-							className="text-link hover:underline"
-						>
-							PR #{pr.number}
-						</button>
-						{label && <span className={PR_TONE[tone]}> {label}</span>}
-					</span>
-				);
-			})}
+			{prs.length > 0 && (
+				// Under the facts, one line each, as the session's brief shows them.
+				<span className="flex min-w-0 basis-full flex-col gap-0.5 pt-0.5">
+					{prs.map((pr) => (
+						<PrLine key={pr.url} pr={pr} status={data?.[pr.url]} />
+					))}
+				</span>
+			)}
 		</>
 	);
 }
-
-/** A pull request's state on a Today line, in the colour of what it means. */
-const PR_TONE = {
-	success: "text-success-ink",
-	danger: "text-danger-ink",
-	attention: "text-attention-ink",
-	neutral: "",
-} as const;
 
 /** Someone else's PR, waiting on my review. The pill opens it on GitHub. */
 function ReviewPill({ card }: { card: BoardCard }) {
