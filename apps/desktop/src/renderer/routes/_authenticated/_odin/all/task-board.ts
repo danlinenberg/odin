@@ -66,19 +66,44 @@ export function groupTasks(
 	return columns;
 }
 
-/** List or Board, and the board's Group by: one small record, kept. */
+/** The list's group headings, by the id their fold is kept under. */
+export type TaskSection =
+	| "in-progress"
+	| "backlog"
+	| "up-next"
+	| "parked"
+	| "now"
+	| "today"
+	| "later";
+
+/** The folded groups after a click on one's heading: in if it was out, out if in. */
+export function toggleFold(folded: string[], id: string): string[] {
+	return folded.includes(id)
+		? folded.filter((other) => other !== id)
+		: [...folded, id];
+}
+
+/**
+ * List or Board, the board's Group by, and the list's folded groups: one
+ * small record, kept.
+ */
 export const useTaskView = create<{
 	view: TaskView;
 	groupBy: GroupBy;
+	folded: string[];
 	setView: (view: TaskView) => void;
 	setGroupBy: (groupBy: GroupBy) => void;
+	toggleFold: (id: TaskSection) => void;
 }>()(
 	persist(
 		(set) => ({
 			view: "list",
 			groupBy: "type",
+			folded: [],
 			setView: (view) => set({ view }),
 			setGroupBy: (groupBy) => set({ groupBy }),
+			toggleFold: (id) =>
+				set((state) => ({ folded: toggleFold(state.folded, id) })),
 		}),
 		{ name: "odin.all.view" },
 	),
