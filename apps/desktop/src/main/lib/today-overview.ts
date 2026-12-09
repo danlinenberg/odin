@@ -211,7 +211,7 @@ export async function writeTodayLines(
 	items: TodayItem[],
 	{
 		claudeBin = "claude",
-		// A full board (30+ sessions) takes Haiku well over a minute.
+		// A full board (30+ sessions) takes Haiku about half a minute.
 		timeoutMs = 300_000,
 		fresh = false,
 	}: { claudeBin?: string; timeoutMs?: number; fresh?: boolean } = {},
@@ -250,6 +250,15 @@ export async function writeTodayLines(
 					`${INSTRUCTIONS}\n\n--- WORK ---\n${body}`,
 					"--model",
 					"haiku",
+					// Half the wait was the model thinking before it wrote, and
+					// reading Claude Code's own prompt and tools: a 26-session board
+					// took 48s with them, 29s without.
+					"--effort",
+					"low",
+					"--tools",
+					"",
+					"--system-prompt",
+					"You write plain-language overviews of someone's work. Reply with only the lines asked for.",
 					"--session-id",
 					sessionId,
 					"--strict-mcp-config",
