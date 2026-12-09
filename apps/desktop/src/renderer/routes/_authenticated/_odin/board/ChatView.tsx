@@ -613,6 +613,16 @@ const carried = new Map<string, Sent[]>();
  */
 const pendingSetters = new Map<string, Dispatch<SetStateAction<Sent[]>>>();
 
+/**
+ * Each pane's mounted view's transcript. A send outlives the view it came
+ * from (you open another session): that view's own rows stop there, and a
+ * message Claude took after it read as never taken.
+ */
+const liveViews = new Map<
+	string,
+	{ items: { current: Item[] }; queued: { current: string[] } }
+>();
+
 /** Panes restarted in the last two minutes to resend a message Claude never took. */
 const autoRestarted = new Set<string>();
 
@@ -671,6 +681,21 @@ export function arrived(
 	return (
 		items.some((item) => item.kind === "user" && !sent.seen.has(item.id)) ||
 		queue.some((text) => text.includes(sent.text))
+	);
+}
+
+/**
+ * The Not delivered bubbles Claude holds in its queue after all. The check ran
+ * before the queue line was read here: a remote transcript's mirror running
+ * behind, or a view you had left. A photo sent alone has no text to find.
+ */
+export function queuedAfterAll<T extends Pick<Sent, "text" | "lost">>(
+	pending: T[],
+	queue: string[],
+): T[] {
+	return pending.filter(
+		(sent) =>
+			sent.lost && sent.text && queue.some((text) => text.includes(sent.text)),
 	);
 }
 
@@ -4113,6 +4138,18 @@ export function ChatView({
 					);
 		setTimeout(expire, 30_000);
 	};
+	// Marked Not delivered, then found in Claude's queue: it took it after all.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: expireLater is new every render
+	useEffect(() => {
+		const found = queuedAfterAll(pending, queued);
+		if (!found.length) return;
+		setPending((list) =>
+			list.map((sent) =>
+				found.includes(sent) ? { ...sent, lost: false } : sent,
+			),
+		);
+		for (const sent of found) expireLater(sent.id, sent.text);
+	}, [pending, queued]);
 	// Carried in from the view that sent them: its timers died with it.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: once, on mount
 	useEffect(() => {
@@ -4141,6 +4178,15 @@ export function ChatView({
 			),
 		);
 		setPending((list) => [...list, { id, text, previews, seen }]);
+		// Read from the view showing the pane now: this one may be gone by then.
+		const taken = () => {
+			const view = liveViews.get(paneId);
+			return arrived(
+				(view?.items ?? itemsRef).current,
+				(view?.queued ?? queuedRef).current,
+				{ text, seen },
+			);
+		};
 		// Claude takes a moment to write it; look again a few times meanwhile.
 		for (const ms of [150, 500, 1000]) setTimeout(poke, ms);
 		// Claude logs a message the moment it takes it, as a turn or queued
@@ -4158,7 +4204,9 @@ export function ChatView({
 				!restart ||
 				previews?.length ||
 				autoRestarted.has(paneId) ||
-				arrived(itemsRef.current, queuedRef.current, { text, seen })
+				// No view reads the transcript: whether Claude took it is unknown.
+				!liveViews.has(paneId) ||
+				taken()
 			)
 				return false;
 			autoRestarted.add(paneId);
@@ -4179,10 +4227,7 @@ export function ChatView({
 				if (autoRestart()) return;
 				setPending((list) =>
 					list.map((sent) =>
-						sent.id === id &&
-						!arrived(itemsRef.current, queuedRef.current, sent)
-							? { ...sent, lost: true }
-							: sent,
+						sent.id === id && !taken() ? { ...sent, lost: true } : sent,
 					),
 				);
 			}, 10_000);
@@ -4198,8 +4243,7 @@ export function ChatView({
 			}
 		};
 		return {
-			arrived: () =>
-				arrived(itemsRef.current, queuedRef.current, { text, seen }),
+			arrived: taken,
 			restart: () => itemsRef.current.length > 0 && autoRestart(),
 			waiting: (on) => {
 				if (on) waitingIds.add(id);
@@ -4233,6 +4277,13 @@ export function ChatView({
 	itemsRef.current = items;
 	const queuedRef = useRef(queued);
 	queuedRef.current = queued;
+	useEffect(() => {
+		const view = { items: itemsRef, queued: queuedRef };
+		liveViews.set(paneId, view);
+		return () => {
+			if (liveViews.get(paneId) === view) liveViews.delete(paneId);
+		};
+	}, [paneId]);
 	const workingRef = useRef(working);
 	workingRef.current = working;
 	const onSentRef = useRef(onSent);
