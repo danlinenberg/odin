@@ -67,20 +67,30 @@ function ProjectPage() {
 		void start(toRun);
 	}, [toRun, start]);
 	const hiddenSuggested = useTaskMeta((s) => s.hiddenSuggested);
+	const unfiled = useMemo(
+		() => open.filter((item) => !(item.key in projectOf)),
+		[open, projectOf],
+	);
 	const candidates = useMemo(() => {
 		const hidden = new Set(hiddenSuggested);
-		return open.filter(
-			(item) =>
-				!(item.key in projectOf) && !hidden.has(`${projectId} ${item.key}`),
-		);
-	}, [open, projectOf, hiddenSuggested, projectId]);
+		return unfiled.filter((item) => !hidden.has(`${projectId} ${item.key}`));
+	}, [unfiled, hiddenSuggested, projectId]);
+	// Hide takes a row off without another one taking its place: the list is
+	// shorter by what you hid on this visit, and full again on the next one.
+	const [hiddenBefore] = useState(() => new Set(hiddenSuggested));
+	const limit =
+		5 -
+		hiddenSuggested.filter(
+			(entry) => entry.startsWith(`${projectId} `) && !hiddenBefore.has(entry),
+		).length;
 	// By meaning, from a small model: it takes a few seconds and can fail, so
 	// the word matches show at once and its picks go on top when they come.
 	const related = electronTrpc.backlogReview.relatedToProject.useQuery(
 		{
 			name,
 			inProject: [...items, ...done].map((task) => task.title),
-			items: candidates.map(({ key, title, context }) => ({
+			// Hidden rows too: Hide must not ask the model again and reorder the list.
+			items: unfiled.map(({ key, title, context }) => ({
 				key,
 				title,
 				context,
@@ -101,8 +111,8 @@ function ProjectPage() {
 				...picked,
 				...suggestedTasks(name, [...items, ...done], candidates),
 			]),
-		].slice(0, 5);
-	}, [name, items, done, candidates, related.data]);
+		].slice(0, Math.max(0, limit));
+	}, [name, items, done, candidates, related.data, limit]);
 
 	const back = (
 		<Link
