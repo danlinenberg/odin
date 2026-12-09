@@ -126,10 +126,11 @@ export function projectRows<
 /**
  * The open sessions on the board that no row stands for: started on the board
  * itself, not from a task. A project can still take one: filing it makes its
- * task (see taskForSession).
+ * task (see taskForSession). Only a pane Odin started a session in has
+ * odinTaskTitle: a terminal you opened yourself has no card on the board.
  */
 export function looseSessions<
-	P extends { type: string; completed?: boolean },
+	P extends { type: string; completed?: boolean; odinTaskTitle?: string },
 	T,
 >(
 	panes: readonly P[],
@@ -139,6 +140,7 @@ export function looseSessions<
 	return panes.filter(
 		(pane) =>
 			pane.type === "terminal" &&
+			!!pane.odinTaskTitle &&
 			!pane.completed &&
 			!rows.some((row) => worksOn(pane, row)),
 	);
