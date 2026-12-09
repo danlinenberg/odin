@@ -99,6 +99,27 @@ messages.p2 = [
 	},
 ];
 
+// On the remote host, blocked on something only the Mac has: the Move button.
+messages.p7 = [
+	{
+		role: "user",
+		text: "Write the relay's README for self-hosting, and try its steps.",
+		at: null,
+	},
+	{
+		role: "assistant",
+		text: [
+			"The README is written. Trying its steps needs Docker Desktop, which this server doesn't have.",
+			"",
+			"ACTION ITEMS",
+			"1. Move this session to my computer: the steps need Docker Desktop",
+		].join("\n"),
+		at: null,
+	},
+];
+/** The sessions Move brought to the Mac. */
+const movedHere = new Set<string>();
+
 // A long one, to scroll.
 messages.p3 = Array.from({ length: 24 }, (_, i) => ({
 	role: i % 2 ? "assistant" : "user",
@@ -233,7 +254,18 @@ export function answer(
 				status: session?.column ?? "idle",
 				messages: messages[paneId] ?? [],
 				screen: session?.column === "permission" ? screen : "",
+				// p7 runs on the remote host until Move brings it to the Mac.
+				...(paneId === "p7" && {
+					details: {
+						remote: movedHere.has(paneId) ? null : "dev-host",
+						connected: true,
+						repo: session?.repo,
+					},
+				}),
 			};
+		case "moveHere":
+			movedHere.add(paneId);
+			return null;
 		case "brief":
 			return {
 				tldr: "Flaky test: brackets sorted by file name. Fixed the sort, added a test. 14 pass.",

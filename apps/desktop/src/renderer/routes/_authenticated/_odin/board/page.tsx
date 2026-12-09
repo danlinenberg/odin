@@ -38,6 +38,7 @@ import {
 	LuBellRing,
 	LuBookOpen,
 	LuCalendarPlus,
+	LuCheck,
 	LuChevronDown,
 	LuChevronLeft,
 	LuChevronRight,
@@ -178,7 +179,12 @@ import {
 	type SessionPriority,
 } from "shared/session-priority";
 import { hostsNotTakingLogins, loginFailing } from "./host-stuck";
-import { setPhoneReply, setPhoneStart } from "./phone-resume";
+import {
+	moveBlocker,
+	setPhoneMove,
+	setPhoneReply,
+	setPhoneStart,
+} from "./phone-resume";
 import { useReadableSlackTitles, useSlackReadable } from "./slack-titles";
 
 /** Tags the card shows as their own pill instead of in the #tag line. */
@@ -2265,6 +2271,8 @@ function TagMenu({
 	onRemote,
 	keepAwake,
 	onKeepAwake,
+	slackSend,
+	onSlackSend,
 	onSaveDoc,
 	onKeep,
 	onRename,
@@ -2328,6 +2336,9 @@ function TagMenu({
 	keepAwake?: boolean;
 	/** Set for a session on this computer: idle close skips it while on. */
 	onKeepAwake?: () => void;
+	slackSend?: boolean;
+	/** Unset while Settings lets every session send Slack messages. */
+	onSlackSend?: () => void;
 	/** Set while the agent runs - it writes the doc, so a closed session can't. */
 	onSaveDoc?: () => void;
 	/** Set when the sweep suggests dropping this session. */
@@ -2725,6 +2736,29 @@ function TagMenu({
 						>
 							<LuCoffee className="size-3" aria-hidden />
 							{keepAwake ? "Let it close when idle" : "Keep awake"}
+						</button>
+					)}
+					{onSlackSend && (
+						<button
+							type="button"
+							role="menuitemcheckbox"
+							aria-checked={!!slackSend}
+							title="This session may send and schedule Slack messages as you. Every other session only writes drafts (Settings - Personalization, Let sessions send Slack messages)"
+							onClick={() => {
+								onSlackSend();
+								onClose();
+							}}
+							className={cn(
+								"flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] transition-colors hover:text-primary",
+								slackSend ? "text-primary" : "text-muted-foreground",
+							)}
+						>
+							{slackSend ? (
+								<LuCheck className="size-3 shrink-0" aria-hidden />
+							) : (
+								<SiSlack className="size-3 shrink-0" aria-hidden />
+							)}
+							Let this session send Slack messages
 						</button>
 					)}
 					{onSaveDoc && (
@@ -3568,6 +3602,7 @@ function DevBoardPage() {
 	const titleByPane = usePaneMeta((s) => s.titleByPane);
 	const briefByPane = usePaneMeta((s) => s.briefByPane);
 	// Same query (and cache) as the Slack view, so this reads, not re-polls.
+	const { data: slackSendForAll } = electronTrpc.slack.sendAllowed.useQuery();
 	const { data: slackFeed } = electronTrpc.slack.reactions.useQuery(undefined, {
 		staleTime: 120_000,
 		refetchOnMount: false,
@@ -6520,16 +6555,21 @@ function DevBoardPage() {
 	 * A session on the remote host, moved here: its branch and uncommitted work
 	 * land in a worktree of this computer's checkout, its conversation is
 	 * copied from the host, its tmux session there ends, and it resumes told
-	 * where it is now. The way out for a session stuck on the host.
+	 * where it is now. The way out for a session stuck on the host. Null when
+	 * it moved, else why it didn't (the phone's Move shows it).
 	 */
-	const runHere = async (card: BoardCard, prompt?: string, open = true) => {
+	const runHere = async (
+		card: BoardCard,
+		prompt?: string,
+		open = true,
+	): Promise<string | null> => {
 		const shown = open ? shownPaneRef.current : false;
 		const sessionId =
 			card.pane.claudeSessionId ??
 			usePaneMeta.getState().sessionIdByPane[card.pane.id];
 		if (!sessionId) {
 			toast.error("This session has no conversation to move.");
-			return;
+			return "This session has no conversation to move.";
 		}
 		// The pane's own cwd is the host's once a remote terminal reports it.
 		const wanted =
@@ -6575,10 +6615,13 @@ function DevBoardPage() {
 			for (const message of held) message.sent();
 			if (!offline)
 				toast.success("Moved to this computer", { description: cwd });
+			return null;
 		} catch (error) {
 			for (const message of [...held, ...endMove(card.pane.id)]) message.lost();
 			toast.dismiss(loading);
-			toast.error(error instanceof Error ? error.message : String(error));
+			const why = error instanceof Error ? error.message : String(error);
+			toast.error(why);
+			return why;
 		}
 	};
 
@@ -6695,6 +6738,8 @@ function DevBoardPage() {
 
 	const resumeCardRef = useRef(resumeCard);
 	resumeCardRef.current = resumeCard;
+	const runHereRef = useRef(runHere);
+	runHereRef.current = runHere;
 	const agentPaneIdsRef = useRef(agentPaneIds);
 	agentPaneIdsRef.current = agentPaneIds;
 	const cardsRef = useRef(cardsByStatus);
@@ -6998,6 +7043,19 @@ function DevBoardPage() {
 				: null;
 		});
 		return () => setPhoneStart(null);
+	}, []);
+	// The phone's Move: the card menu's Move to this computer, without opening the drawer here.
+	useEffect(() => {
+		setPhoneMove(async (paneId) => {
+			const blocked = moveBlocker(useTabsStore.getState().panes[paneId]);
+			if (blocked) return blocked;
+			const card = [...cardsRef.current.values()]
+				.flat()
+				.find((each) => each.pane.id === paneId);
+			if (!card) return "That session isn't on the board.";
+			return runHereRef.current(card, undefined, false);
+		});
+		return () => setPhoneMove(null);
 	}, []);
 	// Covers the transcript check before resumeCard marks the card resuming.
 	const autoResumingRef = useRef(false);
@@ -7509,6 +7567,25 @@ function DevBoardPage() {
 			},
 		}));
 
+	const toggleSlackSend = (paneId: string) => {
+		const pane = useTabsStore.getState().panes[paneId];
+		if (!pane) return;
+		const on = !pane.odinSlackSend;
+		useTabsStore.setState((state) => ({
+			panes: {
+				...state.panes,
+				[paneId]: { ...state.panes[paneId], odinSlackSend: on || undefined },
+			},
+		}));
+		toast(
+			!on
+				? "This session only drafts Slack messages again"
+				: pane.odinRemote
+					? "This session can send Slack messages once it restarts on the host (right-click > More > Restart)"
+					: "This session can send Slack messages now",
+		);
+	};
+
 	const toggleStar = (paneId: string) =>
 		useTabsStore.setState((state) => ({
 			panes: {
@@ -7619,6 +7696,11 @@ function DevBoardPage() {
 			.catch(() => {});
 		return pushUndo(async () => {
 			if (row) setRowDone(row, false);
+			// Not Done any more: its worktree stays, or comes back if an hour
+			// passed and the pruner removed it.
+			await utils.client.repos.reviveSessionWorktree
+				.mutate({ path: cwd, sessionId })
+				.catch(() => {});
 			const result = await launch({
 				workspaceId: card.workspaceId,
 				title,
@@ -8550,6 +8632,12 @@ function DevBoardPage() {
 							? undefined
 							: () => toggleKeepAwake(tagMenu.paneId)
 					}
+					slackSend={!!panes[tagMenu.paneId]?.odinSlackSend}
+					onSlackSend={
+						slackSendForAll === false
+							? () => toggleSlackSend(tagMenu.paneId)
+							: undefined
+					}
 					priority={panes[tagMenu.paneId]?.odinPriority}
 					onPriority={(priority) => setPriority(tagMenu.paneId, priority)}
 					group={panes[tagMenu.paneId]?.odinGroup}
@@ -9210,7 +9298,13 @@ function DevBoardPage() {
 																<div className="mx-2 my-1 border-t border-border" />
 															)
 														) : (
-															<div className="mt-2 mb-0.5 px-3 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
+															<div
+																className={cn(
+																	"mt-2 mb-0.5 px-3 text-[10px] font-semibold uppercase tracking-[.4px]",
+																	// The status's own colour, as its icon on the rows below.
+																	STATUS_MARK[card.place].tone,
+																)}
+															>
 																{PANE_STATUS[card.place].label}
 															</div>
 														))}

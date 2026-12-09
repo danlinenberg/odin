@@ -858,7 +858,11 @@ function RepoSelect({
 	const { hits } = resolve(query);
 	// Set from outside (the compose row clearing after Enter): follow it. Typing
 	// can't trip this - every keystroke writes back what the text resolves to.
-	if (resolve(query).repo !== value) setQuery(value ? repoLabel(value) : "");
+	// Only when the text would change: a repo the list doesn't have, or one
+	// that shares its label with another, never resolves back to itself, and
+	// setting the same text again on every render is an endless loop.
+	const label = value ? repoLabel(value) : "";
+	if (resolve(query).repo !== value && query !== label) setQuery(label);
 	const unresolved = query.trim() !== "" && !value;
 	return (
 		<>

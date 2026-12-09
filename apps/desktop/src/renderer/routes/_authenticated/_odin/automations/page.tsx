@@ -1,6 +1,13 @@
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogTitle,
+} from "@odin/ui/dialog";
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import type { AgentSkill } from "lib/trpc/routers/skills";
 import { useId, useState } from "react";
 import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
@@ -53,7 +60,12 @@ import {
 	TaskBox,
 } from "../components/TaskBox";
 import { automationRun } from "../hooks/useAutomationRunner";
-import { type OdinTask, taskText, useMyTasks } from "../hooks/useOdinTasks";
+import {
+	type OdinTask,
+	parseTask,
+	taskText,
+	useMyTasks,
+} from "../hooks/useOdinTasks";
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 
@@ -980,11 +992,110 @@ function NewReminder() {
 	);
 }
 
+/**
+ * One schedule, whole: its prompt in a box tall enough to read, with its
+ * repeat and tags. Nothing is written until Save, which says so in a toast;
+ * Cancel or Esc leaves the schedule as it was.
+ */
+function ScheduleEditDialog({
+	task,
+	skills,
+	onClose,
+}: {
+	task: OdinTask;
+	skills?: AgentSkill[];
+	onClose: () => void;
+}) {
+	const { edit, setCron, setTags } = useMyTasks();
+	const [text, setText] = useState(() => taskText(task));
+	const [cron, setCronDraft] = useState(task.cron ?? "");
+	const [tags, setTagsDraft] = useState(task.tags ?? []);
+	const hasTitle = !!parseTask(text).title;
+	const save = () => {
+		// An emptied prompt is not a schedule; the row's X is how one is deleted.
+		if (!hasTitle) return;
+		if (!isValidCron(cron)) return toast.error(`Not a schedule. ${CRON_HELP}`);
+		edit(task.id, text);
+		if (cron.trim() !== task.cron) setCron(task.id, cron.trim());
+		if (tags.join() !== (task.tags ?? []).join()) setTags(task.id, tags);
+		onClose();
+		const next = task.paused ? null : nextRun(cron);
+		toast.success(
+			next
+				? `Saved - runs ${next.toLocaleString(undefined, NEXT_RUN_FORMAT)}`
+				: "Saved",
+		);
+	};
+	return (
+		<Dialog open onOpenChange={(open) => !open && onClose()}>
+			<DialogContent
+				aria-label="Edit schedule"
+				showCloseButton={false}
+				// A click outside must not throw away a long prompt half edited.
+				onInteractOutside={(event) => event.preventDefault()}
+				// Esc is handled below instead: the Skill menu takes its own Esc
+				// first, and Radix would close the dialog under it.
+				onEscapeKeyDown={(event) => event.preventDefault()}
+				onKeyDown={(event) => {
+					if (event.key === "Escape") onClose();
+				}}
+				// No translate: the Skill menu places itself in window coordinates,
+				// and a translated box would be what it is measured from.
+				className="inset-x-0 top-[8vh] mx-auto flex h-[620px] max-h-[84vh] w-[760px] max-w-[92vw] translate-x-0 translate-y-0 flex-col gap-3 bg-popover p-4 [translate:none] sm:max-w-[92vw]"
+			>
+				<DialogTitle className="text-[13px]">Edit schedule</DialogTitle>
+				<DialogDescription className="sr-only">
+					The whole prompt, when it runs and its tags. Save writes it.
+				</DialogDescription>
+				<div className="min-h-0 grow">
+					<TaskBox
+						value={text}
+						autoFocus
+						skills={skills}
+						hidePriority
+						placeholder="What should run on a schedule?"
+						onChange={setText}
+						onSubmit={save}
+					/>
+				</div>
+				<div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+					<span className="text-[11px] text-muted-foreground">Repeat</span>
+					<ScheduleFields cron={cron} onChange={setCronDraft} />
+					<TagPicker value={tags} onChange={setTagsDraft} />
+				</div>
+				<div className="flex items-center gap-2 border-t border-border pt-3">
+					<span className="text-[11px] text-faint-foreground">
+						esc to cancel
+					</span>
+					<div className="flex-1" />
+					<button
+						type="button"
+						onClick={onClose}
+						className="rounded-[7px] px-3 py-1 text-xs font-semibold text-muted-foreground hover:bg-secondary hover:text-foreground"
+					>
+						Cancel
+					</button>
+					<button
+						type="button"
+						disabled={!hasTitle}
+						onClick={save}
+						className={cn(
+							"rounded-[7px] px-3.5 py-1 text-xs font-semibold disabled:opacity-40",
+							BUTTON.primary,
+						)}
+					>
+						Save
+					</button>
+				</div>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
 function SchedulesPanel() {
 	const {
 		automations,
 		add,
-		edit,
 		remove,
 		setCron,
 		setPaused,
@@ -1000,7 +1111,7 @@ function SchedulesPanel() {
 	const [draft, setDraft] = useState("");
 	const [draftCron, setDraftCron] = useState("0 9 * * 1-5");
 	const [editingId, setEditingId] = useState<string | null>(null);
-	const [editDraft, setEditDraft] = useState("");
+	const editing = automations.find((task) => task.id === editingId);
 	const { ensureWorkspace } = useOdinWorkspace();
 	const { launch, isLaunching, launchingKey } = useLaunchTaskSession();
 	const navigate = useNavigate();
@@ -1094,6 +1205,14 @@ function SchedulesPanel() {
 				</div>
 			</div>
 
+			{editing && (
+				<ScheduleEditDialog
+					key={editing.id}
+					task={editing}
+					skills={skills}
+					onClose={() => setEditingId(null)}
+				/>
+			)}
 			<div className={FEED_LIST}>
 				{automations.length === 0 && (
 					<div className="px-2 py-8 text-center text-xs text-muted-foreground">
@@ -1104,25 +1223,6 @@ function SchedulesPanel() {
 				{automations.map((task) => {
 					const activePaneId = livePaneId(task);
 					const next = task.paused ? null : nextRun(task.cron ?? "");
-					if (editingId === task.id) {
-						return (
-							// shrink-0: the list is a flex column that scrolls, and an
-							// overflowing one squeezes the box's fields to nothing.
-							<div key={task.id} className="shrink-0">
-								<TaskBox
-									value={editDraft}
-									autoFocus
-									skills={skills}
-									onChange={setEditDraft}
-									onSubmit={() => {
-										edit(task.id, editDraft);
-										setEditingId(null);
-									}}
-									onCancel={() => setEditingId(null)}
-								/>
-							</div>
-						);
-					}
 					return (
 						<div
 							key={task.id}
@@ -1140,10 +1240,7 @@ function SchedulesPanel() {
 									<button
 										type="button"
 										title="Click to edit"
-										onClick={() => {
-											setEditDraft(taskText(task));
-											setEditingId(task.id);
-										}}
+										onClick={() => setEditingId(task.id)}
 										className="w-full cursor-text text-left"
 									>
 										<span className="block truncate text-[13px] font-semibold text-foreground">
@@ -1226,6 +1323,14 @@ function SchedulesPanel() {
 										className={ROW_PRIMARY_BUTTON}
 									>
 										{launchingKey === task.id ? "Starting…" : "Run now"}
+									</button>
+									<button
+										type="button"
+										title="Edit - the whole prompt, its repeat and tags, with Save"
+										onClick={() => setEditingId(task.id)}
+										className="shrink-0 rounded-[7px] px-2 py-1 text-xs font-semibold text-muted-foreground hover:bg-secondary hover:text-foreground"
+									>
+										Edit
 									</button>
 									{/* Pause stays visible: an automation you can only stop by
 									    deleting it is one you retype next week. */}

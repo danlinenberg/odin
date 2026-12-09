@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AllItem } from "./all-items";
-import { groupTasks } from "./task-board";
+import { groupTasks, toggleFold } from "./task-board";
 import type { TaskType } from "./task-meta";
 
 const row = (key: string, extra: Partial<AllItem> = {}) =>
@@ -75,4 +75,10 @@ describe("groupTasks", () => {
 		});
 		expect(columns[0].items.map((item) => item.key)).toEqual(["old"]);
 	});
+});
+
+test("toggleFold: a click folds a group, the next one unfolds it, others stay", () => {
+	const folded = toggleFold(["later"], "in-progress");
+	expect(folded).toEqual(["later", "in-progress"]);
+	expect(toggleFold(folded, "later")).toEqual(["in-progress"]);
 });

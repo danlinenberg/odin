@@ -152,6 +152,35 @@ export function matchedPane(peer: string): string | undefined {
 	return m.paneId;
 }
 
+/**
+ * A teammate's agent started a conversation no match points at: the open
+ * session of mine on the same thing, once I let it in in Odin's window.
+ * Undefined puts it on my task list instead.
+ */
+export async function paneForTurn(
+	name: string,
+	text: string,
+): Promise<string | undefined> {
+	const [hit] = await compare(
+		[{ id: "turn", summary: text.slice(0, 600) }],
+		mySessions(),
+	);
+	if (!hit) return undefined;
+	const { GSD_ASK_MS } = await import("main/lib/gsd-guard");
+	const { askRenderer } = await import("main/lib/notifications/server");
+	const answer = await askRenderer(
+		"gsd-approve",
+		{
+			paneId: hit.mine,
+			question: `may be what ${name}'s agent wants to talk about. Let it into this session?`,
+			what: `${name}'s agent says: ${text.slice(0, 300)}`,
+			noAnswer: "it goes on your task list instead.",
+		},
+		GSD_ASK_MS,
+	).catch(() => "");
+	return answer === "allow" ? hit.mine : undefined;
+}
+
 handle("/sessions", async (key, body) => {
 	if (!overlapOn()) throw new Error("off");
 	const state = load();
@@ -166,9 +195,10 @@ handle("/sessions", async (key, body) => {
 			summary: s.summary.slice(0, 600),
 		}));
 	const found = [];
+	const { talksWith } = await import("./index");
 	for (const pair of await compare(theirs, mySessions())) {
 		const pairKey = `${key} ${pair.mine} ${pair.theirs}`;
-		if (state.pairs[pairKey]) continue;
+		if (state.pairs[pairKey] || talksWith(pair.mine, key)) continue;
 		state.pairs[pairKey] = Date.now();
 		const id = randomBytes(12).toString("hex");
 		state.matches[id] = { peer: key, paneId: pair.mine, at: Date.now() };
@@ -254,6 +284,7 @@ async function sendYes(id: string) {
  */
 export async function overlapTick(): Promise<void> {
 	if (!overlapOn()) return;
+	const { talksWith } = await import("./index");
 	const state = load();
 	const sessions = mySessions();
 	const hash = JSON.stringify(sessions.map((s) => [s.id, s.summary]));
@@ -275,7 +306,7 @@ export async function overlapTick(): Promise<void> {
 				)
 					continue;
 				const pairKey = `${key} ${paneId} ${String(found.mine ?? "")}`;
-				if (state.pairs[pairKey]) continue;
+				if (state.pairs[pairKey] || talksWith(paneId, key)) continue;
 				state.pairs[pairKey] = Date.now();
 				state.matches[id] = { peer: key, paneId, at: Date.now() };
 				await deliver(paneId, askNote(id));
