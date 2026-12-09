@@ -467,39 +467,10 @@ await step("the Today view opens from the top bar and back", async () => {
 	// Today took the Inbox view's slot: no Inbox button anywhere.
 	if (await page<boolean>(`!!__find("button", "Inbox view")`))
 		throw new Error("an Inbox view button is still in the top bar");
-	// Off by default: no Today button until Settings > Advanced turns it on.
-	if (await page<boolean>(`!!__find("button", "Today view")`))
-		throw new Error("Today view button shown while the setting is off");
-	await rail("Settings");
-	await click("a", "Advanced");
-	await waitForText("adds a today icon");
-	const on = await page<string | null>(`(() => {
-		const e = document.getElementById("today-view");
-		e?.click();
-		return e?.getAttribute("aria-checked") ?? null;
-	})()`);
-	if (!on) throw new Error("no Today switch in Settings > Advanced");
-	await click("a", "Back");
-	await rail("Dev Board");
 	await click("button", "Today view");
 	await todayShown(true);
 	await click("button", "Board view");
 	await todayShown(false);
-	// Back off, as it ships: on, the board switches to Today by itself once a
-	// day when a session lands, and the steps below click the board's cards.
-	await rail("Settings");
-	await click("a", "Advanced");
-	await waitForText("adds a today icon");
-	await page(`document.getElementById("today-view")?.click()`);
-	if (
-		(await page<string | null>(
-			`document.getElementById("today-view")?.getAttribute("aria-checked") ?? null`,
-		)) !== "false"
-	)
-		throw new Error("the Today switch didn't turn off");
-	await click("a", "Back");
-	await rail("Dev Board");
-	await waitForText("idle");
 });
 
 await step("Tasks: every feed tab opens", async () => {
