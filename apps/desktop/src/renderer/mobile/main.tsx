@@ -29,6 +29,7 @@ import {
 	LuPaperclip,
 	LuPlus,
 	LuQrCode,
+	LuRefreshCw,
 	LuScanQrCode,
 	LuStar,
 	LuUser,
@@ -1806,6 +1807,11 @@ function Tasks() {
 		},
 	});
 	const utils = phone.useUtils();
+	// The header's refresh: Odin fetches Slack, Jira, GitHub and Notion now,
+	// then the list is read again.
+	const refresh = phone.refresh.useMutation({
+		onSettled: () => board.refetch(),
+	});
 	const [open, setOpen] = useState<string | null>(null);
 	const [adding, setAdding] = useState(false);
 	// Done with Undo, as a session card's: the row goes at once, Odin is told
@@ -1850,12 +1856,25 @@ function Tasks() {
 					<LuChevronLeft className="size-5" />
 					Board
 				</a>
-				<h1 className="mt-1 text-2xl font-bold">Tasks</h1>
+				<div className="mt-1 flex items-center justify-between">
+					<h1 className="text-2xl font-bold">Tasks</h1>
+					<button
+						type="button"
+						aria-label="Refresh"
+						disabled={refresh.isPending}
+						onClick={() => refresh.mutate()}
+						className="flex size-9 items-center justify-center rounded-full bg-secondary text-primary"
+					>
+						<LuRefreshCw
+							className={`size-[18px] ${refresh.isPending ? "animate-spin" : ""}`}
+						/>
+					</button>
+				</div>
 				<div className="text-[13px] text-muted-foreground">
 					Not started yet. Tap one to read all of it, ✓ to mark it done.
 				</div>
 			</header>
-			<ErrorLine error={board.error ?? start.error} />
+			<ErrorLine error={board.error ?? start.error ?? refresh.error} />
 			{board.isLoading && (
 				<div className="flex justify-center py-10">
 					<LuLoaderCircle className="size-8 animate-spin text-primary" />
@@ -1898,8 +1917,9 @@ function Tasks() {
 												{task.title}
 											</span>
 										</div>
-										{(due || task.repo) && (
+										{(due || task.repo || task.source) && (
 											<div className="mt-0.5 flex gap-2 text-xs text-muted-foreground">
+												{task.source && <span>{task.source}</span>}
 												{due && (
 													<span className={due.late ? "text-danger" : ""}>
 														{due.text}
