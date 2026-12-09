@@ -207,13 +207,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 			"install library cli agent reach agent-reach internet web search read youtube subtitles github reddit twitter x bilibili",
 	},
 	{
-		label: "Today",
-		to: "/settings/advanced",
-		section: "Experimental",
-		keywords:
-			"today daily overview morning summary board view experimental beta",
-	},
-	{
 		label: "Autopilot",
 		to: "/settings/advanced",
 		section: "Experimental",
@@ -226,12 +219,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		section: "Experimental",
 		keywords:
 			"agent to agent teammates sessions talk conversations experimental beta",
-	},
-	{
-		label: "Find teammates working on the same thing",
-		to: "/settings/advanced",
-		section: "Agent to agent",
-		keywords: "overlap same work teammates match relay encrypted agent",
 	},
 	{
 		label: "Your team link",

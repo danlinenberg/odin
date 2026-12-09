@@ -126,11 +126,12 @@ const ANSWER_MS = 12_000;
 /**
  * Calls that are slow by nature: the brief runs `claude -p`, a reply copies
  * its files to a remote host, a Run or a menu answer types into the
- * terminal step by step, Tune voice learns from a rewrite with `claude -p`.
+ * terminal step by step, Tune voice learns from a rewrite with `claude -p`,
+ * Move copies a remote session's conversation and code to the Mac.
  * And the upload.
  */
 const SLOW_RE =
-	/^\/(upload|trpc\/(brief|links|screens|search|reply|run|keys|add|start|interrupt|done|voice)\b)/;
+	/^\/(upload|trpc\/(brief|links|screens|search|reply|run|keys|add|start|interrupt|done|voice|moveHere)\b)/;
 
 /** What the app calls Odin with: tRPC's link and the upload. */
 export type OdinFetch = (
@@ -318,6 +319,8 @@ const ON_HOST = new Set([
 	// A question, plan or menu card's answer, typed into the session there.
 	"keys",
 	"key",
+	// The Terminal view's screen, read from the session's terminal there.
+	"terminal",
 	"brief",
 	"links",
 	"dismissed",
@@ -331,6 +334,8 @@ const ON_HOST = new Set([
 	"add",
 	"done",
 	"drop",
+	// The Tasks screen's refresh button: the host fetches its feeds now.
+	"refresh",
 	// Kept on the host and put on the Mac's board when it is back.
 	"star",
 ]);

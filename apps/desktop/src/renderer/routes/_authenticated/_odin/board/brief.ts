@@ -931,6 +931,7 @@ export type PrStates = Record<
 		conflicting?: boolean;
 		base?: string | null;
 		headRef?: string | null;
+		headSha?: string | null;
 	} | null
 >;
 
@@ -983,6 +984,59 @@ export function mergeConflicts(states: PrStates): string[] {
 				]
 			: [],
 	);
+}
+
+/** An open PR of yours that can't merge as it is. */
+export interface PrBlocker {
+	url: string;
+	/** The checks that failed, by name. */
+	failed: string[];
+	conflicting: boolean;
+	base: string | null;
+	headSha: string | null;
+}
+
+/**
+ * Your open PRs in these states that failed checks or conflict with their
+ * base. A session's "merge it" item is stale while one is here.
+ */
+export function prBlockers(states: PrStates): PrBlocker[] {
+	return Object.entries(states).flatMap(([url, pr]) =>
+		pr?.state === "OPEN" &&
+		pr.mine !== false &&
+		(pr.failed?.length || pr.conflicting)
+			? [
+					{
+						url,
+						failed: pr.failed ?? [],
+						conflicting: !!pr.conflicting,
+						base: pr.base ?? null,
+						headSha: pr.headSha ?? null,
+					},
+				]
+			: [],
+	);
+}
+
+/** "e2e failed - the schema is out of date, and it conflicts with main". */
+export function blockerLine(blocker: PrBlocker, why?: string | null): string {
+	const parts = [
+		...(blocker.failed.length
+			? [`${blocker.failed.join(", ")} failed${why ? ` - ${why}` : ""}`]
+			: []),
+		...(blocker.conflicting
+			? [`it conflicts with ${blocker.base ?? "its base"}`]
+			: []),
+	];
+	return parts.join(why ? ", and " : " and ");
+}
+
+/**
+ * The blocker as an action item, ahead of the session's own: what stops the
+ * PR and why. Its Do it sends the session the whole line.
+ */
+export function blockerItem(blocker: PrBlocker, why?: string | null): string {
+	return `Fix ${blocker.url} before it can merge: ${blockerLine(blocker, why)}`;
 }
 
 /**

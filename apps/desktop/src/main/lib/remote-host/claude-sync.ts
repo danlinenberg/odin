@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import type { Readable } from "node:stream";
 import type { Client } from "ssh2";
 import { sh } from "./session";
@@ -91,6 +91,18 @@ export function requestClaudeSync(
  * account's claude.ai connectors is turned off there, so the connector loads.
  * Prints what it dropped, as JSON.
  */
+/**
+ * What a sync adds to the name of a file PRUNE_HOOKS_PY must clean before the
+ * host's sessions read it: unpacked under this name, renamed once pruned.
+ */
+export const STAGED_SUFFIX = ".odin-new";
+
+/**
+ * Unpacks a sync's tar stream into ~/.claude on the host (GNU tar), with
+ * settings.json and each plugin's hooks.json under their staged names.
+ */
+export const UNPACK_STAGED = `tar -xzf - -C ~/.claude --transform ${sh(`s#^settings\\.json$#&${STAGED_SUFFIX}#`)} --transform ${sh(`s#^plugins/.*/hooks/hooks\\.json$#&${STAGED_SUFFIX}#`)}`;
+
 export const PRUNE_HOOKS_PY = `import glob, json, os, re, shlex, shutil, subprocess
 home = os.path.expanduser("~")
 repos = os.path.expanduser(os.environ.get("ODIN_REPOS") or "~/repos")
@@ -259,6 +271,15 @@ def dedupe_plugins(path):
             json.dump(data, f, indent=2)
 
 
+# A sync unpacks settings.json and the plugins' hooks.json beside the live
+# files (STAGED_SUFFIX). Each replaces its live file only once pruned, so a
+# session that starts while the copy runs never loads a hook the host lacks.
+for new in glob.glob(root + "/settings.json${STAGED_SUFFIX}") + glob.glob(root + "/plugins/**/hooks/hooks.json${STAGED_SUFFIX}", recursive=True):
+    prune(new)
+    if new.startswith(root + "/settings.json"):
+        dedupe_plugins(new)
+    os.replace(new, new[:-len("${STAGED_SUFFIX}")])
+
 dedupe_plugins(root + "/settings.json")
 print(json.dumps(sorted(set(dropped))))
 `;
@@ -296,6 +317,45 @@ export function statusLineFiles(settingsPath: string, root: string): string[] {
 	}
 }
 
+/**
+ * Names left out of the copy, and of the change check before a session
+ * (setup-autosync): .in_use and .orphaned_at are Claude Code's own notes on
+ * which plugin versions this computer's sessions hold open, rewritten at
+ * every session start.
+ */
+export const SYNC_SKIPPED = [
+	".DS_Store",
+	"node_modules",
+	".in_use",
+	".orphaned_at",
+];
+
+/**
+ * The folders of the plugin versions in use, as installed_plugins.json names
+ * them, relative to ~/.claude. Claude Code keeps every version a plugin ever
+ * had in plugins/cache (hundreds of MB after a few months); the host needs
+ * the ones sessions load, small enough to send again whenever one changes.
+ * The whole cache when the list can't be read.
+ */
+export function installedPluginDirs(root: string): string[] {
+	try {
+		const { plugins } = JSON.parse(
+			readFileSync(join(root, "plugins", "installed_plugins.json"), "utf-8"),
+		) as { plugins?: Record<string, { installPath?: unknown }[]> };
+		const dirs = Object.values(plugins ?? {})
+			.flat()
+			.map((entry) =>
+				typeof entry?.installPath === "string"
+					? relative(root, entry.installPath)
+					: "",
+			)
+			.filter((dir) => dir.startsWith(join("plugins", "cache") + sep));
+		return [...new Set(dirs)];
+	} catch {
+		return ["plugins/cache"];
+	}
+}
+
 /** The paths under ~/.claude each part copies; ones that don't exist are skipped. */
 export function partPaths(part: ClaudeSetupPart, root: string): string[] {
 	const paths = {
@@ -307,12 +367,14 @@ export function partPaths(part: ClaudeSetupPart, root: string): string[] {
 		},
 		skills: () => ["skills"],
 		commands: () => ["commands", "agents"],
+		// The list of versions goes last, so the host never names a version
+		// whose files are still on their way.
 		plugins: () => [
-			"plugins/installed_plugins.json",
+			"plugins/marketplaces",
+			...installedPluginDirs(root),
 			"plugins/known_marketplaces.json",
 			"plugins/blocklist.json",
-			"plugins/marketplaces",
-			"plugins/cache",
+			"plugins/installed_plugins.json",
 		],
 		settings: () => [
 			"settings.json",
@@ -373,9 +435,9 @@ export async function syncClaudeSetup(
 	const client = await connectHost(host);
 	try {
 		const unpack = [
-			"mkdir -p ~/.claude && tar -xzf - -C ~/.claude",
+			`mkdir -p ~/.claude && ${UNPACK_STAGED}`,
 			// The files that carry absolute paths: this computer's home becomes the host's.
-			`grep -rlF ${sh(homedir())} ~/.claude/settings.json ~/.claude/CLAUDE.md ~/.claude/*.md ~/.claude/plugins/installed_plugins.json ~/.claude/plugins/known_marketplaces.json 2>/dev/null | xargs -r sed -i "s#${homedir()}#$HOME#g"`,
+			`grep -rlF ${sh(homedir())} ~/.claude/settings.json${STAGED_SUFFIX} ~/.claude/CLAUDE.md ~/.claude/*.md ~/.claude/plugins/installed_plugins.json ~/.claude/plugins/known_marketplaces.json 2>/dev/null | xargs -r sed -i "s#${homedir()}#$HOME#g"`,
 		].join(" && ");
 		const tar = spawn(
 			"tar",
@@ -385,10 +447,7 @@ export async function syncClaudeSetup(
 				"-h",
 				"-czf",
 				"-",
-				"--exclude",
-				".DS_Store",
-				"--exclude",
-				"node_modules",
+				...SYNC_SKIPPED.flatMap((name) => ["--exclude", name]),
 				"-C",
 				root,
 				...paths,

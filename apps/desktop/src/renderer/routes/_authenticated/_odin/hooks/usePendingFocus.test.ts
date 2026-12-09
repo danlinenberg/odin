@@ -45,6 +45,11 @@ describe("focusStarted", () => {
 		expect(usePendingFocus.getState().paneId).toBeNull();
 	});
 
+	it("leaves it in the background when Start was pressed on a task list", () => {
+		expect(focusStarted("pane-a", 1000, true)).toBe(false);
+		expect(usePendingFocus.getState().paneId).toBeNull();
+	});
+
 	it("opens it when the typing came before the start, or no session is open", () => {
 		setTypedInSessionAt(2000);
 		expect(focusStarted("pane-a", 1000)).toBe(true); // no drawer open

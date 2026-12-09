@@ -1,8 +1,10 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
+import { Link } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 import {
+	LuCalendar,
 	LuCircleCheck,
 	LuHourglass,
 	LuLoaderCircle,
@@ -16,7 +18,12 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { useTodayOverview } from "renderer/stores/today-overview";
-import { type AllItem, livePanesOn, urgencyOf } from "../all/all-items";
+import {
+	type AllItem,
+	briefPaneOn,
+	livePanesOn,
+	urgencyOf,
+} from "../all/all-items";
 import { TaskDetails } from "../all/TaskDetails";
 import { TaskSidePanel } from "../all/TaskSidePanel";
 import { dayAfter, useTaskMeta } from "../all/task-meta";
@@ -32,7 +39,14 @@ import {
 	isYouOnly,
 	itemOptions,
 } from "./action-items";
-import { actionItems, linkLabel } from "./brief";
+import {
+	actionItems,
+	blockerItem,
+	blockerLine,
+	linkLabel,
+	type PrBlocker,
+} from "./brief";
+import { PrepareMeeting } from "./PrepareMeeting";
 import { phoneReply } from "./phone-resume";
 import {
 	askNext,
@@ -69,6 +83,8 @@ export interface TodayCard {
 	signals: TodaySignals;
 	/** Its facts in plain words: where it runs, repo, last message, pull requests. */
 	facts?: ReactNode;
+	/** Its pull requests that can't merge as they are: failed checks, conflicts. */
+	blockers?: PrBlocker[];
 }
 
 /** One open session as the overview reads it. */
@@ -85,6 +101,7 @@ export interface TodayItem extends TodayEntry {
 	/** That task's row in Tasks, for the summary panel. */
 	row?: AllItem | null;
 	facts?: ReactNode;
+	blockers?: PrBlocker[];
 }
 
 /**
@@ -123,6 +140,7 @@ function useTodayItems(cards: TodayCard[]): TodayItem[] {
 					: null,
 				row: task ?? null,
 				facts: card.facts,
+				blockers: card.blockers,
 			};
 		});
 	}, [cards, rows, panes, waiting, reminders]);
@@ -186,6 +204,10 @@ export function TodayOverview({
 		priority: item.priority,
 		waitingOn: item.waitingOn,
 		from: item.from ? `${item.from.source}: ${item.from.title}` : null,
+		blocked:
+			item.blockers
+				?.map((blocker) => `the pull request: ${blockerLine(blocker)}`)
+				.join("; ") || null,
 	}));
 	// What Claude is asked about stays the same until it answers. Writing a
 	// full board takes a minute or two, and a session changing state in that
@@ -462,11 +484,13 @@ export function TodayOverview({
 										)}
 									</section>
 								)}
-								<ComingUp side={side} onOpen={openSession} />
+								<ComingUp side={side} cards={cards} onOpen={openSession} />
 							</div>
 						</div>
 					)}
-					{tasks.length === 0 && <ComingUp side={side} onOpen={openSession} />}
+					{tasks.length === 0 && (
+						<ComingUp side={side} cards={cards} onOpen={openSession} />
+					)}
 
 					<label className="flex items-center gap-2 border-t border-border pt-3 text-[12px] text-muted-foreground">
 						<input
@@ -485,6 +509,7 @@ export function TodayOverview({
 					item={shownRow}
 					onGoTo={openSession}
 					onClose={() => setShown(null)}
+					onBoard
 					top={
 						<div className="mb-3">
 							<TaskItems
@@ -557,18 +582,44 @@ function TaskMarks({
 
 const CHIP = "rounded-md border border-border px-1.5 py-px";
 
-/** A session's latest ACTION ITEMS, read from its transcript; [] when it left none. */
-function useActionItems(sessionId: string | null | undefined): string[] {
+/**
+ * What a session needs from you: a line per pull request of its that can't
+ * merge (which check failed and why, from its log; conflicts), then its
+ * latest ACTION ITEMS, read from its transcript. [] when there is neither.
+ */
+function useActionItems({
+	sessionId,
+	blockers = NO_BLOCKERS,
+}: Pick<TodayItem, "sessionId" | "blockers">): string[] {
 	const { data: transcript } =
 		electronTrpc.terminal.readClaudeTranscript.useQuery(
 			{ sessionId: sessionId ?? "" },
 			{ enabled: !!sessionId, retry: false, staleTime: 60_000 },
 		);
-	return useMemo(
-		() => (transcript ? actionItems(transcript.messages) : []),
-		[transcript],
+	// One answer per PR head: the log of a red run doesn't change.
+	const reasons = electronTrpc.useQueries((t) =>
+		blockers.map((blocker) =>
+			t.terminal.ciFailureReason(
+				{ url: blocker.url, sha: blocker.headSha },
+				{
+					enabled: blocker.failed.length > 0,
+					retry: false,
+					staleTime: Number.POSITIVE_INFINITY,
+				},
+			),
+		),
 	);
+	const whys = reasons.map((reason) => reason.data ?? "").join("\n");
+	return useMemo(() => {
+		const why = whys.split("\n");
+		return [
+			...blockers.map((blocker, i) => blockerItem(blocker, why[i])),
+			...(transcript ? actionItems(transcript.messages) : []),
+		];
+	}, [transcript, blockers, whys]);
 }
+
+const NO_BLOCKERS: PrBlocker[] = [];
 
 type TaskProps = {
 	task: TodayTaskView<TodayItem>;
@@ -621,7 +672,7 @@ function StartHere({
 	onActed: () => void;
 }) {
 	const first = task.items[0];
-	const todo = useActionItems(first.sessionId);
+	const todo = useActionItems(first);
 	const stands = standing(task);
 	return (
 		<li
@@ -730,7 +781,7 @@ function SessionItems({
 	preview?: boolean;
 	onSent?: () => void;
 }) {
-	const todo = useActionItems(item.sessionId);
+	const todo = useActionItems(item);
 	return (
 		<div className="flex flex-col gap-1.5">
 			<p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[12px] text-muted-foreground">
@@ -791,8 +842,9 @@ function useSendToSession() {
 
 /**
  * One action item with what answers it, as in the session's Action items
- * card: Approve, Done for a "tell me when", a button per choice and a reply
- * box for a question, Do it for the rest; nothing for "(you only)".
+ * card: Approve, Done for a "tell me when", a button per choice for a
+ * question, Do it for the rest, no button for "(you only)". Every item also
+ * has a reply box, to answer it in your own words.
  */
 function AnswerItem({
 	paneId,
@@ -810,6 +862,12 @@ function AnswerItem({
 	const [answer, setAnswer] = useState("");
 	const { text, options } = itemOptions(item);
 	const asks = isAnswerItem(item) || options.length > 0;
+	// No button beside the reply box: a plain question, or a "(you only)" item.
+	const bare =
+		!isApprovalItem(item) &&
+		!isDoneItem(item) &&
+		!options.length &&
+		(asks || isYouOnly(item));
 	const reply = (message: string) => {
 		setSent(true);
 		send(paneId, message)
@@ -873,39 +931,16 @@ function AnswerItem({
 							Done
 						</button>
 					) : asks ? (
-						<>
-							{options.map((option) => (
-								<button
-									key={option}
-									type="button"
-									className={button}
-									onClick={() => answerWith(option)}
-								>
-									{option}
-								</button>
-							))}
-							<form
-								className="flex min-w-[200px] flex-1 items-center gap-1.5"
-								onSubmit={(event) => {
-									event.preventDefault();
-									if (answer.trim()) answerWith(answer.trim());
-								}}
+						options.map((option) => (
+							<button
+								key={option}
+								type="button"
+								className={button}
+								onClick={() => answerWith(option)}
 							>
-								<input
-									value={answer}
-									onChange={(event) => setAnswer(event.target.value)}
-									placeholder="Your answer"
-									className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-0.5 text-[13px]"
-								/>
-								<button
-									type="submit"
-									disabled={!answer.trim()}
-									className={button}
-								>
-									Send
-								</button>
-							</form>
-						</>
+								{option}
+							</button>
+						))
 					) : isYouOnly(item) ? null : (
 						<button
 							type="button"
@@ -915,6 +950,23 @@ function AnswerItem({
 							Do it
 						</button>
 					)}
+					<form
+						className="flex min-w-[200px] flex-1 items-center gap-1.5"
+						onSubmit={(event) => {
+							event.preventDefault();
+							if (answer.trim()) answerWith(answer.trim());
+						}}
+					>
+						<input
+							value={answer}
+							onChange={(event) => setAnswer(event.target.value)}
+							placeholder={bare ? "Your answer" : "Or type your own"}
+							className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-0.5 text-[13px]"
+						/>
+						<button type="submit" disabled={!answer.trim()} className={button}>
+							Send
+						</button>
+					</form>
 				</div>
 			)}
 		</li>
@@ -994,7 +1046,7 @@ function YourRow({
 	open,
 	onShow,
 }: TaskProps & { number: number }) {
-	const todo = useActionItems(task.items[0].sessionId);
+	const todo = useActionItems(task.items[0]);
 	return (
 		<li data-today-task={task.id}>
 			<button
@@ -1206,15 +1258,20 @@ function useTodaySide() {
 /**
  * Not started yet: tasks no session works on yet - due this week or late, the top
  * of Up next, and what waits on someone else - one line each, with Start
- * and a link to where it came from.
+ * and a link to where it came from. A meeting shows a calendar and its time,
+ * and Prepare in place of Start: it stays listed once a session prepares it,
+ * with See prep.
  */
 function ComingUp({
 	side,
+	cards,
 	onOpen,
 }: {
 	side: ReturnType<typeof useTodaySide>;
+	cards: TodayCard[];
 	onOpen: (paneId: string) => void;
 }) {
+	const [preparing, setPreparing] = useState<AllItem | null>(null);
 	const { start, isLaunching } = useStartAllItem();
 	const panes = useTabsStore((s) => s.panes);
 	const now = Date.now();
@@ -1223,7 +1280,9 @@ function ComingUp({
 	const unhideToday = useTaskMeta((s) => s.unhideToday);
 	const hidden = new Set(hiddenToday);
 	const shown = (row: { key: string }) => !hidden.has(row.key);
-	const due = side.due.filter((row) => !row.started && shown(row));
+	const due = side.due.filter(
+		(row) => (!row.started || row.source === "Calendar") && shown(row),
+	);
 	const upNext = side.upNext.filter(shown);
 	const waiting = side.waiting.filter(shown);
 	const hiddenCount = [...side.due, ...side.upNext, ...side.waiting].filter(
@@ -1240,32 +1299,49 @@ function ComingUp({
 		const row = side.byKey.get(key);
 		const paneId =
 			started && row ? livePanesOn(Object.values(panes), row)[0]?.id : null;
+		const meeting = row?.source === "Calendar" ? row : null;
+		const prepId = meeting && briefPaneOn(Object.values(panes), meeting)?.id;
 		return (
 			<>
-				{" "}
-				{paneId ? (
-					<button
-						type="button"
-						onClick={() => onOpen(paneId)}
-						className={cn(LINK, "text-[13px]")}
-					>
-						Open on board
-					</button>
-				) : (
-					row && (
+				<span className="whitespace-nowrap">
+					{meeting ? (
 						<button
 							type="button"
 							disabled={isLaunching}
-							onClick={() => void start(row)}
+							title={
+								prepId
+									? "Open the session that prepared this meeting"
+									: "Have a session check something before this meeting, in the background"
+							}
+							onClick={() => (prepId ? onOpen(prepId) : setPreparing(meeting))}
 							className={cn(LINK, "text-[13px]")}
 						>
-							Start
+							{prepId ? "See prep" : "Prepare"}
 						</button>
-					)
-				)}
-				{url && (
-					<>
-						{" · "}
+					) : paneId ? (
+						<button
+							type="button"
+							onClick={() => onOpen(paneId)}
+							className={cn(LINK, "text-[13px]")}
+						>
+							Open on board
+						</button>
+					) : (
+						row && (
+							<button
+								type="button"
+								disabled={isLaunching}
+								onClick={() => void start(row)}
+								className={cn(LINK, "text-[13px]")}
+							>
+								Start
+							</button>
+						)
+					)}
+				</span>
+				{/* Always a cell, so Hide stays in its column on a row with no link. */}
+				<span className="whitespace-nowrap">
+					{url && (
 						<button
 							type="button"
 							onClick={() => openUrl(url)}
@@ -1273,16 +1349,38 @@ function ComingUp({
 						>
 							Open in {source}
 						</button>
-					</>
-				)}
-				{" · "}
+					)}
+				</span>
 				<button
 					type="button"
 					onClick={() => hideToday(key)}
-					className={cn(LINK, "text-[13px] text-muted-foreground")}
+					className={cn(
+						LINK,
+						"whitespace-nowrap text-[13px] text-muted-foreground",
+					)}
 				>
 					Hide
 				</button>
+			</>
+		);
+	};
+	const name = (key: string, title: string) => {
+		const row = side.byKey.get(key);
+		return (
+			<>
+				{row?.ask.kind === "meeting" && (
+					<span
+						title="A meeting on your calendar"
+						className="mr-1.5 inline-flex items-center gap-1 align-baseline text-[13px] text-muted-foreground"
+					>
+						<LuCalendar aria-label="Meeting" className="size-3.5 self-center" />
+						{new Date(row.ask.at).toLocaleTimeString(undefined, {
+							hour: "2-digit",
+							minute: "2-digit",
+						})}
+					</span>
+				)}
+				<span className="select-text cursor-text">{title}</span>
 			</>
 		);
 	};
@@ -1302,44 +1400,95 @@ function ComingUp({
 						Show {hiddenCount} hidden
 					</button>
 				)}
+				{/* Today holds today's and tomorrow's meetings; the Calendar tab
+				    searches and reaches further. */}
+				<Link to="/calendar" className={cn(LINK, "text-[13px] font-normal")}>
+					More meetings
+				</Link>
 			</h2>
-			<ul className="flex list-disc flex-col gap-1.5 pl-5 text-[14px] leading-relaxed marker:text-muted-foreground">
+			<ul className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-baseline gap-x-3 gap-y-1.5 text-[14px] leading-relaxed">
 				{due.map((row) => (
-					<li key={`due-${row.key}`}>
-						<span className="select-text cursor-text">{row.title}</span>
-						{" - "}
-						<span className={cn("font-medium", dueTone(row.daysLeft))}>
-							{dueLabel(row.due ?? "", row.daysLeft).toLowerCase()}
+					<li
+						key={`due-${row.key}`}
+						className="col-span-full grid grid-cols-subgrid items-baseline"
+					>
+						<span aria-hidden className="text-muted-foreground">
+							•
 						</span>
+						<div>
+							{name(row.key, row.title)}
+							{" - "}
+							<span className={cn("font-medium", dueTone(row.daysLeft))}>
+								{dueLabel(row.due ?? "", row.daysLeft).toLowerCase()}
+							</span>
+						</div>
 						{links(row.key, row.url, row.source, row.started)}
 					</li>
 				))}
 				{upNext.map((row) => (
-					<li key={`next-${row.key}`}>
-						<span className="select-text cursor-text">{row.title}</span>
-						<span className="text-muted-foreground"> - next on Up next</span>
+					<li
+						key={`next-${row.key}`}
+						className="col-span-full grid grid-cols-subgrid items-baseline"
+					>
+						<span aria-hidden className="text-muted-foreground">
+							•
+						</span>
+						<div>
+							{name(row.key, row.title)}
+							<span className="text-muted-foreground"> - next on Up next</span>
+						</div>
 						{links(row.key, row.url, row.source, row.started)}
 					</li>
 				))}
 				{waiting.map((row) => {
 					const back = daysUntil(row.until, now);
 					return (
-						<li key={`wait-${row.key}`}>
-							<span className="select-text cursor-text">{row.title}</span>
-							<span className="text-muted-foreground">
-								{" - "}
-								{row.on ? `waiting on ${row.on}` : "waiting"}, back on Up next{" "}
-								{back <= 0
-									? "today"
-									: back === 1
-										? "tomorrow"
-										: `in ${back} days`}
+						<li
+							key={`wait-${row.key}`}
+							className="col-span-full grid grid-cols-subgrid items-baseline"
+						>
+							<span aria-hidden className="text-muted-foreground">
+								•
 							</span>
+							<div>
+								{name(row.key, row.title)}
+								<span className="text-muted-foreground">
+									{" - "}
+									{row.on ? `waiting on ${row.on}` : "waiting"}, back on Up next{" "}
+									{back <= 0
+										? "today"
+										: back === 1
+											? "tomorrow"
+											: `in ${back} days`}
+								</span>
+							</div>
 							{links(row.key, row.url, row.source, row.started)}
 						</li>
 					);
 				})}
 			</ul>
+			{preparing && (
+				<PrepareMeeting
+					title={preparing.title}
+					sessions={cards.flatMap((card) =>
+						card.sessionId
+							? [{ title: card.title, sessionId: card.sessionId }]
+							: [],
+					)}
+					onCancel={() => setPreparing(null)}
+					onStart={async (guidelines, images, onHost) => {
+						const result = await start(preparing, undefined, {
+							guidelines,
+							images,
+							onHost,
+						});
+						// A failed start has said why; the dialog keeps what you typed.
+						if (!result.ok) return;
+						setPreparing(null);
+						toast.success("Preparing in the background - See prep opens it");
+					}}
+				/>
+			)}
 		</section>
 	);
 }

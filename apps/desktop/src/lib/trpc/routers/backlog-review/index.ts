@@ -308,5 +308,28 @@ export const createBacklogReviewRouter = () => {
 					fresh: input.fresh,
 				});
 			}),
+
+		/**
+		 * A project page's Suggested, by meaning: the keys of the open tasks a
+		 * small model says are part of the project's work, surest first.
+		 */
+		relatedToProject: publicProcedure
+			.input(
+				z.object({
+					name: z.string(),
+					inProject: z.array(z.string()),
+					items: z.array(
+						z.object({
+							key: z.string(),
+							title: z.string(),
+							context: z.string().nullable(),
+						}),
+					),
+				}),
+			)
+			.query(async ({ input }) => {
+				const { relatedTasks } = await import("main/lib/project-suggest");
+				return relatedTasks(input);
+			}),
 	});
 };

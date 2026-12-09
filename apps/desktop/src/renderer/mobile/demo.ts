@@ -99,6 +99,27 @@ messages.p2 = [
 	},
 ];
 
+// On the remote host, blocked on something only the Mac has: the Move button.
+messages.p7 = [
+	{
+		role: "user",
+		text: "Write the relay's README for self-hosting, and try its steps.",
+		at: null,
+	},
+	{
+		role: "assistant",
+		text: [
+			"The README is written. Trying its steps needs Docker Desktop, which this server doesn't have.",
+			"",
+			"ACTION ITEMS",
+			"1. Move this session to my computer: the steps need Docker Desktop",
+		].join("\n"),
+		at: null,
+	},
+];
+/** The sessions Move brought to the Mac. */
+const movedHere = new Set<string>();
+
 // A long one, to scroll.
 messages.p3 = Array.from({ length: 24 }, (_, i) => ({
 	role: i % 2 ? "assistant" : "user",
@@ -173,6 +194,27 @@ const night = {
 /** The brief links the demo hid, per session. */
 const hiddenLinks: Record<string, string[]> = {};
 
+/** The demo's Terminal view: Claude Code's screen, waiting on that prompt. */
+const terminal = [
+	"> run the migration on dev",
+	"",
+	"● The sort is fixed and 14 tests pass. Next is the migration.",
+	"",
+	"● Bash(alembic upgrade head)",
+	"",
+	"╭──────────────────────────────────────────────────────────────╮",
+	"│ Bash command                                                 │",
+	"│                                                              │",
+	"│   alembic upgrade head                                       │",
+	"│   Apply the pending migrations to the dev database           │",
+	"│                                                              │",
+	"│ Do you want to proceed?                                      │",
+	"│ ❯ 1. Yes                                                     │",
+	"│   2. Yes, and don't ask again for alembic commands           │",
+	"│   3. No, and say what to do differently (esc)                │",
+	"╰──────────────────────────────────────────────────────────────╯",
+].join("\n");
+
 export function answer(
 	path: string,
 	input: Record<string, string> | undefined,
@@ -206,6 +248,14 @@ export function answer(
 						priority: 1,
 						repo: "api",
 					},
+					{
+						id: "slack:C0123-1700000000.000100",
+						title: "Can you check why the export job is slow?",
+						started: false,
+						source: "Slack",
+						notes:
+							"Can you check why the export job is slow? It took 40 minutes last night.",
+					},
 				],
 				done: [
 					["Remove the Telegram bot", "task", 50],
@@ -225,7 +275,20 @@ export function answer(
 				status: session?.column ?? "idle",
 				messages: messages[paneId] ?? [],
 				screen: session?.column === "permission" ? screen : "",
+				// p7 runs on the remote host until Move brings it to the Mac.
+				...(paneId === "p7" && {
+					details: {
+						remote: movedHere.has(paneId) ? null : "dev-host",
+						connected: true,
+						repo: session?.repo,
+					},
+				}),
 			};
+		case "terminal":
+			return { screen: terminal };
+		case "moveHere":
+			movedHere.add(paneId);
+			return null;
 		case "brief":
 			return {
 				tldr: "Flaky test: brackets sorted by file name. Fixed the sort, added a test. 14 pass.",

@@ -120,6 +120,45 @@ describe("the phone with the Mac away: a question card's answer", () => {
 	});
 });
 
+describe("the phone with the Mac away: the Terminal view", () => {
+	test("reads the session's screen here, rows as drawn", async () => {
+		const run = tmux.run;
+		tmux.run = async (args) =>
+			args[0] === "capture-pane"
+				? "> fix the gate   \n\n  ❯ 1. Yes\n    2. No  \n\n\n"
+				: run(args);
+		expect(await caller().terminal({ paneId: SESSION })).toMatchObject({
+			screen: "> fix the gate\n\n  ❯ 1. Yes\n    2. No",
+		});
+		await expect(
+			caller().terminal({ paneId: "99999999-2222-3333-4444-555555555555" }),
+		).rejects.toThrow();
+	});
+
+	test("types a key by name, and no name outside the list", async () => {
+		const typed: string[][] = [];
+		const run = tmux.run;
+		tmux.run = async (args) => {
+			if (args[0] === "send-keys") typed.push(args.slice(3));
+			return run(args);
+		};
+		for (const key of ["up", "down", "ctrl-c", "enter", "2"] as const)
+			await caller().key({ paneId: SESSION, key });
+		expect(typed).toEqual([
+			["-H", "1b", "5b", "41"],
+			["-H", "1b", "5b", "42"],
+			["-H", "3"],
+			["-H", "d"],
+			["-H", "32"],
+		]);
+		for (const key of ["ctrl-d", "\x03", "rm -rf ~\r", "4", "", "Enter"])
+			await expect(
+				caller().key({ paneId: SESSION, key: key as "enter" }),
+			).rejects.toThrow();
+		expect(typed).toHaveLength(5);
+	});
+});
+
 describe("the phone with the Mac away: a reply's photo", () => {
 	test("shows as a thumbnail when it was uploaded here, shrunk or small as it is", async () => {
 		const shrink = images.shrink;

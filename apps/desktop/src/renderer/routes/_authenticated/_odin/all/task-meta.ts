@@ -316,6 +316,10 @@ export const useTaskMeta = create<{
 	hideToday: (key: string) => void;
 	/** Bring every hidden row back on Today. */
 	unhideToday: () => void;
+	/** Suggestions you hid on a project's page, as "<project id> <row key>". Capped at KEEP. */
+	hiddenSuggested: string[];
+	/** Hide a suggestion on its project's page, or bring it back. */
+	hideSuggested: (entry: string, hidden?: boolean) => void;
 	setStatus: (key: string, status: TaskStatus | null) => void;
 	setType: (key: string, type: TaskType | null) => void;
 	setProject: (key: string, project: TaskProject | null) => void;
@@ -361,6 +365,14 @@ export const useTaskMeta = create<{
 						: { hiddenToday: [...s.hiddenToday, key].slice(-KEEP) },
 				),
 			unhideToday: () => set({ hiddenToday: [] }),
+			hiddenSuggested: [],
+			hideSuggested: (entry, hidden = true) =>
+				set((s) => {
+					const rest = s.hiddenSuggested.filter((e) => e !== entry);
+					return {
+						hiddenSuggested: hidden ? [...rest, entry].slice(-KEEP) : rest,
+					};
+				}),
 			customStatuses: [],
 			customTypes: [],
 			customProjects: [],

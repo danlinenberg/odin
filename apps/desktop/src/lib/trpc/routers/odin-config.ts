@@ -312,10 +312,10 @@ export interface OdinFileConfig {
 	/**
 	 * Settings > Advanced > Agent to agent: sessions talk with teammates'
 	 * Odin sessions over the encrypted relay line (main/lib/agent-talk).
-	 * `overlap` swaps session summaries with teammates' Odins to find the
-	 * same work; `name` is the name teammates see (default: the OS user).
+	 * It also swaps session summaries with teammates' Odins to find the same
+	 * work. `name` is the name teammates see (default: the OS user).
 	 */
-	agentTalk?: { on?: boolean; overlap?: boolean; name?: string };
+	agentTalk?: { on?: boolean; name?: string };
 	/**
 	 * Settings > Remote > Auto-start: the sources (AUTO_START_SOURCES) whose
 	 * new tasks start a session on their own while the remote host is on.

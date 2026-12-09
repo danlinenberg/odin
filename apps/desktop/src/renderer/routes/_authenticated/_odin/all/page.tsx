@@ -19,6 +19,7 @@ import {
 	useMemo,
 	useState,
 } from "react";
+import { LuChevronDown, LuChevronRight } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { openUrl } from "renderer/stores/in-app-browser";
@@ -62,7 +63,7 @@ import {
 	TaskTableHeader,
 	useTaskRows,
 } from "./TaskTable";
-import { groupTasks, useTaskView } from "./task-board";
+import { groupTasks, type TaskSection, useTaskView } from "./task-board";
 import { type TaskStatus, type TaskType, useTaskMeta } from "./task-meta";
 import { useTitleOverrides } from "./title-overrides";
 import { useAllItems, useSearchableItems } from "./use-all-items";
@@ -376,7 +377,7 @@ function AllFeedPage() {
 	);
 	// A finished row leaves Up next too, so an Undo doesn't bring it back there.
 	// List or Board, kept. The board lays out the same rows the list shows.
-	const { view, groupBy, setView, setGroupBy } = useTaskView();
+	const { view, groupBy, folded, setView, setGroupBy } = useTaskView();
 	const onDragEnd = ({ active, over }: DragEndEvent) => {
 		if (over) move(String(active.id), String(over.id));
 	};
@@ -426,6 +427,10 @@ function AllFeedPage() {
 	);
 	const backlogQueued = queued.filter((item) => !inProgressKeys.has(item.key));
 	const backlogParked = parked.filter((item) => !inProgressKeys.has(item.key));
+	// A click on a group's heading folds it to that line. Backlog's heading only
+	// shows under In progress, so its fold only counts while that one is there.
+	const isFolded = (id: TaskSection) => folded.includes(id);
+	const backlogFolded = inProgress.length > 0 && isFolded("backlog");
 	const bands = useMemo(() => {
 		const out: Record<Band, AllItem[]> = { now: [], today: [], later: [] };
 		for (const item of items) {
@@ -760,57 +765,68 @@ function AllFeedPage() {
 					{!showDone && ticks.bar}
 					{!showDone && inProgress.length > 0 && (
 						<>
-							<div className={SECTION_LABEL}>
-								In progress
-								<Count n={inProgress.length} />
-								<span className={SECTION_HINT}>
-									started - its session is on the board
-								</span>
-							</div>
-							{inProgress.map((item) => renderRow(item))}
-							<div className={SECTION_LABEL}>
-								Backlog
-								<span className={SECTION_HINT}>not started yet</span>
-							</div>
+							<SectionHeading
+								id="in-progress"
+								label="In progress"
+								count={inProgress.length}
+								hint="started - its session is on the board"
+							/>
+							{!isFolded("in-progress") &&
+								inProgress.map((item) => renderRow(item))}
+							<SectionHeading
+								id="backlog"
+								label="Backlog"
+								count={
+									backlogQueued.length +
+									backlogParked.length +
+									bands.now.length +
+									bands.today.length +
+									bands.later.length
+								}
+								hint="not started yet"
+							/>
 						</>
 					)}
-					{!showDone && backlogQueued.length > 0 && (
+					{!showDone && !backlogFolded && backlogQueued.length > 0 && (
 						<>
-							<div className={SECTION_LABEL}>
-								Up next
-								<Count n={backlogQueued.length} />
-								<span className={SECTION_HINT}>
-									drag to reorder, 1 goes first
-								</span>
-							</div>
-							<DndContext
-								sensors={sensors}
-								collisionDetection={closestCenter}
-								onDragEnd={onDragEnd}
-							>
-								<SortableContext
-									items={backlogQueued.map((item) => item.key)}
-									strategy={verticalListSortingStrategy}
+							<SectionHeading
+								id="up-next"
+								label="Up next"
+								count={backlogQueued.length}
+								hint="drag to reorder, 1 goes first"
+							/>
+							{!isFolded("up-next") && (
+								<DndContext
+									sensors={sensors}
+									collisionDetection={closestCenter}
+									onDragEnd={onDragEnd}
 								>
-									{backlogQueued.map((item, index) => (
-										<SortableRow key={item.key} id={item.key}>
-											{(bits) => renderRow(item, { ...bits, place: index + 1 })}
-										</SortableRow>
-									))}
-								</SortableContext>
-							</DndContext>
+									<SortableContext
+										items={backlogQueued.map((item) => item.key)}
+										strategy={verticalListSortingStrategy}
+									>
+										{backlogQueued.map((item, index) => (
+											<SortableRow key={item.key} id={item.key}>
+												{(bits) =>
+													renderRow(item, { ...bits, place: index + 1 })
+												}
+											</SortableRow>
+										))}
+									</SortableContext>
+								</DndContext>
+							)}
 						</>
 					)}
-					{!showDone && backlogParked.length > 0 && (
+					{!showDone && !backlogFolded && backlogParked.length > 0 && (
 						<>
-							<div className={SECTION_LABEL}>
-								Waiting on others
-								<Count n={backlogParked.length} />
-								<span className={SECTION_HINT}>
-									back on Up next on their day
-								</span>
-							</div>
-							{backlogParked.map((item) => renderRow(item))}
+							<SectionHeading
+								id="parked"
+								label="Waiting on others"
+								count={backlogParked.length}
+								hint="back on Up next on their day"
+							/>
+							{!isFolded("parked") &&
+								backlogParked.map((item) => renderRow(item))}
 						</>
 					)}
 					{showDone && (
@@ -829,7 +845,7 @@ function AllFeedPage() {
 							onOpen={(url) => openUrl(url)}
 						/>
 					)}
-					{!showDone && items.length === 0 && (
+					{!showDone && !backlogFolded && items.length === 0 && (
 						<div className="px-2 py-8 text-center text-xs text-muted-foreground">
 							{isFiltered ? (
 								<button
@@ -845,15 +861,17 @@ function AllFeedPage() {
 						</div>
 					)}
 					{!showDone &&
+						!backlogFolded &&
 						BANDS.map(({ id, label, hint }) =>
 							bands[id].length === 0 ? null : (
 								<div key={id} className="contents">
-									<div className={SECTION_LABEL}>
-										{label}
-										<Count n={bands[id].length} />
-										{hint && <span className={SECTION_HINT}>{hint}</span>}
-									</div>
-									{bands[id].map((item) => renderRow(item))}
+									<SectionHeading
+										id={id}
+										label={label}
+										count={bands[id].length}
+										hint={hint}
+									/>
+									{!isFolded(id) && bands[id].map((item) => renderRow(item))}
 								</div>
 							),
 						)}
@@ -890,6 +908,44 @@ function AllFeedPage() {
 				)}
 			</div>
 		</div>
+	);
+}
+
+/**
+ * A group's heading in the list. A click folds the group to this line, its
+ * count still showing, and a click again brings the rows back; kept with the
+ * view (task-board.ts), the chevron the session list's Idle heading has.
+ */
+function SectionHeading({
+	id,
+	label,
+	count,
+	hint,
+}: {
+	id: TaskSection;
+	label: string;
+	count: number;
+	hint?: string;
+}) {
+	const folded = useTaskView((state) => state.folded.includes(id));
+	const toggleFold = useTaskView((state) => state.toggleFold);
+	const Chevron = folded ? LuChevronRight : LuChevronDown;
+	return (
+		<button
+			type="button"
+			aria-expanded={!folded}
+			title={folded ? `Show ${label}` : `Hide ${label}`}
+			onClick={() => toggleFold(id)}
+			className={cn(
+				SECTION_LABEL,
+				"cursor-pointer gap-1.5 text-left hover:text-foreground",
+			)}
+		>
+			<Chevron className="size-3 shrink-0" />
+			{label}
+			<Count n={count} />
+			{hint && <span className={SECTION_HINT}>{hint}</span>}
+		</button>
 	);
 }
 

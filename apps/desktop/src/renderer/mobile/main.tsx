@@ -15,6 +15,7 @@ import {
 import ReactDom from "react-dom/client";
 import {
 	LuArrowDown,
+	LuArrowUp,
 	LuCamera,
 	LuCheck,
 	LuChevronDown,
@@ -22,6 +23,7 @@ import {
 	LuChevronRight,
 	LuCornerDownLeft,
 	LuFileText,
+	LuLaptop,
 	LuListTodo,
 	LuLoaderCircle,
 	LuMonitor,
@@ -29,8 +31,10 @@ import {
 	LuPaperclip,
 	LuPlus,
 	LuQrCode,
+	LuRefreshCw,
 	LuScanQrCode,
 	LuStar,
+	LuTerminal,
 	LuUser,
 	LuX,
 } from "react-icons/lu";
@@ -39,6 +43,7 @@ import { odinActivity, odinScreenStatus } from "shared/odin-screen-status";
 import { recentlyEnded } from "shared/recently-ended";
 import type { PaneStatus } from "shared/tabs-types";
 import superjson from "superjson";
+import { type Move, moveButton } from "./action-card";
 import {
 	AttachButton,
 	appendWords,
@@ -1187,6 +1192,29 @@ function stillWaiting(
 	);
 }
 
+/** The key row: a prompt's own keys, and the Terminal view's fuller set. */
+const PROMPT_KEYS = ["1", "2", "3", "enter", "esc"] as const;
+const TERMINAL_KEYS = [
+	"esc",
+	"up",
+	"down",
+	"1",
+	"2",
+	"3",
+	"enter",
+	"ctrl-c",
+] as const;
+const KEY_LABEL: Record<(typeof TERMINAL_KEYS)[number], string> = {
+	esc: "Esc",
+	up: "Arrow up",
+	down: "Arrow down",
+	"1": "1",
+	"2": "2",
+	"3": "3",
+	enter: "Enter",
+	"ctrl-c": "Ctrl+C",
+};
+
 function Session({ paneId }: { paneId: string }) {
 	// Faster than the board: this is the session you're watching.
 	const session = phone.session.useQuery(
@@ -1196,6 +1224,20 @@ function Session({ paneId }: { paneId: string }) {
 	// The brief Odin on the Mac already wrote: it keeps it current.
 	const brief = phone.brief.useQuery({ paneId }, { refetchInterval: 15_000 });
 	const [briefOpen, setBriefOpen] = useState(false);
+	// The Terminal view: the session's terminal screen as text, read again
+	// with the chat's poll while it is open.
+	const [terminalOpen, setTerminalOpen] = useState(false);
+	const terminalScreen = phone.terminal.useQuery(
+		{ paneId },
+		{ enabled: terminalOpen, refetchInterval: 1_500, retry: false },
+	);
+	const terminalBox = useRef<HTMLPreElement>(null);
+	const terminalRead = terminalScreen.data !== undefined;
+	// Opens at the screen's last rows, where Claude's prompt and input box are.
+	useEffect(() => {
+		const el = terminalBox.current;
+		if (terminalOpen && terminalRead && el) el.scrollTop = el.scrollHeight;
+	}, [terminalOpen, terminalRead]);
 	// Its PRs' state, under the title and in the brief. Once a minute: every
 	// PR is a `gh pr view` on the Mac.
 	const links = phone.links.useQuery(
@@ -1249,9 +1291,21 @@ function Session({ paneId }: { paneId: string }) {
 			},
 		);
 	};
-	const key = phone.key.useMutation({ onSuccess: refetch });
+	const key = phone.key.useMutation({
+		onSuccess: () => {
+			refetch();
+			if (terminalOpen) void terminalScreen.refetch();
+		},
+	});
 	const interrupt = phone.interrupt.useMutation({ onSuccess: refetch });
 	const startQueued = phone.startQueued.useMutation({ onSettled: refetch });
+	// Move to my Mac: the board's cloud goes with it.
+	const moveHere = phone.moveHere.useMutation({
+		onSettled: () => {
+			refetch();
+			void utils.board.invalidate();
+		},
+	});
 	const runCommand = phone.run.useMutation({ onSuccess: refetch });
 	// The board's dismissals too: an item closed there is gone here.
 	const dismissed = phone.dismissed.useQuery(
@@ -1440,6 +1494,24 @@ function Session({ paneId }: { paneId: string }) {
 			? held.starred
 			: !!(data as { starred?: boolean } | undefined)?.starred;
 	const waiting = stillWaiting(sent, data?.messages ?? []);
+	const details = data && "details" in data ? (data.details as Details) : null;
+	// A started session on the remote host can move to the Mac; once moved it
+	// reads Local, and the button stays to say so.
+	const move: Move | undefined =
+		(details?.remote && !details.queued) || moveHere.isSuccess
+			? {
+					run: () => moveHere.mutate({ paneId }),
+					state: moveHere.isSuccess
+						? "moved"
+						: moveHere.isPending
+							? "moving"
+							: // Answered by the remote host: the Mac is away, and only it can.
+								answeredByHost(data)
+								? "needsMac"
+								: "idle",
+					error: moveHere.error?.message,
+				}
+			: undefined;
 	// The board's button: Claude's last word is that a limit stopped it.
 	const lastSaid = data?.messages?.at(-1);
 	const limitHit =
@@ -1460,7 +1532,19 @@ function Session({ paneId }: { paneId: string }) {
 						<LuChevronLeft className="size-5" />
 						Board
 					</a>
-					<div className="flex items-center gap-5">
+					<div className="flex items-center gap-3.5">
+						<button
+							type="button"
+							aria-pressed={terminalOpen}
+							aria-label={
+								terminalOpen ? "Back to the chat" : "Open the terminal view"
+							}
+							onClick={() => setTerminalOpen((shown) => !shown)}
+							className={`flex items-center gap-1 py-1.5 text-[15px] ${terminalOpen ? "text-primary" : "text-muted-foreground"}`}
+						>
+							<LuTerminal className="size-4" />
+							Terminal
+						</button>
 						<button
 							type="button"
 							aria-label={briefOpen ? "Close the brief" : "Open the brief"}
@@ -1516,12 +1600,41 @@ function Session({ paneId }: { paneId: string }) {
 						starting={startQueued.isPending}
 					/>
 				)}
+				{move && (
+					<div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+						<button
+							type="button"
+							disabled={moveButton(move.state).disabled}
+							onClick={() => {
+								if (
+									confirm(
+										"Move this session to your Mac? Its conversation and code come from the remote host, and it continues on your Mac.",
+									)
+								)
+									move.run();
+							}}
+							className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[13px] font-medium text-soft-foreground disabled:opacity-50"
+						>
+							<LuLaptop className="size-3.5 shrink-0" />
+							{moveButton(move.state).label}
+						</button>
+						{move.error && move.state === "idle" && (
+							<span className="select-text text-[12px] text-danger">
+								{move.error}
+							</span>
+						)}
+					</div>
+				)}
 				<PrStrip links={links.data} />
 			</header>
 			<main
 				ref={scroller}
 				onLoadCapture={stick}
-				className="relative flex-1 overflow-y-auto px-2.5 py-2 [overflow-anchor:none]"
+				className={
+					terminalOpen
+						? "hidden"
+						: "relative flex-1 overflow-y-auto px-2.5 py-2 [overflow-anchor:none]"
+				}
 				onTouchStart={() => {
 					touching.current = true;
 				}}
@@ -1554,6 +1667,7 @@ function Session({ paneId }: { paneId: string }) {
 						run={(command) => runCommand.mutateAsync({ paneId, command })}
 						dismissed={dismissed.data ?? []}
 						onDismiss={(item) => dismiss.mutate({ paneId, item })}
+						move={move}
 					/>
 					{waiting.map((item) => (
 						<div
@@ -1604,6 +1718,24 @@ function Session({ paneId }: { paneId: string }) {
 				)}
 				<div ref={bottom} />
 			</main>
+			{/* The Terminal view: Claude Code's own screen in place of the chat,
+			    scrolled both ways. The key row and the reply box type into it. */}
+			{terminalOpen && (
+				<div className="flex min-h-0 flex-1 flex-col">
+					<ErrorLine error={terminalScreen.error ?? key.error} />
+					<pre
+						ref={terminalBox}
+						className="min-h-0 flex-1 select-text overflow-auto whitespace-pre bg-card px-2.5 py-2 font-mono text-[11px] leading-snug"
+					>
+						{terminalScreen.data?.screen ||
+							(terminalScreen.isLoading
+								? "Reading the terminal…"
+								: terminalScreen.error
+									? ""
+									: "The terminal's screen is empty.")}
+					</pre>
+				</div>
+			)}
 			{/* The brief beside the chat, as the board's drawer has it: the
 			    conversation stays where you were reading. */}
 			{briefOpen && (
@@ -1641,7 +1773,7 @@ function Session({ paneId }: { paneId: string }) {
 					</aside>
 				</>
 			)}
-			{!atBottom && (
+			{!atBottom && !terminalOpen && (
 				<button
 					type="button"
 					aria-label="Scroll to the latest message"
@@ -1652,24 +1784,35 @@ function Session({ paneId }: { paneId: string }) {
 					<LuArrowDown className="size-5" />
 				</button>
 			)}
-			{asking && (
-				<div className="flex gap-2 px-2.5 pt-2">
-					{(["1", "2", "3", "enter", "esc"] as const).map((k) => (
+			{(terminalOpen || asking) && (
+				<div
+					className={`flex overflow-x-auto px-2.5 pt-2 ${terminalOpen ? "gap-1.5" : "gap-2"}`}
+				>
+					{(terminalOpen ? TERMINAL_KEYS : PROMPT_KEYS).map((k) => (
 						<button
 							key={k}
 							type="button"
+							aria-label={KEY_LABEL[k]}
 							disabled={key.isPending}
 							onClick={() => key.mutate({ paneId, key: k })}
 							className={
-								k === "1"
-									? "h-9 min-w-11 rounded-full bg-(--brand) px-3 text-sm font-semibold text-primary-foreground"
-									: "h-9 min-w-11 rounded-full border border-border bg-secondary px-3 text-sm font-semibold"
+								terminalOpen
+									? "h-9 min-w-9 shrink-0 rounded-full border border-border bg-secondary px-2.5 text-sm font-semibold"
+									: k === "1"
+										? "h-9 min-w-11 rounded-full bg-(--brand) px-3 text-sm font-semibold text-primary-foreground"
+										: "h-9 min-w-11 rounded-full border border-border bg-secondary px-3 text-sm font-semibold"
 							}
 						>
 							{k === "enter" ? (
 								<LuCornerDownLeft className="mx-auto size-4" />
+							) : k === "up" ? (
+								<LuArrowUp className="mx-auto size-4" />
+							) : k === "down" ? (
+								<LuArrowDown className="mx-auto size-4" />
 							) : k === "esc" ? (
 								"Esc"
+							) : k === "ctrl-c" ? (
+								"^C"
 							) : (
 								k
 							)}
@@ -1845,6 +1988,11 @@ function Tasks() {
 		},
 	});
 	const utils = phone.useUtils();
+	// The header's refresh: Odin fetches Slack, Jira, GitHub and Notion now,
+	// then the list is read again.
+	const refresh = phone.refresh.useMutation({
+		onSettled: () => board.refetch(),
+	});
 	const [open, setOpen] = useState<string | null>(null);
 	const [adding, setAdding] = useState(false);
 	// Done with Undo, as a session card's: the row goes at once, Odin is told
@@ -1889,12 +2037,25 @@ function Tasks() {
 					<LuChevronLeft className="size-5" />
 					Board
 				</a>
-				<h1 className="mt-1 text-2xl font-bold">Tasks</h1>
+				<div className="mt-1 flex items-center justify-between">
+					<h1 className="text-2xl font-bold">Tasks</h1>
+					<button
+						type="button"
+						aria-label="Refresh"
+						disabled={refresh.isPending}
+						onClick={() => refresh.mutate()}
+						className="flex size-9 items-center justify-center rounded-full bg-secondary text-primary"
+					>
+						<LuRefreshCw
+							className={`size-[18px] ${refresh.isPending ? "animate-spin" : ""}`}
+						/>
+					</button>
+				</div>
 				<div className="text-[13px] text-muted-foreground">
 					Not started yet. Tap one to read all of it, ✓ to mark it done.
 				</div>
 			</header>
-			<ErrorLine error={board.error ?? start.error} />
+			<ErrorLine error={board.error ?? start.error ?? refresh.error} />
 			{board.isLoading && (
 				<div className="flex justify-center py-10">
 					<LuLoaderCircle className="size-8 animate-spin text-primary" />
@@ -1937,8 +2098,9 @@ function Tasks() {
 												{task.title}
 											</span>
 										</div>
-										{(due || task.repo) && (
+										{(due || task.repo || task.source) && (
 											<div className="mt-0.5 flex gap-2 text-xs text-muted-foreground">
+												{task.source && <span>{task.source}</span>}
 												{due && (
 													<span className={due.late ? "text-danger" : ""}>
 														{due.text}

@@ -10,6 +10,8 @@ export interface PhoneTask {
 	upNext?: number;
 	/** 1-3, Low to High; absent reads as Medium. */
 	priority?: number;
+	/** Where it came from (Slack, Jira, GitHub, Notion); absent on my own tasks. */
+	source?: string;
 }
 
 /** Up next in its order, then the rest by priority, High first; ties keep the list's order. */

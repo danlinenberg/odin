@@ -11,11 +11,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ODIN_TASK_RULE, VOICE_RULE } from "../../../shared/constants";
+import {
+	ODIN_TASK_RULE,
+	SCHEDULE_RULE,
+	VOICE_RULE,
+} from "../../../shared/constants";
 import {
 	SLACK_ALLOW_RULES,
 	SLACK_DENY_RULES,
+	SLACK_SEND_HOOK_COMMAND,
+	SLACK_SEND_HOOK_MATCHER,
 } from "../agent-setup/slack-tools";
+
 import { removeWorktreeScript } from "./bring-home";
 import { LOCAL_ENV_SCRIPT } from "./local-credentials";
 import {
@@ -886,6 +893,8 @@ test("the host note tells the agent how to add an Odin task", () => {
 		pane: "0d202ff3aa",
 	});
 	expect(note).toContain(ODIN_TASK_RULE);
+	// Its schedule dies with its Claude, which the host stops when idle.
+	expect(note).toContain(SCHEDULE_RULE);
 });
 
 test("the host falls back to the API key only while the plan is limited", () => {
@@ -1179,6 +1188,11 @@ test("a path in parentheses ends before the closing one", () => {
 	expect(prompt).toBe("the icon (/home/ubuntu/.odin/files/0-a-b.png) is new");
 });
 
+const SLACK_SEND_HOOK = {
+	matcher: SLACK_SEND_HOOK_MATCHER,
+	hooks: [{ type: "command", command: SLACK_SEND_HOOK_COMMAND, timeout: 15 }],
+};
+
 test("a host's first Claude skips onboarding, folder trust and the bypass-permissions warning", () => {
 	const home = mkdtempSync(`${tmpdir()}/odin-first-run-`);
 	mkdirSync(`${home}/.claude`);
@@ -1198,7 +1212,34 @@ test("a host's first Claude skips onboarding, folder trust and the bypass-permis
 		model: "opus",
 		skipDangerousModePermissionPrompt: true,
 		permissions: { deny: SLACK_DENY_RULES, allow: SLACK_ALLOW_RULES },
+		hooks: { PreToolUse: [SLACK_SEND_HOOK] },
 	});
+});
+
+test("allow-session lifts the host's Slack deny rules and leaves the block to the per-session hook", () => {
+	const home = mkdtempSync(`${tmpdir()}/odin-slack-session-`);
+	mkdirSync(`${home}/.claude`);
+	const other = { matcher: "Bash", hooks: [{ type: "command", command: "x" }] };
+	writeFileSync(
+		`${home}/.claude/settings.json`,
+		JSON.stringify({ hooks: { PreToolUse: [other] } }),
+	);
+	const run = (mode: string) => {
+		execFileSync("python3", ["-c", SKIP_FIRST_RUN, "/home/u/repos/api", mode], {
+			env: { HOME: home, PATH: "/usr/bin:/bin:/opt/homebrew/bin" },
+		});
+		return JSON.parse(readFileSync(`${home}/.claude/settings.json`, "utf8"));
+	};
+	run("allow-session");
+	const ticked = run("allow-session");
+	expect(ticked.permissions.deny).toEqual([]);
+	expect(ticked.hooks.PreToolUse).toEqual([other, SLACK_SEND_HOOK]);
+	// Sending on for every session: the hook goes, the host's own hooks stay.
+	expect(run("allow-send").hooks.PreToolUse).toEqual([other]);
+	// Off again with nobody ticked: both come back.
+	const off = run("");
+	expect(off.permissions.deny).toEqual(SLACK_DENY_RULES);
+	expect(off.hooks.PreToolUse).toEqual([other, SLACK_SEND_HOOK]);
 });
 
 test("allow-send lifts only Odin's Slack deny rules on the host", () => {

@@ -1,8 +1,9 @@
 /**
  * Session groups, like tab groups in a browser: a named, coloured set of
  * sessions you put together from a card's right-click menu. One session in a
- * group can be its leader; with "Note the others" on, each time the leader's
- * turn ends Odin types a short note into the other members. The other way,
+ * group can be its leader; with "Parent notes the others" on Always, each time
+ * the leader's turn ends Odin types a short note into the other members; on
+ * "Ask me first" it offers the note and you pick who gets it. The other way,
  * each member's finished turn is noted to the leader (resumed when closed),
  * except a turn that only answered the leader's own note.
  *
@@ -42,8 +43,21 @@ export interface SessionGroup {
 	color: GroupColor;
 	/** This session leads the group. At most one member has it. */
 	leader?: boolean;
-	/** When the leader's turn ends, Odin notes it to the other members. */
-	notify?: boolean;
+	/**
+	 * When the leader's turn ends, Odin notes it to the other members: `true`
+	 * every time ("Always"), "ask" only to the ones you pick ("Ask me first").
+	 */
+	notify?: boolean | "ask";
+}
+
+/** The three choices of "Parent notes the others". */
+export type GroupNotifyMode = "off" | "ask" | "always";
+
+/** The stored switch as a choice: a group saved with the old tick on is Always. */
+export function groupNotifyMode(
+	notify: SessionGroup["notify"],
+): GroupNotifyMode {
+	return notify === "ask" ? "ask" : notify ? "always" : "off";
 }
 
 interface Grouped {
@@ -54,7 +68,7 @@ export interface GroupSummary {
 	name: string;
 	color: GroupColor;
 	count: number;
-	notify: boolean;
+	notify: GroupNotifyMode;
 	leaderPaneId?: string;
 }
 
@@ -75,7 +89,7 @@ export function listGroups(panes: Record<string, Grouped>): GroupSummary[] {
 			name: group.name,
 			color: group.color,
 			count: 0,
-			notify: !!group.notify,
+			notify: groupNotifyMode(group.notify),
 		};
 		summary.count++;
 		if (group.leader) summary.leaderPaneId = paneId;
@@ -120,7 +134,7 @@ export function withGroup<T extends Grouped>(
 	const odinGroup: SessionGroup = {
 		name,
 		color: existing?.color ?? nextGroupColor(groups),
-		...(existing?.notify ? { notify: true } : {}),
+		...notifyField(existing?.notify ?? "off"),
 	};
 	return { ...panes, [paneId]: { ...pane, odinGroup } };
 }
@@ -155,15 +169,20 @@ export function withLeader<T extends Grouped>(
 	});
 }
 
-/** Turns the leader's note to the other members on or off for the group. */
+/** How a choice is stored on a member: nothing for Off, so the key is gone. */
+function notifyField(mode: GroupNotifyMode): Pick<SessionGroup, "notify"> {
+	return mode === "off" ? {} : { notify: mode === "ask" ? "ask" : true };
+}
+
+/** Sets the leader's note to the other members for the group: off, ask or always. */
 export function withGroupNotify<T extends Grouped>(
 	panes: Record<string, T>,
 	name: string,
-	notify: boolean,
+	mode: GroupNotifyMode,
 ): Record<string, T> {
 	return updateGroup(panes, name, (group) => {
 		const { notify: _, ...rest } = group;
-		return notify ? { ...rest, notify: true } : rest;
+		return { ...rest, ...notifyField(mode) };
 	});
 }
 
@@ -204,6 +223,34 @@ export function leaderNoteTargets(
 				paneId !== leaderPaneId && pane.odinGroup?.name === group.name,
 		)
 		.map(([paneId]) => paneId);
+}
+
+/**
+ * What happens to a leader's note for one member, from what its screen shows:
+ * typed when it sits at an empty prompt, held until its turn ends when it is
+ * working (typed now it would land in the running turn), else dropped (it is
+ * asking you something, or you have text in its reply box).
+ */
+export function noteDelivery(
+	status: string | undefined,
+	inputEmpty: boolean,
+): "type" | "queue" | "skip" {
+	if (status === "working") return "queue";
+	return status === "review" && inputEmpty ? "type" : "skip";
+}
+
+/**
+ * The update the leader's card offers on "Ask me first", by leader pane: one
+ * per leader, so a newer turn's offer takes the place of the one still open.
+ * No members to offer it to means no offer.
+ */
+export function withOfferedUpdate(
+	offers: Record<string, string[]>,
+	leaderPaneId: string,
+	members: string[],
+): Record<string, string[]> {
+	const { [leaderPaneId]: _, ...rest } = offers;
+	return members.length > 0 ? { ...rest, [leaderPaneId]: members } : rest;
 }
 
 /** How every leader note starts, so a member's answer to one can be told apart. */
