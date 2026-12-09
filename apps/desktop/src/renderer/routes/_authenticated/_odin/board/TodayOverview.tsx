@@ -840,8 +840,9 @@ function useSendToSession() {
 
 /**
  * One action item with what answers it, as in the session's Action items
- * card: Approve, Done for a "tell me when", a button per choice and a reply
- * box for a question, Do it for the rest; nothing for "(you only)".
+ * card: Approve, Done for a "tell me when", a button per choice for a
+ * question, Do it for the rest, no button for "(you only)". Every item also
+ * has a reply box, to answer it in your own words.
  */
 function AnswerItem({
 	paneId,
@@ -859,6 +860,12 @@ function AnswerItem({
 	const [answer, setAnswer] = useState("");
 	const { text, options } = itemOptions(item);
 	const asks = isAnswerItem(item) || options.length > 0;
+	// No button beside the reply box: a plain question, or a "(you only)" item.
+	const bare =
+		!isApprovalItem(item) &&
+		!isDoneItem(item) &&
+		!options.length &&
+		(asks || isYouOnly(item));
 	const reply = (message: string) => {
 		setSent(true);
 		send(paneId, message)
@@ -922,39 +929,16 @@ function AnswerItem({
 							Done
 						</button>
 					) : asks ? (
-						<>
-							{options.map((option) => (
-								<button
-									key={option}
-									type="button"
-									className={button}
-									onClick={() => answerWith(option)}
-								>
-									{option}
-								</button>
-							))}
-							<form
-								className="flex min-w-[200px] flex-1 items-center gap-1.5"
-								onSubmit={(event) => {
-									event.preventDefault();
-									if (answer.trim()) answerWith(answer.trim());
-								}}
+						options.map((option) => (
+							<button
+								key={option}
+								type="button"
+								className={button}
+								onClick={() => answerWith(option)}
 							>
-								<input
-									value={answer}
-									onChange={(event) => setAnswer(event.target.value)}
-									placeholder="Your answer"
-									className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-0.5 text-[13px]"
-								/>
-								<button
-									type="submit"
-									disabled={!answer.trim()}
-									className={button}
-								>
-									Send
-								</button>
-							</form>
-						</>
+								{option}
+							</button>
+						))
 					) : isYouOnly(item) ? null : (
 						<button
 							type="button"
@@ -964,6 +948,23 @@ function AnswerItem({
 							Do it
 						</button>
 					)}
+					<form
+						className="flex min-w-[200px] flex-1 items-center gap-1.5"
+						onSubmit={(event) => {
+							event.preventDefault();
+							if (answer.trim()) answerWith(answer.trim());
+						}}
+					>
+						<input
+							value={answer}
+							onChange={(event) => setAnswer(event.target.value)}
+							placeholder={bare ? "Your answer" : "Or type your own"}
+							className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-0.5 text-[13px]"
+						/>
+						<button type="submit" disabled={!answer.trim()} className={button}>
+							Send
+						</button>
+					</form>
 				</div>
 			)}
 		</li>
