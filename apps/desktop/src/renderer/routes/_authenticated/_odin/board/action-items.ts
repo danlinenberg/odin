@@ -304,6 +304,17 @@ export function isArchitectureItem(item: string): boolean {
 }
 
 /**
+ * The items Autopilot may hand back or question: not one with a `!` block
+ * under it. Autopilot runs every command it may, so one still waiting when the
+ * turn ends was held, and its Run button is yours: handing it back only loops.
+ */
+function unrunItems(actions: string): string[] {
+	return actionItemEntries(actions)
+		.filter(({ fences }) => !fences.some((fence) => bangCommands(fence).length))
+		.map(({ text }) => text);
+}
+
+/**
  * The items a reply left for you alone - "(you only)", or a move to your
  * computer - that Autopilot may still question: not a merge while it may not
  * merge.
@@ -314,7 +325,7 @@ export function gsdYouOnly(
 ): string[] {
 	const { actions } = splitActionItems(text);
 	if (!actions || noActionItems(actions)) return [];
-	return actionItemList(actions).filter(
+	return unrunItems(actions).filter(
 		(item) =>
 			(isYouOnly(item) || isMoveHereItem(item)) &&
 			!isArchitectureItem(item) &&
@@ -334,7 +345,7 @@ export function gsdOpen(
 ): string[] {
 	const { actions } = splitActionItems(text);
 	if (!actions || noActionItems(actions)) return [];
-	return actionItemList(actions).filter(
+	return unrunItems(actions).filter(
 		(item) =>
 			!isYouOnly(item) &&
 			!isMoveHereItem(item) &&

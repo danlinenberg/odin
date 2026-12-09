@@ -427,7 +427,7 @@ test("what Autopilot already told Claude is read back from the session, so a res
 	const command = "local cat ~/.config/app/keys.json";
 	const item = "Add `API_KEY` to the app secret on your computer (you only)";
 	const told = [
-		`Autopilot did not run these, and won't:\n- \`${command}\`: it touches credentials or permissions\nLeave each as an action item for me and go on with the rest.\n\n${gsdPush(`ACTION ITEMS\n1. ${item}`)}`,
+		`Autopilot did not run these, and won't:\n- \`${command}\`: it touches credentials or permissions\nLeave each as an action item for me, its command still in its own \`!\` or \`!local\` block so I get its Run button (not a plain code block), and go on with the rest.\n\n${gsdPush(`ACTION ITEMS\n1. ${item}`)}`,
 	];
 	expect(gsdTold.held(told, command)).toBe(true);
 	expect(gsdTold.held(told, `${command} | grep -x API_KEY`)).toBe(false);
@@ -443,4 +443,11 @@ test("a message under the old name, GSD Mode, is still Odin's", () => {
 	expect(isGsdMessage("ok\nGSD Mode ran your commands. Carry on.")).toBe(true);
 	expect(isGsdMessage("Autopilot: your turn ended")).toBe(true);
 	expect(isGsdMessage("Rename GSD Mode please")).toBe(false);
+});
+
+test("an item whose command Autopilot held stays with you: not handed back or questioned", () => {
+	const reply =
+		"Done.\n\nACTION ITEMS\n1. Click Run on this block to send the install:\n   ```\n   !local aws ssm send-command --instance-ids i-123\n   ```\n2. Restart the app to load the fix\n3. Paste it in Terminal (you only):\n   ```\n   !local aws secretsmanager put-secret-value --secret-id x\n   ```";
+	expect(gsdOpen(reply)).toEqual(["Restart the app to load the fix"]);
+	expect(gsdYouOnly(reply)).toEqual([]);
 });
