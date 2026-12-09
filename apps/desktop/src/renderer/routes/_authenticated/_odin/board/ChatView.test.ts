@@ -963,12 +963,12 @@ describe("ChatView sent bubble", () => {
 
 describe("queuedAfterAll - a Not delivered message Claude queued", () => {
 	const lost = { text: "another example", lost: true };
-	it("finds it in the queue, behind its image mark", () => {
+	test("finds it in the queue, behind its image mark", () => {
 		expect(queuedAfterAll([lost], ["[Image #1] another example"])).toEqual([
 			lost,
 		]);
 	});
-	it("leaves one not in the queue, not lost, or without text", () => {
+	test("leaves one not in the queue, not lost, or without text", () => {
 		const queue = ["[Image #1] something else"];
 		expect(queuedAfterAll([lost], queue)).toEqual([]);
 		expect(
