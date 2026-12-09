@@ -313,6 +313,8 @@ const ON_HOST = new Set([
 	// A question, plan or menu card's answer, typed into the session there.
 	"keys",
 	"key",
+	// The Terminal view's screen, read from the session's terminal there.
+	"terminal",
 	"brief",
 	"links",
 	"dismissed",

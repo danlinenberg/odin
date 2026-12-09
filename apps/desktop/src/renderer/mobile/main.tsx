@@ -15,6 +15,7 @@ import {
 import ReactDom from "react-dom/client";
 import {
 	LuArrowDown,
+	LuArrowUp,
 	LuCamera,
 	LuCheck,
 	LuChevronDown,
@@ -33,6 +34,7 @@ import {
 	LuRefreshCw,
 	LuScanQrCode,
 	LuStar,
+	LuTerminal,
 	LuUser,
 	LuX,
 } from "react-icons/lu";
@@ -1185,6 +1187,29 @@ function stillWaiting(
 	);
 }
 
+/** The key row: a prompt's own keys, and the Terminal view's fuller set. */
+const PROMPT_KEYS = ["1", "2", "3", "enter", "esc"] as const;
+const TERMINAL_KEYS = [
+	"esc",
+	"up",
+	"down",
+	"1",
+	"2",
+	"3",
+	"enter",
+	"ctrl-c",
+] as const;
+const KEY_LABEL: Record<(typeof TERMINAL_KEYS)[number], string> = {
+	esc: "Esc",
+	up: "Arrow up",
+	down: "Arrow down",
+	"1": "1",
+	"2": "2",
+	"3": "3",
+	enter: "Enter",
+	"ctrl-c": "Ctrl+C",
+};
+
 function Session({ paneId }: { paneId: string }) {
 	// Faster than the board: this is the session you're watching.
 	const session = phone.session.useQuery(
@@ -1194,6 +1219,20 @@ function Session({ paneId }: { paneId: string }) {
 	// The brief Odin on the Mac already wrote: it keeps it current.
 	const brief = phone.brief.useQuery({ paneId }, { refetchInterval: 15_000 });
 	const [briefOpen, setBriefOpen] = useState(false);
+	// The Terminal view: the session's terminal screen as text, read again
+	// with the chat's poll while it is open.
+	const [terminalOpen, setTerminalOpen] = useState(false);
+	const terminalScreen = phone.terminal.useQuery(
+		{ paneId },
+		{ enabled: terminalOpen, refetchInterval: 1_500, retry: false },
+	);
+	const terminalBox = useRef<HTMLPreElement>(null);
+	const terminalRead = terminalScreen.data !== undefined;
+	// Opens at the screen's last rows, where Claude's prompt and input box are.
+	useEffect(() => {
+		const el = terminalBox.current;
+		if (terminalOpen && terminalRead && el) el.scrollTop = el.scrollHeight;
+	}, [terminalOpen, terminalRead]);
 	// Its PRs' state, under the title and in the brief. Once a minute: every
 	// PR is a `gh pr view` on the Mac.
 	const links = phone.links.useQuery(
@@ -1247,7 +1286,12 @@ function Session({ paneId }: { paneId: string }) {
 			},
 		);
 	};
-	const key = phone.key.useMutation({ onSuccess: refetch });
+	const key = phone.key.useMutation({
+		onSuccess: () => {
+			refetch();
+			if (terminalOpen) void terminalScreen.refetch();
+		},
+	});
 	const interrupt = phone.interrupt.useMutation({ onSuccess: refetch });
 	const startQueued = phone.startQueued.useMutation({ onSettled: refetch });
 	// Move to my Mac: the board's cloud goes with it.
@@ -1483,7 +1527,19 @@ function Session({ paneId }: { paneId: string }) {
 						<LuChevronLeft className="size-5" />
 						Board
 					</a>
-					<div className="flex items-center gap-5">
+					<div className="flex items-center gap-3.5">
+						<button
+							type="button"
+							aria-pressed={terminalOpen}
+							aria-label={
+								terminalOpen ? "Back to the chat" : "Open the terminal view"
+							}
+							onClick={() => setTerminalOpen((shown) => !shown)}
+							className={`flex items-center gap-1 py-1.5 text-[15px] ${terminalOpen ? "text-primary" : "text-muted-foreground"}`}
+						>
+							<LuTerminal className="size-4" />
+							Terminal
+						</button>
 						<button
 							type="button"
 							aria-label={briefOpen ? "Close the brief" : "Open the brief"}
@@ -1569,7 +1625,11 @@ function Session({ paneId }: { paneId: string }) {
 			<main
 				ref={scroller}
 				onLoadCapture={stick}
-				className="relative flex-1 overflow-y-auto px-2.5 py-2 [overflow-anchor:none]"
+				className={
+					terminalOpen
+						? "hidden"
+						: "relative flex-1 overflow-y-auto px-2.5 py-2 [overflow-anchor:none]"
+				}
 				onTouchStart={() => {
 					touching.current = true;
 				}}
@@ -1653,6 +1713,24 @@ function Session({ paneId }: { paneId: string }) {
 				)}
 				<div ref={bottom} />
 			</main>
+			{/* The Terminal view: Claude Code's own screen in place of the chat,
+			    scrolled both ways. The key row and the reply box type into it. */}
+			{terminalOpen && (
+				<div className="flex min-h-0 flex-1 flex-col">
+					<ErrorLine error={terminalScreen.error ?? key.error} />
+					<pre
+						ref={terminalBox}
+						className="min-h-0 flex-1 select-text overflow-auto whitespace-pre bg-card px-2.5 py-2 font-mono text-[11px] leading-snug"
+					>
+						{terminalScreen.data?.screen ||
+							(terminalScreen.isLoading
+								? "Reading the terminal…"
+								: terminalScreen.error
+									? ""
+									: "The terminal's screen is empty.")}
+					</pre>
+				</div>
+			)}
 			{/* The brief beside the chat, as the board's drawer has it: the
 			    conversation stays where you were reading. */}
 			{briefOpen && (
@@ -1690,7 +1768,7 @@ function Session({ paneId }: { paneId: string }) {
 					</aside>
 				</>
 			)}
-			{!atBottom && (
+			{!atBottom && !terminalOpen && (
 				<button
 					type="button"
 					aria-label="Scroll to the latest message"
@@ -1701,24 +1779,35 @@ function Session({ paneId }: { paneId: string }) {
 					<LuArrowDown className="size-5" />
 				</button>
 			)}
-			{asking && (
-				<div className="flex gap-2 px-2.5 pt-2">
-					{(["1", "2", "3", "enter", "esc"] as const).map((k) => (
+			{(terminalOpen || asking) && (
+				<div
+					className={`flex overflow-x-auto px-2.5 pt-2 ${terminalOpen ? "gap-1.5" : "gap-2"}`}
+				>
+					{(terminalOpen ? TERMINAL_KEYS : PROMPT_KEYS).map((k) => (
 						<button
 							key={k}
 							type="button"
+							aria-label={KEY_LABEL[k]}
 							disabled={key.isPending}
 							onClick={() => key.mutate({ paneId, key: k })}
 							className={
-								k === "1"
-									? "h-9 min-w-11 rounded-full bg-(--brand) px-3 text-sm font-semibold text-primary-foreground"
-									: "h-9 min-w-11 rounded-full border border-border bg-secondary px-3 text-sm font-semibold"
+								terminalOpen
+									? "h-9 min-w-9 shrink-0 rounded-full border border-border bg-secondary px-2.5 text-sm font-semibold"
+									: k === "1"
+										? "h-9 min-w-11 rounded-full bg-(--brand) px-3 text-sm font-semibold text-primary-foreground"
+										: "h-9 min-w-11 rounded-full border border-border bg-secondary px-3 text-sm font-semibold"
 							}
 						>
 							{k === "enter" ? (
 								<LuCornerDownLeft className="mx-auto size-4" />
+							) : k === "up" ? (
+								<LuArrowUp className="mx-auto size-4" />
+							) : k === "down" ? (
+								<LuArrowDown className="mx-auto size-4" />
 							) : k === "esc" ? (
 								"Esc"
+							) : k === "ctrl-c" ? (
+								"^C"
 							) : (
 								k
 							)}

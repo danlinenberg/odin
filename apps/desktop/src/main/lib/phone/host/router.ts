@@ -38,7 +38,7 @@ import {
 	transcriptTail,
 } from "../../claude-sessions/claude-sessions";
 import { namedMessages, namedText } from "../mention-names";
-import { menuKey, menuKeys, rawKey } from "../menu-keys";
+import { menuKey, menuKeys, rawKey, terminalText } from "../menu-keys";
 import { hostRows, serviceCall } from "./feeds";
 import { addTask, doneMarks, markDone } from "./inbox";
 import {
@@ -482,7 +482,16 @@ export const hostPhoneRouter = t.router({
 			return { via: { host: hostName() } };
 		}),
 
-	/** One raw key for a prompt Claude draws as a menu: Enter, Esc, a digit. */
+	/** The session's terminal screen here, as text: as the laptop's `terminal`. */
+	terminal: t.procedure.input(paneInput).query(async ({ input }) => {
+		const session = await sessionOrThrow(input.paneId);
+		return {
+			screen: terminalText(await readScreen(session.tmux)),
+			via: { host: hostName() },
+		};
+	}),
+
+	/** One key by name (menu-keys.ts): Enter, Esc, an arrow, Ctrl+C, a digit. */
 	key: t.procedure
 		.input(paneInput.extend({ key: menuKey }))
 		.mutation(async ({ input }) => {

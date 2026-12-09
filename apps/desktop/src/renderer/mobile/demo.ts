@@ -194,6 +194,27 @@ const night = {
 /** The brief links the demo hid, per session. */
 const hiddenLinks: Record<string, string[]> = {};
 
+/** The demo's Terminal view: Claude Code's screen, waiting on that prompt. */
+const terminal = [
+	"> run the migration on dev",
+	"",
+	"● The sort is fixed and 14 tests pass. Next is the migration.",
+	"",
+	"● Bash(alembic upgrade head)",
+	"",
+	"╭──────────────────────────────────────────────────────────────╮",
+	"│ Bash command                                                 │",
+	"│                                                              │",
+	"│   alembic upgrade head                                       │",
+	"│   Apply the pending migrations to the dev database           │",
+	"│                                                              │",
+	"│ Do you want to proceed?                                      │",
+	"│ ❯ 1. Yes                                                     │",
+	"│   2. Yes, and don't ask again for alembic commands           │",
+	"│   3. No, and say what to do differently (esc)                │",
+	"╰──────────────────────────────────────────────────────────────╯",
+].join("\n");
+
 export function answer(
 	path: string,
 	input: Record<string, string> | undefined,
@@ -263,6 +284,8 @@ export function answer(
 					},
 				}),
 			};
+		case "terminal":
+			return { screen: terminal };
 		case "moveHere":
 			movedHere.add(paneId);
 			return null;

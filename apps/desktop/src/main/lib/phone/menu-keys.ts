@@ -23,7 +23,40 @@ export const menuKeys = z
 	.min(1)
 	.max(60);
 
-/** One raw key for a prompt Claude draws as a menu: Enter, Esc, a digit. */
-export const menuKey = z.enum(["enter", "esc", "1", "2", "3"]);
-export const rawKey = (key: z.infer<typeof menuKey>) =>
-	({ enter: "\r", esc: "\x1b" })[key as "enter" | "esc"] ?? key;
+/** The bytes a named key types. A digit types itself. */
+const RAW_KEYS: Record<string, string> = {
+	enter: "\r",
+	esc: "\x1b",
+	up: "\x1b[A",
+	down: "\x1b[B",
+	"ctrl-c": "\x03",
+};
+
+/**
+ * One key by name, for a prompt Claude draws as a menu and for the phone's
+ * Terminal view: Enter, Esc, an arrow, Ctrl+C, a digit. A name outside this
+ * list is refused, so nothing else reaches the terminal this way.
+ */
+export const menuKey = z.enum([
+	"enter",
+	"esc",
+	"1",
+	"2",
+	"3",
+	"up",
+	"down",
+	"ctrl-c",
+]);
+export const rawKey = (key: z.infer<typeof menuKey>) => RAW_KEYS[key] ?? key;
+
+/**
+ * A terminal's screen for the phone's Terminal view: every row as it is
+ * drawn, without the padding at each row's end or the empty rows under the
+ * last one.
+ */
+export const terminalText = (screen: string) =>
+	screen
+		.split("\n")
+		.map((line) => line.trimEnd())
+		.join("\n")
+		.trimEnd();
