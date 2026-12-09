@@ -127,53 +127,60 @@ export async function checkHostHealth(
 		};
 	};
 
-	set(
-		"claude",
-		hasClaudeToken ? "ok" : "fail",
-		hasClaudeToken
-			? "Saved on this computer."
-			: "No Claude sign-in saved. Sign in and approve Claude in the browser.",
-		hasClaudeToken ? undefined : "claude",
-	);
+	// A host reached by address has no AWS, SSM, Linux user setup or Odin
+	// service, and keeps the Claude sign-in it already has.
+	const direct = Boolean(host.address);
+	if (!direct)
+		set(
+			"claude",
+			hasClaudeToken ? "ok" : "fail",
+			hasClaudeToken
+				? "Saved on this computer."
+				: "No Claude sign-in saved. Sign in and approve Claude in the browser.",
+			hasClaudeToken ? undefined : "claude",
+		);
 
 	const profile = awsProfileFor(host.profile) ?? "default";
-	if (!(await probe.awsSignedIn().catch(() => false))) {
-		set(
-			"aws",
-			"fail",
-			`The AWS sign-in for the ${profile} profile is missing or expired. Sign in and approve it in your browser.`,
-			"aws",
-		);
-		return done();
+	if (!direct) {
+		if (!(await probe.awsSignedIn().catch(() => false))) {
+			set(
+				"aws",
+				"fail",
+				`The AWS sign-in for the ${profile} profile is missing or expired. Sign in and approve it in your browser.`,
+				"aws",
+			);
+			return done();
+		}
+		set("aws", "ok", `Signed in with the ${profile} profile.`);
+		const ping = await probe.ssmStatus().catch(() => "error");
+		if (ping !== "Online") {
+			set(
+				"ssm",
+				"fail",
+				ping === "error"
+					? "Could not ask SSM about the host. Your AWS role may not allow ssm:DescribeInstanceInformation."
+					: ping
+						? `SSM reports ${hostLabel(host)} as ${ping}: it is stopped, rebooting or cut off. Start it.`
+						: `SSM does not list ${hostLabel(host)}: it was never set up for SSM, it is gone, or your AWS role can't see it. ${SSM_UNSEEN}`,
+				ping && ping !== "error" ? "start" : undefined,
+			);
+			return done();
+		}
+		set("ssm", "ok", `${hostLabel(host)} is online.`);
 	}
-	set("aws", "ok", `Signed in with the ${profile} profile.`);
 	// Asked only when a check wants a reboot: most checks never do.
 	const reboot = async () =>
-		(await probe.canReboot().catch(() => false))
+		!direct && (await probe.canReboot().catch(() => false))
 			? { how: "reboot it", fix: "reboot" as const }
 			: { how: "ask an administrator to reboot it", fix: undefined };
-
-	const ping = await probe.ssmStatus().catch(() => "error");
-	if (ping !== "Online") {
-		set(
-			"ssm",
-			"fail",
-			ping === "error"
-				? "Could not ask SSM about the host. Your AWS role may not allow ssm:DescribeInstanceInformation."
-				: ping
-					? `SSM reports ${hostLabel(host)} as ${ping}: it is stopped, rebooting or cut off. Start it.`
-					: `SSM does not list ${hostLabel(host)}: it was never set up for SSM, it is gone, or your AWS role can't see it. ${SSM_UNSEEN}`,
-			ping && ping !== "error" ? "start" : undefined,
-		);
-		return done();
-	}
-	set("ssm", "ok", `${hostLabel(host)} is online.`);
 
 	let session: Awaited<ReturnType<HealthProbe["login"]>>;
 	try {
 		session = await probe.login();
 	} catch (err) {
-		if (userMissing(err)) {
+		if (direct) {
+			set("login", "fail", `Could not log in over SSH: ${firstLine(err)}`);
+		} else if (userMissing(err)) {
 			set(
 				"user",
 				"fail",
@@ -207,8 +214,12 @@ export async function checkHostHealth(
 		}
 		return done();
 	}
-	set("user", "ok", `${host.user} exists.`);
-	set("login", "ok", "Logged in over SSM with a one-time key.");
+	if (!direct) set("user", "ok", `${host.user} exists.`);
+	set(
+		"login",
+		"ok",
+		direct ? "Logged in over SSH." : "Logged in over SSM with a one-time key.",
+	);
 
 	try {
 		const found = parseHealthOutput(await session.run(HEALTH_SCRIPT));
@@ -220,8 +231,8 @@ export async function checkHostHealth(
 			set(
 				"tools",
 				"fail",
-				`Missing for ${host.user}: ${missing.join(", ")}. ${ADMIN_FIX}`,
-				"setup",
+				`Missing for ${host.user}: ${missing.join(", ")}. ${direct ? "Install them on the machine." : ADMIN_FIX}`,
+				direct ? undefined : "setup",
 			);
 		else if (noGh)
 			set(
@@ -231,35 +242,37 @@ export async function checkHostHealth(
 			);
 		else set("tools", "ok", "All installed.");
 
-		const isCurrent = () =>
-			session
-				.run(SERVICE_CURRENT_SCRIPT(host.user), HOST_SERVICE_PY)
-				.then((out) => out === "current")
-				.catch(() => false);
-		// Out of date: update it here, so the warning only stays when that fails.
-		const current =
-			(await isCurrent()) ||
-			((await probe.updateService().then(
-				() => true,
-				() => false,
-			)) &&
-				(await isCurrent()));
-		const up = found.get("service") === "up";
-		if (!up)
-			set(
-				"service",
-				"warn",
-				`Not answering, so connectors and GitHub tokens don't reach sessions there and they can't reach Odin here. ${ADMIN_FIX}`,
-				"setup",
-			);
-		else if (!current)
-			set(
-				"service",
-				"warn",
-				"Out of date, and Odin could not update it: your AWS role needs ssm:SendCommand on the host. It updates on its own the next time an administrator's Odin syncs tokens to the host, or ask an administrator to add that permission.",
-				"setup",
-			);
-		else set("service", "ok", "Running, and up to date.");
+		if (!direct) {
+			const isCurrent = () =>
+				session
+					.run(SERVICE_CURRENT_SCRIPT(host.user), HOST_SERVICE_PY)
+					.then((out) => out === "current")
+					.catch(() => false);
+			// Out of date: update it here, so the warning only stays when that fails.
+			const current =
+				(await isCurrent()) ||
+				((await probe.updateService().then(
+					() => true,
+					() => false,
+				)) &&
+					(await isCurrent()));
+			const up = found.get("service") === "up";
+			if (!up)
+				set(
+					"service",
+					"warn",
+					`Not answering, so connectors and GitHub tokens don't reach sessions there and they can't reach Odin here. ${ADMIN_FIX}`,
+					"setup",
+				);
+			else if (!current)
+				set(
+					"service",
+					"warn",
+					"Out of date, and Odin could not update it: your AWS role needs ssm:SendCommand on the host. It updates on its own the next time an administrator's Odin syncs tokens to the host, or ask an administrator to add that permission.",
+					"setup",
+				);
+			else set("service", "ok", "Running, and up to date.");
+		}
 
 		const memMb = Math.round(Number(found.get("mem") ?? 0) / 1024);
 		const diskGb =

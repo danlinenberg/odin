@@ -206,3 +206,26 @@ test("an out-of-date service is updated during the check, and warns only when th
 	);
 	expect(states(denied).service).toBe("warn");
 });
+
+test("a host reached by address needs no Claude sign-in, AWS, SSM or service", async () => {
+	const health = await checkHostHealth(
+		{ ...host, address: "newserver" },
+		false,
+		probe({
+			awsSignedIn: async () => false,
+			ssmStatus: async () => null,
+		}),
+	);
+	expect(health.healthy).toBe(true);
+	const states = Object.fromEntries(
+		health.checks.map((check) => [check.id, check.state]),
+	);
+	expect(states).toMatchObject({
+		claude: "skipped",
+		aws: "skipped",
+		ssm: "skipped",
+		service: "skipped",
+		login: "ok",
+		tools: "ok",
+	});
+});

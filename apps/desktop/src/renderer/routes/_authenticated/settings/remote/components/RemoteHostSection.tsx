@@ -126,8 +126,9 @@ export function RemoteHostSection() {
 	const useSshMachine = () => {
 		const address = ssh.address.trim();
 		const port = Number.parseInt(ssh.port, 10);
+		// Off: sessions stay on this computer until a task's Remote switch picks the machine.
 		use.mutate({
-			on: true,
+			on: false,
 			name: address,
 			instanceId: `ssh-${address}${port ? `:${port}` : ""}`,
 			user: ssh.user.trim(),
@@ -585,7 +586,7 @@ export function RemoteHostSection() {
 			<SettingRow
 				label="A machine on your network"
 				stacked
-				description="Run new sessions on any Linux machine you can SSH to, with no AWS. Type its address, or the name you give `ssh` (a Host in ~/.ssh/config: its HostName, User, Port and IdentityFile are used; ProxyJump is not). It needs tmux and Claude Code installed. Odin logs in with your ssh-agent's keys or an unprotected ~/.ssh/id_ed25519, id_ecdsa or id_rsa, and trusts the machine's key the first time it sees it."
+				description="Run new sessions on any Linux machine you can SSH to, with no AWS. Type its address, or the name you give `ssh` (a Host in ~/.ssh/config: its HostName, User, Port and IdentityFile are used; ProxyJump is not). It needs tmux and Claude Code installed. New sessions stay on this computer; flip a task's Remote switch to run that one on the machine. Odin logs in with your ssh-agent's keys or an unprotected ~/.ssh/id_ed25519, id_ecdsa or id_rsa, and trusts the machine's key the first time it sees it."
 			>
 				<span className="flex flex-wrap items-center gap-2">
 					<Input
