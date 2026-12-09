@@ -78,7 +78,9 @@ const SENSITIVE = new RegExp(
 		String.raw`\bch(?:mod|own)\b`,
 		String.raw`\bgh\s+(?:auth|secret|ssh-key|gpg-key)\b|\bgh\s+repo\s+edit\b[^|;&]*--visibility`,
 		String.raw`\/branches\/[^\s/]+\/protection\b`,
-		String.raw`\baws\s+(?:iam|sts|kms|secretsmanager|ssm)\b`,
+		String.raw`\baws\s+(?:iam|sts|kms|secretsmanager)\b`,
+		// SSM's secrets are Parameter Store; send-command and the rest go to the reviewer.
+		String.raw`\baws\s+ssm\s+(?:[\w-]*parameter|start-session)`,
 		String.raw`\bsecurity\s+(?:find|add|delete)-\w+-password\b`,
 		String.raw`\bssh-(?:keygen|add)\b|\bgpg\b`,
 		String.raw`(?:^|[\s/"'=])(?:\.env(?:\.\w+)?|\.ssh\/|\.aws\/credentials|\.netrc|\.npmrc|id_(?:rsa|ed25519))(?=$|[\s"'/])`,

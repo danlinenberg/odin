@@ -40,6 +40,22 @@ test("ordinary commands run", () => {
 		expect(gsdHeld(command, GSD_ALLOW_NOTHING)).toBeNull();
 });
 
+test("SSM's Parameter Store and sessions hold as credentials, its run commands don't", () => {
+	for (const command of [
+		"aws ssm get-parameter --name /prod/db --with-decryption",
+		"aws ssm put-parameter --name x --value y",
+		"aws ssm get-parameters-by-path --path /prod",
+		"aws ssm start-session --target i-123",
+	])
+		expect(gsdHeld(command, GSD_ALLOW_NOTHING)).not.toBeNull();
+	for (const command of [
+		"aws ssm send-command --instance-ids i-123 --document-name AWS-RunShellScript",
+		"aws ssm get-command-invocation --command-id c --instance-id i-123",
+		"aws ssm list-commands --instance-id i-123",
+	])
+		expect(gsdHeld(command, GSD_ALLOW_NOTHING)).toBeNull();
+});
+
 test("each setting lets its own kind through, and only that", () => {
 	const merge = { ...GSD_ALLOW_NOTHING, merge: true };
 	expect(gsdHeld("gh pr merge 12", merge)).toBeNull();
