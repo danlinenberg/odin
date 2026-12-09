@@ -3,6 +3,7 @@ import { cn } from "@odin/ui/utils";
 import type { ComponentType, ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 import {
+	LuCalendar,
 	LuCircleCheck,
 	LuHourglass,
 	LuLoaderCircle,
@@ -16,7 +17,12 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { useTodayOverview } from "renderer/stores/today-overview";
-import { type AllItem, livePanesOn, urgencyOf } from "../all/all-items";
+import {
+	type AllItem,
+	briefPaneOn,
+	livePanesOn,
+	urgencyOf,
+} from "../all/all-items";
 import { TaskDetails } from "../all/TaskDetails";
 import { TaskSidePanel } from "../all/TaskSidePanel";
 import { dayAfter, useTaskMeta } from "../all/task-meta";
@@ -39,6 +45,7 @@ import {
 	linkLabel,
 	type PrBlocker,
 } from "./brief";
+import { PrepareMeeting } from "./PrepareMeeting";
 import { phoneReply } from "./phone-resume";
 import {
 	askNext,
@@ -476,11 +483,13 @@ export function TodayOverview({
 										)}
 									</section>
 								)}
-								<ComingUp side={side} onOpen={openSession} />
+								<ComingUp side={side} cards={cards} onOpen={openSession} />
 							</div>
 						</div>
 					)}
-					{tasks.length === 0 && <ComingUp side={side} onOpen={openSession} />}
+					{tasks.length === 0 && (
+						<ComingUp side={side} cards={cards} onOpen={openSession} />
+					)}
 
 					<label className="flex items-center gap-2 border-t border-border pt-3 text-[12px] text-muted-foreground">
 						<input
@@ -1246,15 +1255,20 @@ function useTodaySide() {
 /**
  * Not started yet: tasks no session works on yet - due this week or late, the top
  * of Up next, and what waits on someone else - one line each, with Start
- * and a link to where it came from.
+ * and a link to where it came from. A meeting shows a calendar and its time,
+ * and Prepare in place of Start: it stays listed once a session prepares it,
+ * with See prep.
  */
 function ComingUp({
 	side,
+	cards,
 	onOpen,
 }: {
 	side: ReturnType<typeof useTodaySide>;
+	cards: TodayCard[];
 	onOpen: (paneId: string) => void;
 }) {
+	const [preparing, setPreparing] = useState<AllItem | null>(null);
 	const { start, isLaunching } = useStartAllItem();
 	const panes = useTabsStore((s) => s.panes);
 	const now = Date.now();
@@ -1263,7 +1277,9 @@ function ComingUp({
 	const unhideToday = useTaskMeta((s) => s.unhideToday);
 	const hidden = new Set(hiddenToday);
 	const shown = (row: { key: string }) => !hidden.has(row.key);
-	const due = side.due.filter((row) => !row.started && shown(row));
+	const due = side.due.filter(
+		(row) => (!row.started || row.source === "Calendar") && shown(row),
+	);
 	const upNext = side.upNext.filter(shown);
 	const waiting = side.waiting.filter(shown);
 	const hiddenCount = [...side.due, ...side.upNext, ...side.waiting].filter(
@@ -1280,10 +1296,26 @@ function ComingUp({
 		const row = side.byKey.get(key);
 		const paneId =
 			started && row ? livePanesOn(Object.values(panes), row)[0]?.id : null;
+		const meeting = row?.source === "Calendar" ? row : null;
+		const prepId = meeting && briefPaneOn(Object.values(panes), meeting)?.id;
 		return (
 			<>
 				{" "}
-				{paneId ? (
+				{meeting ? (
+					<button
+						type="button"
+						disabled={isLaunching}
+						title={
+							prepId
+								? "Open the session that prepared this meeting"
+								: "Have a session check something before this meeting, in the background"
+						}
+						onClick={() => (prepId ? onOpen(prepId) : setPreparing(meeting))}
+						className={cn(LINK, "text-[13px]")}
+					>
+						{prepId ? "See prep" : "Prepare"}
+					</button>
+				) : paneId ? (
 					<button
 						type="button"
 						onClick={() => onOpen(paneId)}
@@ -1326,6 +1358,26 @@ function ComingUp({
 			</>
 		);
 	};
+	const name = (key: string, title: string) => {
+		const row = side.byKey.get(key);
+		return (
+			<>
+				{row?.ask.kind === "meeting" && (
+					<span
+						title="A meeting on your calendar"
+						className="mr-1.5 inline-flex items-center gap-1 align-baseline text-[13px] text-muted-foreground"
+					>
+						<LuCalendar aria-label="Meeting" className="size-3.5 self-center" />
+						{new Date(row.ask.at).toLocaleTimeString(undefined, {
+							hour: "2-digit",
+							minute: "2-digit",
+						})}
+					</span>
+				)}
+				<span className="select-text cursor-text">{title}</span>
+			</>
+		);
+	};
 	return (
 		<section
 			aria-label="Not started yet"
@@ -1346,7 +1398,7 @@ function ComingUp({
 			<ul className="flex list-disc flex-col gap-1.5 pl-5 text-[14px] leading-relaxed marker:text-muted-foreground">
 				{due.map((row) => (
 					<li key={`due-${row.key}`}>
-						<span className="select-text cursor-text">{row.title}</span>
+						{name(row.key, row.title)}
 						{" - "}
 						<span className={cn("font-medium", dueTone(row.daysLeft))}>
 							{dueLabel(row.due ?? "", row.daysLeft).toLowerCase()}
@@ -1356,7 +1408,7 @@ function ComingUp({
 				))}
 				{upNext.map((row) => (
 					<li key={`next-${row.key}`}>
-						<span className="select-text cursor-text">{row.title}</span>
+						{name(row.key, row.title)}
 						<span className="text-muted-foreground"> - next on Up next</span>
 						{links(row.key, row.url, row.source, row.started)}
 					</li>
@@ -1365,7 +1417,7 @@ function ComingUp({
 					const back = daysUntil(row.until, now);
 					return (
 						<li key={`wait-${row.key}`}>
-							<span className="select-text cursor-text">{row.title}</span>
+							{name(row.key, row.title)}
 							<span className="text-muted-foreground">
 								{" - "}
 								{row.on ? `waiting on ${row.on}` : "waiting"}, back on Up next{" "}
@@ -1380,6 +1432,28 @@ function ComingUp({
 					);
 				})}
 			</ul>
+			{preparing && (
+				<PrepareMeeting
+					title={preparing.title}
+					sessions={cards.flatMap((card) =>
+						card.sessionId
+							? [{ title: card.title, sessionId: card.sessionId }]
+							: [],
+					)}
+					onCancel={() => setPreparing(null)}
+					onStart={async (guidelines, images, onHost) => {
+						const result = await start(preparing, undefined, {
+							guidelines,
+							images,
+							onHost,
+						});
+						// A failed start has said why; the dialog keeps what you typed.
+						if (!result.ok) return;
+						setPreparing(null);
+						toast.success("Preparing in the background - See prep opens it");
+					}}
+				/>
+			)}
 		</section>
 	);
 }

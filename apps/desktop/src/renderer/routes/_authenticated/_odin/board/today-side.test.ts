@@ -3,6 +3,7 @@ import {
 	linkParts,
 	moveSelection,
 	ownPullRequests,
+	prepGuidelines,
 	type SideRow,
 	todaySide,
 	UP_NEXT_SHOWN,
@@ -154,4 +155,15 @@ describe("linkParts", () => {
 	test("text with no link is one part", () => {
 		expect(linkParts("Approve the plan")).toEqual(["Approve the plan"]);
 	});
+});
+
+test("prepGuidelines: the ask, the picked sessions' transcripts, then read-later", () => {
+	const text = prepGuidelines(" Check the cost numbers ", [
+		{ title: "Cost report", sessionId: "abc-123" },
+	]);
+	expect(text.startsWith("Check the cost numbers\n\n")).toBe(true);
+	expect(text).toContain("- Cost report: ~/.claude/projects/*/abc-123.jsonl");
+	expect(text).toContain("right before the meeting");
+	// Nothing typed, nothing picked: only the read-later line.
+	expect(prepGuidelines("", [])).not.toContain("\n\n");
 });
