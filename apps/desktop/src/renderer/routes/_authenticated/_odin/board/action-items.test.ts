@@ -413,6 +413,25 @@ test("a command written on the fence line, with an empty block, is a button", ()
 	expect(withoutButtonBlocks(text, () => true)).toBe("\n\nDone.");
 });
 
+test("a command that starts on the fence line and goes on inside is a button", () => {
+	const text =
+		"The bundle:\n\n```!download\n/home/me/merge.bundle\n```\n\n1. Push it:\n   ```!local\n   cd /Users/me/dev/app && git push\n   ```\n\nDone.";
+	expect(bangCommands(text)).toEqual([
+		"download /home/me/merge.bundle",
+		"local cd /Users/me/dev/app && git push",
+	]);
+	expect(downloadPath("download /home/me/merge.bundle")).toBe(
+		"/home/me/merge.bundle",
+	);
+	const shown = withoutButtonBlocks(text, () => true);
+	expect(shown).not.toContain("merge.bundle");
+	expect(shown).not.toContain("git push");
+	expect(shown).toContain("Done.");
+	// The asked-for shape under a ```! fence is still one button, not two.
+	expect(bangCommands("```!\n!ls\n```")).toEqual(["ls"]);
+	expect(bangCommands("```!x\n!ls\n```")).toEqual(["ls"]);
+});
+
 test("Autopilot leaves architecture decisions for the user", () => {
 	const reply =
 		"Done.\n\nACTION ITEMS\n1. Architecture decision: store threads in SQLite or a JSON file? I'd pick JSON.\n2. Architecture decision: add a sync service (you only)";

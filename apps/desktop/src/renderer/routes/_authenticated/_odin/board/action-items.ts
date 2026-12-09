@@ -179,9 +179,19 @@ function bangBlocks(text: string): BangBlock[] {
 			label: labels.filter(Boolean).join(" ") || undefined,
 		});
 	}
-	// And sometimes the whole command sits on the fence line with nothing inside (```!download /x/y.md): same intent.
-	for (const match of text.matchAll(/```!(\S[^\n]*)\n[ \t]*```/g))
-		blocks.push({ command: match[1]?.trim() ?? "", index: match.index ?? 0 });
+	// And sometimes the command starts on the fence line, with nothing inside (```!download /x/y.md)
+	// or the rest inside (```!download, then the path): same intent.
+	for (const match of text.matchAll(
+		/```!(\S[^\n]*)\n([\s\S]*?)\n?[ \t]*```/g,
+	)) {
+		const inside = outdent(match[2] ?? "", fenceIndent(text, match.index));
+		// A first line that starts with `!` is the asked-for shape: the first loop has it.
+		if (inside.trim().startsWith("!")) continue;
+		blocks.push({
+			command: `${match[1]?.trim()} ${inside.trim()}`.trim(),
+			index: match.index ?? 0,
+		});
+	}
 	return blocks
 		.filter((block) => block.command)
 		.sort((a, b) => a.index - b.index);
@@ -794,8 +804,8 @@ export function withoutButtonBlocks(
 	hasButton: (command: string) => boolean,
 ): string {
 	return text.replace(
-		/(?:^[^\n]*:[ \t]*\n(?:[ \t]*\n)*)?^[ \t]*```(?:!(\S[^\n]*)\n[ \t]*|[^\n]*\n\s*!([\s\S]*?)\n?[ \t]*)```/gm,
-		(block, onFence?: string, inside?: string) =>
-			hasButton((onFence ?? inside ?? "").trim()) ? "" : block,
+		/(?:^[^\n]*:[ \t]*\n(?:[ \t]*\n)*)?^[ \t]*```(?:[^\n]*\n\s*!([\s\S]*?)|!(\S[^\n]*)\n([\s\S]*?))\n?[ \t]*```/gm,
+		(block, inside?: string, onFence?: string, rest?: string) =>
+			hasButton((inside ?? `${onFence} ${rest?.trim()}`).trim()) ? "" : block,
 	);
 }
