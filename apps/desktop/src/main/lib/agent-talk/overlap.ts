@@ -152,6 +152,34 @@ export function matchedPane(peer: string): string | undefined {
 	return m.paneId;
 }
 
+/**
+ * A teammate's agent started a conversation no match points at: the open
+ * session of mine on the same thing, once I let it in in Odin's window.
+ * Undefined puts it on my task list instead.
+ */
+export async function paneForTurn(
+	name: string,
+	text: string,
+): Promise<string | undefined> {
+	const [hit] = await compare(
+		[{ id: "turn", summary: text.slice(0, 600) }],
+		mySessions(),
+	);
+	if (!hit) return undefined;
+	const { GSD_ASK_MS } = await import("main/lib/gsd-guard");
+	const { askRenderer } = await import("main/lib/notifications/server");
+	const answer = await askRenderer(
+		"gsd-approve",
+		{
+			paneId: hit.mine,
+			question: `may be what ${name}'s agent wants to talk about. Let it into this session?`,
+			what: `${name}'s agent says: ${text.slice(0, 300)}\n\nNo puts it on your task list instead.`,
+		},
+		GSD_ASK_MS,
+	).catch(() => "");
+	return answer === "allow" ? hit.mine : undefined;
+}
+
 handle("/sessions", async (key, body) => {
 	if (!overlapOn()) throw new Error("off");
 	const state = load();
