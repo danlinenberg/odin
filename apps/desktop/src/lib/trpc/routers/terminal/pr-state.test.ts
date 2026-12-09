@@ -6,12 +6,14 @@ import { join } from "node:path";
 import {
 	approvedBy,
 	closePullRequest,
+	dirsNamed,
 	firstParagraph,
 	type GhExec,
 	ghAsAnyAccount,
 	mergedPullRequests,
 	pullRequestState,
 	pullRequestWorktrees,
+	withoutUrls,
 	worktreeHolding,
 } from "./pr-state";
 
@@ -550,6 +552,21 @@ describe("pullRequestWorktrees picks the PR repo's own clone", () => {
 				worktree: join(realWeb, ".worktrees/x"),
 				isMain: false,
 			},
+		]);
+	});
+});
+
+describe("dirsNamed", () => {
+	test("finds paths but never a URL's host/owner/repo, a UNC path on Windows", () => {
+		const text = [
+			"opened https://github.com/acme/web/pull/5 and https://acme.example.com/pr/acme/web.",
+			'{"url":"https://api.github.com/repos/acme/web\\n/Users/me/dev/web"}',
+			"cd C:/work/web && ls /home/me/web",
+		].join("\n");
+		expect(dirsNamed(withoutUrls(text), "web")).toEqual([
+			"/Users/me/dev/web",
+			"/work/web",
+			"/home/me/web",
 		]);
 	});
 });
