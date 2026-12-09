@@ -1,5 +1,6 @@
 import { HOST_FROZEN_FREE_MB, type HostLoadReading } from "./host-load";
 import {
+	BUSY_HOST_CPU_PERCENT,
 	type LaunchLimits,
 	type MachineLoadInput,
 	machineLoad,
@@ -140,8 +141,9 @@ export const MIN_HOST_FREE_MEMORY_SHARE = 0.25;
  * why not. Sessions there share one machine: too many ran it out of memory,
  * every session died with it, and SSM stopped answering. A missing or stale
  * reading lets the launch through, as a failed read of this Mac does. A
- * machine reached by address (`direct`) is shared with other work and often
- * busy: only its free memory holds a launch there, not its load.
+ * machine reached by address (`direct`) is shared with other work, and its
+ * load average counts tasks waiting on disk: it is held by its measured CPU
+ * share, as this Mac is, not by load against cores.
  */
 export function remoteLaunchBlocker(
 	reading: HostLoadReading | null | undefined,
@@ -152,7 +154,15 @@ export function remoteLaunchBlocker(
 	if (!reading || now - reading.at > HOST_LOAD_FRESH_MS) return null;
 	if (reading.memAvailableMb < reading.memTotalMb * MIN_HOST_FREE_MEMORY_SHARE)
 		return `${name} has ${(reading.memAvailableMb / 1024).toFixed(1)} GB free`;
-	if (!direct && reading.load1 > reading.cores)
+	if (direct) {
+		if (
+			reading.cpuPercent != null &&
+			reading.cpuPercent > BUSY_HOST_CPU_PERCENT
+		)
+			return `${name} is busy (CPU ${reading.cpuPercent}%)`;
+		return null;
+	}
+	if (reading.load1 > reading.cores)
 		return `${name} is busy (load ${reading.load1.toFixed(1)} on ${reading.cores} cores)`;
 	return null;
 }

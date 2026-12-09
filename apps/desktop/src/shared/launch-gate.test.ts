@@ -247,11 +247,24 @@ describe("remoteLaunchBlocker", () => {
 		expect(remoteLaunchBlocker(null, "odin-remote", 0)).toBeNull();
 	});
 
-	it("ignores load on a machine reached by address, but not its memory", () => {
+	it("holds a machine reached by address by its CPU share, not its load", () => {
 		expect(
-			remoteLaunchBlocker(reading(20_000, 9.21), "box", 0, true),
+			remoteLaunchBlocker(
+				{ ...reading(20_000, 99), cpuPercent: 13 },
+				"box",
+				0,
+				true,
+			),
 		).toBeNull();
-		expect(remoteLaunchBlocker(reading(3174, 9.21), "box", 0, true)).toBe(
+		expect(
+			remoteLaunchBlocker(
+				{ ...reading(20_000, 1), cpuPercent: 91 },
+				"box",
+				0,
+				true,
+			),
+		).toBe("box is busy (CPU 91%)");
+		expect(remoteLaunchBlocker(reading(3174, 1), "box", 0, true)).toBe(
 			"box has 3.1 GB free",
 		);
 	});

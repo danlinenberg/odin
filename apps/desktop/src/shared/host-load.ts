@@ -6,6 +6,8 @@ export interface HostLoad {
 	cores: number;
 	/** Free space on the home volume, in GB. Unset when df fails. */
 	diskFreeGb?: number;
+	/** How much of the host's CPU was busy over a second, 0-100. Unset when /proc/stat is unreadable. */
+	cpuPercent?: number;
 }
 
 export interface HostLoadReading extends HostLoad {
@@ -24,7 +26,7 @@ export interface HostLoadReading extends HostLoad {
  * free GB, which runs out first as worktrees pile up.
  */
 export const HOST_LOAD_COMMAND =
-	'cat /proc/meminfo /proc/loadavg; echo UserSliceCurrent: $(cat /sys/fs/cgroup/user.slice/memory.current 2>/dev/null); echo UserSliceMax: $(cat /sys/fs/cgroup/user.slice/memory.max 2>/dev/null); echo UserSliceCache: $(awk \'$1=="file"{f=$2} $1=="shmem"{s=$2} END{if(f!="")print f-s}\' /sys/fs/cgroup/user.slice/memory.stat 2>/dev/null); echo DiskFree: $(df -Pk ~ 2>/dev/null | awk \'NR==2{printf "%.1f", $4/1048576}\'); nproc';
+	'cat /proc/meminfo /proc/loadavg; echo UserSliceCurrent: $(cat /sys/fs/cgroup/user.slice/memory.current 2>/dev/null); echo UserSliceMax: $(cat /sys/fs/cgroup/user.slice/memory.max 2>/dev/null); echo UserSliceCache: $(awk \'$1=="file"{f=$2} $1=="shmem"{s=$2} END{if(f!="")print f-s}\' /sys/fs/cgroup/user.slice/memory.stat 2>/dev/null); echo DiskFree: $(df -Pk ~ 2>/dev/null | awk \'NR==2{printf "%.1f", $4/1048576}\'); echo CpuA: $(head -1 /proc/stat); sleep 1; echo CpuB: $(head -1 /proc/stat); nproc';
 
 /** The numbers in `HOST_LOAD_COMMAND`'s output, or null when any is missing. */
 export function parseHostLoad(text: string): HostLoad | null {
@@ -52,7 +54,28 @@ export function parseHostLoad(text: string): HostLoad | null {
 	if (!Object.values(load).every(Number.isFinite) || load.memTotalMb <= 0)
 		return null;
 	const diskFreeGb = Number(text.match(/^DiskFree: (\d+(?:\.\d+)?)$/m)?.[1]);
-	return Number.isFinite(diskFreeGb) ? { ...load, diskFreeGb } : load;
+	const withDisk = Number.isFinite(diskFreeGb) ? { ...load, diskFreeGb } : load;
+	const cpuPercent = cpuBusyPercent(text);
+	return cpuPercent === null ? withDisk : { ...withDisk, cpuPercent };
+}
+
+/** The CPU's busy share between the two `cpu ` lines of /proc/stat in the text, or null. */
+function cpuBusyPercent(text: string): number | null {
+	const ticks = (tag: string) =>
+		text
+			.match(new RegExp(`^${tag}: cpu +([\\d ]+)$`, "m"))?.[1]
+			.trim()
+			.split(/\s+/)
+			.map(Number);
+	const a = ticks("CpuA");
+	const b = ticks("CpuB");
+	if (!a || !b || a.length < 5 || b.length < 5) return null;
+	const total =
+		b.reduce((sum, v) => sum + v, 0) - a.reduce((sum, v) => sum + v, 0);
+	// Idle and iowait are the 4th and 5th fields: waiting on disk is not CPU work.
+	const idle = b[3] + b[4] - a[3] - a[4];
+	if (!(total > 0)) return null;
+	return Math.round((100 * (total - idle)) / total);
 }
 
 /** Free memory below which a host's sessions stall: typing and output stop. */
