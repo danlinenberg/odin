@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -9,6 +9,9 @@ import {
 	resolveGithubToken,
 } from "lib/trpc/routers/odin-config";
 import { projectRepos, scanRepos } from "lib/trpc/routers/repos";
+import { ODIN_HOME_DIR } from "main/lib/app-environment";
+import { appState } from "main/lib/app-state";
+import { ownerRepoOf } from "main/lib/claude-sessions";
 
 /**
  * Remove session worktrees whose PR already merged or closed - each one is a
@@ -91,9 +94,10 @@ function runScript(script: string, args: string[]) {
 }
 
 async function prune(): Promise<void> {
+	if (readOdinConfig().pruneMergedWorktrees === false) return;
+	await removeDoneSessionWorktrees();
 	const script = pruneScript();
 	if (!script) return;
-	if (readOdinConfig().pruneMergedWorktrees === false) return;
 	// One repo at a time: each pass fetches and asks GitHub about every branch.
 	for (const repo of await reposWithWorktrees()) {
 		try {
@@ -218,4 +222,193 @@ export async function removeWorktree(
 		repo,
 	]);
 	return parseVerdicts(stdout).some((v) => v.name === name && v.safe);
+}
+
+/**
+ * Done on a session on this computer: its own worktree goes an hour later, at
+ * the pruner's next pass - each one is a full install, and a finished
+ * session's waited for its PR to merge. Not at once: the Done toast's Undo, or
+ * a Resume a minute later, finds the folder as it was. Removed as Storage's
+ * forced delete does it: the branch stays and uncommitted files go to
+ * refs/pruned/<name>, so a Resume brings all of it back (reviveDoneWorktree).
+ */
+export const DONE_GRACE_MS = 60 * 60 * 1000;
+/** As long as Task History's Done list keeps a row to resume. */
+const DONE_KEEP_MS = 90 * 86_400_000;
+
+export interface DoneSession {
+	at: number;
+	/** Its worktree was removed: what a Resume needs to bring it back. */
+	removed?: {
+		repo: string;
+		dir: string;
+		/** The branch it was on, or its commit when on none. */
+		rev: string;
+		/** The ref that holds its uncommitted files, when it had any. */
+		saved?: string;
+	};
+}
+
+const donePath = () => path.join(ODIN_HOME_DIR, "done-worktrees.json");
+
+function readDone(file: string): Record<string, DoneSession> {
+	try {
+		return JSON.parse(readFileSync(file, "utf8"));
+	} catch {
+		return {};
+	}
+}
+
+function writeDone(file: string, state: Record<string, DoneSession>) {
+	mkdirSync(path.dirname(file), { recursive: true });
+	writeFileSync(file, JSON.stringify(state), { mode: 0o600 });
+}
+
+/** A session left the board as Done (or to Docs, or until a reminder). */
+export function markSessionDone(
+	sessionId: string,
+	file = donePath(),
+	now = Date.now(),
+): void {
+	const state = readDone(file);
+	state[sessionId] = { at: now };
+	writeDone(file, state);
+}
+
+/** Where sessions cut their own worktrees: Odin and its agents, and Claude Code. */
+const isSessionWorktree = (repo: string, dir: string) =>
+	[".worktrees", ".claude/worktrees"].some((folder) =>
+		dir.startsWith(`${repo}/${folder}/`),
+	);
+
+const git = async (cwd: string, ...args: string[]) =>
+	(await run("git", ["-C", cwd, ...args])).stdout.trim();
+
+export interface DoneDeps {
+	/** Every pane on the board: a session there is not Done. */
+	open: { sessionId?: string; cwd?: string }[];
+	/** The worktree a session last worked in, or null when it used none. */
+	worktreeOf: (sessionId: string) => Promise<string | null>;
+	/** Storage's forced delete; false when it kept the worktree (locked). */
+	remove: (repo: string, name: string) => Promise<boolean>;
+	file?: string;
+	now?: number;
+}
+
+/**
+ * Removes the worktree of each session Done over an hour ago; returns the
+ * folders removed. Left alone: a session that is back on the board, a folder
+ * that is not a session worktree of its repo (the main checkout, a worktree
+ * made by hand elsewhere), and one another session on the board works in -
+ * that one is asked about again at the next pass.
+ */
+export async function removeDoneWorktrees({
+	open,
+	worktreeOf,
+	remove,
+	file = donePath(),
+	now = Date.now(),
+}: DoneDeps): Promise<string[]> {
+	const removed: string[] = [];
+	for (const [id, { at, removed: gone }] of Object.entries(readDone(file))) {
+		// Read again: a Done or a Resume may have landed while git ran.
+		const current = () => readDone(file)[id]?.at === at;
+		const settle = (next: DoneSession | null) => {
+			if (!current()) return;
+			const state = readDone(file);
+			if (next) state[id] = next;
+			else delete state[id];
+			writeDone(file, state);
+		};
+		if (now - at > DONE_KEEP_MS) {
+			settle(null);
+			continue;
+		}
+		if (gone || now - at < DONE_GRACE_MS) continue;
+		try {
+			const dir = open.some((pane) => pane.sessionId === id)
+				? null
+				: await worktreeOf(id);
+			const repo = dir && ownerRepoOf(dir);
+			if (!dir || !repo || !isSessionWorktree(repo, dir)) {
+				settle(null);
+				continue;
+			}
+			let shared = false;
+			for (const pane of open)
+				shared ||=
+					pane.cwd === dir ||
+					pane.cwd?.startsWith(`${dir}/`) === true ||
+					(!!pane.sessionId && (await worktreeOf(pane.sessionId)) === dir);
+			if (shared) continue;
+			const name = dir.startsWith(`${repo}/.worktrees/`)
+				? dir.slice(`${repo}/.worktrees/`.length)
+				: dir;
+			const rev = await git(dir, "symbolic-ref", "--short", "-q", "HEAD").catch(
+				() => git(dir, "rev-parse", "HEAD"),
+			);
+			const dirty = (await git(dir, "status", "--porcelain")) !== "";
+			if (!current()) continue;
+			if (await remove(repo, name)) {
+				settle({
+					at,
+					removed: { repo, dir, rev, ...(dirty && { saved: prunedRef(name) }) },
+				});
+				removed.push(dir);
+			} else settle(null);
+		} catch (error) {
+			console.warn(`[main] done worktree of ${id}:`, error);
+			settle(null);
+		}
+	}
+	return removed;
+}
+
+/** The pruner's pass over Done sessions, with this computer's board and disk. */
+async function removeDoneSessionWorktrees(): Promise<void> {
+	try {
+		const { workingWorktreeOf } = await import("main/lib/claude-sessions");
+		const removed = await removeDoneWorktrees({
+			open: Object.values(appState.data.tabsState.panes ?? {}).map((pane) => ({
+				sessionId: pane.claudeSessionId,
+				// A remote session's folders are the host's.
+				cwd: pane.odinRemote
+					? undefined
+					: (pane.cwd ?? pane.initialCwd ?? pane.odinCwd),
+			})),
+			worktreeOf: (sessionId) => workingWorktreeOf(sessionId),
+			remove: (repo, name) => removeWorktree(repo, name, true),
+		});
+		if (removed.length)
+			console.warn(
+				`[main] done sessions' worktrees removed:\n${removed.join("\n")}`,
+			);
+	} catch (error) {
+		console.warn("[main] done sessions' worktrees failed:", error);
+	}
+}
+
+/**
+ * A Done session is resumed (Undo, Task History, Docs, a reminder): it is not
+ * Done any more, and a worktree removed for it comes back on its branch with
+ * its uncommitted files. Throws when git cannot add it (its branch was
+ * deleted): the caller falls back to reviveSessionWorktree.
+ */
+export async function reviveDoneWorktree(
+	sessionId: string,
+	file = donePath(),
+): Promise<void> {
+	const state = readDone(file);
+	if (!(sessionId in state)) return;
+	const gone = state[sessionId]?.removed;
+	delete state[sessionId];
+	writeDone(file, state);
+	if (!gone || existsSync(gone.dir)) return;
+	await git(gone.repo, "worktree", "prune");
+	await git(gone.repo, "worktree", "add", gone.dir, gone.rev);
+	if (gone.saved) {
+		await git(gone.dir, "checkout", gone.saved, "--", ".");
+		// The checkout staged them; they were not staged before.
+		await git(gone.dir, "reset", "-q");
+	}
 }

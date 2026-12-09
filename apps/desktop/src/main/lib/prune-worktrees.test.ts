@@ -10,7 +10,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { parseVerdicts, prunedRef } from "./prune-worktrees";
+import {
+	DONE_GRACE_MS,
+	markSessionDone,
+	parseVerdicts,
+	prunedRef,
+	removeDoneWorktrees,
+	reviveDoneWorktree,
+} from "./prune-worktrees";
 
 const SCRIPT = path.resolve(
 	import.meta.dir,
@@ -179,4 +186,93 @@ test("parseVerdicts reads the script's remove and keep lines", () => {
 			reason: "has changes not on origin/main",
 		},
 	]);
+});
+
+/** A Done session whose worktree .worktrees/w has an edit and a note. */
+function doneSession(ago = DONE_GRACE_MS + 1) {
+	const repo = staleDirtyWorktree(0);
+	const file = path.join(repo, "..", "done.json");
+	markSessionDone("s1", file, Date.now() - ago);
+	const dir = path.join(repo, ".worktrees/w");
+	const pass = (open: { sessionId?: string; cwd?: string }[] = []) =>
+		removeDoneWorktrees({
+			file,
+			open,
+			worktreeOf: async (id) => (id === "s1" || id === "s2" ? dir : null),
+			remove: async (r, name) =>
+				execFileSync("bash", [SCRIPT, "--only", name, "--force", r], {
+					encoding: "utf8",
+				}).startsWith("remove"),
+		});
+	const entry = () => JSON.parse(readFileSync(file, "utf8")).s1;
+	return { repo, dir, file, pass, entry };
+}
+
+test("a Done session's worktree goes after the grace, and Resume brings it back", async () => {
+	const { repo, dir, file, pass, entry } = doneSession();
+	expect(await pass()).toEqual([dir]);
+	expect(existsSync(dir)).toBe(false);
+	expect(git(repo, "branch", "--list", "w")).toContain("w");
+	expect(entry().removed).toEqual({
+		repo,
+		dir,
+		rev: "w",
+		saved: "refs/pruned/w",
+	});
+	// A second pass has nothing left to do.
+	expect(await pass()).toEqual([]);
+
+	await reviveDoneWorktree("s1", file);
+	expect(git(dir, "branch", "--show-current")).toBe("w");
+	expect(readFileSync(path.join(dir, "a"), "utf8")).toBe("changed\n");
+	expect(readFileSync(path.join(dir, "notes.md"), "utf8")).toBe("my notes\n");
+	expect(git(dir, "status", "--porcelain")).toBe("M a\n?? notes.md");
+	expect(entry()).toBeUndefined();
+});
+
+test("a Done session's worktree stays within the grace, when undone, shared or locked", async () => {
+	const fresh = doneSession(DONE_GRACE_MS - 60_000);
+	expect(await fresh.pass()).toEqual([]);
+	expect(existsSync(fresh.dir)).toBe(true);
+	// Undo or Resume before the hour is up: it is not Done any more.
+	await reviveDoneWorktree("s1", fresh.file);
+	expect(fresh.entry()).toBeUndefined();
+
+	// Back on the board with no word from the window.
+	const back = doneSession();
+	expect(await back.pass([{ sessionId: "s1" }])).toEqual([]);
+	expect(back.entry()).toBeUndefined();
+	expect(await back.pass()).toEqual([]);
+	expect(existsSync(back.dir)).toBe(true);
+
+	// Another session on the board works there: kept, and asked again later.
+	const shared = doneSession();
+	expect(await shared.pass([{ sessionId: "s2" }])).toEqual([]);
+	expect(await shared.pass([{ cwd: `${shared.dir}/src` }])).toEqual([]);
+	expect(existsSync(shared.dir)).toBe(true);
+	expect(await shared.pass()).toEqual([shared.dir]);
+
+	const locked = doneSession();
+	git(locked.repo, "worktree", "lock", ".worktrees/w");
+	expect(await locked.pass()).toEqual([]);
+	expect(existsSync(locked.dir)).toBe(true);
+});
+
+test("Done never removes the main checkout or a worktree made outside .worktrees", async () => {
+	const { repo, file } = doneSession();
+	const beside = path.join(repo, "..", "beside");
+	git(repo, "worktree", "add", "-q", "-b", "b", beside, "origin/main");
+	for (const dir of [repo, beside]) {
+		markSessionDone("s3", file, Date.now() - DONE_GRACE_MS - 1);
+		const removed = await removeDoneWorktrees({
+			file,
+			open: [{ sessionId: "s1" }],
+			worktreeOf: async () => dir,
+			remove: async () => {
+				throw new Error("must not be asked");
+			},
+		});
+		expect(removed).toEqual([]);
+		expect(existsSync(dir)).toBe(true);
+	}
 });

@@ -7619,6 +7619,11 @@ function DevBoardPage() {
 			.catch(() => {});
 		return pushUndo(async () => {
 			if (row) setRowDone(row, false);
+			// Not Done any more: its worktree stays, or comes back if an hour
+			// passed and the pruner removed it.
+			await utils.client.repos.reviveSessionWorktree
+				.mutate({ path: cwd, sessionId })
+				.catch(() => {});
 			const result = await launch({
 				workspaceId: card.workspaceId,
 				title,
