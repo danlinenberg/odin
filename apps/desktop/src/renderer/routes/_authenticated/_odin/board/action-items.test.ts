@@ -383,6 +383,15 @@ test("Autopilot hands an open item back once, and never a booking", () => {
 	expect(gsdPush(reply, undefined, () => true)).toBeNull();
 });
 
+test("Autopilot hands nothing back when every open item only waits for you", () => {
+	const reply =
+		"Drafted.\n\nACTION ITEMS\n1. Approve pushing the v1.2.3 release tag\n2. Add the check-mark reactions in Slack under my name (you only)";
+	expect(gsdPush(reply)).toBeNull();
+	expect(gsdPush(`${reply}\n3. Pick the title [A | B]`)).not.toContain(
+		"release tag",
+	);
+});
+
 test("Autopilot leaves a merge to you unless its settings allow merging", () => {
 	const reply =
 		"ACTION ITEMS\n1. Merge PR #12\n2. Tell me the format [CSV | page]";
@@ -402,6 +411,25 @@ test("a command written on the fence line, with an empty block, is a button", ()
 	const text = "The kit:\n\n```!download /home/me/kit.md\n```\n\nDone.";
 	expect(bangCommands(text)).toEqual(["download /home/me/kit.md"]);
 	expect(withoutButtonBlocks(text, () => true)).toBe("\n\nDone.");
+});
+
+test("a command that starts on the fence line and goes on inside is a button", () => {
+	const text =
+		"The bundle:\n\n```!download\n/home/me/merge.bundle\n```\n\n1. Push it:\n   ```!local\n   cd /Users/me/dev/app && git push\n   ```\n\nDone.";
+	expect(bangCommands(text)).toEqual([
+		"download /home/me/merge.bundle",
+		"local cd /Users/me/dev/app && git push",
+	]);
+	expect(downloadPath("download /home/me/merge.bundle")).toBe(
+		"/home/me/merge.bundle",
+	);
+	const shown = withoutButtonBlocks(text, () => true);
+	expect(shown).not.toContain("merge.bundle");
+	expect(shown).not.toContain("git push");
+	expect(shown).toContain("Done.");
+	// The asked-for shape under a ```! fence is still one button, not two.
+	expect(bangCommands("```!\n!ls\n```")).toEqual(["ls"]);
+	expect(bangCommands("```!x\n!ls\n```")).toEqual(["ls"]);
 });
 
 test("Autopilot leaves architecture decisions for the user", () => {

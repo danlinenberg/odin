@@ -47,6 +47,7 @@ import {
 	nextHostStep,
 	opensTerminalScreen,
 	outputTokens,
+	queuedAfterAll,
 	segments,
 	shownTldr,
 	shrankBelow,
@@ -957,6 +958,23 @@ describe("ChatView sent bubble", () => {
 			false,
 		);
 		expect(isEchoed([{ ...old, id: "b", text: "/review" }], sent)).toBe(true);
+	});
+});
+
+describe("queuedAfterAll - a Not delivered message Claude queued", () => {
+	const lost = { text: "another example", lost: true };
+	test("finds it in the queue, behind its image mark", () => {
+		expect(queuedAfterAll([lost], ["[Image #1] another example"])).toEqual([
+			lost,
+		]);
+	});
+	test("leaves one not in the queue, not lost, or without text", () => {
+		const queue = ["[Image #1] something else"];
+		expect(queuedAfterAll([lost], queue)).toEqual([]);
+		expect(
+			queuedAfterAll([{ text: "something else", lost: false }], queue),
+		).toEqual([]);
+		expect(queuedAfterAll([{ text: "", lost: true }], queue)).toEqual([]);
 	});
 });
 

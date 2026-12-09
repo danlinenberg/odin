@@ -75,3 +75,34 @@ export function projectRows<
 		),
 	];
 }
+
+/**
+ * The open sessions on the board that no row stands for: started on the board
+ * itself, not from a task. A project can still take one: filing it makes its
+ * task (see taskForSession).
+ */
+export function looseSessions<
+	P extends { type: string; completed?: boolean },
+	T,
+>(
+	panes: readonly P[],
+	rows: readonly T[],
+	worksOn: (pane: P, row: T) => boolean,
+): P[] {
+	return panes.filter(
+		(pane) =>
+			pane.type === "terminal" &&
+			!pane.completed &&
+			!rows.some((row) => worksOn(pane, row)),
+	);
+}
+
+/**
+ * For a row filed under a project: tells its session so, and how to file the
+ * tasks it adds for this work under the same project.
+ */
+export function projectNote(name: string | undefined): string | null {
+	return name
+		? `This task is part of my Odin project "${name}". File every Odin task you add for this work under it: add --data-urlencode "project=${name}" to the add call.`
+		: null;
+}
