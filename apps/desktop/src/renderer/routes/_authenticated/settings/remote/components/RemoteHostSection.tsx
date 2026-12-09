@@ -136,6 +136,18 @@ export function RemoteHostSection() {
 			...(port ? { port } : {}),
 		});
 	};
+	const [reposDraft, setReposDraft] = useState<string | null>(null);
+	const setReposRoot = electronTrpc.remoteHost.setReposRoot.useMutation({
+		onSuccess: () => {
+			setReposDraft(null);
+			return refresh();
+		},
+		onError,
+	});
+	const removeHost = electronTrpc.remoteHost.remove.useMutation({
+		onSuccess: refresh,
+		onError,
+	});
 	const setOn = electronTrpc.remoteHost.setOn.useMutation({
 		onSuccess: refresh,
 		onError,
@@ -697,7 +709,38 @@ export function RemoteHostSection() {
 							in <span className="font-mono">{current.host.reposRoot}</span>
 						</span>
 					}
-				/>
+				>
+					{current.host.address && (
+						<span className="flex flex-wrap items-center gap-2">
+							<Input
+								className="w-44"
+								aria-label="Repos folder on the machine"
+								value={reposDraft ?? current.host.reposRoot}
+								onChange={(e) => setReposDraft(e.target.value)}
+							/>
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={
+									reposDraft === null ||
+									reposDraft.trim() === "" ||
+									setReposRoot.isPending
+								}
+								onClick={() => setReposRoot.mutate(reposDraft ?? "")}
+							>
+								Save repos folder
+							</Button>
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={removeHost.isPending}
+								onClick={() => removeHost.mutate()}
+							>
+								Remove machine
+							</Button>
+						</span>
+					)}
+				</SettingRow>
 			)}
 			{current?.host && (
 				<SettingRow

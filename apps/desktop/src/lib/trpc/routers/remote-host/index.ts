@@ -1303,6 +1303,33 @@ export const createRemoteHostRouter = () =>
 				/** Picked before: Settings leaves its connectors and setup as they were. */
 				return { restored };
 			}),
+		/** Where a machine reached by address keeps its clones. */
+		setReposRoot: publicProcedure
+			.input(z.string().trim().min(1))
+			.mutation(({ input }) => {
+				const host = readOdinConfig().remoteHost;
+				if (!host?.address) return;
+				updateOdinConfig({ remoteHost: { ...host, reposRoot: input } });
+			}),
+		/**
+		 * Takes a machine reached by address out of Settings. Like a host
+		 * replaced by another pick, it stays a past host: its running sessions
+		 * still find it by name, and picking it again brings its settings back.
+		 */
+		remove: publicProcedure.mutation(() => {
+			const { remoteHost: host, pastRemoteHosts = [] } = readOdinConfig();
+			if (!host?.address) return;
+			updateOdinConfig({
+				remoteHost: undefined,
+				clusterHosts: undefined,
+				pastRemoteHosts: [
+					{ ...host, on: false },
+					...pastRemoteHosts.filter(
+						(past) => past.instanceId !== host.instanceId,
+					),
+				].slice(0, 5),
+			});
+		}),
 		setOn: publicProcedure.input(z.boolean()).mutation(async ({ input }) => {
 			const host = readOdinConfig().remoteHost;
 			if (!host) return;
