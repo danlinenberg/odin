@@ -10,6 +10,7 @@ import {
 	type ClaudeSetupPart,
 	claudeMdImports,
 	claudeSyncStatus,
+	installedPluginDirs,
 	PRUNE_HOOKS_PY,
 	partPaths,
 	requestClaudeSync,
@@ -122,6 +123,41 @@ describe("Claude setup sync", () => {
 			["instructions", "skills", "commands", "plugins", "settings"] as const
 		).flatMap((part) => partPaths(part, root));
 		expect(every).not.toContain(".credentials.json");
+	});
+
+	test("plugins: only the versions in use go, never the old ones, and the list of them goes last", () => {
+		const root = mkdtempSync(join(tmpdir(), "claude-sync-"));
+		const cache = join(root, "plugins", "cache", "acme", "tools");
+		for (const version of ["1.0.0", "2.0.0"])
+			mkdirSync(join(cache, version), { recursive: true });
+		mkdirSync(join(root, "plugins", "marketplaces"));
+		writeFileSync(
+			join(root, "plugins", "installed_plugins.json"),
+			JSON.stringify({
+				plugins: {
+					"tools@acme": [{ installPath: join(cache, "2.0.0") }],
+					// Installed in place, outside ~/.claude: nothing here to copy.
+					"local@acme": [{ installPath: "/Users/me/dev/app" }],
+					"gone@acme": [{ installPath: join(cache, "..", "gone", "1.0.0") }],
+				},
+			}),
+		);
+		expect(partPaths("plugins", root)).toEqual([
+			"plugins/marketplaces",
+			"plugins/cache/acme/tools/2.0.0",
+			"plugins/installed_plugins.json",
+		]);
+	});
+
+	test("plugins: the whole cache goes when the list of versions can't be read", () => {
+		const root = mkdtempSync(join(tmpdir(), "claude-sync-"));
+		mkdirSync(join(root, "plugins", "cache"), { recursive: true });
+		expect(installedPluginDirs(root)).toEqual(["plugins/cache"]);
+		writeFileSync(join(root, "plugins", "installed_plugins.json"), "{");
+		expect(partPaths("plugins", root)).toEqual([
+			"plugins/cache",
+			"plugins/installed_plugins.json",
+		]);
 	});
 
 	test("on the host, a plugin a claude.ai connector duplicates is turned off; others stay", () => {

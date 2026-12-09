@@ -99,6 +99,31 @@ export function todaySide({
 }
 
 /**
+ * What Prepare adds to a meeting's brief: what you asked to check, the
+ * sessions to read first, and that the answer is read later, not now.
+ * Transcripts are named by path, so a session on another machine is not read.
+ */
+export function prepGuidelines(
+	ask: string,
+	sessions: { title: string; sessionId: string }[],
+): string {
+	return [
+		ask.trim(),
+		sessions.length > 0 &&
+			[
+				"Read these sessions of mine first, for context (each transcript is the whole conversation):",
+				...sessions.map(
+					(session) =>
+						`- ${session.title}: ~/.claude/projects/*/${session.sessionId}.jsonl`,
+				),
+			].join("\n"),
+		"I read this right before the meeting, not now: end with a short brief of what you found and what I should raise or decide there. Don't wait on me for anything.",
+	]
+		.filter(Boolean)
+		.join("\n\n");
+}
+
+/**
  * The pull requests a Today session line shows: the ones in the session's own
  * repo. Two sessions on one piece of work quote each other's pull request, so
  * each line listed both. A session with none in its repo keeps what it has.

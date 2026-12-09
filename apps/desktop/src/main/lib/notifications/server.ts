@@ -215,6 +215,15 @@ app.post("/gsd/guard", express.json({ limit: "10mb" }), async (req, res) => {
 	const paneId = typeof req.query.pane === "string" ? req.query.pane : "";
 	const body = (req.body ?? {}) as Record<string, unknown>;
 	if (!paneId || typeof body.tool_name !== "string") return res.send("");
+	// A session that started before the Slack send hook was in Claude's
+	// settings still passes here: hold its sends the same way.
+	const { SLACK_DENY_RULES, SLACK_SEND_HOOK_DENY } = await import(
+		"../agent-setup/slack-tools"
+	);
+	if (SLACK_DENY_RULES.includes(body.tool_name)) {
+		const { sessionMaySendSlack } = await import("../slack-send-panes");
+		if (!sessionMaySendSlack(paneId)) return res.send(SLACK_SEND_HOOK_DENY);
+	}
 	const { guardToolCall } = await import("../gsd-guard");
 	res.send(
 		await guardToolCall(paneId, {
@@ -233,6 +242,15 @@ app.get("/gsd/brief", async (req, res) => {
 	if (!paneId) return res.send("");
 	const { briefForPrompt } = await import("../gsd-guard");
 	res.send(briefForPrompt(paneId));
+});
+
+// The per-session Slack send hook (SLACK_SEND_HOOK_COMMAND) asks whether the
+// calling session may send: "yes" lets the call run, anything else blocks it.
+app.get("/slack/send-allowed", async (req, res) => {
+	if (req.headers.origin) return res.status(403).send("Not from a browser.\n");
+	const paneId = typeof req.query.pane === "string" ? req.query.pane : "";
+	const { sessionMaySendSlack } = await import("../slack-send-panes");
+	res.send(paneId && sessionMaySendSlack(paneId) ? "yes" : "no");
 });
 
 // A GET used to 404, and a session read that as "Odin has no such API".

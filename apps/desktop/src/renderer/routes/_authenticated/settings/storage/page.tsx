@@ -231,7 +231,7 @@ function StorageSettingsPage() {
 	);
 }
 
-/** Remove a session's worktree once its PR merges - main's pruner reads it. */
+/** Remove a session's worktree once its PR merges, or an hour after its Done - main's pruner reads it. */
 function PruneMergedRow() {
 	const utils = electronTrpc.useUtils();
 	const { data: enabled, isLoading } =
@@ -244,7 +244,7 @@ function PruneMergedRow() {
 		<SettingRow
 			label="Delete worktrees when their PR merges"
 			htmlFor="prune-merged-worktrees"
-			description="Checked every 10 minutes in every repo with a .worktrees folder. A worktree with uncommitted files waits 7 days, then its files are saved to refs/pruned/<name> first. Off keeps every worktree."
+			description="Checked every 10 minutes in every repo with a .worktrees folder. A worktree with uncommitted files waits 7 days, then its files are saved to refs/pruned/<name> first. A session marked Done also loses its own worktree an hour later: its branch stays, uncommitted files are saved the same way, and Resume brings it back. Off keeps every worktree."
 		>
 			<Switch
 				id="prune-merged-worktrees"

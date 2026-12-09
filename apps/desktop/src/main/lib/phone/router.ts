@@ -952,6 +952,16 @@ export const phoneRouter = t.router({
 			throw new TRPCError({ code: "PRECONDITION_FAILED", message: answer });
 	}),
 
+	/**
+	 * Move on a remote session: its conversation and code come to this Mac
+	 * and it continues here, as the card menu's Move to this computer.
+	 */
+	moveHere: t.procedure.input(paneInput).mutation(async ({ input }) => {
+		const answer = await board("move-here", { paneId: input.paneId }, 110_000);
+		if (answer !== "ok")
+			throw new TRPCError({ code: "PRECONDITION_FAILED", message: answer });
+	}),
+
 	done: t.procedure
 		.input(paneInput)
 		.mutation(({ input }) => board("done", { paneId: input.paneId })),
