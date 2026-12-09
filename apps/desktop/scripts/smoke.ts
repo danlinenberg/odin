@@ -1238,6 +1238,8 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 		!added.includes("in project Smoke project")
 	)
 		throw new Error(`unexpected answer: ${added}`);
+	// In no project: the Projects step expects it under Suggested.
+	await odin({ action: "add", text: "Sort the picked apples" });
 	const tasks = JSON.parse(await odin({ action: "tasks" })) as {
 		title: string;
 	}[];
@@ -1255,6 +1257,9 @@ await step(
 		await click('[role="dialog"] button', "Create project");
 		// A new project opens on its own page, empty.
 		await waitForText("no tasks in this project yet");
+		// A task with a word of the project's name is suggested, with its own Add.
+		await click('[data-suggested-task="Sort the picked apples"] button', "Add");
+		await waitForText("1 open · 0 done");
 		await click("button", "Add existing tasks");
 		await waitForText("your open tasks, from every feed");
 		const ticked = await page<boolean>(`(() => {
@@ -1264,7 +1269,7 @@ await step(
 		})()`);
 		if (!ticked) throw new Error("no open task to pick");
 		await click('[role="dialog"] button', "Add 1 task");
-		await waitForText("1 open · 0 done");
+		await waitForText("2 open · 0 done");
 		await click("a", "Projects");
 		const cards = await page<string[]>(
 			`[...document.querySelectorAll("[data-project-card]")].map((e) => e.dataset.projectCard)`,
