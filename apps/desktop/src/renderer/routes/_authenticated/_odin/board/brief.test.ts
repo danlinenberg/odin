@@ -38,6 +38,7 @@ import {
 	prBlockers,
 	prLabel,
 	projectSlug,
+	prRepo,
 	prsDropped,
 	pullRequests,
 	reviewEnded,
@@ -1203,6 +1204,20 @@ describe("byRepo", () => {
 		expect(byRepo(prs)).toEqual([
 			["acme/skills", [prs[0], prs[2]]],
 			["danlinenberg/odin", [prs[1]]],
+		]);
+	});
+});
+
+describe("prRepo", () => {
+	it("puts a PR you added in its own repo's group", () => {
+		const own = { repo: "imagenai/app-web-server", url: "a" };
+		const added = {
+			repo: prRepo("https://github.com/imagenai/touchpoint/pull/864/files"),
+			url: "b",
+		};
+		expect(byRepo([own, added])).toEqual([
+			["imagenai/app-web-server", [own]],
+			["imagenai/touchpoint", [added]],
 		]);
 	});
 });

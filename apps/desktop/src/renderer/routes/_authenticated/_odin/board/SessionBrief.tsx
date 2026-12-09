@@ -59,6 +59,7 @@ import {
 	parseLinks,
 	postedMessage,
 	prLabel,
+	prRepo,
 	pullRequests,
 	sessionBrief,
 	slackThread,
@@ -1270,29 +1271,37 @@ export function SessionBrief({
 					}
 				>
 					<div className="flex flex-col gap-1">
-						{byRepo(ownPrs).map(([repo, repoPrs]) => (
+						{/* PRs you added go under their own repo too: listed after the
+						    groups, one read as a PR of the last repo named. */}
+						{byRepo<{ repo: string; pr?: PullRequestLink; link?: BriefLink }>([
+							...ownPrs.map((pr) => ({ repo: pr.repo, pr })),
+							...mine("pr").map((link) => ({ repo: prRepo(link.url), link })),
+						]).map(([repo, rows]) => (
 							<div key={repo} className="flex flex-col gap-1">
 								<div className="mt-1 text-[11px] font-medium text-muted-foreground">
 									{repo.split("/").pop()}
 								</div>
-								{repoPrs.map((pr) => (
-									<PrMenu
-										key={pr.url}
-										url={pr.url}
-										paneId={paneId}
-										status={prStates?.[pr.url]}
-									>
-										<div className="group flex items-center gap-1.5">
-											<Hover text={hoverFor(pr.url)}>
-												<PrLine pr={pr} status={prStates?.[pr.url]} />
-											</Hover>
-											<HideButton onClick={() => hide(pr.url)} />
-										</div>
-									</PrMenu>
-								))}
+								{rows.map(({ pr, link }) =>
+									pr ? (
+										<PrMenu
+											key={pr.url}
+											url={pr.url}
+											paneId={paneId}
+											status={prStates?.[pr.url]}
+										>
+											<div className="group flex items-center gap-1.5">
+												<Hover text={hoverFor(pr.url)}>
+													<PrLine pr={pr} status={prStates?.[pr.url]} />
+												</Hover>
+												<HideButton onClick={() => hide(pr.url)} />
+											</div>
+										</PrMenu>
+									) : (
+										link && myLink(link)
+									),
+								)}
 							</div>
 						))}
-						{mine("pr").map(myLink)}
 					</div>
 				</Section>
 			)}
