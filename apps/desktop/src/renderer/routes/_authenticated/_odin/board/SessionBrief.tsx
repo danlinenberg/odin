@@ -21,6 +21,7 @@ import { toast } from "@odin/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
+import { LuInfo } from "react-icons/lu";
 import { isHotkey, useHotkeyDisplay } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
@@ -1413,9 +1414,10 @@ export function SessionBrief({
 					title="Close the brief"
 					disabled={!onClose}
 					onClick={onClose}
-					className="rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary enabled:hover:bg-primary/25"
+					className="inline-flex items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary enabled:hover:bg-primary/25"
 				>
-					ⓘ Brief
+					<LuInfo className="size-3" />
+					Brief
 				</button>
 				What's going on
 				<span className="ml-auto flex items-center gap-2 normal-case tracking-normal">

@@ -1698,14 +1698,20 @@ await step(
 				},
 			})}\n`,
 		);
-		// Open the session: the drawer's title row gets ⋔ Agents beside ⑂ Diff.
+		// Open the session: the drawer's title row gets Agents beside Diff.
 		await page(`(() => {
 			if (document.querySelector('button[title$="Click to rename this session"]')?.textContent.includes(${JSON.stringify(title)})) return;
 			[...document.querySelectorAll('[role="button"][draggable="true"]')]
 				.find((c) => c.textContent.includes(${JSON.stringify(title)}))
 				?.click();
 		})()`);
-		await waitForText("⋔ agents", true, 30_000);
+		for (const end = Date.now() + 30_000; ; await sleep(250)) {
+			const shown = await page<boolean>(
+				`[...document.querySelectorAll("button")].some((b) => b.textContent.startsWith("Agents"))`,
+			);
+			if (shown) break;
+			if (Date.now() > end) throw new Error('no "Agents" button in the drawer');
+		}
 		// The brief closes from its own chip, for when the title row has no
 		// room left for ⓘ Brief; the title row's button brings it back.
 		await waitForText("what's going on");
@@ -1716,11 +1722,11 @@ await step(
 		// By its text: the button's title says how many agents are out, and
 		// `click` reads a title before the text.
 		const opened = await page<boolean>(`(() => {
-			const e = [...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("⋔ Agents"));
+			const e = [...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("Agents"));
 			e?.click();
 			return !!e;
 		})()`);
-		if (!opened) throw new Error('no "⋔ Agents" button in the drawer');
+		if (!opened) throw new Error('no "Agents" button in the drawer');
 		await waitForText("smoke subagent");
 		// A row opens to what the agent was asked.
 		await click("button", "●Smoke subagent");
