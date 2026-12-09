@@ -3,6 +3,7 @@ import {
 	BROWSER_RULE,
 	ODIN_TASK_RULE,
 	PR_SCREENSHOT_RULE,
+	SCHEDULE_RULE,
 	voiceRuleWith,
 } from "../../../shared/constants";
 import { PR_COMMAND, type RuleHooks } from "../../../shared/odin-rules";
@@ -1165,6 +1166,8 @@ export function hostNote(spec: {
 		PR_SCREENSHOT_RULE,
 		// And /browser/*: the page is in Odin's browser on my computer.
 		BROWSER_RULE,
+		// And the host stops an idle Claude too: its schedule goes with it.
+		SCHEDULE_RULE,
 	].join("\n");
 }
 

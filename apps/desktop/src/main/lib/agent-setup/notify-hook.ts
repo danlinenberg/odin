@@ -4,6 +4,7 @@ import {
 	BROWSER_RULE,
 	ODIN_TASK_RULE,
 	PR_SCREENSHOT_RULE,
+	SCHEDULE_RULE,
 	SHELL_RULE,
 	STE_RULE,
 	VIDEO_RULE,
@@ -31,9 +32,9 @@ const SHELL_RULE_SCRIPT_MARKER = "# Odin shell rule hook v5";
 
 export const SESSION_START_CONTEXT_MAX = 10_000;
 
-/** A session's SessionStart context: the Shell, Odin task, video and STE rules, and my voice guide when Odin has one. */
+/** A session's SessionStart context: the Shell, Odin task, video, schedule and STE rules, and my voice guide when Odin has one. */
 export const sessionStartOutput = (voiceGuide: string) => {
-	const rules = `${SHELL_RULE}\n\n${ODIN_TASK_RULE}\n\n${VIDEO_RULE}\n\n${PR_SCREENSHOT_RULE}\n\n${BROWSER_RULE}\n\n${STE_RULE}`;
+	const rules = `${SHELL_RULE}\n\n${ODIN_TASK_RULE}\n\n${VIDEO_RULE}\n\n${PR_SCREENSHOT_RULE}\n\n${BROWSER_RULE}\n\n${SCHEDULE_RULE}\n\n${STE_RULE}`;
 	const withGuide = `${rules}\n\n${voiceRuleWith(voiceGuide)}`;
 	return {
 		hookSpecificOutput: {

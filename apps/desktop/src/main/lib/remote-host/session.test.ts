@@ -11,7 +11,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ODIN_TASK_RULE, VOICE_RULE } from "../../../shared/constants";
+import {
+	ODIN_TASK_RULE,
+	SCHEDULE_RULE,
+	VOICE_RULE,
+} from "../../../shared/constants";
 import {
 	SLACK_ALLOW_RULES,
 	SLACK_DENY_RULES,
@@ -886,6 +890,8 @@ test("the host note tells the agent how to add an Odin task", () => {
 		pane: "0d202ff3aa",
 	});
 	expect(note).toContain(ODIN_TASK_RULE);
+	// Its schedule dies with its Claude, which the host stops when idle.
+	expect(note).toContain(SCHEDULE_RULE);
 });
 
 test("the host falls back to the API key only while the plan is limited", () => {
