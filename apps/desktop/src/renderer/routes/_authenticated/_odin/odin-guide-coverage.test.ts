@@ -5,7 +5,7 @@ import {
 	SETTINGS_INDEX,
 } from "../settings/components/SettingsSidebar/settings-index";
 import { FEED_TABS } from "./components/feed-counts";
-import { MORE_ITEMS, RAIL_ITEMS, SETTINGS_ITEM } from "./components/rail-items";
+import { RAIL_ITEMS, SETTINGS_ITEM } from "./components/rail-items";
 
 /**
  * Huginn answers from the guide, so a screen, tab, connection or setting the
@@ -32,9 +32,7 @@ const connections = FEED_TABS.filter((tab) => "provider" in tab).map(
 
 describe("the Odin guide covers every", () => {
 	it("rail entry, in Left rail", () => {
-		const labels = [...RAIL_ITEMS, ...MORE_ITEMS, SETTINGS_ITEM].map(
-			(item) => item.label,
-		);
+		const labels = [...RAIL_ITEMS, SETTINGS_ITEM].map((item) => item.label);
 		expect(missing(labels, section("Left rail"))).toEqual([]);
 	});
 

@@ -29,7 +29,6 @@ describe("blockedMove", () => {
 describe("focusStarted", () => {
 	afterEach(() => {
 		usePendingFocus.getState().clear();
-		usePendingFocus.getState().setPilot(false);
 		usePendingFocus.getState().setShown(null);
 		setTypedInSessionAt(0);
 	});
@@ -39,16 +38,15 @@ describe("focusStarted", () => {
 		expect(usePendingFocus.getState().paneId).toBe("pane-a");
 	});
 
-	it("leaves it in the background while Cockpit is on screen", () => {
-		usePendingFocus.getState().setPilot(true);
-		expect(focusStarted("pane-a")).toBe(false);
-		expect(usePendingFocus.getState().paneId).toBeNull();
-	});
-
 	it("leaves it in the background when you typed in another session since asking", () => {
 		usePendingFocus.getState().setShown("pane-b");
 		setTypedInSessionAt(2000);
 		expect(focusStarted("pane-a", 1000)).toBe(false);
+		expect(usePendingFocus.getState().paneId).toBeNull();
+	});
+
+	it("leaves it in the background when Start was pressed on a task list", () => {
+		expect(focusStarted("pane-a", 1000, true)).toBe(false);
 		expect(usePendingFocus.getState().paneId).toBeNull();
 	});
 

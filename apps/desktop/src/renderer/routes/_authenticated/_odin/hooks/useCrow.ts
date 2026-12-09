@@ -58,7 +58,8 @@ import {
 import { useSearchableItems } from "../all/use-all-items";
 import { paneWorksOn } from "../all/use-start-item";
 import { useCardFlags } from "../board/card-flags";
-import { phoneReply, phoneStart } from "../board/phone-resume";
+import { useNextInLineQueue } from "../board/NextInLine";
+import { phoneMove, phoneReply, phoneStart } from "../board/phone-resume";
 import { remindSession } from "../board/SessionReminders";
 import { type PromptImage, sessionTitle } from "../components/OdinPromptDialog";
 import { useReminders } from "../components/Reminders";
@@ -69,7 +70,9 @@ import { confirmInWindow, readSettings, writeSetting } from "./crow-settings";
 import { readState, runAction, writeState } from "./crow-state";
 import { startedOnHost } from "./host-started";
 import { launchUnstarted } from "./launch-unstarted";
+import { phoneSourceRow, phoneSourceTasks } from "./phone-tasks";
 import { endSession, useDone } from "./useDone";
+import { useOdinFeeds } from "./useOdinFeeds";
 import { useOdinProfile } from "./useOdinProfile";
 import { taskPrompt, useMyTasks, useOdinTasks } from "./useOdinTasks";
 import { useOdinWorkspace } from "./useOdinWorkspace";
@@ -540,6 +543,13 @@ export function useCrow() {
 	const { todos, add, setPane } = useMyTasks();
 	const { isDone, set: setRowDone } = useDone();
 	const rows = useSearchableItems();
+	// What the phone's Tasks lists beside my own: Next in line as its column
+	// shows it, less a row that repeats one already taken.
+	const queue = useNextInLineQueue();
+	const waiting = [...queue.pinned, ...queue.unpinned].filter(
+		(row) => !queue.duplicateFor(row),
+	);
+	const { syncStale } = useOdinFeeds();
 	const { launch } = useLaunchTaskSession();
 	const odinReply = electronTrpc.notifications.odinReply.useMutation();
 	const router = useRouter();
@@ -553,6 +563,9 @@ export function useCrow() {
 		isDone,
 		setRowDone,
 		rows,
+		waiting,
+		startRow: queue.start,
+		syncStale,
 		launch,
 		ensureWorkspace,
 		router,
@@ -783,6 +796,10 @@ type CrowDeps = {
 	setRowDone: ReturnType<typeof useDone>["set"];
 	/** Every feed row, Done'd ones included - what a session was started on. */
 	rows: AllItem[];
+	/** Next in line, in its order: my own tasks and the feeds' rows not started. */
+	waiting: AllItem[];
+	startRow: ReturnType<typeof useNextInLineQueue>["start"];
+	syncStale: ReturnType<typeof useOdinFeeds>["syncStale"];
 	launch: ReturnType<typeof useLaunchTaskSession>["launch"];
 	ensureWorkspace: ReturnType<typeof useOdinWorkspace>["ensureWorkspace"];
 	router: ReturnType<typeof useRouter>;
@@ -815,11 +832,24 @@ function runOdinAction(
 	/** Why a started task hasn't run yet - the launch gate holds it. */
 	const queued = (paneId?: string) =>
 		paneId ? panes[paneId]?.odinQueued?.reason : undefined;
-	if (action === "tasks") {
+	// The phone's refresh button: every feed its Tasks lists, fetched now.
+	// A slow source (a full Slack sync) is not waited out: its rows come
+	// with the phone's next look.
+	if (action === "phone-sync")
+		return Promise.race([
+			deps.syncStale(0),
+			new Promise((resolve) => setTimeout(resolve, 15_000)),
+		]).then(() => "ok");
+	// The phone's Tasks: my own, then the feeds' rows. Its look refreshes a
+	// feed older than the poll, which a hidden window pauses; not waited for,
+	// the phone asks again in a few seconds.
+	const forPhone = action === "phone-tasks";
+	if (forPhone) void deps.syncStale();
+	if (action === "tasks" || forPhone) {
 		const { queue } = useTaskMeta.getState();
 		const { reminders } = useReminders.getState();
-		return JSON.stringify(
-			backlogOf(deps).map((task) => ({
+		return JSON.stringify([
+			...backlogOf(deps).map((task) => ({
 				id: task.id,
 				title: task.title,
 				notes: task.notes || undefined,
@@ -836,7 +866,8 @@ function runOdinAction(
 				ran: !!task.paneId,
 				queued: queued(task.paneId),
 			})),
-		);
+			...(forPhone ? phoneSourceTasks(deps.waiting, queue) : []),
+		]);
 	}
 	if (action === "sessions")
 		return JSON.stringify(
@@ -974,6 +1005,16 @@ function runOdinAction(
 		if (awayProfile(args.from, deps.activeId))
 			return "Not started: Odin's window is on another profile than this session's, so those tasks and the sessions started for them would belong to that profile. Ask again when the user is back on this session's profile.";
 		const ids = (args.ids ?? "").split(",").map((id) => id.trim());
+		// The phone's Start on a feed's row: as Next in line's, with nothing asked.
+		const row = phoneSourceRow(deps.waiting, args.ids ?? "");
+		if (row)
+			return deps
+				.startRow(row, undefined, { guidelines: "", images: [] })
+				.then((result) =>
+					JSON.stringify(
+						result.ok ? { paneId: result.paneId } : { error: result.error },
+					),
+				);
 		const tasks = backlogOf(deps).filter((task) => ids.includes(task.id));
 		if (tasks.length === 0)
 			return "No backlog task has those ids - list them with action=tasks.";
@@ -1024,6 +1065,12 @@ function runOdinAction(
 	// The backlog row's Done: off every feed, back from All tasks' Done list.
 	if (action === "drop") {
 		const ids = (args.ids ?? "").split(",").map((id) => id.trim());
+		// The phone's Done on a feed's row: the row's own Done.
+		const row = phoneSourceRow(deps.waiting, args.ids ?? "");
+		if (row) {
+			deps.setRowDone(row, true);
+			return `Dropped 1 from the backlog (All tasks' Done list brings it back): ${row.title}`;
+		}
 		const tasks = backlogOf(deps).filter((task) => ids.includes(task.id));
 		if (tasks.length === 0)
 			return "No backlog task has those ids - list them with action=tasks.";
@@ -1107,7 +1154,7 @@ function runOdinAction(
 				? `"${title}" ${args.question}`
 				: `"${title}" wants to ${args.app ? `use ${args.app}` : "run a command"}. Allow it?`,
 			{
-				note: `${args.question ? "" : `Autopilot stopped it: ${args.why ?? "it may act in your name"}.\n\n`}${args.what ?? ""}\n\nNo answer in 90 seconds means no: Claude leaves it for you as an action item.`,
+				note: `${args.question ? "" : `Autopilot stopped it: ${args.why ?? "it may act in your name"}.\n\n`}${args.what ?? ""}\n\nNo answer in 90 seconds means no: ${args.noAnswer ?? "Claude leaves it for you as an action item."}`,
 				waitMs: 90_000,
 			},
 		).then((yes) => (yes ? "allow" : "deny"));
@@ -1134,6 +1181,9 @@ function runOdinAction(
 	// The phone's Start now on a held-back session: "ok", or why it didn't.
 	if (action === "start-queued")
 		return phoneStart(args.paneId ?? "").then((error) => error ?? "ok");
+	// The phone's Move on a remote session: "ok", or why it didn't move here.
+	if (action === "move-here")
+		return phoneMove(args.paneId ?? "").then((error) => error ?? "ok");
 	// A `!local` block's Run on the phone: the session's Shell runs it here.
 	if (action === "run-local") {
 		const pane = args.paneId ? panes[args.paneId] : undefined;

@@ -18,6 +18,7 @@ import {
 	noActionItems,
 	phoneCommands,
 	placeCommands,
+	portTarget,
 	runnableCommands,
 	settledItem,
 	viewTarget,
@@ -274,6 +275,30 @@ test("a !view block names the host screen's port and password; anything else is 
 	expect(viewTarget("view 37166")).toBeNull();
 	expect(viewTarget("view port pw")).toBeNull();
 	expect(viewTarget("ls view 1 2")).toBeNull();
+});
+
+test("a !port block names the host's port and an optional path; anything else is not one", () => {
+	expect(portTarget("port 4001")).toEqual({ port: 4001, path: "" });
+	expect(portTarget("port 4001 docs/intro?x=1")).toEqual({
+		port: 4001,
+		path: "/docs/intro?x=1",
+	});
+	expect(portTarget("port 4001 //admin")).toEqual({
+		port: 4001,
+		path: "/admin",
+	});
+	expect(portTarget("port 0")).toBeNull();
+	expect(portTarget("port 99999")).toBeNull();
+	expect(portTarget("port")).toBeNull();
+	expect(portTarget("port 4001 a b")).toBeNull();
+	expect(portTarget("port http")).toBeNull();
+	expect(portTarget("ls port 4001")).toBeNull();
+});
+
+test("the phone and Autopilot leave out !port: it opens on the computer, on a click", () => {
+	const text = "```\n!port 4001\n```\n```\n!git status\n```";
+	expect(phoneCommands(text)).toEqual(["git status"]);
+	expect(autoRunCommands(text)).toEqual(["git status"]);
 });
 
 test("the phone leaves out !view: the app shows in the drawer on the computer", () => {

@@ -931,6 +931,7 @@ export type PrStates = Record<
 		conflicting?: boolean;
 		base?: string | null;
 		headRef?: string | null;
+		headSha?: string | null;
 	} | null
 >;
 
@@ -985,30 +986,57 @@ export function mergeConflicts(states: PrStates): string[] {
 	);
 }
 
+/** An open PR of yours that can't merge as it is. */
+export interface PrBlocker {
+	url: string;
+	/** The checks that failed, by name. */
+	failed: string[];
+	conflicting: boolean;
+	base: string | null;
+	headSha: string | null;
+}
+
 /**
- * What stops a merge on your open PRs, one line each, red CI before
- * conflicts: "app #12 fails e2e / pytest", "app #12 has merge conflicts with
- * main". A session's action items can say "merge" while a second PR of the
- * same task is red, so Cockpit's card leads with these. A teammate's PR the
- * session only linked isn't yours to fix.
+ * Your open PRs in these states that failed checks or conflict with their
+ * base. A session's "merge it" item is stale while one is here.
  */
-export function mergeBlockers(states: PrStates): string[] {
-	const open = Object.entries(states).flatMap(([url, pr]) => {
-		const [, repo, number] = url.match(/\/([^/]+)\/pull\/(\d+)/) ?? [];
-		return pr?.state === "OPEN" && pr.mine !== false && repo
-			? [{ name: `${repo} #${number}`, pr }]
-			: [];
-	});
-	return [
-		...open.flatMap(({ name, pr }) =>
-			pr.failed?.length ? [`${name} fails ${pr.failed.join(", ")}`] : [],
-		),
-		...open.flatMap(({ name, pr }) =>
-			pr.conflicting
-				? [`${name} has merge conflicts with ${pr.base ?? "its base"}`]
-				: [],
-		),
+export function prBlockers(states: PrStates): PrBlocker[] {
+	return Object.entries(states).flatMap(([url, pr]) =>
+		pr?.state === "OPEN" &&
+		pr.mine !== false &&
+		(pr.failed?.length || pr.conflicting)
+			? [
+					{
+						url,
+						failed: pr.failed ?? [],
+						conflicting: !!pr.conflicting,
+						base: pr.base ?? null,
+						headSha: pr.headSha ?? null,
+					},
+				]
+			: [],
+	);
+}
+
+/** "e2e failed - the schema is out of date, and it conflicts with main". */
+export function blockerLine(blocker: PrBlocker, why?: string | null): string {
+	const parts = [
+		...(blocker.failed.length
+			? [`${blocker.failed.join(", ")} failed${why ? ` - ${why}` : ""}`]
+			: []),
+		...(blocker.conflicting
+			? [`it conflicts with ${blocker.base ?? "its base"}`]
+			: []),
 	];
+	return parts.join(why ? ", and " : " and ");
+}
+
+/**
+ * The blocker as an action item, ahead of the session's own: what stops the
+ * PR and why. Its Do it sends the session the whole line.
+ */
+export function blockerItem(blocker: PrBlocker, why?: string | null): string {
+	return `Fix ${blocker.url} before it can merge: ${blockerLine(blocker, why)}`;
 }
 
 /**

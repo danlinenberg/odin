@@ -1,10 +1,3 @@
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuShortcut,
-	DropdownMenuTrigger,
-} from "@odin/ui/dropdown-menu";
 import { toast } from "@odin/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
@@ -16,7 +9,6 @@ import {
 } from "@tanstack/react-router";
 import type { ClaudeUsageWindow } from "lib/trpc/routers/resource-metrics";
 import { memo, useEffect, useMemo, useState } from "react";
-import { LuEllipsisVertical } from "react-icons/lu";
 import { ClaudeCommandPicker } from "renderer/components/ClaudeCommandPicker";
 import { ZoomStable } from "renderer/components/ZoomStable/ZoomStable";
 import { QUEUE_POLL, useTaskQueue } from "renderer/hooks/useTaskQueue";
@@ -46,7 +38,7 @@ import {
 	useReminders,
 } from "./components/Reminders";
 import { useReplyWatcher } from "./components/ReplyWatch";
-import { MORE_ITEMS, RAIL_ITEMS, SETTINGS_ITEM } from "./components/rail-items";
+import { RAIL_ITEMS, SETTINGS_ITEM } from "./components/rail-items";
 import { SearchAll } from "./components/SearchAll";
 import { SessionContextDialog } from "./components/SessionContextDialog";
 import { StatusAnnouncer } from "./components/StatusAnnouncer";
@@ -512,10 +504,6 @@ function OdinShell() {
 	const [isSearchAllOpen, setIsSearchAllOpen] = useState(false);
 	useHotkey("ODIN_SEARCH_ALL", () => setIsSearchAllOpen(true));
 
-	const isMoreActive = MORE_ITEMS.some(
-		({ to }) => !!matchRoute({ to, fuzzy: true }),
-	);
-
 	const renderRailItem = ({
 		to,
 		label,
@@ -664,38 +652,6 @@ function OdinShell() {
 				    Radix dialog or menu, as any click outside one does. */}
 				<div className="hide-scrollbar pointer-events-auto relative z-[55] flex w-[52px] shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r border-border bg-tertiary/70 py-2.5 [&>*]:shrink-0">
 					{RAIL_ITEMS.map(renderRailItem)}
-					<DropdownMenu>
-						<Tooltip delayDuration={300}>
-							<TooltipTrigger asChild>
-								<DropdownMenuTrigger asChild>
-									<button
-										type="button"
-										aria-label="More"
-										className={cn(
-											"flex size-9 items-center justify-center rounded-[9px] transition-colors",
-											isMoreActive
-												? BUTTON.selected
-												: "text-muted-foreground hover:text-foreground",
-										)}
-									>
-										<LuEllipsisVertical className="size-[17px]" />
-									</button>
-								</DropdownMenuTrigger>
-							</TooltipTrigger>
-							<TooltipContent side="right">More</TooltipContent>
-						</Tooltip>
-						<DropdownMenuContent side="right" align="start" className="w-52">
-							{MORE_ITEMS.map(({ to, hotkey, label, Icon }) => (
-								<DropdownMenuItem key={to} onSelect={() => navigate({ to })}>
-									<Icon className="size-4" />
-									{label}
-									<DropdownMenuShortcut>
-										{railHotkeys[hotkey].text}
-									</DropdownMenuShortcut>
-								</DropdownMenuItem>
-							))}
-						</DropdownMenuContent>
-					</DropdownMenu>
 					<div className="flex-1" />
 					{renderRailItem(SETTINGS_ITEM)}
 					<CrowButton

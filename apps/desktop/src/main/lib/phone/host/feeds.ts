@@ -182,9 +182,13 @@ let fetching: Promise<void> | null = null;
  * The host's board rows, fetched at most every two minutes. The first ask
  * waits up to 8 seconds for the fetch; after that the phone gets the last rows at once and
  * a newer fetch runs behind them. None while the laptop's list says nothing
- * about the feeds (an older laptop) or expired.
+ * about the feeds (an older laptop) or expired. `force` is the phone's
+ * refresh button: a fetch now whatever the rows' age, waited for.
  */
-export async function hostRows(now = Date.now()): Promise<BoardRow[]> {
+export async function hostRows(
+	now = Date.now(),
+	force = false,
+): Promise<BoardRow[]> {
 	const away = readAway(now);
 	if (!away?.feeds) return [];
 	const { feeds, todos = [] } = away;
@@ -193,7 +197,12 @@ export async function hostRows(now = Date.now()): Promise<BoardRow[]> {
 	for (const mark of doneMarks())
 		if (mark.key) done[mark.key] = { at: mark.at, url: null };
 	const tasks = [...addedTasks().map(asOdinTask), ...todos];
-	if (!latest || now - latest.at > FRESH_MS || latest.inbox !== inboxSize())
+	if (
+		force ||
+		!latest ||
+		now - latest.at > FRESH_MS ||
+		latest.inbox !== inboxSize()
+	)
 		fetching ??= hostBoard(feeds, done, serviceCall, tasks)
 			.then((items) => {
 				const rows = items.map(boardRow);
@@ -205,7 +214,7 @@ export async function hostRows(now = Date.now()): Promise<BoardRow[]> {
 				fetching = null;
 			});
 	// The first ask waits a little, not for a slow source: the rest come on the next look.
-	if (!latest)
+	if (!latest || force)
 		await Promise.race([
 			fetching,
 			new Promise((done) => setTimeout(done, 8_000)),

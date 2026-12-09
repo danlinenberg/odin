@@ -359,7 +359,9 @@ export const phoneRouter = t.router({
 		const [sessions, tasks, flags, done] = await Promise.all([
 			// The profile Odin is in, as the desktop board shows it.
 			loadSessions(true, activeProfileId()),
-			board("tasks", {}, BOARD_READ_MS).catch(() => "[]"),
+			// My own tasks and the feeds' rows; the ask also has the window
+			// fetch a feed older than its poll.
+			board("phone-tasks", {}, BOARD_READ_MS).catch(() => "[]"),
 			cardFlags(),
 			doneShelf(),
 		]);
@@ -374,6 +376,8 @@ export const phoneRouter = t.router({
 				due?: string;
 				upNext?: number;
 				priority?: number;
+				/** Slack, Jira, GitHub or Notion; absent on my own tasks. */
+				source?: string;
 			}[],
 		);
 		const [sessionRows, backlogRows, doneRows] = await Promise.all([
@@ -382,6 +386,14 @@ export const phoneRouter = t.router({
 			readableTitles(done),
 		]);
 		return { sessions: sessionRows, backlog: backlogRows, done: doneRows };
+	}),
+
+	/**
+	 * The Tasks screen's refresh button: the window fetches every feed the
+	 * phone lists now, whatever its age. The board asked after it is fresh.
+	 */
+	refresh: t.procedure.mutation(async () => {
+		await board("phone-sync", {}, 20_000);
 	}),
 
 	/** The conversation, prose only, plus the brief's TL;DR when one is cached or quick. */
@@ -948,6 +960,16 @@ export const phoneRouter = t.router({
 			{ paneId: input.paneId },
 			120_000,
 		);
+		if (answer !== "ok")
+			throw new TRPCError({ code: "PRECONDITION_FAILED", message: answer });
+	}),
+
+	/**
+	 * Move on a remote session: its conversation and code come to this Mac
+	 * and it continues here, as the card menu's Move to this computer.
+	 */
+	moveHere: t.procedure.input(paneInput).mutation(async ({ input }) => {
+		const answer = await board("move-here", { paneId: input.paneId }, 110_000);
 		if (answer !== "ok")
 			throw new TRPCError({ code: "PRECONDITION_FAILED", message: answer });
 	}),

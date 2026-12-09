@@ -21,11 +21,12 @@ import { toast } from "@odin/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
+import { LuInfo } from "react-icons/lu";
 import { isHotkey, useHotkeyDisplay } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { openUrl } from "renderer/stores/in-app-browser";
-import { useReplyJump } from "renderer/stores/reply-jump";
+import { copyReplyLink, useReplyJump } from "renderer/stores/reply-jump";
 import { PILL } from "../components/pill";
 import {
 	type BriefLink,
@@ -198,56 +199,69 @@ function MyTodo({
 				aria-label="Done"
 				className="mt-1 shrink-0 accent-primary"
 			/>
-			{editing ? (
-				<textarea
-					dir="auto"
-					// biome-ignore lint/a11y/noAutofocus: opened by clicking the item
-					autoFocus
-					defaultValue={todo.text}
-					aria-label="Edit to-do"
-					onFocus={(event) => event.currentTarget.select()}
-					onBlur={(event) => {
-						editTodo(paneId, index, event.currentTarget.value);
-						setEditing(false);
-					}}
-					onKeyDown={(event) => {
-						if (event.key === "Enter" && !event.shiftKey) {
-							event.preventDefault();
+			{/* The reply's links sit under the text: beside it they left it a few words a line. */}
+			<div className="flex min-w-0 flex-1 flex-col">
+				{editing ? (
+					<textarea
+						dir="auto"
+						// biome-ignore lint/a11y/noAutofocus: opened by clicking the item
+						autoFocus
+						defaultValue={todo.text}
+						aria-label="Edit to-do"
+						onFocus={(event) => event.currentTarget.select()}
+						onBlur={(event) => {
 							editTodo(paneId, index, event.currentTarget.value);
 							setEditing(false);
-						}
-					}}
-					className="min-w-0 flex-1 resize-none rounded border border-border bg-transparent px-1 text-foreground outline-none [field-sizing:content]"
-				/>
-			) : (
-				<button
-					type="button"
-					dir="auto"
-					title="Click to edit"
-					onClick={() => setEditing(true)}
-					className={cn(
-						"min-w-0 flex-1 cursor-text whitespace-pre-wrap break-words text-left",
-						todo.done
-							? "text-faint-foreground line-through"
-							: "font-medium text-foreground",
-					)}
-				>
-					{todo.text}
-				</button>
-			)}
-			{todo.reply && !editing && (
-				<button
-					type="button"
-					title="Go to the reply this was saved from"
-					onClick={() => {
-						useReplyJump.getState().jump(paneId, todo.reply ?? "");
-						onGoToReply?.();
-					}}
-					className="mt-[1px] shrink-0 text-[11px] text-link hover:underline"
-				>
-					Go to reply
-				</button>
-			)}
+						}}
+						onKeyDown={(event) => {
+							if (event.key === "Enter" && !event.shiftKey) {
+								event.preventDefault();
+								editTodo(paneId, index, event.currentTarget.value);
+								setEditing(false);
+							}
+						}}
+						className="min-w-0 flex-1 resize-none rounded border border-border bg-transparent px-1 text-foreground outline-none [field-sizing:content]"
+					/>
+				) : (
+					<button
+						type="button"
+						dir="auto"
+						title="Click to edit"
+						onClick={() => setEditing(true)}
+						className={cn(
+							"min-w-0 flex-1 cursor-text whitespace-pre-wrap break-words text-left",
+							todo.done
+								? "text-faint-foreground line-through"
+								: "font-medium text-foreground",
+						)}
+					>
+						{todo.text}
+					</button>
+				)}
+				{todo.reply && !editing && (
+					<div className="flex gap-3">
+						<button
+							type="button"
+							title="Go to the reply this was saved from"
+							onClick={() => {
+								useReplyJump.getState().jump(paneId, todo.reply ?? "");
+								onGoToReply?.();
+							}}
+							className="text-[11px] text-link hover:underline"
+						>
+							Go to reply
+						</button>
+						<button
+							type="button"
+							title="Copy a link to this reply, to paste in a prompt here or in another session"
+							onClick={() => copyReplyLink(paneId, todo.reply ?? "")}
+							className="text-[11px] text-link hover:underline"
+						>
+							Copy link to reply
+						</button>
+					</div>
+				)}
+			</div>
 			<button
 				type="button"
 				title="Remove to-do"
@@ -1413,9 +1427,10 @@ export function SessionBrief({
 					title="Close the brief"
 					disabled={!onClose}
 					onClick={onClose}
-					className="rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary enabled:hover:bg-primary/25"
+					className="inline-flex items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary enabled:hover:bg-primary/25"
 				>
-					ⓘ Brief
+					<LuInfo className="size-3" />
+					Brief
 				</button>
 				What's going on
 				<span className="ml-auto flex items-center gap-2 normal-case tracking-normal">

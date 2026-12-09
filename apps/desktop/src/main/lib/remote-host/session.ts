@@ -3,6 +3,7 @@ import {
 	BROWSER_RULE,
 	ODIN_TASK_RULE,
 	PR_SCREENSHOT_RULE,
+	SCHEDULE_RULE,
 	voiceRuleWith,
 } from "../../../shared/constants";
 import { PR_COMMAND, type RuleHooks } from "../../../shared/odin-rules";
@@ -10,7 +11,11 @@ import { tmuxSession } from "../../../shared/remote-reconnect";
 import {
 	SLACK_ALLOW_RULES,
 	SLACK_DENY_RULES,
+	SLACK_SEND_HOOK_COMMAND,
+	SLACK_SEND_HOOK_MARKER,
+	SLACK_SEND_HOOK_MATCHER,
 } from "../agent-setup/slack-tools";
+import { anySessionMaySendSlack } from "../slack-send-panes";
 import { HOST_PORT_SH } from "./host-service";
 import { LOCAL_ENV_SCRIPT } from "./local-credentials";
 
@@ -176,7 +181,10 @@ export const stashScript =
  * ~/.claude/settings.json, as Odin does on this computer. The same file gets
  * this computer's Slack rules: drafts allowed, and sending as the user denied
  * unless argv[2] is "allow-send" (Settings > Personalization), which takes
- * back only those deny rules.
+ * back only those deny rules. argv[2] "allow-session" (some session's card
+ * says "Let this session send Slack messages") takes them back too, and
+ * leaves the block to the per-session hook, which is there whenever argv[2]
+ * is not "allow-send" (agent-setup/slack-tools.ts).
  */
 export const SKIP_FIRST_RUN = `import json, os, sys
 def load(p):
@@ -195,10 +203,18 @@ s = load(p)
 before = json.dumps(s, sort_keys=True)
 s["skipDangerousModePermissionPrompt"] = True
 perms = s.get("permissions") if isinstance(s.get("permissions"), dict) else {}
-send = len(sys.argv) > 2 and sys.argv[2] == "allow-send"
+mode = sys.argv[2] if len(sys.argv) > 2 else ""
+send = mode == "allow-send"
 deny_rules = ${JSON.stringify(SLACK_DENY_RULES)}
 deny = [r for r in (perms.get("deny") if isinstance(perms.get("deny"), list) else []) if r not in deny_rules]
-perms["deny"] = deny if send else deny + deny_rules
+perms["deny"] = deny if send or mode == "allow-session" else deny + deny_rules
+hooks = s.get("hooks") if isinstance(s.get("hooks"), dict) else {}
+pre = [g for g in (hooks.get("PreToolUse") if isinstance(hooks.get("PreToolUse"), list) else []) if not (isinstance(g, dict) and any(isinstance(h, dict) and ${JSON.stringify(SLACK_SEND_HOOK_MARKER)} in str(h.get("command")) for h in g.get("hooks") or []))]
+if not send:
+    pre.append({"matcher": ${JSON.stringify(SLACK_SEND_HOOK_MATCHER)}, "hooks": [{"type": "command", "command": ${JSON.stringify(SLACK_SEND_HOOK_COMMAND)}, "timeout": 15}]})
+if pre or "PreToolUse" in hooks:
+    hooks["PreToolUse"] = pre
+    s["hooks"] = hooks
 allow = perms.get("allow") if isinstance(perms.get("allow"), list) else []
 perms["allow"] = allow + [r for r in ${JSON.stringify(SLACK_ALLOW_RULES)} if r not in allow]
 s["permissions"] = perms
@@ -871,7 +887,7 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 			? `d=$(python3 -c ${sh(CONVERSATION_DIR)} ${sh(resumed)} 2>/dev/null) && [ -d "$d" ] && cd "$d"; true`
 			: "",
 		resumed ? placeConversation(resumed) : "",
-		`python3 -c ${sh(SKIP_FIRST_RUN)} "$PWD"${readOdinConfig().slackSendAllowed ? " allow-send" : ""} 2>/dev/null || true`,
+		`python3 -c ${sh(SKIP_FIRST_RUN)} "$PWD"${readOdinConfig().slackSendAllowed ? " allow-send" : anySessionMaySendSlack() ? " allow-session" : ""} 2>/dev/null || true`,
 		NODE_ON_PATH,
 		'export PATH="$HOME/.local/bin:$PATH"',
 		CLAUDE_LOGIN_SCRIPT,
@@ -1140,6 +1156,7 @@ export function hostNote(spec: {
 		"A fenced block whose first line starts with `!` runs here, on this server, in your session. A command I must run on my computer instead (a login, a file on my Mac, an app there) goes in its own fenced block whose first line starts with `!local `, e.g. `!local open ~/Downloads`: Odin shows a Run on my computer button that runs it in my Shell there. When it ends, its output and exit code come back to you here as my next message.",
 		"A file you made here that I want on my computer (a CSV, a report, a log, an image) goes in its own fenced block whose first line is `!download <absolute path on this server>`, e.g. `!download /home/me/out/users.csv`: Odin shows a Download button that copies it to my Downloads folder. Offer one whenever you hand me a file, and never tell me to copy a file off this server myself.",
 		"Whenever you start an app with a screen here on a virtual X display (an Electron app, say), share that display as soon as its window is up, without being asked: a VNC server on this server's localhost only, with a password, then a fenced block whose first line is `!view <port> <password>` in your next reply. Odin opens it in this session's drawer on my computer by itself, so I can watch what you do in it, and keeps a View on my computer button for later.",
+		"When you start a server here that I should open in a browser (a dev server, a preview, docs), bind it to this server's localhost only and give me a fenced block whose first line is `!port <port>`, or `!port <port> <path>` for a page other than the root, e.g. `!port 4001 /docs`: Odin shows an Open on my computer button that tunnels that port to my computer and opens the page there. Never tell me to open this server's localhost address myself.",
 		"Try a `!local` command first when something blocks you here. When one or two of them can't get it done - the work needs my computer turn after turn (an app or sign-in only there, files on my Mac you must keep editing, a tool this server lacks) - don't tell me to paste a prompt into Claude Code on my Mac. Make an action item that starts with \"Move this session to my computer\" and says in a few words what needs it: Odin puts a Move button on it that brings this conversation and your code to my computer and resumes it there.",
 		// A rule like "after the merge, pull main in /Users/.../repo" can't run
 		// here, and a session that made it an item parked a merged PR in Needs
@@ -1168,6 +1185,8 @@ export function hostNote(spec: {
 		PR_SCREENSHOT_RULE,
 		// And /browser/*: the page is in Odin's browser on my computer.
 		BROWSER_RULE,
+		// And the host stops an idle Claude too: its schedule goes with it.
+		SCHEDULE_RULE,
 	].join("\n");
 }
 

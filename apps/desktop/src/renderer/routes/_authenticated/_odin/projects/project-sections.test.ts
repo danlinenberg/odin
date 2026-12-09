@@ -1,6 +1,10 @@
 import { expect, it } from "bun:test";
 import { addableTasks } from "./AddTasksDialog";
-import { groupTaskKeys, projectSections } from "./project-sections";
+import {
+	groupTaskKeys,
+	projectRows,
+	projectSections,
+} from "./project-sections";
 
 it("files open rows under their project and counts the finished ones", () => {
 	const sections = projectSections(
@@ -56,4 +60,36 @@ it("the picker offers open tasks not in the project, narrowed by search", () => 
 	expect(keys(" NODES ")).toEqual(["jira:2"]);
 	expect(keys("github")).toEqual(["pr:3"]);
 	expect(keys("nothing")).toEqual([]);
+	// A task with a session on the board: first, and found by the card's name.
+	const onBoard = new Map([["pr:3", "Storage cleanup"]]);
+	const board = (search: string) =>
+		addableTasks(open, projectOf, "custom:cost", search, onBoard).map(
+			(t) => t.key,
+		);
+	expect(board("")).toEqual(["pr:3", "jira:2"]);
+	expect(board("cleanup")).toEqual(["pr:3"]);
+});
+
+it("a project can hold a row All leaves out, when a session works on it or it is filed", () => {
+	const open = [{ key: "task:1", also: [{ key: "jira:1" }] }];
+	const every = [
+		{ key: "task:1", done: false },
+		{ key: "jira:1", done: false },
+		{ key: "slack:started", done: false },
+		{ key: "pr:mine", done: false },
+		{ key: "pr:filed", done: false },
+		{ key: "slack:finished", done: true },
+	];
+	const rows = projectRows<{ key: string; also?: { key: string }[] }>(
+		open,
+		every,
+		{ "pr:filed": "custom:a", "slack:finished": "custom:a" },
+		(row) => row.key.startsWith("slack:") || row.key === "jira:1",
+	);
+	// jira:1 is folded into task:1, pr:mine has no session, slack:finished is done.
+	expect(rows.map((r) => r.key)).toEqual([
+		"task:1",
+		"slack:started",
+		"pr:filed",
+	]);
 });

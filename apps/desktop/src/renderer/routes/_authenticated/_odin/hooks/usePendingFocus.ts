@@ -19,9 +19,6 @@ export const usePendingFocus = create<{
 	/** The session whose drawer is on screen now, or null. */
 	shown: string | null;
 	setShown: (paneId: string | null) => void;
-	/** Cockpit is on screen: a task started there starts in the background. */
-	pilot: boolean;
-	setPilot: (pilot: boolean) => void;
 }>((set) => ({
 	paneId: null,
 	at: 0,
@@ -29,8 +26,6 @@ export const usePendingFocus = create<{
 	clear: () => set({ paneId: null }),
 	shown: null,
 	setShown: (shown) => set({ shown }),
-	pilot: false,
-	setPilot: (pilot) => set({ pilot }),
 }));
 
 // When you last pressed a key with a session's drawer open. Capture phase:
@@ -51,14 +46,19 @@ export const setTypedInSessionAt = (at: number) => {
 };
 
 /**
- * Open the session a new task just started, unless Cockpit is on screen or
+ * Open the session a new task just started, unless
  * you typed in the session on screen after asking for the start (`since`): a
  * launch takes seconds, and opening the new session then sends the rest of
- * your sentence to it. False when it stays in the background.
+ * your sentence to it. `stayOnList` is a Start pressed on a task list: you
+ * stay there to start the next one. False when it stays in the background.
  */
-export function focusStarted(paneId: string, since = Date.now()): boolean {
-	const { pilot, shown, focus } = usePendingFocus.getState();
-	const stay = pilot || (!!shown && typedInSessionAt >= since);
+export function focusStarted(
+	paneId: string,
+	since = Date.now(),
+	stayOnList = false,
+): boolean {
+	const { shown, focus } = usePendingFocus.getState();
+	const stay = stayOnList || (!!shown && typedInSessionAt >= since);
 	if (!stay) focus(paneId);
 	return !stay;
 }

@@ -47,3 +47,31 @@ export function groupTaskKeys(
 		)
 		.map((task) => `task:${task.id}`);
 }
+
+/**
+ * The rows a project can hold: All's open rows, plus the rows All leaves out
+ * that are still yours to file - one a session on the board is working on (a
+ * started Slack thread, your own PR), or one already filed under a project.
+ * Finished rows stay out, and so does a copy folded into an open row.
+ */
+export function projectRows<
+	T extends { key: string; also?: readonly { key: string }[] },
+>(
+	open: readonly T[],
+	every: readonly (T & { done: boolean })[],
+	projectOf: Record<string, string>,
+	onBoard: (row: T) => boolean,
+): T[] {
+	const seen = new Set(
+		open.flatMap((row) => [row.key, ...(row.also ?? []).map((c) => c.key)]),
+	);
+	return [
+		...open,
+		...every.filter(
+			(row) =>
+				!row.done &&
+				!seen.has(row.key) &&
+				(row.key in projectOf || onBoard(row)),
+		),
+	];
+}

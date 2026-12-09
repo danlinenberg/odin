@@ -611,6 +611,17 @@ export const createTerminalRouter = () => {
 			}),
 
 		/**
+		 * Odin fork: why a PR's checks failed, in one sentence from their logs,
+		 * for Today's action item on a PR that can't merge.
+		 */
+		ciFailureReason: publicProcedure
+			.input(z.object({ url: z.string().url(), sha: z.string().nullish() }))
+			.query(async ({ input }) => {
+				const { failureReason } = await import("./ci-failures");
+				return failureReason(input.url, input.sha).catch(() => null);
+			}),
+
+		/**
 		 * Odin fork: close a PR from the brief's right-click. Resolves to why
 		 * when it couldn't; the caller refetches the states so the chip flips.
 		 */
@@ -658,6 +669,7 @@ export const createTerminalRouter = () => {
 								priority: z.string().nullable(),
 								waitingOn: z.string().nullable(),
 								from: z.string().nullable().optional(),
+								blocked: z.string().nullable().optional(),
 							}),
 						)
 						.max(200),

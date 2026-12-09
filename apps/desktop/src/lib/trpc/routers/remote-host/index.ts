@@ -183,7 +183,12 @@ import {
 	runOnHost,
 } from "main/lib/remote-host/ssh";
 import { awsClientConfig } from "main/lib/remote-host/ssm";
-import { viewInWindow, viewOnMac } from "main/lib/remote-host/view-on-mac";
+import {
+	closeForwards,
+	forwardPort,
+	viewInWindow,
+	viewOnMac,
+} from "main/lib/remote-host/view-on-mac";
 import {
 	bringShellToHost,
 	remoteFolderUri,
@@ -1987,6 +1992,35 @@ export const createRemoteHostRouter = () =>
 					viewInWindow(host, input.port, input.password),
 				);
 			}),
+
+		/**
+		 * A `!port <port>` block: a server a session started on its host's
+		 * localhost, tunnelled to this computer the way the viewer is. Returns
+		 * the local port (the same number when it is free here). The tunnel is
+		 * the session's until its Done (closeForwards).
+		 */
+		forwardPort: publicProcedure
+			.input(
+				z.object({
+					host: paneHost,
+					port: z.number().int().min(1).max(65535),
+					paneId: z.string().min(1),
+				}),
+			)
+			.mutation(async ({ input }) => {
+				const host = hostNamed(input.host);
+				if (!host) throw new Error("No remote host is set up.");
+				return {
+					port: await withAwsSignIn(host, () =>
+						forwardPort(host, input.port, input.paneId),
+					),
+				};
+			}),
+
+		/** Done on a session: the tunnels its `!port` blocks opened close. */
+		closeForwards: publicProcedure
+			.input(z.object({ paneId: z.string().min(1) }))
+			.mutation(({ input }) => closeForwards(input.paneId)),
 
 		/**
 		 * A `!download` block's file: copied from the session's host to this

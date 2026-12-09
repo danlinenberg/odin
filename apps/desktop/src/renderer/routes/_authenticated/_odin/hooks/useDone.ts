@@ -4,6 +4,7 @@ import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useClaudeCommand } from "renderer/stores/claude-command";
 import { type DoneRow, doneChecker, useDoneStore } from "renderer/stores/done";
 import { useTabsStore } from "renderer/stores/tabs/store";
+import { CROW_TAG } from "shared/odin-tags";
 import { useReminders } from "../components/Reminders";
 import { useBacklogReview } from "./useBacklogReview";
 import { useSetSlackDone } from "./useOdinFeeds";
@@ -25,6 +26,7 @@ export interface Doable {
  * resumes it from Claude's transcript on disk. Remote Control ends with the
  * PTY, and the pane leaves the Selected sessions list. A session on the
  * remote host ends there too: killing the PTY only detaches from its tmux.
+ * Its worktree goes with it: at once on the host, an hour later here.
  */
 export function endSession(paneId: string) {
 	const pane = useTabsStore.getState().panes[paneId];
@@ -34,6 +36,15 @@ export function endSession(paneId: string) {
 		electronTrpcClient.remoteHost.endSession
 			.mutate({ sessionId, host: pane.odinRemote })
 			.catch((error) => console.warn("[remote] could not end:", error));
+	// Here its worktree goes an hour later, so an Undo finds it as it was.
+	else if (sessionId && !pane?.odinTags?.includes(CROW_TAG))
+		electronTrpcClient.repos.sessionDone
+			.mutate({ sessionId })
+			.catch((error) => console.warn("[done] worktree not queued:", error));
+	if (pane?.odinRemote)
+		void electronTrpcClient.remoteHost.closeForwards
+			.mutate({ paneId })
+			.catch(() => {});
 	useTabsStore.getState().removePane(paneId);
 	usePaneMeta.getState().forgetPane(paneId, pane?.claudeSessionId);
 	useReminders.getState().clear(`session:${paneId}`);
