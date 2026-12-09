@@ -560,8 +560,15 @@ function hostFeeds(): HostFeeds {
 	};
 }
 
-/** What a session on the host starts with, as KEY='value' lines. */
-async function sessionSecrets(): Promise<string> {
+/**
+ * What a session on the host starts with, as KEY='value' lines. A host
+ * reached by address keeps the Claude sign-in it already has: none of this
+ * computer's goes there.
+ */
+async function sessionSecrets(host: {
+	address?: string | null;
+}): Promise<string> {
+	if (host.address) return secretsFile({});
 	return secretsFile({
 		...claudeSecrets(),
 		// The key saved in Settings, else the one claude-auto falls back to
@@ -1261,7 +1268,7 @@ export const createRemoteHostRouter = () =>
 						(picked.address && (await sshSettings(picked.address))?.user) ||
 						userInfo().username,
 				};
-				if (input.on) await ensureClaudeToken();
+				if (input.on && !input.address) await ensureClaudeToken();
 				const { remoteHost: previous, pastRemoteHosts = [] } = readOdinConfig();
 				const kept = pastRemoteHosts.filter(
 					(host) =>
@@ -1290,7 +1297,7 @@ export const createRemoteHostRouter = () =>
 							? [previous, ...kept].slice(0, 5)
 							: kept,
 				});
-				if (input.on) void refreshHostTokens();
+				if (input.on && !input.address) void refreshHostTokens();
 				// The new host's cluster: its other Odin = host instances.
 				void syncAutoCluster();
 				/** Picked before: Settings leaves its connectors and setup as they were. */
@@ -1299,7 +1306,7 @@ export const createRemoteHostRouter = () =>
 		setOn: publicProcedure.input(z.boolean()).mutation(async ({ input }) => {
 			const host = readOdinConfig().remoteHost;
 			if (!host) return;
-			if (input) await ensureClaudeToken();
+			if (input && !host.address) await ensureClaudeToken();
 			updateOdinConfig({ remoteHost: { ...host, on: input } });
 			// Off: no connector tokens stay behind on the hosts.
 			if (!input && host.connectors?.length)
@@ -2108,7 +2115,7 @@ export const createRemoteHostRouter = () =>
 					mode: 0o700,
 				});
 				writeFileSync(spec, JSON.stringify(session), { mode: 0o600 });
-				const ticket = issueTicket(await sessionSecrets());
+				const ticket = issueTicket(await sessionSecrets(host));
 				const script = join(
 					app.getAppPath(),
 					"dist",
@@ -2420,7 +2427,7 @@ export const createRemoteHostRouter = () =>
 						exclude: input.exclude,
 						fallback,
 					},
-					await sessionSecrets(),
+					await sessionSecrets(host),
 					files,
 				);
 				return { sent: tasks.length };
@@ -2480,7 +2487,7 @@ export const createRemoteHostRouter = () =>
 							todos: input.todos ?? [],
 						}),
 					},
-					await sessionSecrets(),
+					await sessionSecrets(host),
 					files,
 				);
 				return { sent: tasks.length };
@@ -2523,7 +2530,7 @@ export const createRemoteHostRouter = () =>
 						at: run.at,
 					});
 				}
-				await pushSchedules(host, schedules, await sessionSecrets(), files);
+				await pushSchedules(host, schedules, await sessionSecrets(host), files);
 				return { sent: schedules.length };
 			}),
 		/**

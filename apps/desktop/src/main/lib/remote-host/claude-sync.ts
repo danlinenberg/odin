@@ -408,6 +408,8 @@ export async function syncClaudeSetup(
 	host: HostLogin & { reposRoot?: string },
 	parts: readonly ClaudeSetupPart[],
 ): Promise<{ bytes: number; dropped: string[] }> {
+	// A host reached by address keeps its own ~/.claude.
+	if (host.address) return { bytes: 0, dropped: [] };
 	const root = join(homedir(), ".claude");
 	const paths = [...new Set(parts.flatMap((part) => partPaths(part, root)))];
 	if (!paths.length) return { bytes: 0, dropped: [] };

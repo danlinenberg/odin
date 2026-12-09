@@ -101,9 +101,10 @@ export function RemoteHostSection() {
 	// Turning the host on runs `claude setup-token` first when no token is saved.
 	const onError = (error: { message: string }) => toast.error(error.message);
 	const use = electronTrpc.remoteHost.set.useMutation({
-		onSuccess: ({ restored }) => {
+		onSuccess: ({ restored }, sent) => {
 			// A host Odin used before is back as it was: nothing to set up again.
-			if (restored) return refresh();
+			// A machine reached by address gets no sign-ins or copies: it has its own.
+			if (restored || sent.address) return refresh();
 			// A new host gets everything: every connector and the whole Claude
 			// setup, so its sessions work as they do here. Choose narrows it.
 			setConnectorList(CONNECTORS.map(([id]) => id));
