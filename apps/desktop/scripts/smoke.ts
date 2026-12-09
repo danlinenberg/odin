@@ -1164,7 +1164,7 @@ await step(
 );
 
 await step(
-	"New Task adds its task to Tasks, Working with Open on board and Start another",
+	"New Task adds its task to Tasks, its session's status with Open on board and Start another",
 	async () => {
 		await rail("Tasks");
 		await waitForText(SESSION);
@@ -1177,13 +1177,15 @@ await step(
 		const row = title?.closest("[data-task-row]");
 		if (!row) return null;
 		return {
-			working: /Working|Needs you/.test(row.textContent),
+			// The session's Dev Board column, whichever it is in by now.
+			working: /Working|Needs you|Final Review|Idle/.test(row.textContent),
 			goTo: !!row.querySelector('button[aria-label="Open on board"]'),
 			another: !!row.querySelector('button[aria-label="Start another session"]'),
 		};
 	})()`);
 		if (!row) throw new Error("no task row for the New Task session");
-		if (!row.working) throw new Error("the task's row doesn't say Working");
+		if (!row.working)
+			throw new Error("the task's row doesn't say its session's status");
 		if (!row.goTo) throw new Error("the task's row has no Open on board");
 		if (!row.another)
 			throw new Error("the task's row has no Start another session");

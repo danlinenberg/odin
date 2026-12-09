@@ -318,7 +318,7 @@ import {
 	SessionStartError,
 	typeIntoClaude,
 } from "./ChatView";
-import { droppedFlags, useCardFlags } from "./card-flags";
+import { droppedFlags, ownColumn, useCardFlags } from "./card-flags";
 import { catchUpSuggestion } from "./catch-up";
 import {
 	ciWakeMessage,
@@ -5259,6 +5259,7 @@ function DevBoardPage() {
 	const {
 		cardsByStatus,
 		columnOf,
+		ownOf,
 		completedCards,
 		allTags,
 		allPeople,
@@ -5274,6 +5275,9 @@ function DevBoardPage() {
 		const completed: BoardCard[] = [];
 		// Every card's column before the filters: the phone's board shows it too.
 		const columnOf: Record<string, PaneStatus> = {};
+		// And the column its pane alone gives, which a task's row compares with
+		// to know this answer is still about the session's current state.
+		const ownOf: Record<string, PaneStatus> = {};
 		// Counted over the sessions the board actually shows - counting every
 		// pane made the pill promise cards that were killed or aren't tasks.
 		const tagCounts = new Map<string, number>();
@@ -5342,6 +5346,10 @@ function DevBoardPage() {
 					promptingByPane.get(pane.id),
 				);
 				columnOf[pane.id] = column;
+				ownOf[pane.id] = ownColumn(
+					pane,
+					daemonSessions === undefined ? undefined : alivePaneIds.has(pane.id),
+				);
 				for (const tag of boardTags(pane.odinTags, customTags))
 					tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
 				if (pane.odinStarred) starred++;
@@ -5389,6 +5397,7 @@ function DevBoardPage() {
 		return {
 			cardsByStatus: map,
 			columnOf,
+			ownOf,
 			completedCards: completed,
 			starredCount: starred,
 			viewedCount: viewed,
@@ -5407,6 +5416,7 @@ function DevBoardPage() {
 		panes,
 		workspaceById,
 		projectById,
+		alivePaneIds,
 		agentPaneIds,
 		loopingPaneIds,
 		withMergeReady,
@@ -5440,10 +5450,10 @@ function DevBoardPage() {
 			map.get(card.place)?.push(card);
 		return map;
 	}, [cardsByStatus]);
-	// The phone's board files each card where this board does.
+	// The phone's board and a task's row file each card where this board does.
 	useEffect(() => {
-		useCardFlags.setState({ column: columnOf });
-	}, [columnOf]);
+		useCardFlags.setState({ column: columnOf, own: ownOf });
+	}, [columnOf, ownOf]);
 	// A card is armed for compaction by being seen in any column but Idle, and
 	// fires once it turns up in Idle - so a session already parked when the
 	// board loads is left alone, and one that comes back to Idle after its own
