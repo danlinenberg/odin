@@ -75,7 +75,7 @@ export function AddTasksDialog({
 }) {
 	const [search, setSearch] = useState("");
 	const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-	const matches = useMemo(() => {
+	const { matches, board } = useMemo(() => {
 		const loose = sessions.map((pane) => ({
 			key: `pane:${pane.id}`,
 			title: sessionTitle(pane),
@@ -88,16 +88,15 @@ export function AddTasksDialog({
 			source: string;
 			to?: AllItem["to"];
 		}[] = [...loose.filter((row) => row.title), ...open];
-		return addableTasks(
-			rows,
-			projectOf,
-			project.id,
-			search,
-			new Map([
-				...loose.map((row) => [row.key, row.title] as const),
-				...onBoard,
-			]),
-		);
+		// A session with no task is on the board under its own name.
+		const board = new Map([
+			...loose.map((row) => [row.key, row.title] as const),
+			...onBoard,
+		]);
+		return {
+			matches: addableTasks(rows, projectOf, project.id, search, board),
+			board,
+		};
 	}, [open, sessions, projectOf, project.id, search, onBoard]);
 	const toggle = (key: string) => {
 		const next = new Set(picked);
@@ -147,7 +146,7 @@ export function AddTasksDialog({
 					{matches.slice(0, SHOWN).map((item) => {
 						const Icon = item.to && SOURCE_ICON[item.to];
 						const other = projects.find((p) => p.id === projectOf[item.key]);
-						const session = onBoard.get(item.key);
+						const session = board.get(item.key);
 						return (
 							<label
 								key={item.key}
