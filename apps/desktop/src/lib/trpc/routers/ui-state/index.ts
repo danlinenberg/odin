@@ -96,7 +96,7 @@ export const paneSchema = z.object({
 			name: z.string(),
 			color: z.enum(GROUP_COLORS),
 			leader: z.boolean().optional(),
-			notify: z.boolean().optional(),
+			notify: z.union([z.boolean(), z.literal("ask")]).optional(),
 		})
 		.optional(),
 	odinAutoTagged: z.boolean().optional(),

@@ -107,6 +107,10 @@ import {
 } from "renderer/stores/claude-command";
 import { useDangerMode } from "renderer/stores/danger-mode";
 import { sessionDocKey, useDoneStore } from "renderer/stores/done";
+import {
+	setGroupUpdateSender,
+	useGroupUpdates,
+} from "renderer/stores/group-updates";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useIdleClose } from "renderer/stores/idle-close";
 import { useIdleCompact } from "renderer/stores/idle-compact";
@@ -157,14 +161,17 @@ import {
 	GROUP_COLORS,
 	GROUP_HEX,
 	type GroupColor,
+	type GroupNotifyMode,
 	type GroupSummary,
 	groupName,
+	groupNotifyMode,
 	keepGroupsTogether,
 	leaderNote,
 	leaderNoteTargets,
 	listGroups,
 	memberNote,
 	memberNoteTarget,
+	noteDelivery,
 	type SessionGroup,
 	turnEnded,
 	withGroup,
@@ -305,6 +312,7 @@ import {
 	CLAUDE_SIGNED_IN_RETRY,
 	type ClaudeSignedIn,
 	filedUnder,
+	GroupUpdateItem,
 	hostDeps,
 	interruptClaude,
 	movedHere,
@@ -2032,6 +2040,31 @@ function LedBy({ paneId, actions }: { paneId: string; actions: CardActions }) {
 	);
 }
 
+/** "Parent notes the others": what each choice does when the parent's turn ends. */
+const GROUP_NOTIFY_CHOICES: {
+	mode: GroupNotifyMode;
+	label: string;
+	title: string;
+}[] = [
+	{
+		mode: "off",
+		label: "Off",
+		title: "The parent's finished turns are not passed on to the group",
+	},
+	{
+		mode: "ask",
+		label: "Ask me first",
+		title:
+			'Each time the parent\'s turn ends, its card and drawer get an action item, "Send this update to the group": pick the sessions it matters to and press Send. Nothing is typed until you do',
+	},
+	{
+		mode: "always",
+		label: "Always",
+		title:
+			"Each time the parent's turn ends, Odin types a short note into every other session in the group, pointing at the parent's transcript. A working session gets it when its turn ends",
+	},
+];
+
 /**
  * The right-click menu's Group section: join an existing group or type a new
  * one, leave it, and, once in one, lead it, turn on the leader's note and
@@ -2049,7 +2082,7 @@ function GroupSection({
 	groups: GroupSummary[];
 	onGroup: (name: string | undefined) => void;
 	onLeader: (leader: boolean) => void;
-	onNotify: (notify: boolean) => void;
+	onNotify: (mode: GroupNotifyMode) => void;
 	onColor: (color: GroupColor) => void;
 }) {
 	const [isOpen, setIsOpen] = useState(false);
@@ -2149,18 +2182,28 @@ function GroupSection({
 								/>
 								Parent of this group
 							</label>
-							<label
-								title="Each time the parent's turn ends, Odin types a short note into the other sessions in the group (the ones at their prompt), pointing at the parent's transcript"
-								className="flex cursor-pointer items-center gap-2 px-1.5 py-0.5 text-[12px] text-muted-foreground hover:text-foreground"
+							<fieldset
+								aria-label="Parent notes the others"
+								className="mt-1 flex flex-col border-0 px-1.5 text-[12px] text-muted-foreground"
 							>
-								<input
-									type="checkbox"
-									checked={!!group.notify}
-									onChange={(event) => onNotify(event.target.checked)}
-									className="size-3 accent-primary"
-								/>
-								Parent notes the others
-							</label>
+								<span className="py-0.5">Parent notes the others</span>
+								{GROUP_NOTIFY_CHOICES.map(({ mode, label, title }) => (
+									<label
+										key={mode}
+										title={title}
+										className="flex cursor-pointer items-center gap-2 py-0.5 pl-3 hover:text-foreground"
+									>
+										<input
+											type="radio"
+											name="group-notify"
+											checked={groupNotifyMode(group.notify) === mode}
+											onChange={() => onNotify(mode)}
+											className="size-3 accent-primary"
+										/>
+										{label}
+									</label>
+								))}
+							</fieldset>
 						</>
 					)}
 				</div>
@@ -2292,7 +2335,7 @@ function TagMenu({
 	/** A name joins (or makes) that group; undefined leaves it. */
 	onGroup: (name: string | undefined) => void;
 	onLeader: (leader: boolean) => void;
-	onGroupNotify: (notify: boolean) => void;
+	onGroupNotify: (mode: GroupNotifyMode) => void;
 	onGroupColor: (color: GroupColor) => void;
 	onGroupProject: () => void;
 	/** The All-feed key of the task this session was started on, if any. */
@@ -3433,6 +3476,7 @@ const BoardCardTile = memo(
 								{card.pane.odinQueued || starting ? "starting…" : "resuming…"}
 							</div>
 						)}
+						<GroupUpdateItem paneId={card.pane.id} className="mt-1.5" />
 						{/* Never started - it's waiting on the machine, not
 					    on you. Says what for, and lets you overrule it. */}
 						{card.pane.odinQueued && !resuming && (
@@ -6793,10 +6837,14 @@ function DevBoardPage() {
 		const id = setInterval(() => void ciWakeRef.current(), 30_000);
 		return () => clearInterval(id);
 	}, []);
-	// A group leader's turn ended: with "Parent notes the others" on, each
-	// other member gets a short note typed at its prompt, pointing at the
-	// leader's transcript (shared/session-group.ts). A member that is closed,
-	// asking you something, or has text in its input box is skipped.
+	// A group leader's turn ended: with "Parent notes the others" on Always,
+	// each other member gets a short note typed at its prompt, pointing at the
+	// leader's transcript (shared/session-group.ts); on "Ask me first" the
+	// leader's card offers it and Send types it into the members you picked. A
+	// member that is closed, asking you something, or has text in its input box
+	// is skipped. A working one gets it when its own turn ends: typed now, it
+	// would land in the turn it is running.
+	const heldNotesRef = useRef(new Map<string, string>());
 	const leaderStatusRef = useRef(new Map<string, string | undefined>());
 	const noteGroupRef = useRef<(leaderId: string, targets: string[]) => void>(
 		() => undefined,
@@ -6820,13 +6868,12 @@ function DevBoardPage() {
 					.query({ paneId })
 					.then((result) => result.text)
 					.catch(() => null);
-				const status = text ? odinScreenStatus(text) : undefined;
-				if (
-					!text ||
-					(status !== "review" && status !== "working") ||
-					!inputBoxEmpty(text)
-				)
-					continue;
+				const delivery = text
+					? noteDelivery(odinScreenStatus(text), inputBoxEmpty(text))
+					: "skip";
+				// One held note per member: a newer one takes its place.
+				if (delivery === "queue") heldNotesRef.current.set(paneId, leaderId);
+				if (delivery !== "type") continue;
 				const note = leaderNote({
 					group: group.name,
 					leaderTitle,
@@ -6840,6 +6887,12 @@ function DevBoardPage() {
 			}
 		})().catch((error) => console.warn("[board] group note failed:", error));
 	};
+	useEffect(() => {
+		setGroupUpdateSender((leaderId, members) =>
+			noteGroupRef.current(leaderId, members),
+		);
+		return () => setGroupUpdateSender(null);
+	}, []);
 	// A member's turn ended: its group's leader gets a note with what the
 	// member's last reply said. A closed leader is resumed with the note as its
 	// opening message; a live one gets it typed once it is at its prompt (a
@@ -6917,6 +6970,7 @@ function DevBoardPage() {
 		for (const [paneId, pane] of Object.entries(panes)) {
 			if (!pane.odinGroup) {
 				seen.delete(paneId);
+				heldNotesRef.current.delete(paneId);
 				continue;
 			}
 			const previous = seen.get(paneId);
@@ -6927,7 +6981,24 @@ function DevBoardPage() {
 			const targets = leaderNoteTargets(panes, paneId).filter(
 				(id) => !panes[id]?.odinParked,
 			);
-			if (targets.length > 0) noteGroupRef.current(paneId, targets);
+			if (groupNotifyMode(pane.odinGroup.notify) === "ask")
+				// Closed members can't take a note, so they are not offered.
+				useGroupUpdates.getState().offer(
+					paneId,
+					targets.filter((id) => agentPaneIdsRef.current.has(id)),
+				);
+			else if (targets.length > 0) noteGroupRef.current(paneId, targets);
+			// The note this member's running turn held back, if its sender is
+			// still the group's leader.
+			const heldFrom = heldNotesRef.current.get(paneId);
+			heldNotesRef.current.delete(paneId);
+			if (
+				heldFrom &&
+				!pane.odinParked &&
+				panes[heldFrom]?.odinGroup?.leader &&
+				panes[heldFrom].odinGroup?.name === pane.odinGroup.name
+			)
+				noteGroupRef.current(heldFrom, [paneId]);
 			const leaderId = memberNoteTarget(panes, paneId);
 			if (leaderId && !panes[leaderId]?.odinParked)
 				noteLeaderRef.current(paneId, leaderId);
@@ -8562,10 +8633,10 @@ function DevBoardPage() {
 							withLeader(current, tagMenu.paneId, leader),
 						)
 					}
-					onGroupNotify={(notify) => {
+					onGroupNotify={(mode) => {
 						const name = panes[tagMenu.paneId]?.odinGroup?.name;
 						if (name)
-							updatePanes((current) => withGroupNotify(current, name, notify));
+							updatePanes((current) => withGroupNotify(current, name, mode));
 					}}
 					onGroupColor={(color) => {
 						const name = panes[tagMenu.paneId]?.odinGroup?.name;

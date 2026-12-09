@@ -59,6 +59,10 @@ import {
 	useDismissedActions,
 	withDismissals,
 } from "renderer/stores/dismissed-actions";
+import {
+	sendGroupUpdate,
+	useGroupUpdates,
+} from "renderer/stores/group-updates";
 import { gsdAllow } from "renderer/stores/gsd-limits";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { type HostEvent, useHostEvents } from "renderer/stores/host-connection";
@@ -98,6 +102,7 @@ import {
 	stoppedParts,
 } from "shared/odin-screen-status";
 import { CROW_TAG } from "shared/odin-tags";
+import { groupNotifyMode } from "shared/session-group";
 import { typedText } from "shared/typed-text";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
 import {
@@ -2777,6 +2782,124 @@ export function ActionItems({
 	);
 }
 
+/**
+ * Odin's own action item on a group parent set to "Ask me first": its turn
+ * ended, and nothing was typed into the other sessions. Pick who the update
+ * matters to and Send types the parent's note into those; the X drops it. A
+ * newer turn's offer takes this one's place.
+ */
+export function GroupUpdateItem({
+	paneId,
+	className,
+}: {
+	paneId: string;
+	className?: string;
+}) {
+	const offered = useGroupUpdates((s) => s.offers[paneId]);
+	return offered ? (
+		<OfferedGroupUpdate
+			// A newer offer starts with nobody picked.
+			key={offered.join()}
+			paneId={paneId}
+			offered={offered}
+			className={className}
+		/>
+	) : null;
+}
+
+function OfferedGroupUpdate({
+	paneId,
+	offered,
+	className,
+}: {
+	paneId: string;
+	offered: string[];
+	className?: string;
+}) {
+	const panes = useTabsStore((s) => s.panes);
+	const titleByPane = usePaneMeta((s) => s.titleByPane);
+	const [picked, setPicked] = useState<string[]>([]);
+	const group = panes[paneId]?.odinGroup;
+	// Still the parent, still asking, and only members that are still in the group.
+	const members =
+		group?.leader && groupNotifyMode(group.notify) === "ask"
+			? offered.filter((id) => panes[id]?.odinGroup?.name === group.name)
+			: [];
+	if (members.length === 0) return null;
+	const sending = picked.filter((id) => members.includes(id));
+	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: on a card, a click here must not open the session
+		<div
+			data-group-update
+			onClick={(event) => event.stopPropagation()}
+			onKeyDown={(event) => event.stopPropagation()}
+			className={cn(
+				"@container rounded-xl border border-attention/35 bg-attention/[0.07] px-4 py-3",
+				className,
+			)}
+		>
+			<div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.08em] text-attention">
+				Action items
+				<button
+					type="button"
+					title="Remove this item - nothing is sent to the group"
+					aria-label="Remove this item"
+					onClick={() => useGroupUpdates.getState().offer(paneId, [])}
+					className="-my-0.5 ml-auto flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-none hover:bg-attention/20 hover:text-attention-ink focus-visible:bg-attention/20 focus-visible:text-attention-ink"
+				>
+					<LuX className="size-4" />
+				</button>
+			</div>
+			<div className="flex items-start gap-2">
+				<button
+					type="button"
+					title="Type a note into the picked sessions: this session finished a turn, and where its transcript is. A working one gets it when its turn ends"
+					disabled={sending.length === 0}
+					onClick={() => sendGroupUpdate(paneId, sending)}
+					className={cn(ACTION_BUTTON, "w-[64px]")}
+				>
+					Send
+				</button>
+				<div className="min-w-0 flex-1 text-[13px]">
+					Send this update to the group
+					<div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+						{members.map((id) => {
+							const pane = panes[id];
+							const on = picked.includes(id);
+							return (
+								<button
+									key={id}
+									type="button"
+									aria-pressed={on}
+									title={
+										on ? "Leave this session out" : "Send it to this session"
+									}
+									onClick={() =>
+										setPicked((list) =>
+											on ? list.filter((each) => each !== id) : [...list, id],
+										)
+									}
+									className={cn(
+										"max-w-full truncate rounded-full border px-2 py-0.5 text-[11px] font-medium",
+										on
+											? "border-attention bg-attention/20 text-attention-ink"
+											: "border-attention/30 text-muted-foreground hover:text-foreground",
+									)}
+								>
+									{pane?.odinTaskTitle ??
+										titleByPane[id] ??
+										pane?.userTitle ??
+										pane?.name}
+								</button>
+							);
+						})}
+					</div>
+				</div>
+			</div>
+		</div>
+	);
+}
+
 /** The action items card's own fold button: it folds the items, never the reply above. */
 export function itemsFoldLabel(folded: boolean, count: number): string {
 	if (!folded) return "Hide items";
@@ -5278,6 +5401,7 @@ export function ChatView({
 							)}
 					</div>
 				</div>
+				<GroupUpdateItem paneId={paneId} className="mx-4 mb-2" />
 				{onShowTerminal ? (
 					<>
 						{danger && (
