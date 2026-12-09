@@ -54,6 +54,7 @@ import {
 	LuGitMerge,
 	LuGitPullRequest,
 	LuHourglass,
+	LuInfo,
 	LuLaptop,
 	LuLayers,
 	LuLayoutGrid,
@@ -288,6 +289,8 @@ import {
 	notionPage,
 	onlyLookLeft,
 	onlyMergeLeft,
+	type PrBlocker,
+	prBlockers,
 	prsDropped,
 	pullRequests,
 	reviewEnded,
@@ -323,7 +326,7 @@ import {
 	wakesColumn,
 	woke,
 } from "./ci-wake";
-import { DiffView } from "./DiffView";
+import { DiffIcon, DiffView } from "./DiffView";
 import { drawerEscAction, escStaysWithTarget } from "./drawer-esc";
 import { drawerViewSwitch } from "./drawer-view-switch";
 import {
@@ -1086,7 +1089,7 @@ function GsdPill({ paneId }: { paneId: string }) {
 	);
 }
 
-/** "⋔ 2 agents" while this card's session has subagents out - see AgentsView. */
+/** "2 agents" while this card's session has subagents out - see AgentsView. */
 function AgentsPill({ card }: { card: BoardCard }) {
 	const sessionId = useCardSessionId(card);
 	return (
@@ -1094,7 +1097,7 @@ function AgentsPill({ card }: { card: BoardCard }) {
 	);
 }
 
-/** The drawer's "⋔ Agents" button, for the session the drawer shows. */
+/** The drawer's "Agents" button, for the session the drawer shows. */
 function DrawerAgentsButton({
 	card,
 	...rest
@@ -1288,7 +1291,10 @@ function ShellPlaceMenu({
 						<span className="w-3 text-primary">
 							{pane.id === shell.id ? "✓" : ""}
 						</span>
-						<span className="font-semibold">❯ {name || "Shell"}</span>
+						<span className="flex items-center gap-1 font-semibold">
+							<LuTerminal className="size-3" />
+							{name || "Shell"}
+						</span>
 					</DropdownMenuItem>
 				))}
 				{card.pane.odinRemote && onOpenOnHost && (
@@ -4298,6 +4304,22 @@ function DevBoardPage() {
 			const lines = states ? mergeConflicts(states) : [];
 			return lines.length ? [[paneId, lines.join("\n")] as const] : [];
 		}),
+	);
+	// pane id -> its PRs that can't merge (failed checks, conflicts), for
+	// Today's action items. Every watched column: a Working card counts too.
+	const blockersKey = JSON.stringify(
+		wakeCandidates.flatMap(({ paneId }, i) => {
+			const states = claimOpened(
+				wakeTranscripts[i]?.data?.messages ?? [],
+				wakeStateQueries[i]?.data,
+			);
+			const blockers = states ? prBlockers(states) : [];
+			return blockers.length ? [[paneId, blockers] as const] : [];
+		}),
+	);
+	const blockersByPane = useMemo(
+		() => new Map(JSON.parse(blockersKey) as [string, PrBlocker[]][]),
+		[blockersKey],
 	);
 	const droppedPaneIds = useMemo(
 		() => new Set(droppedKey ? droppedKey.split(",") : []),
@@ -7746,6 +7768,7 @@ function DevBoardPage() {
 					urgency: urgencyByPane.get(pane.id) ?? null,
 				},
 				facts: todayOpen ? <TodayFacts card={card} /> : undefined,
+				blockers: blockersByPane.get(pane.id),
 			};
 		});
 	const todayEnabled = useTodayOverview((s) => s.enabled);
@@ -7798,6 +7821,31 @@ function DevBoardPage() {
 	const toggleBrief = () => setIsBriefOpen((open) => !open);
 	const { text: toggleBriefKey } = useHotkey("TOGGLE_BRIEF", () => {
 		if (drawerCard) toggleBrief();
+	});
+	const toggleAgents = () => {
+		setIsShellOpen(false);
+		setIsDiffOpen(false);
+		closeHostScreen();
+		setIsAgentsOpen((open) => !open);
+	};
+	const toggleDiff = () => {
+		setIsShellOpen(false);
+		setIsAgentsOpen(false);
+		closeHostScreen();
+		setIsDiffOpen((open) => !open);
+	};
+	const toggleShell = (card: BoardCard) =>
+		isShellOpen ? setIsShellOpen(false) : openShell(card);
+	const sessionInDrawer =
+		drawerCard?.pane.type === "terminal" ? drawerCard : null;
+	useHotkey("TOGGLE_AGENTS", () => {
+		if (sessionInDrawer) toggleAgents();
+	});
+	useHotkey("TOGGLE_DIFF", () => {
+		if (sessionInDrawer) toggleDiff();
+	});
+	useHotkey("TOGGLE_SHELL", () => {
+		if (sessionInDrawer) toggleShell(sessionInDrawer);
 	});
 
 	// Done as you press it: a session with unticked My notes to-dos asks first.
@@ -8201,32 +8249,23 @@ function DevBoardPage() {
 						card={drawerCard}
 						alive={agentPaneIds.has(drawerCard.pane.id)}
 						open={isAgentsOpen}
-						onClick={() => {
-							setIsShellOpen(false);
-							setIsDiffOpen(false);
-							closeHostScreen();
-							setIsAgentsOpen((open) => !open);
-						}}
+						onClick={toggleAgents}
 					/>
 				)}
 				{drawerCard.pane.type === "terminal" && (
 					<button
 						type="button"
 						title="Show what this session changed (git diff)"
-						onClick={() => {
-							setIsShellOpen(false);
-							setIsAgentsOpen(false);
-							closeHostScreen();
-							setIsDiffOpen((open) => !open);
-						}}
+						onClick={toggleDiff}
 						className={cn(
-							"shrink-0 rounded-md px-2 py-1 text-xs font-semibold",
+							"flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold",
 							isDiffOpen
 								? "bg-primary/15 text-primary"
 								: "bg-secondary text-muted-foreground hover:text-foreground",
 						)}
 					>
-						⑂ Diff
+						<DiffIcon className="size-3.5" />
+						Diff
 					</button>
 				)}
 				{drawerCard.pane.type === "terminal" && (
@@ -8241,9 +8280,7 @@ function DevBoardPage() {
 										? "This session's shell is disconnected - open it to start a new one"
 										: "Open a shell in this session's checkout"
 							}
-							onClick={() =>
-								isShellOpen ? setIsShellOpen(false) : openShell(drawerCard)
-							}
+							onClick={() => toggleShell(drawerCard)}
 							className={cn(
 								"flex items-center gap-1.5 px-2 py-1 text-xs font-semibold",
 								isShellOpen && drawerShell ? "rounded-l-md" : "rounded-md",
@@ -8252,7 +8289,8 @@ function DevBoardPage() {
 									: "bg-secondary text-muted-foreground hover:text-foreground",
 							)}
 						>
-							❯ Shell
+							<LuTerminal className="size-3.5" />
+							Shell
 							{drawerShell && (
 								<ShellDot
 									card={drawerCard}
@@ -8283,13 +8321,14 @@ function DevBoardPage() {
 					title={`Toggle the session brief (${toggleBriefKey})`}
 					onClick={toggleBrief}
 					className={cn(
-						"shrink-0 rounded-md px-2 py-1 text-xs font-semibold",
+						"flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold",
 						isBriefOpen
 							? "bg-primary/15 text-primary"
 							: "bg-secondary text-muted-foreground hover:text-foreground",
 					)}
 				>
-					ⓘ Brief
+					<LuInfo className="size-3.5" />
+					Brief
 				</button>
 				<button
 					type="button"
@@ -8942,9 +8981,9 @@ function DevBoardPage() {
 							aria-label="Minimize"
 							title="Minimize - back to the board (the session keeps running)"
 							onClick={() => setDrawerCard(null)}
-							className="absolute left-0 top-1/2 z-20 -translate-y-1/2 rounded-r-[7px] border border-l-0 border-border bg-secondary py-2.5 pl-[3px] pr-1 text-[11px] leading-none text-muted-foreground hover:bg-accent hover:text-foreground"
+							className="absolute left-0 top-1/2 z-20 flex -translate-y-1/2 items-center rounded-r-md border border-l-0 border-border bg-secondary py-2 pr-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
 						>
-							›
+							<LuChevronRight className="size-3.5" />
 						</button>
 						{/* terminal on the left, "what's going on" brief on the right */}
 						<div ref={measureSwitchPanel} className="flex min-h-0 flex-1">
@@ -8969,7 +9008,7 @@ function DevBoardPage() {
 													type="button"
 													onClick={openComposerOnCurrentRepo}
 													title="New task - describe it and start it, then open it here"
-													className="ml-3 flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+													className="ml-1.5 flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground hover:bg-accent/60 hover:text-foreground"
 												>
 													<LuPlus className="size-3" />
 													New task
@@ -8989,10 +9028,8 @@ function DevBoardPage() {
 												}
 												onClick={toggleSwitchList}
 												className={cn(
-													"flex h-6 min-w-0 flex-1 items-center text-muted-foreground hover:text-foreground",
-													isSwitchListMin
-														? "justify-center"
-														: "justify-end px-2",
+													"flex h-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+													isSwitchListMin ? "w-full" : "mr-1.5 ml-auto w-6",
 												)}
 											>
 												{isSwitchListMin ? (
@@ -9296,21 +9333,23 @@ function DevBoardPage() {
 														type="button"
 														onClick={() => setShellName(name || null)}
 														className={cn(
-															"rounded px-1.5 py-0.5 normal-case tracking-normal",
+															"inline-flex items-center gap-1 rounded px-1.5 py-0.5 normal-case tracking-normal",
 															pane.id === drawerShell.id
 																? "bg-primary/15 text-primary"
 																: "hover:text-foreground",
 														)}
 													>
-														❯ {name || "Shell"}
+														<LuTerminal className="size-3" />
+														{name || "Shell"}
 													</button>
 												))
 											) : (
-												<span className="rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary">
-													❯ Shell
+												<span className="inline-flex items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary">
+													<LuTerminal className="size-3" />
+													Shell
 												</span>
 											)}
-											Your terminal - ❯ Shell again goes back to the session
+											Your terminal - Shell again goes back to the session
 										</div>
 										<div className="min-h-0 flex-1 p-2">
 											<Terminal

@@ -350,13 +350,7 @@ async function expectHealthy() {
 			throw new Error(`"${crash}": ${body.slice(0, 400)}`);
 	}
 }
-/**
- * A rail entry, or one behind its "More" menu. Radix opens that menu on
- * pointerdown, so it takes a real mouse click rather than `.click()`. On a
- * slow CI runner the menu can miss the 400ms after the click, or the press
- * lands while the last page still settles - so wait for it, and press again.
- */
-const MORE_MENU = ["Review", "Insights"];
+/** A rail entry. */
 async function rail(label: string) {
 	// Done is a tab on Tasks, not a rail entry: open Tasks, then its tab.
 	if (label === "Done") {
@@ -371,14 +365,7 @@ async function rail(label: string) {
 		if (!found) throw new Error('no "Done" tab on Tasks');
 		return;
 	}
-	if (!MORE_MENU.includes(label)) return click("button", label);
-	const item = `!!__find('[role="menuitem"]', ${JSON.stringify(label)})`;
-	for (let press = 0; press < 3 && !(await page<boolean>(item)); press++) {
-		await mouseClick('button[aria-label="More"]');
-		for (let t = 0; t < 10 && !(await page<boolean>(item)); t++)
-			await sleep(200);
-	}
-	await click('[role="menuitem"]', label);
+	await click("button", label);
 }
 /** Every time the fake claude ran: its pid and the argv it was given. */
 function fakeClaudeRuns() {
@@ -1251,6 +1238,8 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 		!added.includes("in project Smoke project")
 	)
 		throw new Error(`unexpected answer: ${added}`);
+	// In no project: the Projects step expects it under Suggested.
+	await odin({ action: "add", text: "Sort the picked apples" });
 	const tasks = JSON.parse(await odin({ action: "tasks" })) as {
 		title: string;
 	}[];
@@ -1268,6 +1257,9 @@ await step(
 		await click('[role="dialog"] button', "Create project");
 		// A new project opens on its own page, empty.
 		await waitForText("no tasks in this project yet");
+		// A task with a word of the project's name is suggested, with its own Add.
+		await click('[data-suggested-task="Sort the picked apples"] button', "Add");
+		await waitForText("1 open · 0 done");
 		await click("button", "Add existing tasks");
 		await waitForText("your open tasks, from every feed");
 		const ticked = await page<boolean>(`(() => {
@@ -1277,7 +1269,7 @@ await step(
 		})()`);
 		if (!ticked) throw new Error("no open task to pick");
 		await click('[role="dialog"] button', "Add 1 task");
-		await waitForText("1 open · 0 done");
+		await waitForText("2 open · 0 done");
 		await click("a", "Projects");
 		const cards = await page<string[]>(
 			`[...document.querySelectorAll("[data-project-card]")].map((e) => e.dataset.projectCard)`,
@@ -1706,14 +1698,20 @@ await step(
 				},
 			})}\n`,
 		);
-		// Open the session: the drawer's title row gets ⋔ Agents beside ⑂ Diff.
+		// Open the session: the drawer's title row gets Agents beside Diff.
 		await page(`(() => {
 			if (document.querySelector('button[title$="Click to rename this session"]')?.textContent.includes(${JSON.stringify(title)})) return;
 			[...document.querySelectorAll('[role="button"][draggable="true"]')]
 				.find((c) => c.textContent.includes(${JSON.stringify(title)}))
 				?.click();
 		})()`);
-		await waitForText("⋔ agents", true, 30_000);
+		for (const end = Date.now() + 30_000; ; await sleep(250)) {
+			const shown = await page<boolean>(
+				`[...document.querySelectorAll("button")].some((b) => b.textContent.startsWith("Agents"))`,
+			);
+			if (shown) break;
+			if (Date.now() > end) throw new Error('no "Agents" button in the drawer');
+		}
 		// The brief closes from its own chip, for when the title row has no
 		// room left for ⓘ Brief; the title row's button brings it back.
 		await waitForText("what's going on");
@@ -1724,11 +1722,11 @@ await step(
 		// By its text: the button's title says how many agents are out, and
 		// `click` reads a title before the text.
 		const opened = await page<boolean>(`(() => {
-			const e = [...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("⋔ Agents"));
+			const e = [...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("Agents"));
 			e?.click();
 			return !!e;
 		})()`);
-		if (!opened) throw new Error('no "⋔ Agents" button in the drawer');
+		if (!opened) throw new Error('no "Agents" button in the drawer');
 		await waitForText("smoke subagent");
 		// A row opens to what the agent was asked.
 		await click("button", "●Smoke subagent");

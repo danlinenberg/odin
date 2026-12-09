@@ -92,6 +92,7 @@ describe("todayLine", () => {
 					priority: "High",
 					waitingOn: null,
 					from: "Jira: Login broken",
+					blocked: "the pull request: e2e failed",
 				},
 				0,
 				{
@@ -103,7 +104,7 @@ describe("todayLine", () => {
 				"Users say | the code fails",
 			),
 		).toBe(
-			"1 | Needs you | 2026-11-16 | High | - | Jira: Login broken | Fix / login | Users say / the code fails | Fix the login bug | Found the expired code | - | Review it",
+			"1 | Needs you | 2026-11-16 | High | - | Jira: Login broken | Fix / login | Users say / the code fails | Fix the login bug | Found the expired code | - | Review it | the pull request: e2e failed",
 		);
 	});
 });

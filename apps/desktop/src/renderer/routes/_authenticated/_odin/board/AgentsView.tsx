@@ -1,5 +1,6 @@
 import { cn } from "@odin/ui/utils";
 import { useEffect, useState } from "react";
+import { LuBot } from "react-icons/lu";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { type Subagent, subagentCounts } from "shared/subagents";
@@ -50,7 +51,7 @@ const DOT: Record<ReturnType<typeof stateOf>, string> = {
 };
 
 /**
- * "⋔ Agents" in the drawer's title row, beside Diff: how many subagents the
+ * "Agents" in the drawer's title row, beside Diff: how many subagents the
  * session has out, and the way to the panel. Hidden until the session has
  * launched one, so a session that never fans out keeps a clean header.
  */
@@ -86,7 +87,8 @@ export function SubagentsButton({
 					: "bg-secondary text-muted-foreground hover:text-foreground",
 			)}
 		>
-			⋔ Agents
+			<LuBot className="size-3.5" />
+			Agents
 			{running > 0 ? (
 				<span className="flex items-center gap-1 text-working">
 					<span className="size-1.5 animate-pulse rounded-full bg-working" />
@@ -100,7 +102,7 @@ export function SubagentsButton({
 }
 
 /**
- * "⋔ 2 agents" on a card while its session is mid-turn with subagents out -
+ * "2 agents" on a card while its session is mid-turn with subagents out -
  * the fact you scan the board for. A parked session's unfinished agents
  * aren't working, so the pill goes with the turn.
  */
@@ -167,8 +169,9 @@ export function AgentsView({
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="flex items-center gap-2 border-b border-border px-4 py-1.5 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
-				<span className="rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary">
-					⋔ Agents
+				<span className="inline-flex items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary">
+					<LuBot className="size-3" />
+					Agents
 				</span>
 				<span className="normal-case tracking-normal">
 					{agents.length === 0

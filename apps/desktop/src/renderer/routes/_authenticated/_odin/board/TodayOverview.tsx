@@ -38,7 +38,13 @@ import {
 	isYouOnly,
 	itemOptions,
 } from "./action-items";
-import { actionItems, linkLabel } from "./brief";
+import {
+	actionItems,
+	blockerItem,
+	blockerLine,
+	linkLabel,
+	type PrBlocker,
+} from "./brief";
 import { PrepareMeeting } from "./PrepareMeeting";
 import { phoneReply } from "./phone-resume";
 import {
@@ -76,6 +82,8 @@ export interface TodayCard {
 	signals: TodaySignals;
 	/** Its facts in plain words: where it runs, repo, last message, pull requests. */
 	facts?: ReactNode;
+	/** Its pull requests that can't merge as they are: failed checks, conflicts. */
+	blockers?: PrBlocker[];
 }
 
 /** One open session as the overview reads it. */
@@ -92,6 +100,7 @@ export interface TodayItem extends TodayEntry {
 	/** That task's row in Tasks, for the summary panel. */
 	row?: AllItem | null;
 	facts?: ReactNode;
+	blockers?: PrBlocker[];
 }
 
 /**
@@ -130,6 +139,7 @@ function useTodayItems(cards: TodayCard[]): TodayItem[] {
 					: null,
 				row: task ?? null,
 				facts: card.facts,
+				blockers: card.blockers,
 			};
 		});
 	}, [cards, rows, panes, waiting, reminders]);
@@ -193,6 +203,10 @@ export function TodayOverview({
 		priority: item.priority,
 		waitingOn: item.waitingOn,
 		from: item.from ? `${item.from.source}: ${item.from.title}` : null,
+		blocked:
+			item.blockers
+				?.map((blocker) => `the pull request: ${blockerLine(blocker)}`)
+				.join("; ") || null,
 	}));
 	// What Claude is asked about stays the same until it answers. Writing a
 	// full board takes a minute or two, and a session changing state in that
@@ -566,18 +580,44 @@ function TaskMarks({
 
 const CHIP = "rounded-md border border-border px-1.5 py-px";
 
-/** A session's latest ACTION ITEMS, read from its transcript; [] when it left none. */
-function useActionItems(sessionId: string | null | undefined): string[] {
+/**
+ * What a session needs from you: a line per pull request of its that can't
+ * merge (which check failed and why, from its log; conflicts), then its
+ * latest ACTION ITEMS, read from its transcript. [] when there is neither.
+ */
+function useActionItems({
+	sessionId,
+	blockers = NO_BLOCKERS,
+}: Pick<TodayItem, "sessionId" | "blockers">): string[] {
 	const { data: transcript } =
 		electronTrpc.terminal.readClaudeTranscript.useQuery(
 			{ sessionId: sessionId ?? "" },
 			{ enabled: !!sessionId, retry: false, staleTime: 60_000 },
 		);
-	return useMemo(
-		() => (transcript ? actionItems(transcript.messages) : []),
-		[transcript],
+	// One answer per PR head: the log of a red run doesn't change.
+	const reasons = electronTrpc.useQueries((t) =>
+		blockers.map((blocker) =>
+			t.terminal.ciFailureReason(
+				{ url: blocker.url, sha: blocker.headSha },
+				{
+					enabled: blocker.failed.length > 0,
+					retry: false,
+					staleTime: Number.POSITIVE_INFINITY,
+				},
+			),
+		),
 	);
+	const whys = reasons.map((reason) => reason.data ?? "").join("\n");
+	return useMemo(() => {
+		const why = whys.split("\n");
+		return [
+			...blockers.map((blocker, i) => blockerItem(blocker, why[i])),
+			...(transcript ? actionItems(transcript.messages) : []),
+		];
+	}, [transcript, blockers, whys]);
 }
+
+const NO_BLOCKERS: PrBlocker[] = [];
 
 type TaskProps = {
 	task: TodayTaskView<TodayItem>;
@@ -630,7 +670,7 @@ function StartHere({
 	onActed: () => void;
 }) {
 	const first = task.items[0];
-	const todo = useActionItems(first.sessionId);
+	const todo = useActionItems(first);
 	const stands = standing(task);
 	return (
 		<li
@@ -739,7 +779,7 @@ function SessionItems({
 	preview?: boolean;
 	onSent?: () => void;
 }) {
-	const todo = useActionItems(item.sessionId);
+	const todo = useActionItems(item);
 	return (
 		<div className="flex flex-col gap-1.5">
 			<p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[12px] text-muted-foreground">
@@ -1003,7 +1043,7 @@ function YourRow({
 	open,
 	onShow,
 }: TaskProps & { number: number }) {
-	const todo = useActionItems(task.items[0].sessionId);
+	const todo = useActionItems(task.items[0]);
 	return (
 		<li data-today-task={task.id}>
 			<button

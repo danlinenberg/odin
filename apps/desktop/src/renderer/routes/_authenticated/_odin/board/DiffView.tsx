@@ -1,6 +1,7 @@
 import { type DiffLineAnnotation, PatchDiff } from "@pierre/diffs/react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useState } from "react";
+import { LuGitCompare } from "react-icons/lu";
 import { isHotkey, useHotkeyDisplay } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { DIFF_POOL_RENDER_OPTIONS } from "renderer/screens/main/components/WorkspaceView/utils/code-theme/diff-render-options";
@@ -26,6 +27,9 @@ import {
 
 /** A comment being written: placed on the lines, no text or id yet. */
 type Draft = Omit<ReviewComment, "id" | "text">;
+
+/** Diff's icon, for the drawer's Diff button too. */
+export const DiffIcon = LuGitCompare;
 
 /**
  * "What did this session actually change?" - the diff for the checkout a card
@@ -322,8 +326,9 @@ export function DiffView({
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="flex items-center gap-2 border-b border-border px-4 py-1.5 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
-				<span className="rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary">
-					⑂ Diff
+				<span className="inline-flex items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary">
+					<DiffIcon className="size-3" />
+					Diff
 				</span>
 				<select
 					value={choice ?? ""}
