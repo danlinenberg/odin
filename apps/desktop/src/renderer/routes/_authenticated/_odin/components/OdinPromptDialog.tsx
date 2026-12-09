@@ -137,6 +137,7 @@ export function OdinPromptDialog({
 	defaultOnHost,
 	submitLabel = "Start task",
 	draftKey,
+	children,
 	onCancel,
 	onSubmit,
 }: {
@@ -159,6 +160,8 @@ export function OdinPromptDialog({
 	 * window reload or a restart brings it back the next time it opens.
 	 */
 	draftKey?: string;
+	/** More choices for this start, shown above the prompt. */
+	children?: ReactNode;
 	onCancel: () => void;
 	onSubmit: (
 		prompt: string,
@@ -276,6 +279,7 @@ export function OdinPromptDialog({
 						{note}
 					</div>
 				)}
+				{children}
 				<textarea
 					// biome-ignore lint/a11y/noAutofocus: the dialog only exists after an explicit click, and typing is the next step
 					autoFocus

@@ -6,6 +6,7 @@ import {
 	GSD_BRIEF_HOOK_COMMAND,
 	GSD_GUARD_HOOK_COMMAND,
 } from "shared/gsd-guard";
+import { anySessionMaySendSlack } from "../slack-send-panes";
 import {
 	buildWrapperScript,
 	createWrapper,
@@ -22,7 +23,12 @@ import {
 	SUBAGENT_CAP_SCRIPT_NAME,
 } from "./notify-hook";
 import { OPENCODE_CONFIG_DIR, OPENCODE_PLUGIN_DIR } from "./paths";
-import { withSlackRules } from "./slack-tools";
+import {
+	SLACK_SEND_HOOK_COMMAND,
+	SLACK_SEND_HOOK_MARKER,
+	SLACK_SEND_HOOK_MATCHER,
+	withSlackRules,
+} from "./slack-tools";
 
 export const OPENCODE_PLUGIN_FILE = "odin-notify.js";
 
@@ -101,7 +107,8 @@ function isManagedClaudeHookCommand(
 		!!command?.includes(`/hooks/${SUBAGENT_CAP_SCRIPT_NAME}`) ||
 		!!command?.includes(`/hooks/${SHELL_RULE_SCRIPT_NAME}`) ||
 		!!command?.includes("/gsd/guard?pane=") ||
-		!!command?.includes("/gsd/brief?pane=")
+		!!command?.includes("/gsd/brief?pane=") ||
+		!!command?.includes(SLACK_SEND_HOOK_MARKER)
 	);
 }
 
@@ -177,6 +184,8 @@ export function getClaudeGlobalSettingsJsonPath(): string {
 export function getClaudeGlobalSettingsJsonContent(
 	notifyScriptPath: string,
 	allowSlackSend = readOdinConfig().slackSendAllowed === true,
+	// Some session's card says "Let this session send Slack messages".
+	someSessionSends = anySessionMaySendSlack(),
 ): string | null {
 	const globalPath = getClaudeGlobalSettingsJsonPath();
 	const existing = readExistingClaudeSettings(globalPath);
@@ -302,6 +311,18 @@ export function getClaudeGlobalSettingsJsonContent(
 			},
 		},
 	];
+	// While sending is off, the per-session hook is always there, so a tick
+	// only has to lift the deny rules (slack-tools.ts).
+	if (!allowSlackSend)
+		managedEvents.push({
+			eventName: "PreToolUse",
+			definition: {
+				matcher: SLACK_SEND_HOOK_MATCHER,
+				hooks: [
+					{ type: "command", command: SLACK_SEND_HOOK_COMMAND, timeout: 15 },
+				],
+			},
+		});
 
 	// Strip every managed hook first, then append: an event can carry more
 	// than one managed definition (PreToolUse). SubagentStop is in the sweep
@@ -334,9 +355,14 @@ export function getClaudeGlobalSettingsJsonContent(
 	// Personalization allows sending: a sent one carries Odin's footer and
 	// can't be taken back. A deny rule holds even under
 	// --dangerously-skip-permissions; the allow keeps drafts prompt-free.
+	// A session ticked to send lifts the deny rules too: the hook above then
+	// blocks every session but the ticked ones.
 	const permissions = {
 		...(existing.permissions ?? {}),
-		...withSlackRules(existing.permissions ?? {}, allowSlackSend),
+		...withSlackRules(
+			existing.permissions ?? {},
+			allowSlackSend || someSessionSends,
+		),
 	};
 	existing.permissions = permissions;
 

@@ -50,6 +50,7 @@ export function TaskSidePanel({
 	onClose,
 	onOpenFeed,
 	onSlackStarted,
+	onBoard,
 	notice,
 	top,
 }: {
@@ -61,12 +62,14 @@ export function TaskSidePanel({
 	onOpenFeed?: () => void;
 	/** After Start on a Slack row, so the page can re-read its reactions. */
 	onSlackStarted?: () => void;
+	/** Shown on the Dev Board, where Start opens the session. */
+	onBoard?: boolean;
 	/** Why the row isn't in the list beside the panel, when it isn't. */
 	notice?: ReactNode;
 	top?: ReactNode;
 }) {
 	const navigate = useNavigate();
-	const rows = useTaskRows(onSlackStarted);
+	const rows = useTaskRows(onSlackStarted, onBoard);
 	const { markDone } = useDone();
 	const tasks = useOdinTasks((s) => s.tasks);
 	const { setPriority, setNotes } = useOdinTasks.getState();

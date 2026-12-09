@@ -23,6 +23,7 @@ import {
 	LuChevronRight,
 	LuCornerDownLeft,
 	LuFileText,
+	LuLaptop,
 	LuListTodo,
 	LuLoaderCircle,
 	LuMonitor,
@@ -41,6 +42,7 @@ import { odinActivity, odinScreenStatus } from "shared/odin-screen-status";
 import { recentlyEnded } from "shared/recently-ended";
 import type { PaneStatus } from "shared/tabs-types";
 import superjson from "superjson";
+import { type Move, moveButton } from "./action-card";
 import {
 	AttachButton,
 	appendWords,
@@ -1291,6 +1293,13 @@ function Session({ paneId }: { paneId: string }) {
 	});
 	const interrupt = phone.interrupt.useMutation({ onSuccess: refetch });
 	const startQueued = phone.startQueued.useMutation({ onSettled: refetch });
+	// Move to my Mac: the board's cloud goes with it.
+	const moveHere = phone.moveHere.useMutation({
+		onSettled: () => {
+			refetch();
+			void utils.board.invalidate();
+		},
+	});
 	const runCommand = phone.run.useMutation({ onSuccess: refetch });
 	// The board's dismissals too: an item closed there is gone here.
 	const dismissed = phone.dismissed.useQuery(
@@ -1479,6 +1488,24 @@ function Session({ paneId }: { paneId: string }) {
 			? held.starred
 			: !!(data as { starred?: boolean } | undefined)?.starred;
 	const waiting = stillWaiting(sent, data?.messages ?? []);
+	const details = data && "details" in data ? (data.details as Details) : null;
+	// A started session on the remote host can move to the Mac; once moved it
+	// reads Local, and the button stays to say so.
+	const move: Move | undefined =
+		(details?.remote && !details.queued) || moveHere.isSuccess
+			? {
+					run: () => moveHere.mutate({ paneId }),
+					state: moveHere.isSuccess
+						? "moved"
+						: moveHere.isPending
+							? "moving"
+							: // Answered by the remote host: the Mac is away, and only it can.
+								answeredByHost(data)
+								? "needsMac"
+								: "idle",
+					error: moveHere.error?.message,
+				}
+			: undefined;
 	// The board's button: Claude's last word is that a limit stopped it.
 	const lastSaid = data?.messages?.at(-1);
 	const limitHit =
@@ -1567,6 +1594,31 @@ function Session({ paneId }: { paneId: string }) {
 						starting={startQueued.isPending}
 					/>
 				)}
+				{move && (
+					<div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+						<button
+							type="button"
+							disabled={moveButton(move.state).disabled}
+							onClick={() => {
+								if (
+									confirm(
+										"Move this session to your Mac? Its conversation and code come from the remote host, and it continues on your Mac.",
+									)
+								)
+									move.run();
+							}}
+							className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[13px] font-medium text-soft-foreground disabled:opacity-50"
+						>
+							<LuLaptop className="size-3.5 shrink-0" />
+							{moveButton(move.state).label}
+						</button>
+						{move.error && move.state === "idle" && (
+							<span className="select-text text-[12px] text-danger">
+								{move.error}
+							</span>
+						)}
+					</div>
+				)}
 				<PrStrip links={links.data} />
 			</header>
 			<main
@@ -1609,6 +1661,7 @@ function Session({ paneId }: { paneId: string }) {
 						run={(command) => runCommand.mutateAsync({ paneId, command })}
 						dismissed={dismissed.data ?? []}
 						onDismiss={(item) => dismiss.mutate({ paneId, item })}
+						move={move}
 					/>
 					{waiting.map((item) => (
 						<div

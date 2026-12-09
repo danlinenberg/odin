@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { type ClaudeSetupPart, partPaths } from "./claude-sync";
+import { type ClaudeSetupPart, partPaths, SYNC_SKIPPED } from "./claude-sync";
 
 /**
  * How long a session start waits for the Claude setup to reach its host.
@@ -9,14 +9,19 @@ import { type ClaudeSetupPart, partPaths } from "./claude-sync";
  */
 export const AUTO_SYNC_WAIT_MS = 8_000;
 
-/** What tar leaves out (claude-sync's syncClaudeSetup), left out here too. */
-const SKIPPED = new Set([".DS_Store", "node_modules"]);
+/**
+ * What tar leaves out (claude-sync's syncClaudeSetup), left out here too. And
+ * .git, which tar does copy: a fetch of a plugin marketplace rewrites it at
+ * every Claude Code start, and one that brings a change shows in the files.
+ */
+const SKIPPED = new Set([...SYNC_SKIPPED, ".git"]);
 
 /**
  * A fingerprint of the chosen parts of ~/.claude: every file's path, size and
  * last change, the way tar copies them (a symlink by what it points at).
  * Reads file details only, never their contents, so it stays cheap. It
- * changes when a skill, command or setting is added, edited or removed.
+ * changes when a skill, command or setting is added, edited or removed, or
+ * a plugin moves to another version.
  */
 export async function setupFingerprint(
 	parts: readonly ClaudeSetupPart[],
