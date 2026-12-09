@@ -3,10 +3,10 @@ import { useMemo } from "react";
 import { LuFolderKanban, LuPlus } from "react-icons/lu";
 import { useMetaOptions } from "../all/MetaOptionSelect";
 import { useTaskMeta } from "../all/task-meta";
-import { useAllItems, useSearchableItems } from "../all/use-all-items";
 import { BUTTON } from "../components/pill";
 import { useNewProject } from "./file-under";
 import { projectSections } from "./project-sections";
+import { useProjectItems } from "./use-project-items";
 
 export const Route = createFileRoute("/_authenticated/_odin/projects/")({
 	component: ProjectsPage,
@@ -23,8 +23,7 @@ const PREVIEW = 3;
 function ProjectsPage() {
 	const projects = useMetaOptions("project");
 	const projectOf = useTaskMeta((s) => s.projects);
-	const open = useAllItems();
-	const every = useSearchableItems();
+	const { open, every } = useProjectItems();
 	const sections = useMemo(
 		() => projectSections(projects, projectOf, open, every),
 		[projects, projectOf, open, every],
