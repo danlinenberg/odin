@@ -9390,18 +9390,31 @@ function DevBoardPage() {
 														) : (
 															<div
 																className={cn(
-																	"mt-2 mb-0.5 px-3 text-[10px] font-semibold uppercase tracking-[.4px]",
+																	// A rule to the edge and a count mark the status as the
+																	// section: the group names below sit inside it.
+																	"mb-1 flex items-center gap-2 px-3 text-[11px] font-bold uppercase tracking-[.6px]",
+																	index > 0 ? "mt-4" : "mt-2",
 																	// The status's own colour, as its icon on the rows below.
 																	STATUS_MARK[card.place].tone,
 																)}
 															>
 																{PANE_STATUS[card.place].label}
+																<span className="font-medium opacity-70">
+																	{
+																		switchCards.filter(
+																			(c) => c.place === card.place,
+																		).length
+																	}
+																</span>
+																<span className="h-px flex-1 bg-current opacity-25" />
 															</div>
 														))}
 													{groupStarts && (
 														<div
 															data-group-head={group.name}
-															className="mt-1 flex items-center gap-1.5 border-l-[3px] pt-1 pr-3 pl-[9px] text-[10px] font-semibold uppercase tracking-[.5px]"
+															// Sentence case and lighter than the status header above, so a
+															// group reads as a part of that status, not a status itself.
+															className="mt-1 flex items-center gap-1.5 border-l-[3px] pt-1 pr-3 pl-[9px] text-[11px] font-medium"
 															style={{
 																color: GROUP_HEX[group.color],
 																borderColor: GROUP_HEX[group.color],
