@@ -1170,7 +1170,8 @@ await step(
 		};
 	})()`);
 		if (!row) throw new Error("no task row for the New Task session");
-		if (!row.working) throw new Error("the task's row doesn't say its session's status");
+		if (!row.working)
+			throw new Error("the task's row doesn't say its session's status");
 		if (!row.goTo) throw new Error("the task's row has no Open on board");
 		if (!row.another)
 			throw new Error("the task's row has no Start another session");
