@@ -7799,6 +7799,31 @@ function DevBoardPage() {
 	const { text: toggleBriefKey } = useHotkey("TOGGLE_BRIEF", () => {
 		if (drawerCard) toggleBrief();
 	});
+	const toggleAgents = () => {
+		setIsShellOpen(false);
+		setIsDiffOpen(false);
+		closeHostScreen();
+		setIsAgentsOpen((open) => !open);
+	};
+	const toggleDiff = () => {
+		setIsShellOpen(false);
+		setIsAgentsOpen(false);
+		closeHostScreen();
+		setIsDiffOpen((open) => !open);
+	};
+	const toggleShell = (card: BoardCard) =>
+		isShellOpen ? setIsShellOpen(false) : openShell(card);
+	const sessionInDrawer =
+		drawerCard?.pane.type === "terminal" ? drawerCard : null;
+	useHotkey("TOGGLE_AGENTS", () => {
+		if (sessionInDrawer) toggleAgents();
+	});
+	useHotkey("TOGGLE_DIFF", () => {
+		if (sessionInDrawer) toggleDiff();
+	});
+	useHotkey("TOGGLE_SHELL", () => {
+		if (sessionInDrawer) toggleShell(sessionInDrawer);
+	});
 
 	// Done as you press it: a session with unticked My notes to-dos asks first.
 	const guardCards = (cards: BoardCard[], proceed: () => void) =>
@@ -8201,24 +8226,14 @@ function DevBoardPage() {
 						card={drawerCard}
 						alive={agentPaneIds.has(drawerCard.pane.id)}
 						open={isAgentsOpen}
-						onClick={() => {
-							setIsShellOpen(false);
-							setIsDiffOpen(false);
-							closeHostScreen();
-							setIsAgentsOpen((open) => !open);
-						}}
+						onClick={toggleAgents}
 					/>
 				)}
 				{drawerCard.pane.type === "terminal" && (
 					<button
 						type="button"
 						title="Show what this session changed (git diff)"
-						onClick={() => {
-							setIsShellOpen(false);
-							setIsAgentsOpen(false);
-							closeHostScreen();
-							setIsDiffOpen((open) => !open);
-						}}
+						onClick={toggleDiff}
 						className={cn(
 							"shrink-0 rounded-md px-2 py-1 text-xs font-semibold",
 							isDiffOpen
@@ -8241,9 +8256,7 @@ function DevBoardPage() {
 										? "This session's shell is disconnected - open it to start a new one"
 										: "Open a shell in this session's checkout"
 							}
-							onClick={() =>
-								isShellOpen ? setIsShellOpen(false) : openShell(drawerCard)
-							}
+							onClick={() => toggleShell(drawerCard)}
 							className={cn(
 								"flex items-center gap-1.5 px-2 py-1 text-xs font-semibold",
 								isShellOpen && drawerShell ? "rounded-l-md" : "rounded-md",

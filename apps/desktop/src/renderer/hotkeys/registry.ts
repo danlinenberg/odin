@@ -367,6 +367,24 @@ export const HOTKEYS_REGISTRY = {
 		category: "Navigation",
 		description: "Open or close the open session's brief beside it",
 	},
+	TOGGLE_AGENTS: {
+		key: { mac: null, windows: null, linux: null },
+		label: "Toggle Agents",
+		category: "Navigation",
+		description: "Open or close the open session's subagents beside it",
+	},
+	TOGGLE_DIFF: {
+		key: { mac: null, windows: null, linux: null },
+		label: "Toggle Diff",
+		category: "Navigation",
+		description: "Open or close what the open session changed beside it",
+	},
+	TOGGLE_SHELL: {
+		key: { mac: null, windows: null, linux: null },
+		label: "Toggle Shell",
+		category: "Navigation",
+		description: "Open or close the open session's shell beside it",
+	},
 	NEXT_SESSION: {
 		key: {
 			mac: "meta+alt+down",
