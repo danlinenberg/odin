@@ -350,13 +350,7 @@ async function expectHealthy() {
 			throw new Error(`"${crash}": ${body.slice(0, 400)}`);
 	}
 }
-/**
- * A rail entry, or one behind its "More" menu. Radix opens that menu on
- * pointerdown, so it takes a real mouse click rather than `.click()`. On a
- * slow CI runner the menu can miss the 400ms after the click, or the press
- * lands while the last page still settles - so wait for it, and press again.
- */
-const MORE_MENU = ["Review", "Insights"];
+/** A rail entry. */
 async function rail(label: string) {
 	// Done is a tab on Tasks, not a rail entry: open Tasks, then its tab.
 	if (label === "Done") {
@@ -371,14 +365,7 @@ async function rail(label: string) {
 		if (!found) throw new Error('no "Done" tab on Tasks');
 		return;
 	}
-	if (!MORE_MENU.includes(label)) return click("button", label);
-	const item = `!!__find('[role="menuitem"]', ${JSON.stringify(label)})`;
-	for (let press = 0; press < 3 && !(await page<boolean>(item)); press++) {
-		await mouseClick('button[aria-label="More"]');
-		for (let t = 0; t < 10 && !(await page<boolean>(item)); t++)
-			await sleep(200);
-	}
-	await click('[role="menuitem"]', label);
+	await click("button", label);
 }
 /** Every time the fake claude ran: its pid and the argv it was given. */
 function fakeClaudeRuns() {
