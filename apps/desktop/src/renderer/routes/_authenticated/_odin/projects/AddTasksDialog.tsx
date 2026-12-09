@@ -11,7 +11,7 @@ import type { AllItem } from "../all/all-items";
 import { SOURCE_ICON } from "../all/TaskTable";
 import type { MetaOption } from "../all/task-meta";
 import { BUTTON } from "../components/pill";
-import { fileUnder } from "./file-under";
+import { fileUnder, sessionTitle, taskForSession } from "./file-under";
 
 /** Rows drawn at once: past this, the search narrows it down. */
 const SHOWN = 200;
@@ -19,7 +19,8 @@ const SHOWN = 200;
 /**
  * The open tasks that can still join `project`, narrowed by `search`: every
  * open row not in it already, matched on its title, where it came from, or the
- * name of its session on the board. The ones on the board come first.
+ * name of its session on the board. The ones on the board come first, and a
+ * row is listed once even when the list hands it over twice.
  */
 export function addableTasks<
 	T extends { key: string; title: string; source: string },
@@ -31,8 +32,10 @@ export function addableTasks<
 	onBoard: ReadonlyMap<string, string> = new Map(),
 ): T[] {
 	const needle = search.trim().toLowerCase();
+	const seen = new Set<string>();
 	const matches = open.filter(
 		(item) =>
+			seen.size !== seen.add(item.key).size &&
 			projectOf[item.key] !== project &&
 			(!needle ||
 				item.title.toLowerCase().includes(needle) ||
@@ -47,7 +50,9 @@ export function addableTasks<
 
 /**
  * Pick tasks already on your list for a project: search, tick, add. A task in
- * another project says which, and moves here when you add it.
+ * another project says which, and moves here when you add it. A session
+ * started on the board, not from a task, is listed too: adding it writes its
+ * task, named after its card.
  */
 export function AddTasksDialog({
 	project,
@@ -55,6 +60,7 @@ export function AddTasksDialog({
 	projectOf,
 	open,
 	onBoard,
+	sessions,
 	onClose,
 }: {
 	project: MetaOption;
@@ -63,21 +69,49 @@ export function AddTasksDialog({
 	open: readonly AllItem[];
 	/** Rows with a live session, each with the session's name. */
 	onBoard: ReadonlyMap<string, string>;
+	/** Open sessions on the board with no task yet. */
+	sessions: readonly Parameters<typeof taskForSession>[0][];
 	onClose: () => void;
 }) {
 	const [search, setSearch] = useState("");
 	const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-	const matches = useMemo(
-		() => addableTasks(open, projectOf, project.id, search, onBoard),
-		[open, projectOf, project.id, search, onBoard],
-	);
+	const { matches, board } = useMemo(() => {
+		const loose = sessions.map((pane) => ({
+			key: `pane:${pane.id}`,
+			title: sessionTitle(pane),
+			source: "Session",
+			to: undefined,
+		}));
+		const rows: {
+			key: string;
+			title: string;
+			source: string;
+			to?: AllItem["to"];
+		}[] = [...loose.filter((row) => row.title), ...open];
+		// A session with no task is on the board under its own name.
+		const board = new Map([
+			...loose.map((row) => [row.key, row.title] as const),
+			...onBoard,
+		]);
+		return {
+			matches: addableTasks(rows, projectOf, project.id, search, board),
+			board,
+		};
+	}, [open, sessions, projectOf, project.id, search, onBoard]);
 	const toggle = (key: string) => {
 		const next = new Set(picked);
 		if (!next.delete(key)) next.add(key);
 		setPicked(next);
 	};
 	const add = () => {
-		fileUnder([...picked], project.id);
+		const byPane = new Map(sessions.map((pane) => [`pane:${pane.id}`, pane]));
+		fileUnder(
+			[...picked].flatMap((key) => {
+				const pane = byPane.get(key);
+				return (pane ? taskForSession(pane) : key) ?? [];
+			}),
+			project.id,
+		);
 		onClose();
 	};
 	return (
@@ -89,8 +123,8 @@ export function AddTasksDialog({
 				<DialogHeader>
 					<DialogTitle>Add tasks to {project.label}</DialogTitle>
 					<DialogDescription>
-						Your open tasks, from every feed, the ones on the board first. Tick
-						the ones that belong to this project.
+						Your open tasks, from every feed, and the sessions on the board,
+						which come first. Tick the ones that belong to this project.
 					</DialogDescription>
 				</DialogHeader>
 				<input
@@ -110,9 +144,9 @@ export function AddTasksDialog({
 						</div>
 					)}
 					{matches.slice(0, SHOWN).map((item) => {
-						const Icon = SOURCE_ICON[item.to];
+						const Icon = item.to && SOURCE_ICON[item.to];
 						const other = projects.find((p) => p.id === projectOf[item.key]);
-						const session = onBoard.get(item.key);
+						const session = board.get(item.key);
 						return (
 							<label
 								key={item.key}
