@@ -4501,6 +4501,9 @@ function DevBoardPage() {
 			// closing its pane only drops the connection to Claude on the host.
 			if (pane.odinRemote) return false;
 			if (pane.odinKeepAwake) return false;
+			// A "Ping me when..." watch is checked by this session's Claude:
+			// closed, nothing checks it until someone resumes the session.
+			if (watchingFor(useReplyWatch.getState().watches, pane.id)) return false;
 			if (!agentPaneIds.has(pane.id) || loopingPaneIds.has(pane.id))
 				return false;
 			if (pane.status === "working" || pane.odinQueued) return false;
@@ -7139,14 +7142,17 @@ function DevBoardPage() {
 					!alivePaneIds.has(c.pane.id) &&
 					!autoResumedRef.current.has(c.pane.id),
 			) ??
-			[...cardsByStatus.values()]
-				.flat()
-				.find(
-					(c) =>
-						deadLoopPaneIds.has(c.pane.id) &&
-						!agentPaneIds.has(c.pane.id) &&
-						!autoResumedRef.current.has(c.pane.id),
-				) ??
+			[...cardsByStatus.values()].flat().find(
+				(c) =>
+					(deadLoopPaneIds.has(c.pane.id) ||
+						// A watch whose checks left no cron to read (a wakeup, a
+						// cron past its 7 days) is as dead as its Claude.
+						(watchingFor(useReplyWatch.getState().watches, c.pane.id) &&
+							!c.pane.completed &&
+							!c.pane.odinQueued)) &&
+					!agentPaneIds.has(c.pane.id) &&
+					!autoResumedRef.current.has(c.pane.id),
+			) ??
 			pickRemoteReconnect();
 		if (!card) return;
 		autoResumedRef.current.add(card.pane.id);
@@ -7445,16 +7451,25 @@ function DevBoardPage() {
 	// "Ping me when...": the checks Claude scheduled die with its process. When
 	// a watching session's Claude comes back (Resume, a relaunch in its shell),
 	// hand it the watch again once its prompt is up. Idle time changes nothing
-	// here - only Claude leaving the pane and returning does.
-	const agentsSeenRef = useRef<ReadonlySet<string> | null>(null);
+	// here - only Claude leaving the pane and returning, or a new terminal, does.
+	const agentsSeenRef = useRef<ReadonlyMap<string, string | undefined> | null>(
+		null,
+	);
 	useEffect(() => {
 		if (!daemonSessions) return;
 		const before = agentsSeenRef.current;
-		agentsSeenRef.current = agentPaneIds;
+		// With each terminal's start: a restart respawns it faster than the
+		// poll can see it gone.
+		const now = new Map(
+			daemonSessions.sessions
+				.filter((session) => agentPaneIds.has(session.sessionId))
+				.map((session) => [session.sessionId, session.createdAt]),
+		);
+		agentsSeenRef.current = now;
 		const restarted = restartedWatches(
 			useReplyWatch.getState().watches,
 			before,
-			agentPaneIds,
+			now,
 		);
 		for (const { paneId, condition } of restarted)
 			void (async () => {
