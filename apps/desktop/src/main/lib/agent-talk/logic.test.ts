@@ -8,6 +8,7 @@ import {
 	secretIn,
 	talkNote,
 	teamLink,
+	teammateFor,
 	turnRefusal,
 } from "./logic";
 
@@ -114,5 +115,26 @@ describe("teammates on my remote hosts", () => {
 		mergeHostTeam(peers, "i-a", [], "me", 2);
 		expect(Object.keys(peers).sort()).toEqual([mate(1).key, mate(2).key]);
 		expect(peers[mate(1).key]).toMatchObject({ linked: true, hosts: [] });
+	});
+});
+
+describe("teammateFor", () => {
+	const people = [
+		{ id: "a", names: ["Alex"] },
+		{ id: "r", names: ["odin-riley-jones-acme"] },
+		{ id: "s", names: ["Sam Lee"] },
+	];
+	test("a task's contact is the teammate whose name it holds, or who holds it", () => {
+		expect(teammateFor(people, "Alex Smith")).toBe("a");
+		expect(teammateFor(people, "Riley Jones")).toBe("r");
+		expect(teammateFor(people, "sam lee")).toBe("s");
+	});
+	test("nobody, or several, is no teammate", () => {
+		expect(teammateFor(people, "Jordan")).toBeNull();
+		expect(teammateFor(people, "Lee")).toBe("s");
+		expect(
+			teammateFor([...people, { id: "l", names: ["Lee"] }], "Lee"),
+		).toBeNull();
+		expect(teammateFor(people, "")).toBeNull();
 	});
 });
