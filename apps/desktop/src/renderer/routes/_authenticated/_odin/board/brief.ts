@@ -147,6 +147,11 @@ export function byRepo<T extends Pick<PullRequestLink, "repo">>(
 	return [...groups];
 }
 
+/** "owner/repo" of a PR url, so a PR you added sits under its own repo. */
+export function prRepo(url: string): string {
+	return /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+/.exec(url)?.[1] ?? "";
+}
+
 export interface NotionPageLink {
 	url: string;
 	/** The 32-hex page id: the same page linked by slug and by /p/ is one page. */
