@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { app } from "electron";
@@ -326,10 +326,12 @@ export async function removeDoneWorktrees({
 		}
 		if (gone || now - at < DONE_GRACE_MS) continue;
 		try {
-			const dir = open.some((pane) => pane.sessionId === id)
+			const found = open.some((pane) => pane.sessionId === id)
 				? null
 				: await worktreeOf(id);
-			const repo = dir && ownerRepoOf(dir);
+			// As git names it: on macOS a transcript's /var/... is /private/var/....
+			const dir = found && (await realpath(found));
+			const repo = dir && (await realpath(ownerRepoOf(dir)));
 			if (!dir || !repo || !isSessionWorktree(repo, dir)) {
 				settle(null);
 				continue;
@@ -337,9 +339,10 @@ export async function removeDoneWorktrees({
 			let shared = false;
 			for (const pane of open)
 				shared ||=
-					pane.cwd === dir ||
-					pane.cwd?.startsWith(`${dir}/`) === true ||
-					(!!pane.sessionId && (await worktreeOf(pane.sessionId)) === dir);
+					[dir, found].some(
+						(at) => pane.cwd === at || pane.cwd?.startsWith(`${at}/`),
+					) ||
+					(!!pane.sessionId && (await worktreeOf(pane.sessionId)) === found);
 			if (shared) continue;
 			const name = dir.startsWith(`${repo}/.worktrees/`)
 				? dir.slice(`${repo}/.worktrees/`.length)

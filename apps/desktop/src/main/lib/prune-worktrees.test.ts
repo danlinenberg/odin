@@ -5,6 +5,7 @@ import {
 	existsSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
@@ -190,7 +191,8 @@ test("parseVerdicts reads the script's remove and keep lines", () => {
 
 /** A Done session whose worktree .worktrees/w has an edit and a note. */
 function doneSession(ago = DONE_GRACE_MS + 1) {
-	const repo = staleDirtyWorktree(0);
+	// As git names it: macOS's tmpdir is a symlink into /private.
+	const repo = realpathSync(staleDirtyWorktree(0));
 	const file = path.join(repo, "..", "done.json");
 	markSessionDone("s1", file, Date.now() - ago);
 	const dir = path.join(repo, ".worktrees/w");
