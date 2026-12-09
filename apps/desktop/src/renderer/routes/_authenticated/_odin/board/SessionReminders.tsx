@@ -48,6 +48,7 @@ export function useResumeReminder() {
 		if (!r?.resume) return;
 		await electronTrpcClient.repos.reviveSessionWorktree.mutate({
 			path: r.resume.cwd,
+			sessionId: r.resume.sessionId,
 		});
 		const ensured = await ensureWorkspace(r.resume.cwd);
 		if (!ensured.ok) return void toast.error(ensured.error);
