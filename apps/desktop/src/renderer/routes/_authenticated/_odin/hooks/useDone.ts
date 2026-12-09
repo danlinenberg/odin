@@ -41,6 +41,10 @@ export function endSession(paneId: string) {
 		electronTrpcClient.repos.sessionDone
 			.mutate({ sessionId })
 			.catch((error) => console.warn("[done] worktree not queued:", error));
+	if (pane?.odinRemote)
+		void electronTrpcClient.remoteHost.closeForwards
+			.mutate({ paneId })
+			.catch(() => {});
 	useTabsStore.getState().removePane(paneId);
 	usePaneMeta.getState().forgetPane(paneId, pane?.claudeSessionId);
 	useReminders.getState().clear(`session:${paneId}`);

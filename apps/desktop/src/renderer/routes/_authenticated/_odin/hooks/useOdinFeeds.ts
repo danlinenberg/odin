@@ -3,6 +3,20 @@ import { useEffect, useMemo } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useSeenEmails, withSeenEmails } from "renderer/stores/seen-emails";
 
+/** The feeds' poll: how old an answer may be before the phone's look fetches again. */
+const POLL_MS = 120_000;
+
+/**
+ * Whether the phone's look fetches now: its refresh button always (`maxAgeMs`
+ * 0), a plain look once per poll interval. Without the second, a feed that
+ * keeps failing (signed out, offline) has no fresh answer and would be
+ * fetched on every look, every few seconds.
+ */
+export const lookFetches = (lastLook: number, now: number, maxAgeMs: number) =>
+	maxAgeMs === 0 || now - lastLook >= maxAgeMs;
+
+let lastLook = 0;
+
 /**
  * Every external feed Odin shows - my Slack :eyes: reactions, my Jira, my
  * PRs, the picked Notion database - mounted in one place. The shell calls it on boot so they all
@@ -14,6 +28,7 @@ import { useSeenEmails, withSeenEmails } from "renderer/stores/seen-emails";
  */
 export function useOdinFeeds() {
 	const { data: workConfig } = electronTrpc.work.getConfig.useQuery();
+	const utils = electronTrpc.useUtils();
 
 	const jira = electronTrpc.work.myJiraIssues.useQuery(
 		{},
@@ -201,6 +216,31 @@ export function useOdinFeeds() {
 				workConfig?.hasDeterm === true ? determ.refetch() : null,
 				workConfig?.hasDrive === true ? drive.refetch() : null,
 			]),
+		// The phone's look at Tasks: the feeds it lists, each fetched only when
+		// its last answer is older than `maxAgeMs` (the poll's two minutes; 0
+		// for the phone's refresh button). A hidden window's polls are paused,
+		// so without this the phone listed what the Mac knew when it was last
+		// looked at. Into the same cache every view reads.
+		syncStale: async (maxAgeMs = POLL_MS) => {
+			if (!lookFetches(lastLook, Date.now(), maxAgeMs)) return;
+			lastLook = Date.now();
+			const staleTime = { staleTime: maxAgeMs };
+			await Promise.allSettled([
+				utils.slack.reactions.fetch(undefined, staleTime),
+				workConfig?.hasJira === true
+					? utils.work.myJiraIssues.fetch({}, staleTime)
+					: null,
+				workConfig?.hasGithub === true
+					? utils.work.myPullRequests.fetch(undefined, staleTime)
+					: null,
+				notionEnabled
+					? utils.notion.queryDatabase.fetch(
+							{ databaseId: notionDatabaseId, mentions: notionMentions },
+							staleTime,
+						)
+					: null,
+			]);
+		},
 	};
 }
 

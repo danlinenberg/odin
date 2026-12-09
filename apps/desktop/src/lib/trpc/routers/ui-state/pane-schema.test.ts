@@ -79,4 +79,21 @@ describe("paneSchema", () => {
 		};
 		expect(paneSchema.parse(pane)).toEqual(pane);
 	});
+
+	test("keeps a group set to ask before the parent notes the others", () => {
+		const odinGroup = {
+			name: "Release",
+			color: "blue",
+			notify: "ask",
+		} as const;
+		expect(
+			paneSchema.parse({
+				id: "p1",
+				tabId: "t1",
+				type: "terminal",
+				name: "claude",
+				odinGroup,
+			}).odinGroup,
+		).toEqual(odinGroup);
+	});
 });

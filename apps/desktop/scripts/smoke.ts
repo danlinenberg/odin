@@ -467,39 +467,10 @@ await step("the Today view opens from the top bar and back", async () => {
 	// Today took the Inbox view's slot: no Inbox button anywhere.
 	if (await page<boolean>(`!!__find("button", "Inbox view")`))
 		throw new Error("an Inbox view button is still in the top bar");
-	// Off by default: no Today button until Settings > Advanced turns it on.
-	if (await page<boolean>(`!!__find("button", "Today view")`))
-		throw new Error("Today view button shown while the setting is off");
-	await rail("Settings");
-	await click("a", "Advanced");
-	await waitForText("adds a today icon");
-	const on = await page<string | null>(`(() => {
-		const e = document.getElementById("today-view");
-		e?.click();
-		return e?.getAttribute("aria-checked") ?? null;
-	})()`);
-	if (!on) throw new Error("no Today switch in Settings > Advanced");
-	await click("a", "Back");
-	await rail("Dev Board");
 	await click("button", "Today view");
 	await todayShown(true);
 	await click("button", "Board view");
 	await todayShown(false);
-	// Back off, as it ships: on, the board switches to Today by itself once a
-	// day when a session lands, and the steps below click the board's cards.
-	await rail("Settings");
-	await click("a", "Advanced");
-	await waitForText("adds a today icon");
-	await page(`document.getElementById("today-view")?.click()`);
-	if (
-		(await page<string | null>(
-			`document.getElementById("today-view")?.getAttribute("aria-checked") ?? null`,
-		)) !== "false"
-	)
-		throw new Error("the Today switch didn't turn off");
-	await click("a", "Back");
-	await rail("Dev Board");
-	await waitForText("idle");
 });
 
 await step("Tasks: every feed tab opens", async () => {
@@ -1193,7 +1164,7 @@ await step(
 );
 
 await step(
-	"New Task adds its task to Tasks, Working with Open on board and Start another",
+	"New Task adds its task to Tasks, its session's status with Open on board and Start another",
 	async () => {
 		await rail("Tasks");
 		await waitForText(SESSION);
@@ -1206,13 +1177,15 @@ await step(
 		const row = title?.closest("[data-task-row]");
 		if (!row) return null;
 		return {
-			working: /Working|Needs you/.test(row.textContent),
+			// The session's Dev Board column, whichever it is in by now.
+			working: /Working|Needs you|Final Review|Idle/.test(row.textContent),
 			goTo: !!row.querySelector('button[aria-label="Open on board"]'),
 			another: !!row.querySelector('button[aria-label="Start another session"]'),
 		};
 	})()`);
 		if (!row) throw new Error("no task row for the New Task session");
-		if (!row.working) throw new Error("the task's row doesn't say Working");
+		if (!row.working)
+			throw new Error("the task's row doesn't say its session's status");
 		if (!row.goTo) throw new Error("the task's row has no Open on board");
 		if (!row.another)
 			throw new Error("the task's row has no Start another session");

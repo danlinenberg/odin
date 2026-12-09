@@ -13,9 +13,12 @@ import {
 	LuListPlus,
 	LuPlus,
 } from "react-icons/lu";
+import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useTabsStore } from "renderer/stores/tabs/store";
+import type { PaneStatus } from "shared/tabs-types";
+import { cardColumn, useCardFlags } from "../board/card-flags";
 import { DoneButton } from "../components/DoneButton";
 import { DROP_LABEL, SweepDrop, useDropByHand } from "../components/DropHint";
 import {
@@ -122,29 +125,51 @@ export const COL = {
 	done: "flex w-[72px] shrink-0",
 };
 
+/** The chip's text colour per board column: the column's own, as an ink. */
+const COLUMN_INK: Record<PaneStatus, string> = {
+	working: "text-working-ink",
+	permission: "text-attention-ink",
+	review: "text-success-ink",
+	idle: "text-muted-foreground",
+	failed: "text-danger-ink",
+};
+
 /**
- * A task with a session on it says so on its own row: Working, or Needs you
- * when the session is stuck on a question. Hover names the board column.
+ * A task with a session on it says where that session stands, in the Dev
+ * Board's words and colours: Working, Needs you, Final Review or Idle - the
+ * column its card sits in (`cardColumn`), never a flat "Working".
  * `count` is how many sessions are open on it; the chip names the newest.
  */
-function WorkingChip({ paneId, count }: { paneId: string; count: number }) {
-	const status = useTabsStore((s) => s.panes[paneId]?.status ?? "idle");
-	const needsYou = status === "permission";
+function SessionChip({
+	paneId,
+	count,
+	alive,
+}: {
+	paneId: string;
+	count: number;
+	alive: boolean | undefined;
+}) {
+	const pane = useTabsStore((s) => s.panes[paneId]);
+	const flags = useCardFlags();
+	const column = pane ? cardColumn(pane, alive, flags) : "idle";
+	const { dot, label } = PANE_STATUS[column];
 	return (
 		<span
-			title={`A session is running on this task - ${PANE_STATUS[status].label} on the board`}
+			data-session-chip={column}
+			title={`A session is open on this task - ${label} on the Dev Board`}
 			className={cn(
 				"relative z-[1] flex shrink-0 items-center gap-1 text-[11px] font-semibold",
-				needsYou ? "text-attention-ink" : "text-working-ink",
+				COLUMN_INK[column],
 			)}
 		>
 			<span
-				className={cn("size-1.5 rounded-full", !needsYou && "animate-pulse")}
-				style={{
-					backgroundColor: PANE_STATUS[needsYou ? "permission" : "working"].dot,
-				}}
+				className={cn(
+					"size-1.5 rounded-full",
+					column === "working" && "animate-pulse",
+				)}
+				style={{ backgroundColor: dot }}
 			/>
-			{needsYou ? "Needs you" : "Working"}
+			{label}
 			{count > 1 && ` · ${count} sessions`}
 		</span>
 	);
@@ -229,8 +254,25 @@ export function useTaskRows(onSlackStarted?: () => void, onBoard = false) {
 		() => new Set(reading.map((row) => row.key)),
 		[reading],
 	);
+	// The board's own poll (one shared query): an ended session is not Working.
+	const { data: daemonSessions } =
+		electronTrpc.terminal.listDaemonSessions.useQuery(undefined, {
+			refetchInterval: 5_000,
+		});
+	const alivePaneIds = useMemo(
+		() =>
+			daemonSessions &&
+			new Set(
+				daemonSessions.sessions
+					.filter((session) => session.isAlive)
+					.map((session) => session.sessionId),
+			),
+		[daemonSessions],
+	);
 	return {
 		...start,
+		/** Is this session's terminal still up; undefined until the poll answers. */
+		sessionAlive: (paneId: string) => alivePaneIds?.has(paneId),
 		statuses,
 		types,
 		reminders,
@@ -432,7 +474,11 @@ export function TaskRow({
 							</button>
 							{activePaneId && (
 								<>
-									<WorkingChip paneId={activePaneId} count={livePanes.length} />
+									<SessionChip
+										paneId={activePaneId}
+										count={livePanes.length}
+										alive={rows.sessionAlive(activePaneId)}
+									/>
 									<IconTip label={START_ANOTHER_TIP}>
 										<button
 											type="button"

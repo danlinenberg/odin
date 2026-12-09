@@ -3,6 +3,7 @@ import {
 	BROWSER_RULE,
 	ODIN_TASK_RULE,
 	PR_SCREENSHOT_RULE,
+	SCHEDULE_RULE,
 	voiceRuleWith,
 } from "../../../shared/constants";
 import { PR_COMMAND, type RuleHooks } from "../../../shared/odin-rules";
@@ -1152,6 +1153,7 @@ export function hostNote(spec: {
 		"A fenced block whose first line starts with `!` runs here, on this server, in your session. A command I must run on my computer instead (a login, a file on my Mac, an app there) goes in its own fenced block whose first line starts with `!local `, e.g. `!local open ~/Downloads`: Odin shows a Run on my computer button that runs it in my Shell there. When it ends, its output and exit code come back to you here as my next message.",
 		"A file you made here that I want on my computer (a CSV, a report, a log, an image) goes in its own fenced block whose first line is `!download <absolute path on this server>`, e.g. `!download /home/me/out/users.csv`: Odin shows a Download button that copies it to my Downloads folder. Offer one whenever you hand me a file, and never tell me to copy a file off this server myself.",
 		"Whenever you start an app with a screen here on a virtual X display (an Electron app, say), share that display as soon as its window is up, without being asked: a VNC server on this server's localhost only, with a password, then a fenced block whose first line is `!view <port> <password>` in your next reply. Odin opens it in this session's drawer on my computer by itself, so I can watch what you do in it, and keeps a View on my computer button for later.",
+		"When you start a server here that I should open in a browser (a dev server, a preview, docs), bind it to this server's localhost only and give me a fenced block whose first line is `!port <port>`, or `!port <port> <path>` for a page other than the root, e.g. `!port 4001 /docs`: Odin shows an Open on my computer button that tunnels that port to my computer and opens the page there. Never tell me to open this server's localhost address myself.",
 		"Try a `!local` command first when something blocks you here. When one or two of them can't get it done - the work needs my computer turn after turn (an app or sign-in only there, files on my Mac you must keep editing, a tool this server lacks) - don't tell me to paste a prompt into Claude Code on my Mac. Make an action item that starts with \"Move this session to my computer\" and says in a few words what needs it: Odin puts a Move button on it that brings this conversation and your code to my computer and resumes it there.",
 		// A rule like "after the merge, pull main in /Users/.../repo" can't run
 		// here, and a session that made it an item parked a merged PR in Needs
@@ -1180,6 +1182,8 @@ export function hostNote(spec: {
 		PR_SCREENSHOT_RULE,
 		// And /browser/*: the page is in Odin's browser on my computer.
 		BROWSER_RULE,
+		// And the host stops an idle Claude too: its schedule goes with it.
+		SCHEDULE_RULE,
 	].join("\n");
 }
 

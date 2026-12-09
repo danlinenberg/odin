@@ -108,6 +108,10 @@ import {
 } from "renderer/stores/claude-command";
 import { useDangerMode } from "renderer/stores/danger-mode";
 import { sessionDocKey, useDoneStore } from "renderer/stores/done";
+import {
+	setGroupUpdateSender,
+	useGroupUpdates,
+} from "renderer/stores/group-updates";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useIdleClose } from "renderer/stores/idle-close";
 import { useIdleCompact } from "renderer/stores/idle-compact";
@@ -158,14 +162,17 @@ import {
 	GROUP_COLORS,
 	GROUP_HEX,
 	type GroupColor,
+	type GroupNotifyMode,
 	type GroupSummary,
 	groupName,
+	groupNotifyMode,
 	keepGroupsTogether,
 	leaderNote,
 	leaderNoteTargets,
 	listGroups,
 	memberNote,
 	memberNoteTarget,
+	noteDelivery,
 	type SessionGroup,
 	turnEnded,
 	withGroup,
@@ -311,6 +318,7 @@ import {
 	CLAUDE_SIGNED_IN_RETRY,
 	type ClaudeSignedIn,
 	filedUnder,
+	GroupUpdateItem,
 	hostDeps,
 	interruptClaude,
 	movedHere,
@@ -318,7 +326,7 @@ import {
 	SessionStartError,
 	typeIntoClaude,
 } from "./ChatView";
-import { droppedFlags, useCardFlags } from "./card-flags";
+import { droppedFlags, ownColumn, useCardFlags } from "./card-flags";
 import { catchUpSuggestion } from "./catch-up";
 import {
 	ciWakeMessage,
@@ -479,8 +487,7 @@ function ViewToggle({
 	todayOpen: boolean;
 	onSessions: () => void;
 	onBoard: () => void;
-	/** Opens the Today view. Unset while the Today experiment is off. */
-	onToday?: () => void;
+	onToday: () => void;
 }) {
 	const segment = (active: boolean) =>
 		cn(
@@ -512,18 +519,16 @@ function ViewToggle({
 			>
 				<LuLayoutGrid className="size-3.5" aria-hidden />
 			</button>
-			{onToday && (
-				<button
-					type="button"
-					aria-label="Today view"
-					aria-pressed={!sessionsOpen && todayOpen}
-					title="Today view - your open work in plain words: what needs you, what is running, what waits on someone, and what is due"
-					onClick={onToday}
-					className={segment(!sessionsOpen && todayOpen)}
-				>
-					<LuSun className="size-3.5" aria-hidden />
-				</button>
-			)}
+			<button
+				type="button"
+				aria-label="Today view"
+				aria-pressed={!sessionsOpen && todayOpen}
+				title="Today view - your open work in plain words: what needs you, what is running, what waits on someone, and what is due"
+				onClick={onToday}
+				className={segment(!sessionsOpen && todayOpen)}
+			>
+				<LuSun className="size-3.5" aria-hidden />
+			</button>
 		</div>
 	);
 }
@@ -2038,6 +2043,31 @@ function LedBy({ paneId, actions }: { paneId: string; actions: CardActions }) {
 	);
 }
 
+/** "Parent notes the others": what each choice does when the parent's turn ends. */
+const GROUP_NOTIFY_CHOICES: {
+	mode: GroupNotifyMode;
+	label: string;
+	title: string;
+}[] = [
+	{
+		mode: "off",
+		label: "Off",
+		title: "The parent's finished turns are not passed on to the group",
+	},
+	{
+		mode: "ask",
+		label: "Ask me first",
+		title:
+			'Each time the parent\'s turn ends, its card and drawer get an action item, "Send this update to the group": pick the sessions it matters to and press Send. Nothing is typed until you do',
+	},
+	{
+		mode: "always",
+		label: "Always",
+		title:
+			"Each time the parent's turn ends, Odin types a short note into every other session in the group, pointing at the parent's transcript. A working session gets it when its turn ends",
+	},
+];
+
 /**
  * The right-click menu's Group section: join an existing group or type a new
  * one, leave it, and, once in one, lead it, turn on the leader's note and
@@ -2055,7 +2085,7 @@ function GroupSection({
 	groups: GroupSummary[];
 	onGroup: (name: string | undefined) => void;
 	onLeader: (leader: boolean) => void;
-	onNotify: (notify: boolean) => void;
+	onNotify: (mode: GroupNotifyMode) => void;
 	onColor: (color: GroupColor) => void;
 }) {
 	const [isOpen, setIsOpen] = useState(false);
@@ -2155,18 +2185,28 @@ function GroupSection({
 								/>
 								Parent of this group
 							</label>
-							<label
-								title="Each time the parent's turn ends, Odin types a short note into the other sessions in the group (the ones at their prompt), pointing at the parent's transcript"
-								className="flex cursor-pointer items-center gap-2 px-1.5 py-0.5 text-[12px] text-muted-foreground hover:text-foreground"
+							<fieldset
+								aria-label="Parent notes the others"
+								className="mt-1 flex flex-col border-0 px-1.5 text-[12px] text-muted-foreground"
 							>
-								<input
-									type="checkbox"
-									checked={!!group.notify}
-									onChange={(event) => onNotify(event.target.checked)}
-									className="size-3 accent-primary"
-								/>
-								Parent notes the others
-							</label>
+								<span className="py-0.5">Parent notes the others</span>
+								{GROUP_NOTIFY_CHOICES.map(({ mode, label, title }) => (
+									<label
+										key={mode}
+										title={title}
+										className="flex cursor-pointer items-center gap-2 py-0.5 pl-3 hover:text-foreground"
+									>
+										<input
+											type="radio"
+											name="group-notify"
+											checked={groupNotifyMode(group.notify) === mode}
+											onChange={() => onNotify(mode)}
+											className="size-3 accent-primary"
+										/>
+										{label}
+									</label>
+								))}
+							</fieldset>
 						</>
 					)}
 				</div>
@@ -2300,7 +2340,7 @@ function TagMenu({
 	/** A name joins (or makes) that group; undefined leaves it. */
 	onGroup: (name: string | undefined) => void;
 	onLeader: (leader: boolean) => void;
-	onGroupNotify: (notify: boolean) => void;
+	onGroupNotify: (mode: GroupNotifyMode) => void;
 	onGroupColor: (color: GroupColor) => void;
 	onGroupProject: () => void;
 	/** The All-feed key of the task this session was started on, if any. */
@@ -3467,6 +3507,7 @@ const BoardCardTile = memo(
 								{card.pane.odinQueued || starting ? "starting…" : "resuming…"}
 							</div>
 						)}
+						<GroupUpdateItem paneId={card.pane.id} className="mt-1.5" />
 						{/* Never started - it's waiting on the machine, not
 					    on you. Says what for, and lets you overrule it. */}
 						{card.pane.odinQueued && !resuming && (
@@ -4504,6 +4545,9 @@ function DevBoardPage() {
 			// closing its pane only drops the connection to Claude on the host.
 			if (pane.odinRemote) return false;
 			if (pane.odinKeepAwake) return false;
+			// A "Ping me when..." watch is checked by this session's Claude:
+			// closed, nothing checks it until someone resumes the session.
+			if (watchingFor(useReplyWatch.getState().watches, pane.id)) return false;
 			if (!agentPaneIds.has(pane.id) || loopingPaneIds.has(pane.id))
 				return false;
 			if (pane.status === "working" || pane.odinQueued) return false;
@@ -5259,6 +5303,7 @@ function DevBoardPage() {
 	const {
 		cardsByStatus,
 		columnOf,
+		ownOf,
 		completedCards,
 		allTags,
 		allPeople,
@@ -5274,6 +5319,9 @@ function DevBoardPage() {
 		const completed: BoardCard[] = [];
 		// Every card's column before the filters: the phone's board shows it too.
 		const columnOf: Record<string, PaneStatus> = {};
+		// And the column its pane alone gives, which a task's row compares with
+		// to know this answer is still about the session's current state.
+		const ownOf: Record<string, PaneStatus> = {};
 		// Counted over the sessions the board actually shows - counting every
 		// pane made the pill promise cards that were killed or aren't tasks.
 		const tagCounts = new Map<string, number>();
@@ -5342,6 +5390,10 @@ function DevBoardPage() {
 					promptingByPane.get(pane.id),
 				);
 				columnOf[pane.id] = column;
+				ownOf[pane.id] = ownColumn(
+					pane,
+					daemonSessions === undefined ? undefined : alivePaneIds.has(pane.id),
+				);
 				for (const tag of boardTags(pane.odinTags, customTags))
 					tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
 				if (pane.odinStarred) starred++;
@@ -5389,6 +5441,7 @@ function DevBoardPage() {
 		return {
 			cardsByStatus: map,
 			columnOf,
+			ownOf,
 			completedCards: completed,
 			starredCount: starred,
 			viewedCount: viewed,
@@ -5407,6 +5460,7 @@ function DevBoardPage() {
 		panes,
 		workspaceById,
 		projectById,
+		alivePaneIds,
 		agentPaneIds,
 		loopingPaneIds,
 		withMergeReady,
@@ -5440,10 +5494,10 @@ function DevBoardPage() {
 			map.get(card.place)?.push(card);
 		return map;
 	}, [cardsByStatus]);
-	// The phone's board files each card where this board does.
+	// The phone's board and a task's row file each card where this board does.
 	useEffect(() => {
-		useCardFlags.setState({ column: columnOf });
-	}, [columnOf]);
+		useCardFlags.setState({ column: columnOf, own: ownOf });
+	}, [columnOf, ownOf]);
 	// A card is armed for compaction by being seen in any column but Idle, and
 	// fires once it turns up in Idle - so a session already parked when the
 	// board loads is left alone, and one that comes back to Idle after its own
@@ -6838,10 +6892,14 @@ function DevBoardPage() {
 		const id = setInterval(() => void ciWakeRef.current(), 30_000);
 		return () => clearInterval(id);
 	}, []);
-	// A group leader's turn ended: with "Parent notes the others" on, each
-	// other member gets a short note typed at its prompt, pointing at the
-	// leader's transcript (shared/session-group.ts). A member that is closed,
-	// asking you something, or has text in its input box is skipped.
+	// A group leader's turn ended: with "Parent notes the others" on Always,
+	// each other member gets a short note typed at its prompt, pointing at the
+	// leader's transcript (shared/session-group.ts); on "Ask me first" the
+	// leader's card offers it and Send types it into the members you picked. A
+	// member that is closed, asking you something, or has text in its input box
+	// is skipped. A working one gets it when its own turn ends: typed now, it
+	// would land in the turn it is running.
+	const heldNotesRef = useRef(new Map<string, string>());
 	const leaderStatusRef = useRef(new Map<string, string | undefined>());
 	const noteGroupRef = useRef<(leaderId: string, targets: string[]) => void>(
 		() => undefined,
@@ -6865,13 +6923,12 @@ function DevBoardPage() {
 					.query({ paneId })
 					.then((result) => result.text)
 					.catch(() => null);
-				const status = text ? odinScreenStatus(text) : undefined;
-				if (
-					!text ||
-					(status !== "review" && status !== "working") ||
-					!inputBoxEmpty(text)
-				)
-					continue;
+				const delivery = text
+					? noteDelivery(odinScreenStatus(text), inputBoxEmpty(text))
+					: "skip";
+				// One held note per member: a newer one takes its place.
+				if (delivery === "queue") heldNotesRef.current.set(paneId, leaderId);
+				if (delivery !== "type") continue;
 				const note = leaderNote({
 					group: group.name,
 					leaderTitle,
@@ -6885,6 +6942,12 @@ function DevBoardPage() {
 			}
 		})().catch((error) => console.warn("[board] group note failed:", error));
 	};
+	useEffect(() => {
+		setGroupUpdateSender((leaderId, members) =>
+			noteGroupRef.current(leaderId, members),
+		);
+		return () => setGroupUpdateSender(null);
+	}, []);
 	// A member's turn ended: its group's leader gets a note with what the
 	// member's last reply said. A closed leader is resumed with the note as its
 	// opening message; a live one gets it typed once it is at its prompt (a
@@ -6962,6 +7025,7 @@ function DevBoardPage() {
 		for (const [paneId, pane] of Object.entries(panes)) {
 			if (!pane.odinGroup) {
 				seen.delete(paneId);
+				heldNotesRef.current.delete(paneId);
 				continue;
 			}
 			const previous = seen.get(paneId);
@@ -6972,7 +7036,24 @@ function DevBoardPage() {
 			const targets = leaderNoteTargets(panes, paneId).filter(
 				(id) => !panes[id]?.odinParked,
 			);
-			if (targets.length > 0) noteGroupRef.current(paneId, targets);
+			if (groupNotifyMode(pane.odinGroup.notify) === "ask")
+				// Closed members can't take a note, so they are not offered.
+				useGroupUpdates.getState().offer(
+					paneId,
+					targets.filter((id) => agentPaneIdsRef.current.has(id)),
+				);
+			else if (targets.length > 0) noteGroupRef.current(paneId, targets);
+			// The note this member's running turn held back, if its sender is
+			// still the group's leader.
+			const heldFrom = heldNotesRef.current.get(paneId);
+			heldNotesRef.current.delete(paneId);
+			if (
+				heldFrom &&
+				!pane.odinParked &&
+				panes[heldFrom]?.odinGroup?.leader &&
+				panes[heldFrom].odinGroup?.name === pane.odinGroup.name
+			)
+				noteGroupRef.current(heldFrom, [paneId]);
 			const leaderId = memberNoteTarget(panes, paneId);
 			if (leaderId && !panes[leaderId]?.odinParked)
 				noteLeaderRef.current(paneId, leaderId);
@@ -7142,14 +7223,17 @@ function DevBoardPage() {
 					!alivePaneIds.has(c.pane.id) &&
 					!autoResumedRef.current.has(c.pane.id),
 			) ??
-			[...cardsByStatus.values()]
-				.flat()
-				.find(
-					(c) =>
-						deadLoopPaneIds.has(c.pane.id) &&
-						!agentPaneIds.has(c.pane.id) &&
-						!autoResumedRef.current.has(c.pane.id),
-				) ??
+			[...cardsByStatus.values()].flat().find(
+				(c) =>
+					(deadLoopPaneIds.has(c.pane.id) ||
+						// A watch whose checks left no cron to read (a wakeup, a
+						// cron past its 7 days) is as dead as its Claude.
+						(watchingFor(useReplyWatch.getState().watches, c.pane.id) &&
+							!c.pane.completed &&
+							!c.pane.odinQueued)) &&
+					!agentPaneIds.has(c.pane.id) &&
+					!autoResumedRef.current.has(c.pane.id),
+			) ??
 			pickRemoteReconnect();
 		if (!card) return;
 		autoResumedRef.current.add(card.pane.id);
@@ -7448,16 +7532,25 @@ function DevBoardPage() {
 	// "Ping me when...": the checks Claude scheduled die with its process. When
 	// a watching session's Claude comes back (Resume, a relaunch in its shell),
 	// hand it the watch again once its prompt is up. Idle time changes nothing
-	// here - only Claude leaving the pane and returning does.
-	const agentsSeenRef = useRef<ReadonlySet<string> | null>(null);
+	// here - only Claude leaving the pane and returning, or a new terminal, does.
+	const agentsSeenRef = useRef<ReadonlyMap<string, string | undefined> | null>(
+		null,
+	);
 	useEffect(() => {
 		if (!daemonSessions) return;
 		const before = agentsSeenRef.current;
-		agentsSeenRef.current = agentPaneIds;
+		// With each terminal's start: a restart respawns it faster than the
+		// poll can see it gone.
+		const now = new Map(
+			daemonSessions.sessions
+				.filter((session) => agentPaneIds.has(session.sessionId))
+				.map((session) => [session.sessionId, session.createdAt]),
+		);
+		agentsSeenRef.current = now;
 		const restarted = restartedWatches(
 			useReplyWatch.getState().watches,
 			before,
-			agentPaneIds,
+			now,
 		);
 		for (const { paneId, condition } of restarted)
 			void (async () => {
@@ -7813,10 +7906,8 @@ function DevBoardPage() {
 	};
 	// Today: every open session in plain words, grouped by where it stands.
 	// Opens by itself once a day, the first time the board has work on it.
-	// Experimental, off by default (Settings > Advanced > Today).
-	const todayExperiment = useTodayOverview((s) => s.experiment);
 	const [todayShown, setTodayShown] = useState<"today" | null>(null);
-	const todayOpen = todayExperiment && todayShown === "today";
+	const todayOpen = todayShown === "today";
 	drawerViewRef.current = todayOpen ? "today" : "list";
 	const drawerFraction = drawerFractions[drawerViewRef.current];
 	const drawerWidth = `max(${MIN_DRAWER_W}px, calc((100vw - ${RAIL_W}px) * ${drawerFraction}))`;
@@ -7859,7 +7950,6 @@ function DevBoardPage() {
 	useEffect(() => {
 		const today = dayOf(Date.now());
 		if (
-			!todayExperiment ||
 			!shouldShowToday({
 				enabled: todayEnabled,
 				lastShown: todayLastShown,
@@ -7870,7 +7960,7 @@ function DevBoardPage() {
 			return;
 		useTodayOverview.getState().markShown(today);
 		setTodayShown((shown) => shown ?? "today");
-	}, [todayExperiment, todayEnabled, todayLastShown, todayCount]);
+	}, [todayEnabled, todayLastShown, todayCount]);
 	const cardById = (paneId: string) =>
 		[...cardsByStatus.values()].flat().find((card) => card.pane.id === paneId);
 	// The top bar (layout.tsx) owns the slot; it mounts before this page.
@@ -8564,14 +8654,10 @@ function DevBoardPage() {
 								setDrawerCard(null);
 								setTodayShown(null);
 							}}
-							onToday={
-								todayExperiment
-									? () => {
-											setDrawerCard(null);
-											setTodayShown("today");
-										}
-									: undefined
-							}
+							onToday={() => {
+								setDrawerCard(null);
+								setTodayShown("today");
+							}}
 						/>,
 						viewToggleSlot,
 					)}
@@ -8650,10 +8736,10 @@ function DevBoardPage() {
 							withLeader(current, tagMenu.paneId, leader),
 						)
 					}
-					onGroupNotify={(notify) => {
+					onGroupNotify={(mode) => {
 						const name = panes[tagMenu.paneId]?.odinGroup?.name;
 						if (name)
-							updatePanes((current) => withGroupNotify(current, name, notify));
+							updatePanes((current) => withGroupNotify(current, name, mode));
 					}}
 					onGroupColor={(color) => {
 						const name = panes[tagMenu.paneId]?.odinGroup?.name;

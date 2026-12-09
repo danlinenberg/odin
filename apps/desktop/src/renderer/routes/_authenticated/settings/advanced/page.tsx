@@ -12,7 +12,6 @@ import { useAgentTalkEnabled } from "renderer/stores/agent-talk-enabled";
 import { useClaudeCommand } from "renderer/stores/claude-command";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useSessionInstructions } from "renderer/stores/session-instructions";
-import { useTodayOverview } from "renderer/stores/today-overview";
 import {
 	SettingRow,
 	SettingsPage,
@@ -57,7 +56,6 @@ function AdvancedSettingsPage() {
 				title="Experimental"
 				description="Early features, off until you turn them on."
 			>
-				<TodayViewRow />
 				<GsdModeRow />
 				<AgentTalkRow />
 			</SettingsSection>
@@ -162,21 +160,6 @@ function OssToolRows() {
 				</SettingRow>
 			))}
 		</>
-	);
-}
-
-/** The board's Today view: off by default, the Board is the view. */
-function TodayViewRow() {
-	const enabled = useTodayOverview((s) => s.experiment);
-	const setEnabled = useTodayOverview((s) => s.setExperiment);
-	return (
-		<SettingRow
-			label="Today"
-			htmlFor="today-view"
-			description="Adds a Today icon beside Board view in the top bar: your open work in plain words on a page of its own, grouped by where each piece stands, with due dates."
-		>
-			<Switch id="today-view" checked={enabled} onCheckedChange={setEnabled} />
-		</SettingRow>
 	);
 }
 

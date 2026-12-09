@@ -337,15 +337,22 @@ test("a watch is handed back only to a Claude that left and came back", () => {
 		},
 		"slack:C1:1.1": { title: "t", paneId: "p1" },
 	};
-	const back = new Set(["p1", "p2"]);
+	const back = new Map([
+		["p1", "t1"],
+		["p2", "t1"],
+	]);
 	// The first look: a Claude already running kept its checks.
 	expect(restartedWatches(watches, null, back)).toEqual([]);
 	// Still running (an idle stretch): nothing to re-arm.
-	expect(restartedWatches(watches, back, back)).toEqual([]);
+	expect(restartedWatches(watches, back, new Map(back))).toEqual([]);
 	// Gone and back: the pending watch only, not the fired one or a thread.
-	expect(restartedWatches(watches, new Set(), back)).toEqual([
+	expect(restartedWatches(watches, new Map(), back)).toEqual([
 		{ paneId: "p1", condition: "the deploy is done" },
 	]);
+	// Restarted between two looks: never seen gone, but its terminal is new.
+	expect(
+		restartedWatches(watches, back, new Map([...back, ["p1", "t2"]])),
+	).toEqual([{ paneId: "p1", condition: "the deploy is done" }]);
 	const prompt = resumeWatchPrompt("the deploy is done");
 	expect(prompt).toContain("This session restarted");
 	expect(prompt).toContain(conditionPrompt("the deploy is done"));

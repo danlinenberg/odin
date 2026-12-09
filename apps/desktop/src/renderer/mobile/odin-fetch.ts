@@ -328,6 +328,8 @@ const ON_HOST = new Set([
 	"add",
 	"done",
 	"drop",
+	// The Tasks screen's refresh button: the host fetches its feeds now.
+	"refresh",
 	// Kept on the host and put on the Mac's board when it is back.
 	"star",
 ]);

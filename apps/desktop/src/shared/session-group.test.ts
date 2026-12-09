@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
 	answeredLeaderNote,
 	groupName,
+	groupNotifyMode,
 	keepGroupsTogether,
 	leaderNote,
 	leaderNoteTargets,
@@ -9,12 +10,14 @@ import {
 	memberNote,
 	memberNoteTarget,
 	nextGroupColor,
+	noteDelivery,
 	type SessionGroup,
 	turnEnded,
 	withGroup,
 	withGroupColor,
 	withGroupNotify,
 	withLeader,
+	withOfferedUpdate,
 	withStartedBy,
 } from "./session-group";
 
@@ -37,8 +40,8 @@ describe("session groups", () => {
 		state = withGroup(state, "c", " Release ");
 		expect(state.c.odinGroup?.color).toBe("blue");
 		expect(listGroups(state)).toEqual([
-			{ name: "Docs", color: "green", count: 1, notify: false },
-			{ name: "Release", color: "blue", count: 2, notify: false },
+			{ name: "Docs", color: "green", count: 1, notify: "off" },
+			{ name: "Release", color: "blue", count: 2, notify: "off" },
 		]);
 	});
 
@@ -84,7 +87,7 @@ describe("session groups", () => {
 		let state = withGroup(panes("a", "b", "c"), "a", "Release");
 		state = withGroup(state, "b", "Release");
 		state = withGroupColor(state, "Release", "pink");
-		state = withGroupNotify(state, "Release", true);
+		state = withGroupNotify(state, "Release", "always");
 		expect(state.a.odinGroup).toEqual({
 			name: "Release",
 			color: "pink",
@@ -92,8 +95,35 @@ describe("session groups", () => {
 		});
 		state = withGroup(state, "c", "Release");
 		expect(state.c.odinGroup?.notify).toBe(true);
-		state = withGroupNotify(state, "Release", false);
+		state = withGroupNotify(state, "Release", "ask");
+		expect(state.c.odinGroup?.notify).toBe("ask");
+		expect(listGroups(state)[0].notify).toBe("ask");
+		state = withGroupNotify(state, "Release", "off");
 		expect("notify" in (state.b.odinGroup ?? {})).toBe(false);
+	});
+
+	it("the note choice reads the old tick as Always", () => {
+		expect(groupNotifyMode(undefined)).toBe("off");
+		expect(groupNotifyMode(false)).toBe("off");
+		expect(groupNotifyMode(true)).toBe("always");
+		expect(groupNotifyMode("ask")).toBe("ask");
+	});
+
+	it("a working member's note waits for its turn to end", () => {
+		expect(noteDelivery("working", true)).toBe("queue");
+		expect(noteDelivery("working", false)).toBe("queue");
+		expect(noteDelivery("review", true)).toBe("type");
+		expect(noteDelivery("review", false)).toBe("skip");
+		expect(noteDelivery("permission", true)).toBe("skip");
+		expect(noteDelivery(undefined, true)).toBe("skip");
+	});
+
+	it("a newer turn's offered update replaces the one still open", () => {
+		let offers = withOfferedUpdate({}, "a", ["b", "c"]);
+		offers = withOfferedUpdate(offers, "x", ["y"]);
+		offers = withOfferedUpdate(offers, "a", ["c"]);
+		expect(offers).toEqual({ x: ["y"], a: ["c"] });
+		expect(withOfferedUpdate(offers, "a", [])).toEqual({ x: ["y"] });
 	});
 
 	it("only a leader with the note on reaches the other members", () => {
@@ -103,7 +133,9 @@ describe("session groups", () => {
 		state = withGroup(state, "d", "Docs");
 		state = withLeader(state, "a", true);
 		expect(leaderNoteTargets(state, "a")).toEqual([]);
-		state = withGroupNotify(state, "Release", true);
+		state = withGroupNotify(state, "Release", "ask");
+		expect(leaderNoteTargets(state, "a")).toEqual(["b", "c"]);
+		state = withGroupNotify(state, "Release", "always");
 		expect(leaderNoteTargets(state, "a")).toEqual(["b", "c"]);
 		expect(leaderNoteTargets(state, "b")).toEqual([]);
 		expect(leaderNoteTargets(state, "d")).toEqual([]);
