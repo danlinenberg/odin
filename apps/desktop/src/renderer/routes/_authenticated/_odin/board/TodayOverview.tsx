@@ -1302,44 +1302,45 @@ function ComingUp({
 		const prepId = meeting && briefPaneOn(Object.values(panes), meeting)?.id;
 		return (
 			<>
-				{" "}
-				{meeting ? (
-					<button
-						type="button"
-						disabled={isLaunching}
-						title={
-							prepId
-								? "Open the session that prepared this meeting"
-								: "Have a session check something before this meeting, in the background"
-						}
-						onClick={() => (prepId ? onOpen(prepId) : setPreparing(meeting))}
-						className={cn(LINK, "text-[13px]")}
-					>
-						{prepId ? "See prep" : "Prepare"}
-					</button>
-				) : paneId ? (
-					<button
-						type="button"
-						onClick={() => onOpen(paneId)}
-						className={cn(LINK, "text-[13px]")}
-					>
-						Open on board
-					</button>
-				) : (
-					row && (
+				<span className="whitespace-nowrap">
+					{meeting ? (
 						<button
 							type="button"
 							disabled={isLaunching}
-							onClick={() => void start(row)}
+							title={
+								prepId
+									? "Open the session that prepared this meeting"
+									: "Have a session check something before this meeting, in the background"
+							}
+							onClick={() => (prepId ? onOpen(prepId) : setPreparing(meeting))}
 							className={cn(LINK, "text-[13px]")}
 						>
-							Start
+							{prepId ? "See prep" : "Prepare"}
 						</button>
-					)
-				)}
-				{url && (
-					<>
-						{" · "}
+					) : paneId ? (
+						<button
+							type="button"
+							onClick={() => onOpen(paneId)}
+							className={cn(LINK, "text-[13px]")}
+						>
+							Open on board
+						</button>
+					) : (
+						row && (
+							<button
+								type="button"
+								disabled={isLaunching}
+								onClick={() => void start(row)}
+								className={cn(LINK, "text-[13px]")}
+							>
+								Start
+							</button>
+						)
+					)}
+				</span>
+				{/* Always a cell, so Hide stays in its column on a row with no link. */}
+				<span className="whitespace-nowrap">
+					{url && (
 						<button
 							type="button"
 							onClick={() => openUrl(url)}
@@ -1347,13 +1348,15 @@ function ComingUp({
 						>
 							Open in {source}
 						</button>
-					</>
-				)}
-				{" · "}
+					)}
+				</span>
 				<button
 					type="button"
 					onClick={() => hideToday(key)}
-					className={cn(LINK, "text-[13px] text-muted-foreground")}
+					className={cn(
+						LINK,
+						"whitespace-nowrap text-[13px] text-muted-foreground",
+					)}
 				>
 					Hide
 				</button>
@@ -1397,38 +1400,62 @@ function ComingUp({
 					</button>
 				)}
 			</h2>
-			<ul className="flex list-disc flex-col gap-1.5 pl-5 text-[14px] leading-relaxed marker:text-muted-foreground">
+			<ul className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-baseline gap-x-3 gap-y-1.5 text-[14px] leading-relaxed">
 				{due.map((row) => (
-					<li key={`due-${row.key}`}>
-						{name(row.key, row.title)}
-						{" - "}
-						<span className={cn("font-medium", dueTone(row.daysLeft))}>
-							{dueLabel(row.due ?? "", row.daysLeft).toLowerCase()}
+					<li
+						key={`due-${row.key}`}
+						className="col-span-full grid grid-cols-subgrid items-baseline"
+					>
+						<span aria-hidden className="text-muted-foreground">
+							•
 						</span>
+						<div>
+							{name(row.key, row.title)}
+							{" - "}
+							<span className={cn("font-medium", dueTone(row.daysLeft))}>
+								{dueLabel(row.due ?? "", row.daysLeft).toLowerCase()}
+							</span>
+						</div>
 						{links(row.key, row.url, row.source, row.started)}
 					</li>
 				))}
 				{upNext.map((row) => (
-					<li key={`next-${row.key}`}>
-						{name(row.key, row.title)}
-						<span className="text-muted-foreground"> - next on Up next</span>
+					<li
+						key={`next-${row.key}`}
+						className="col-span-full grid grid-cols-subgrid items-baseline"
+					>
+						<span aria-hidden className="text-muted-foreground">
+							•
+						</span>
+						<div>
+							{name(row.key, row.title)}
+							<span className="text-muted-foreground"> - next on Up next</span>
+						</div>
 						{links(row.key, row.url, row.source, row.started)}
 					</li>
 				))}
 				{waiting.map((row) => {
 					const back = daysUntil(row.until, now);
 					return (
-						<li key={`wait-${row.key}`}>
-							{name(row.key, row.title)}
-							<span className="text-muted-foreground">
-								{" - "}
-								{row.on ? `waiting on ${row.on}` : "waiting"}, back on Up next{" "}
-								{back <= 0
-									? "today"
-									: back === 1
-										? "tomorrow"
-										: `in ${back} days`}
+						<li
+							key={`wait-${row.key}`}
+							className="col-span-full grid grid-cols-subgrid items-baseline"
+						>
+							<span aria-hidden className="text-muted-foreground">
+								•
 							</span>
+							<div>
+								{name(row.key, row.title)}
+								<span className="text-muted-foreground">
+									{" - "}
+									{row.on ? `waiting on ${row.on}` : "waiting"}, back on Up next{" "}
+									{back <= 0
+										? "today"
+										: back === 1
+											? "tomorrow"
+											: `in ${back} days`}
+								</span>
+							</div>
 							{links(row.key, row.url, row.source, row.started)}
 						</li>
 					);
