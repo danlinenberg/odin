@@ -3,7 +3,7 @@ import { useState } from "react";
 import { LuFolderKanban } from "react-icons/lu";
 import { useMetaOptions } from "../all/MetaOptionSelect";
 import { useTaskMeta } from "../all/task-meta";
-import { fileUnder, useNewProject } from "./file-under";
+import { fileUnder, taskForSession, useNewProject } from "./file-under";
 
 const ROW =
 	"flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground";
@@ -13,15 +13,19 @@ const ROW =
  * beside Group and Tags: file the session's task under one of your projects
  * (its own is ticked; picking it again takes it out) or under a new one. In a
  * group, one more row files every session's task under a project named after
- * the group. `taskKey` is unset for a session that was not started from a task.
+ * the group. `taskKey` is unset for a session that was not started from a
+ * task: filing it writes its task first, named after its card.
  */
 export function BoardProjectSection({
 	taskKey,
+	session,
 	groupName,
 	onGroupProject,
 	onClose,
 }: {
 	taskKey: string | undefined;
+	/** The right-clicked session, to write a task for when it has none. */
+	session: Parameters<typeof taskForSession>[0] | undefined;
 	groupName: string | undefined;
 	onGroupProject: () => void;
 	onClose: () => void;
@@ -32,6 +36,8 @@ export function BoardProjectSection({
 		taskKey ? s.projects[taskKey] : undefined,
 	);
 	const name = projects.find((p) => p.id === current)?.label;
+	/** The session's row, written now when it was not started from a task. */
+	const key = () => taskKey ?? (session && taskForSession(session));
 	return (
 		<>
 			<button
@@ -50,13 +56,7 @@ export function BoardProjectSection({
 			</button>
 			{isOpen && (
 				<div className="mb-1 flex flex-col">
-					{!taskKey && (
-						<div className="px-1.5 py-1 text-[11px] text-faint-foreground">
-							This session was not started from a task, so it has no task to
-							file.
-						</div>
-					)}
-					{taskKey &&
+					{(taskKey || session) &&
 						projects.map((project) => {
 							const on = project.id === current;
 							return (
@@ -69,7 +69,8 @@ export function BoardProjectSection({
 											: `File its task under ${project.label}`
 									}
 									onClick={() => {
-										fileUnder([taskKey], on ? null : project.id);
+										const row = key();
+										if (row) fileUnder([row], on ? null : project.id);
 										onClose();
 									}}
 									className={cn(ROW, on && "text-foreground")}
@@ -81,12 +82,13 @@ export function BoardProjectSection({
 								</button>
 							);
 						})}
-					{taskKey && (
+					{(taskKey || session) && (
 						<button
 							type="button"
 							title="Name a new project and file this session's task under it"
 							onClick={() => {
-								useNewProject.getState().open([taskKey]);
+								const row = key();
+								if (row) useNewProject.getState().open([row]);
 								onClose();
 							}}
 							className={ROW}

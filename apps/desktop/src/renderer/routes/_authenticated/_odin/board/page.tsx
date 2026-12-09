@@ -2293,6 +2293,7 @@ function TagMenu({
 	onGroupColor,
 	onGroupProject,
 	taskKey,
+	session,
 	onDone,
 	onPark,
 	onDocs,
@@ -2345,6 +2346,7 @@ function TagMenu({
 	onGroupProject: () => void;
 	/** The All-feed key of the task this session was started on, if any. */
 	taskKey: string | undefined;
+	session: Pane | undefined;
 	onDone: () => void;
 	/** Set unless it already sits in Idle. */
 	onPark?: () => void;
@@ -2827,6 +2829,7 @@ function TagMenu({
 			/>
 			<BoardProjectSection
 				taskKey={taskKey}
+				session={session}
 				groupName={group?.name}
 				onGroupProject={onGroupProject}
 				onClose={onClose}
@@ -8750,6 +8753,7 @@ function DevBoardPage() {
 						tagMenuCard &&
 						allTasks.find((item) => paneWorksOn(tagMenuCard.pane, item))?.key
 					}
+					session={tagMenuCard?.pane}
 					onGroupProject={() => {
 						const name = panes[tagMenu.paneId]?.odinGroup?.name;
 						if (!name) return;

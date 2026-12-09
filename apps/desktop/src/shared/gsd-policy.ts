@@ -109,9 +109,14 @@ export function gsdHeld(text: string, allow: GsdAllow): string | null {
 	return null;
 }
 
-/** An action item that asks for a merge: not Claude's to decide while merging is off. */
+/**
+ * An action item that asks for a merge, or for a release tag (pushing one
+ * ships to every user): not Claude's to decide while merging is off.
+ */
 export function isMergeItem(item: string): boolean {
-	return /\b(?:merge|land|ship)\b/i.test(item);
+	return /\b(?:merge|land|ship)\b|\brelease\s+tag\b|\b(?:push|cut|create)\w*\s+(?:\S+\s+){0,4}?tag\b|\b(?:cut|tag)\w*\s+(?:\S+\s+){0,2}?release\b/i.test(
+		item,
+	);
 }
 
 /**
@@ -122,12 +127,13 @@ export const GSD_NEVER_SEND =
 	"Whatever Autopilot's settings, never send or submit anything to other people or outside services on my behalf: no form, application, sign-up, email, Slack or chat message, post or comment in my name. Get it ready, then leave sending it as an action item for me. Pull requests, and comments on them, in my own repos are not this.";
 
 /**
- * An action item asking to send or submit something in my name, or to book or
+ * An action item asking to send or submit something in my name (a reaction
+ * counts, and so does anything "in my name" or "on my behalf"), or to book or
  * pay for something: Autopilot's "take the answer you'd recommend" is never
  * consent to that, so it is not handed back to Claude.
  */
 export function isSendItem(item: string): boolean {
-	return /\b(?:submit|send|post|publish|email|reply|respond|sign\s?up|register|invite|apply|book(?:ing)?|reserve|reservation|pay|payment|purchase|buy|check\s?out)\b/i.test(
+	return /\b(?:submit|send|post|publish|email|reply|respond|sign\s?up|register|invite|apply|book(?:ing)?|reserve|reservation|pay|payment|purchase|buy|check\s?out|reactions?|react\s+(?:to|with|in|on)|(?:in|under)\s+my\s+name|on\s+my\s+behalf)\b/i.test(
 		item,
 	);
 }

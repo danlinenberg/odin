@@ -15,6 +15,7 @@ import {
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { focusStarted, usePendingFocus } from "../hooks/usePendingFocus";
+import { projectNote } from "../projects/project-sections";
 import { type AllItem, livePanesOn, paneMatchRule } from "./all-items";
 import { useTaskMeta } from "./task-meta";
 
@@ -49,6 +50,13 @@ function taskOnHost(item: AllItem): boolean | undefined {
 	return useOdinTasks
 		.getState()
 		.tasks.find((task) => task.id === item.launch.key)?.onHost;
+}
+
+function myProject(item: AllItem): string | null {
+	const { projects, customProjects } = useTaskMeta.getState();
+	return projectNote(
+		customProjects.find((p) => p.id === projects[item.key])?.label,
+	);
 }
 
 function myNotes(item: AllItem): string | null {
@@ -153,6 +161,7 @@ export function useStartAllItem(
 		const description = [
 			item.launch.description,
 			myNotes(item),
+			myProject(item),
 			offHours?.instructions,
 		]
 			.filter(Boolean)
