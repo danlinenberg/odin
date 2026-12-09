@@ -59,3 +59,42 @@ export function withSchemes(text: string): string {
 		)
 		.join("");
 }
+
+/** What a pasted reply link says after the path, so an agent knows what to read. */
+const REPLY_HINT = " (one reply: the line in that file with this uuid)";
+const REPLY_LINK = new RegExp(
+	`~/\\.claude/projects/\\*/([\\w-]+)\\.jsonl#([\\w-]+)(?:${REPLY_HINT.replace(/[()]/g, "\\$&")})?`,
+	"g",
+);
+
+/**
+ * A link to one reply, to paste in a prompt: the session's transcript and the
+ * reply's line in it. Claude Code in any session on the same machine reads it
+ * with no help from Odin, and the chat draws it as a link (withReplyLinks).
+ * A reply's id is its transcript line's uuid plus ":<block>", which only the
+ * chat needs.
+ */
+export function replyLink(sessionId: string, replyId: string): string {
+	return `~/.claude/projects/*/${sessionId}.jsonl#${replyId.replace(/:\d+$/, "")}${REPLY_HINT}`;
+}
+
+/** Reply links in a message as markdown links the chat follows (replyTarget). */
+export function withReplyLinks(text: string): string {
+	return text
+		.split(KEEP)
+		.map((part, index) =>
+			index % 2 === 1
+				? part
+				: part.replace(REPLY_LINK, "[link to a reply](#reply=$1/$2)"),
+		)
+		.join("");
+}
+
+/** The session and reply a clicked `#reply=` link names. */
+export function replyTarget(
+	href: string | null | undefined,
+): { sessionId: string; replyId: string } | null {
+	const [, sessionId, replyId] =
+		href?.match(/^#reply=([\w-]+)\/([\w-]+)$/) ?? [];
+	return sessionId && replyId ? { sessionId, replyId } : null;
+}
