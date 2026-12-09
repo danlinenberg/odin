@@ -38,6 +38,7 @@ import {
 	LuBellRing,
 	LuBookOpen,
 	LuCalendarPlus,
+	LuCheck,
 	LuChevronDown,
 	LuChevronLeft,
 	LuChevronRight,
@@ -2265,6 +2266,8 @@ function TagMenu({
 	onRemote,
 	keepAwake,
 	onKeepAwake,
+	slackSend,
+	onSlackSend,
 	onSaveDoc,
 	onKeep,
 	onRename,
@@ -2328,6 +2331,9 @@ function TagMenu({
 	keepAwake?: boolean;
 	/** Set for a session on this computer: idle close skips it while on. */
 	onKeepAwake?: () => void;
+	slackSend?: boolean;
+	/** Unset while Settings lets every session send Slack messages. */
+	onSlackSend?: () => void;
 	/** Set while the agent runs - it writes the doc, so a closed session can't. */
 	onSaveDoc?: () => void;
 	/** Set when the sweep suggests dropping this session. */
@@ -2725,6 +2731,29 @@ function TagMenu({
 						>
 							<LuCoffee className="size-3" aria-hidden />
 							{keepAwake ? "Let it close when idle" : "Keep awake"}
+						</button>
+					)}
+					{onSlackSend && (
+						<button
+							type="button"
+							role="menuitemcheckbox"
+							aria-checked={!!slackSend}
+							title="This session may send and schedule Slack messages as you. Every other session only writes drafts (Settings - Personalization, Let sessions send Slack messages)"
+							onClick={() => {
+								onSlackSend();
+								onClose();
+							}}
+							className={cn(
+								"flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] transition-colors hover:text-primary",
+								slackSend ? "text-primary" : "text-muted-foreground",
+							)}
+						>
+							{slackSend ? (
+								<LuCheck className="size-3 shrink-0" aria-hidden />
+							) : (
+								<SiSlack className="size-3 shrink-0" aria-hidden />
+							)}
+							Let this session send Slack messages
 						</button>
 					)}
 					{onSaveDoc && (
@@ -3568,6 +3597,7 @@ function DevBoardPage() {
 	const titleByPane = usePaneMeta((s) => s.titleByPane);
 	const briefByPane = usePaneMeta((s) => s.briefByPane);
 	// Same query (and cache) as the Slack view, so this reads, not re-polls.
+	const { data: slackSendForAll } = electronTrpc.slack.sendAllowed.useQuery();
 	const { data: slackFeed } = electronTrpc.slack.reactions.useQuery(undefined, {
 		staleTime: 120_000,
 		refetchOnMount: false,
@@ -7509,6 +7539,25 @@ function DevBoardPage() {
 			},
 		}));
 
+	const toggleSlackSend = (paneId: string) => {
+		const pane = useTabsStore.getState().panes[paneId];
+		if (!pane) return;
+		const on = !pane.odinSlackSend;
+		useTabsStore.setState((state) => ({
+			panes: {
+				...state.panes,
+				[paneId]: { ...state.panes[paneId], odinSlackSend: on || undefined },
+			},
+		}));
+		toast(
+			!on
+				? "This session only drafts Slack messages again"
+				: pane.odinRemote
+					? "This session can send Slack messages once it restarts on the host (right-click > More > Restart)"
+					: "This session can send Slack messages now",
+		);
+	};
+
 	const toggleStar = (paneId: string) =>
 		useTabsStore.setState((state) => ({
 			panes: {
@@ -8554,6 +8603,12 @@ function DevBoardPage() {
 						panes[tagMenu.paneId]?.odinRemote
 							? undefined
 							: () => toggleKeepAwake(tagMenu.paneId)
+					}
+					slackSend={!!panes[tagMenu.paneId]?.odinSlackSend}
+					onSlackSend={
+						slackSendForAll === false
+							? () => toggleSlackSend(tagMenu.paneId)
+							: undefined
 					}
 					priority={panes[tagMenu.paneId]?.odinPriority}
 					onPriority={(priority) => setPriority(tagMenu.paneId, priority)}
