@@ -81,9 +81,7 @@ function save(state: OverlapState) {
 	writeFileSync(statePath(), JSON.stringify(state), { mode: 0o600 });
 }
 
-export const overlapOn = () =>
-	readOdinConfig().agentTalk?.on === true &&
-	readOdinConfig().agentTalk?.overlap === true;
+export const overlapOn = () => readOdinConfig().agentTalk?.on === true;
 
 function mySessions(): (Summary & { paneId: string })[] {
 	const panes = appState.data.tabsState.panes ?? {};
