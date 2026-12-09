@@ -389,6 +389,15 @@ export function gsdPush(
 }
 
 /**
+ * Your own message that only asks something: it ends with a question mark.
+ * The reply to it is an answer, so Autopilot hands none of its action items
+ * back - you asked, you did not tell Claude to go on.
+ */
+export function isOwnQuestion(text: string): boolean {
+	return !isGsdMessage(text) && /[?\uFF1F]\s*$/.test(text);
+}
+
+/**
  * What Odin already told Claude in Autopilot, read back from the messages it
  * sent in the session (`told`): its own memory of them is lost when Odin
  * restarts, the transcript is not, and a forgotten push is sent again.

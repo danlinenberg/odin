@@ -12,6 +12,7 @@ import {
 	gsdYouOnly,
 	isGsdMessage,
 	isMoveHereItem,
+	isOwnQuestion,
 	itemPullRequests,
 	itemSnippets,
 	localRunMessage,
@@ -450,4 +451,14 @@ test("an item whose command Autopilot held stays with you: not handed back or qu
 		"Done.\n\nACTION ITEMS\n1. Click Run on this block to send the install:\n   ```\n   !local aws ssm send-command --instance-ids i-123\n   ```\n2. Restart the app to load the fix\n3. Paste it in Terminal (you only):\n   ```\n   !local aws secretsmanager put-secret-value --secret-id x\n   ```";
 	expect(gsdOpen(reply)).toEqual(["Restart the app to load the fix"]);
 	expect(gsdYouOnly(reply)).toEqual([]);
+});
+
+test("a question of yours is not a go-ahead for Autopilot", () => {
+	expect(isOwnQuestion("can we use the mobile app instead?")).toBe(true);
+	expect(isOwnQuestion("is that right? \n")).toBe(true);
+	expect(isOwnQuestion("go on and fix it")).toBe(false);
+	expect(isOwnQuestion("why? do it anyway.")).toBe(false);
+	// What Odin typed itself is never your question.
+	expect(isOwnQuestion("Autopilot: nobody is here to answer?")).toBe(false);
+	expect(isOwnQuestion("")).toBe(false);
 });
