@@ -825,9 +825,16 @@ export const createWorkRouter = () => {
 		 * Meetings from now to the end of tomorrow: through the Google Calendar
 		 * API when signed in to Google, else from the secret iCal address. Your
 		 * Gmail address counts as you, so a meeting you declined there stays out.
+		 * `days` reaches further (2 is today and tomorrow): the Calendar tab's
+		 * search and Show more ask for it.
 		 */
-		myMeetings: publicProcedure.query(
-			async (): Promise<{ meetings: MeetingRow[] }> => {
+		myMeetings: publicProcedure
+			.input(
+				z
+					.object({ days: z.number().int().min(2).max(90).optional() })
+					.optional(),
+			)
+			.query(async ({ input }): Promise<{ meetings: MeetingRow[] }> => {
 				const { calendarUrl, gmailAddress } = readOdinConfig();
 				const now = new Date();
 				const window = {
@@ -835,7 +842,7 @@ export const createWorkRouter = () => {
 					to: new Date(
 						now.getFullYear(),
 						now.getMonth(),
-						now.getDate() + 2,
+						now.getDate() + (input?.days ?? 2),
 					).getTime(),
 				};
 				const self = gmailAddress ? [gmailAddress] : [];
@@ -862,8 +869,7 @@ export const createWorkRouter = () => {
 				return {
 					meetings: parseMeetings(await response.text(), window, self),
 				};
-			},
-		),
+			}),
 
 		/**
 		 * Work related to me that closed in Jira, GitHub or ClickUp in the last

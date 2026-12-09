@@ -1,5 +1,6 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
+import { Link } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -1399,6 +1400,11 @@ function ComingUp({
 						Show {hiddenCount} hidden
 					</button>
 				)}
+				{/* Today holds today's and tomorrow's meetings; the Calendar tab
+				    searches and reaches further. */}
+				<Link to="/calendar" className={cn(LINK, "text-[13px] font-normal")}>
+					More meetings
+				</Link>
 			</h2>
 			<ul className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-baseline gap-x-3 gap-y-1.5 text-[14px] leading-relaxed">
 				{due.map((row) => (
