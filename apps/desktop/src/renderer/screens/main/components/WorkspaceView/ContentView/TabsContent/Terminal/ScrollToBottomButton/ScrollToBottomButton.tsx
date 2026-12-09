@@ -13,7 +13,6 @@ interface ScrollToBottomButtonProps {
 export function ScrollToBottomButton({ terminal }: ScrollToBottomButtonProps) {
 	const [isVisible, setIsVisible] = useState(false);
 	const shortcutText = useHotkeyDisplay("SCROLL_TO_BOTTOM").text;
-	const showShortcut = shortcutText !== "Unassigned";
 
 	const checkScrollPosition = useCallback(() => {
 		if (!terminal) return;
@@ -43,10 +42,29 @@ export function ScrollToBottomButton({ terminal }: ScrollToBottomButtonProps) {
 	};
 
 	return (
+		<ScrollToBottomPill
+			visible={isVisible}
+			shortcut={shortcutText}
+			onClick={handleClick}
+		/>
+	);
+}
+
+/** The round arrow itself: the terminal's and the Chat view's are this one. */
+export function ScrollToBottomPill({
+	visible,
+	shortcut,
+	onClick,
+}: {
+	visible: boolean;
+	shortcut: string;
+	onClick: () => void;
+}) {
+	return (
 		<div
 			className={cn(
 				"absolute bottom-4 left-1/2 z-10 -translate-x-1/2 transition-all duration-200",
-				isVisible
+				visible
 					? "translate-y-0 opacity-100"
 					: "pointer-events-none translate-y-2 opacity-0",
 			)}
@@ -55,7 +73,9 @@ export function ScrollToBottomButton({ terminal }: ScrollToBottomButtonProps) {
 				<TooltipTrigger asChild>
 					<button
 						type="button"
-						onClick={handleClick}
+						onClick={onClick}
+						// Faded out, it is not there for the keyboard either.
+						tabIndex={visible ? 0 : -1}
 						aria-label="Scroll to bottom"
 						className="flex size-8 items-center justify-center rounded-full border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 					>
@@ -63,7 +83,7 @@ export function ScrollToBottomButton({ terminal }: ScrollToBottomButtonProps) {
 					</button>
 				</TooltipTrigger>
 				<TooltipContent side="left">
-					Scroll to bottom{showShortcut && ` (${shortcutText})`}
+					Scroll to bottom{shortcut !== "Unassigned" && ` (${shortcut})`}
 				</TooltipContent>
 			</Tooltip>
 		</div>
