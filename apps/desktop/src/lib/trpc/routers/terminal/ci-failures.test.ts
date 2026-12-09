@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { failedChecks, failedEntries, logExcerpt } from "./ci-failures";
+import {
+	failedChecks,
+	failedEntries,
+	failureReason,
+	logExcerpt,
+	reasonLine,
+} from "./ci-failures";
 
 const line = (text: string) =>
 	`app\tRun bun run smoke\t2026-10-29T08:27:07.0038430Z ${text}`;
@@ -75,4 +81,56 @@ test("an Actions job's failed log is read, a bot's check gets its link", async (
 		"-R",
 		"o/r",
 	]);
+});
+
+test("the reason is one clean line, and UNKNOWN is none", () => {
+	expect(
+		reasonLine("The schema file is **out of date** [regenerate | skip].\nmore"),
+	).toBe("The schema file is out of date regenerate skip");
+	expect(reasonLine("UNKNOWN")).toBeNull();
+	expect(reasonLine("")).toBeNull();
+});
+
+test("the reason is asked once per PR head, from the failed logs", async () => {
+	const exec = async (args: string[]) =>
+		args[0] === "pr"
+			? {
+					stdout: JSON.stringify({
+						statusCheckRollup: [
+							{
+								name: "e2e",
+								conclusion: "FAILURE",
+								detailsUrl: "https://github.com/o/r/actions/runs/11/job/22",
+							},
+						],
+					}),
+				}
+			: { stdout: "e2e\tstep\t2026-10-29T08:00:00Z error: schema drift" };
+	const prompts: string[] = [];
+	const ask = async (prompt: string) => {
+		prompts.push(prompt);
+		return "The schema file is out of date: regenerate it.";
+	};
+	const url = "https://github.com/o/r/pull/8";
+	const why = await failureReason(url, "abc", ask, exec);
+	expect(why).toBe("The schema file is out of date: regenerate it");
+	expect(prompts[0]).toContain("--- e2e ---\nerror: schema drift");
+	expect(await failureReason(url, "abc", ask, exec)).toBe(why);
+	expect(prompts).toHaveLength(1);
+});
+
+test("no log to read: nothing is asked", async () => {
+	const exec = async () => ({
+		stdout: JSON.stringify({
+			statusCheckRollup: [
+				{ context: "bot", state: "FAILURE", targetUrl: "https://bot.dev/1" },
+			],
+		}),
+	});
+	const ask = async () => {
+		throw new Error("asked");
+	};
+	expect(
+		await failureReason("https://github.com/o/r/pull/9", "abc", ask, exec),
+	).toBeNull();
 });

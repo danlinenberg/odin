@@ -288,6 +288,8 @@ import {
 	notionPage,
 	onlyLookLeft,
 	onlyMergeLeft,
+	type PrBlocker,
+	prBlockers,
 	prsDropped,
 	pullRequests,
 	reviewEnded,
@@ -4299,6 +4301,22 @@ function DevBoardPage() {
 			return lines.length ? [[paneId, lines.join("\n")] as const] : [];
 		}),
 	);
+	// pane id -> its PRs that can't merge (failed checks, conflicts), for
+	// Today's action items. Every watched column: a Working card counts too.
+	const blockersKey = JSON.stringify(
+		wakeCandidates.flatMap(({ paneId }, i) => {
+			const states = claimOpened(
+				wakeTranscripts[i]?.data?.messages ?? [],
+				wakeStateQueries[i]?.data,
+			);
+			const blockers = states ? prBlockers(states) : [];
+			return blockers.length ? [[paneId, blockers] as const] : [];
+		}),
+	);
+	const blockersByPane = useMemo(
+		() => new Map(JSON.parse(blockersKey) as [string, PrBlocker[]][]),
+		[blockersKey],
+	);
 	const droppedPaneIds = useMemo(
 		() => new Set(droppedKey ? droppedKey.split(",") : []),
 		[droppedKey],
@@ -7746,6 +7764,7 @@ function DevBoardPage() {
 					urgency: urgencyByPane.get(pane.id) ?? null,
 				},
 				facts: todayOpen ? <TodayFacts card={card} /> : undefined,
+				blockers: blockersByPane.get(pane.id),
 			};
 		});
 	const todayEnabled = useTodayOverview((s) => s.enabled);
