@@ -1256,6 +1256,7 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 		throw new Error(`unexpected answer: ${added}`);
 	// In no project: the Projects step expects it under Suggested.
 	await odin({ action: "add", text: "Sort the picked apples" });
+	await odin({ action: "add", text: "Peel the picked pears" });
 	const tasks = JSON.parse(await odin({ action: "tasks" })) as {
 		title: string;
 	}[];
@@ -1274,6 +1275,9 @@ await step(
 		// A new project opens on its own page, empty.
 		await waitForText("no tasks in this project yet");
 		// A task with a word of the project's name is suggested, with its own Add.
+		// Hide takes one off the list; it stays on your tasks.
+		await click('[data-suggested-task="Peel the picked pears"] button', "Hide");
+		await waitForText("peel the picked pears", false);
 		await click('[data-suggested-task="Sort the picked apples"] button', "Add");
 		await waitForText("1 open · 0 done");
 		await click("button", "Add existing tasks");

@@ -57,10 +57,14 @@ function ProjectPage() {
 		[every, projectOf, projectId],
 	);
 	const name = project?.label ?? "";
-	const candidates = useMemo(
-		() => open.filter((item) => !(item.key in projectOf)),
-		[open, projectOf],
-	);
+	const hiddenSuggested = useTaskMeta((s) => s.hiddenSuggested);
+	const candidates = useMemo(() => {
+		const hidden = new Set(hiddenSuggested);
+		return open.filter(
+			(item) =>
+				!(item.key in projectOf) && !hidden.has(`${projectId} ${item.key}`),
+		);
+	}, [open, projectOf, hiddenSuggested, projectId]);
 	// By meaning, from a small model: it takes a few seconds and can fail, so
 	// the word matches show at once and its picks go on top when they come.
 	const related = electronTrpc.backlogReview.relatedToProject.useQuery(
@@ -234,6 +238,27 @@ function ProjectPage() {
 									className={`shrink-0 rounded-[7px] px-2.5 py-0.5 text-[11px] font-semibold ${BUTTON.secondary}`}
 								>
 									Add
+								</button>
+								<button
+									type="button"
+									aria-label={`Hide "${item.title}" from ${project.label}'s suggestions`}
+									onClick={() => {
+										const entry = `${project.id} ${item.key}`;
+										const { hideSuggested } = useTaskMeta.getState();
+										hideSuggested(entry);
+										toast.success(
+											`Hidden from "${project.label}" suggestions`,
+											{
+												action: {
+													label: "Undo",
+													onClick: () => hideSuggested(entry, false),
+												},
+											},
+										);
+									}}
+									className="shrink-0 rounded-[7px] px-2 py-0.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+								>
+									Hide
 								</button>
 							</div>
 						);
