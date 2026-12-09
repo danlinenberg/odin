@@ -27,6 +27,7 @@ import {
 	LuCircleAlert,
 	LuDownload,
 	LuFile,
+	LuGlobe,
 	LuLaptop,
 	LuLoaderCircle,
 	LuMic,
@@ -66,6 +67,7 @@ import {
 	currentHostScreen,
 	FRESH_VIEW_MS,
 	type HostScreen,
+	setForwardedPort,
 	showHostScreen,
 	useHostView,
 } from "renderer/stores/host-view";
@@ -145,6 +147,7 @@ import {
 	localCommand,
 	localRunMessage,
 	noActionItems,
+	portTarget,
 	settledItem,
 	splitActionItems,
 	viewTarget,
@@ -2851,6 +2854,9 @@ export const CommandNotes = createContext<Record<string, string>>({});
 /** Moves this remote session to this computer; unset when it already runs here. */
 const MoveHere = createContext<(() => void) | undefined>(undefined);
 
+/** The session this chat shows, for a `!port` button's local address. */
+const ChatPane = createContext("");
+
 /** Runs a `! command` in Claude's session, where its output comes back to Claude. */
 function RunCommand({
 	command,
@@ -2864,6 +2870,12 @@ function RunCommand({
 	const local = localCommand(command);
 	const download = downloadPath(command);
 	const view = viewTarget(command);
+	const port = portTarget(command);
+	const paneId = useContext(ChatPane);
+	// Once clicked, the button reads where the host's server answers here.
+	const forwarded = useHostView((s) =>
+		port ? s.ports[`${paneId}:${port.port}`] : undefined,
+	);
 	const shown = local ?? download ?? command;
 	// What it does on the button, in Claude's words or read from the
 	// command (a download's file name); the command itself on hover.
@@ -2871,15 +2883,20 @@ function RunCommand({
 		? (download.replace(/\/+$/, "").split("/").at(-1) ?? download)
 		: view
 			? "the app running on the host"
-			: note
-				? commandLabel(note)
-				: describeCommand(shown);
+			: port
+				? forwarded
+					? `localhost:${forwarded}${port.path}`
+					: `port ${port.port} on the host`
+				: note
+					? commandLabel(note)
+					: describeCommand(shown);
 	return (
 		<Tooltip delayDuration={300}>
 			<TooltipTrigger asChild>
 				<button
 					type="button"
-					disabled={state !== "idle"}
+					// A `!port` button stays live: a second click opens the page again.
+					disabled={port ? state === "sending" : state !== "idle"}
 					onClick={() => {
 						setState("sending");
 						onRun(command).then(
@@ -2897,9 +2914,11 @@ function RunCommand({
 							? `Download to this computer: ${download}`
 							: view
 								? "View the app running on the host, on this computer"
-								: local
-									? `Run on my computer: ${local}`
-									: `Run in this session: ! ${command}`
+								: port
+									? `Open port ${port.port} of the host on this computer`
+									: local
+										? `Run on my computer: ${local}`
+										: `Run in this session: ! ${command}`
 					}
 					className={cn(
 						ACTION_BUTTON,
@@ -2910,6 +2929,8 @@ function RunCommand({
 						<LuDownload className="size-3.5 shrink-0" />
 					) : view ? (
 						<LuMonitor className="size-3.5 shrink-0" />
+					) : port ? (
+						<LuGlobe className="size-3.5 shrink-0" />
 					) : (
 						<LuSquareTerminal className="size-3.5 shrink-0" />
 					)}
@@ -2922,13 +2943,15 @@ function RunCommand({
 								? state === "sent"
 									? "Opened on my computer:"
 									: "View on my computer:"
-								: local
-									? state === "sent"
-										? "Started on my computer:"
-										: "Run on my computer:"
-									: state === "sent"
-										? "Sent:"
-										: "Run:"}{" "}
+								: port
+									? "Open on my computer:"
+									: local
+										? state === "sent"
+											? "Started on my computer:"
+											: "Run on my computer:"
+										: state === "sent"
+											? "Sent:"
+											: "Run:"}{" "}
 						{label}
 					</span>
 				</button>
@@ -2952,11 +2975,13 @@ function RunCommand({
 				<p className="mt-1.5 opacity-70">
 					{download
 						? "Copies this file from the remote host to the Downloads folder on this computer, then shows it in Finder."
-						: local
-							? "Runs in this session's Shell on this computer, where you can watch and stop it. When it ends, its output goes back to Claude."
-							: state === "sent"
-								? "Sent to this session; its output went back to Claude."
-								: "Runs in this session; its output goes back to Claude."}
+						: port
+							? "Opens a tunnel from this computer to this port on the remote host, then the page at the local address. The tunnel closes when the session is Done."
+							: local
+								? "Runs in this session's Shell on this computer, where you can watch and stop it. When it ends, its output goes back to Claude."
+								: state === "sent"
+									? "Sent to this session; its output went back to Claude."
+									: "Runs in this session; its output goes back to Claude."}
 				</p>
 			</TooltipContent>
 		</Tooltip>
@@ -3491,7 +3516,10 @@ const ItemView = memo(function ItemView({
 	// Run on my computer is the same computer, and only adds a button.
 	const hasButton = (command: string) =>
 		remote ||
-		(!localCommand(command) && !downloadPath(command) && !viewTarget(command));
+		(!localCommand(command) &&
+			!downloadPath(command) &&
+			!viewTarget(command) &&
+			!portTarget(command));
 	const runnable = (text: string) => bangCommands(text).filter(hasButton);
 	const commands = onRun ? runnable(item.text) : [];
 	const earlier = onRun && earlierText ? runnable(earlierText) : [];
@@ -4878,33 +4906,35 @@ export function ChatView({
 									? segment[0]?.id
 									: segment.id;
 								const itemView = !Array.isArray(segment) && (
-									<ItemView
-										item={segment}
-										refs={refs}
-										refsKey={refsKey}
-										workspaceId={workspaceId}
-										paneId={paneId}
-										onDo={onShowTerminal || onResumeWith ? doItem : undefined}
-										hideActions={segment.id !== actionsId}
-										earlierText={
-											segment.id === actionsId ? earlierText : undefined
-										}
-										tldr={segment.id === lastTextId ? tldr : null}
-										onRun={
-											// Only a live PTY runs a ! command; a resume or the raven's send can't.
-											onShowTerminal && !onSend ? runApproved : undefined
-										}
-										onRestart={
-											segment.id === lastTextId ? onRestart : undefined
-										}
-										onSend={
-											// Only the latest reply: an old expired-token error is fixed.
-											(onShowTerminal || onResumeWith) &&
-											segment.id === lastTextId
-												? sendToClaude
-												: undefined
-										}
-									/>
+									<ChatPane.Provider value={paneId}>
+										<ItemView
+											item={segment}
+											refs={refs}
+											refsKey={refsKey}
+											workspaceId={workspaceId}
+											paneId={paneId}
+											onDo={onShowTerminal || onResumeWith ? doItem : undefined}
+											hideActions={segment.id !== actionsId}
+											earlierText={
+												segment.id === actionsId ? earlierText : undefined
+											}
+											tldr={segment.id === lastTextId ? tldr : null}
+											onRun={
+												// Only a live PTY runs a ! command; a resume or the raven's send can't.
+												onShowTerminal && !onSend ? runApproved : undefined
+											}
+											onRestart={
+												segment.id === lastTextId ? onRestart : undefined
+											}
+											onSend={
+												// Only the latest reply: an old expired-token error is fixed.
+												(onShowTerminal || onResumeWith) &&
+												segment.id === lastTextId
+													? sendToClaude
+													: undefined
+											}
+										/>
+									</ChatPane.Provider>
 								);
 								return (
 									<div
@@ -5402,7 +5432,8 @@ export async function runInClaudePrompt(
 
 /**
  * A reply's `!` command, run the way its Run button does: a download comes
- * off the host, a view opens the host's screen, a `!local` block runs in the
+ * off the host, a view opens the host's screen, a port opens the host's
+ * server in the browser, a `!local` block runs in the
  * session's Shell on this computer (its output then goes to Claude), and the
  * rest go to Claude's own prompt.
  */
@@ -5440,6 +5471,18 @@ export async function runSessionCommand({
 	const view = viewTarget(command);
 	if (view) {
 		showHostScreen(paneId, currentHostScreen(paneId, view));
+		return;
+	}
+	const port = portTarget(command);
+	if (port) {
+		const { port: local } =
+			await electronTrpcClient.remoteHost.forwardPort.mutate({
+				host: useTabsStore.getState().panes[paneId]?.odinRemote,
+				port: port.port,
+				paneId,
+			});
+		setForwardedPort(paneId, port.port, local);
+		openUrl(`http://localhost:${local}${port.path}`);
 		return;
 	}
 	const local = localCommand(command);

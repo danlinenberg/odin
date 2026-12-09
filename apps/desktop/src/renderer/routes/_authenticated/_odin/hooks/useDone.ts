@@ -34,6 +34,10 @@ export function endSession(paneId: string) {
 		electronTrpcClient.remoteHost.endSession
 			.mutate({ sessionId, host: pane.odinRemote })
 			.catch((error) => console.warn("[remote] could not end:", error));
+	if (pane?.odinRemote)
+		void electronTrpcClient.remoteHost.closeForwards
+			.mutate({ paneId })
+			.catch(() => {});
 	useTabsStore.getState().removePane(paneId);
 	usePaneMeta.getState().forgetPane(paneId, pane?.claudeSessionId);
 	useReminders.getState().clear(`session:${paneId}`);

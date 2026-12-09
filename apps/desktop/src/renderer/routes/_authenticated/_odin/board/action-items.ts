@@ -267,12 +267,31 @@ export function viewTarget(
 }
 
 /**
+ * The server of a `!port <port>` or `!port <port> <path>` block: one a remote
+ * session started on its host (localhost only), which Odin tunnels to this
+ * computer and opens at `path` ("" or one that starts with a slash). Null for
+ * any other command.
+ */
+export function portTarget(
+	command: string,
+): { port: number; path: string } | null {
+	const match = command.match(/^port\s+(\d{1,5})(?:\s+(\S+))?$/);
+	const port = Number(match?.[1]);
+	return match && port > 0 && port < 65536
+		? { port, path: match[2] ? `/${match[2].replace(/^\/+/, "")}` : "" }
+		: null;
+}
+
+/**
  * The commands Autopilot runs on its own from a reply: every `!`,
- * `!local` and `!download` block, in the order written. A `!view` block opens
- * a screen rather than doing work, so it keeps its button.
+ * `!local` and `!download` block, in the order written. A `!view` or `!port`
+ * block opens something on your screen rather than doing work, so it keeps
+ * its button.
  */
 export function autoRunCommands(text: string): string[] {
-	return bangCommands(text).filter((command) => !viewTarget(command));
+	return bangCommands(text).filter(
+		(command) => !viewTarget(command) && !portTarget(command),
+	);
 }
 
 /**
@@ -513,12 +532,13 @@ export function describeCommand(command: string): string {
 
 /**
  * A reply's `!` commands the phone shows: not `!download`, which puts a file
- * in this computer's Downloads folder, not on the phone, nor `!view`, which
- * opens a window here.
+ * in this computer's Downloads folder, not on the phone, nor `!view` and
+ * `!port`, which open on this computer.
  */
 export function phoneCommands(text: string): string[] {
 	return bangCommands(text).filter(
-		(command) => !downloadPath(command) && !viewTarget(command),
+		(command) =>
+			!downloadPath(command) && !viewTarget(command) && !portTarget(command),
 	);
 }
 
