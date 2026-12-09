@@ -91,6 +91,18 @@ export function requestClaudeSync(
  * account's claude.ai connectors is turned off there, so the connector loads.
  * Prints what it dropped, as JSON.
  */
+/**
+ * What a sync adds to the name of a file PRUNE_HOOKS_PY must clean before the
+ * host's sessions read it: unpacked under this name, renamed once pruned.
+ */
+export const STAGED_SUFFIX = ".odin-new";
+
+/**
+ * Unpacks a sync's tar stream into ~/.claude on the host (GNU tar), with
+ * settings.json and each plugin's hooks.json under their staged names.
+ */
+export const UNPACK_STAGED = `tar -xzf - -C ~/.claude --transform ${sh(`s#^settings\\.json$#&${STAGED_SUFFIX}#`)} --transform ${sh(`s#^plugins/.*/hooks/hooks\\.json$#&${STAGED_SUFFIX}#`)}`;
+
 export const PRUNE_HOOKS_PY = `import glob, json, os, re, shlex, shutil, subprocess
 home = os.path.expanduser("~")
 repos = os.path.expanduser(os.environ.get("ODIN_REPOS") or "~/repos")
@@ -259,6 +271,15 @@ def dedupe_plugins(path):
             json.dump(data, f, indent=2)
 
 
+# A sync unpacks settings.json and the plugins' hooks.json beside the live
+# files (STAGED_SUFFIX). Each replaces its live file only once pruned, so a
+# session that starts while the copy runs never loads a hook the host lacks.
+for new in glob.glob(root + "/settings.json${STAGED_SUFFIX}") + glob.glob(root + "/plugins/**/hooks/hooks.json${STAGED_SUFFIX}", recursive=True):
+    prune(new)
+    if new.startswith(root + "/settings.json"):
+        dedupe_plugins(new)
+    os.replace(new, new[:-len("${STAGED_SUFFIX}")])
+
 dedupe_plugins(root + "/settings.json")
 print(json.dumps(sorted(set(dropped))))
 `;
@@ -373,9 +394,9 @@ export async function syncClaudeSetup(
 	const client = await connectHost(host);
 	try {
 		const unpack = [
-			"mkdir -p ~/.claude && tar -xzf - -C ~/.claude",
+			`mkdir -p ~/.claude && ${UNPACK_STAGED}`,
 			// The files that carry absolute paths: this computer's home becomes the host's.
-			`grep -rlF ${sh(homedir())} ~/.claude/settings.json ~/.claude/CLAUDE.md ~/.claude/*.md ~/.claude/plugins/installed_plugins.json ~/.claude/plugins/known_marketplaces.json 2>/dev/null | xargs -r sed -i "s#${homedir()}#$HOME#g"`,
+			`grep -rlF ${sh(homedir())} ~/.claude/settings.json${STAGED_SUFFIX} ~/.claude/CLAUDE.md ~/.claude/*.md ~/.claude/plugins/installed_plugins.json ~/.claude/plugins/known_marketplaces.json 2>/dev/null | xargs -r sed -i "s#${homedir()}#$HOME#g"`,
 		].join(" && ");
 		const tar = spawn(
 			"tar",
