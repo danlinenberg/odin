@@ -1086,7 +1086,7 @@ function MovingRow({ task, now, picked, open, onShow }: TaskProps) {
 	const waitingOn = task.group === "waiting" ? task.items[0].waitingOn : null;
 	const word =
 		task.group === "running"
-			? "Claude is on it"
+			? "Odin is on it"
 			: waitingOn
 				? `waiting on ${waitingOn}`
 				: todayGroupLabel(task.group).toLowerCase();
