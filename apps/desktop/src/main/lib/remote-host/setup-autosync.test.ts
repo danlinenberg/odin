@@ -62,6 +62,38 @@ describe("setupFingerprint", () => {
 		expect(await setupFingerprint(["skills"], root)).toBe(before);
 	});
 
+	test("plugins: a new version counts; old versions, Claude Code's in-use notes and a marketplace fetch don't", async () => {
+		const root = claudeHome();
+		const cache = join(root, "plugins", "cache", "acme", "tools");
+		const market = join(root, "plugins", "marketplaces", "acme");
+		const installed = join(root, "plugins", "installed_plugins.json");
+		const install = (version: string) => {
+			mkdirSync(join(cache, version), { recursive: true });
+			writeFileSync(join(cache, version, "plugin.json"), version);
+			writeFileSync(
+				installed,
+				JSON.stringify({
+					plugins: { "tools@acme": [{ installPath: join(cache, version) }] },
+				}),
+			);
+			utimesSync(installed, 1_000, 1_000);
+		};
+		mkdirSync(join(market, ".git"), { recursive: true });
+		install("1.0.0");
+		const before = await setupFingerprint(["plugins"], root);
+
+		mkdirSync(join(cache, "0.9.0"));
+		writeFileSync(join(cache, "0.9.0", "plugin.json"), "old");
+		mkdirSync(join(cache, "1.0.0", ".in_use"));
+		writeFileSync(join(cache, "1.0.0", ".in_use", "123"), "");
+		writeFileSync(join(cache, "1.0.0", ".orphaned_at"), "1");
+		writeFileSync(join(market, ".git", "FETCH_HEAD"), "abc");
+		expect(await setupFingerprint(["plugins"], root)).toBe(before);
+
+		install("2.0.0");
+		expect(await setupFingerprint(["plugins"], root)).not.toBe(before);
+	});
+
 	test("node_modules is left out", async () => {
 		const root = claudeHome();
 		const before = await setupFingerprint(["skills"], root);
