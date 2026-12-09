@@ -2,6 +2,7 @@ import { toast } from "@odin/ui/sonner";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { LuArrowLeft, LuListPlus, LuPencil, LuTrash2 } from "react-icons/lu";
+import { electronTrpc } from "renderer/lib/electron-trpc";
 import { ComposeTask } from "../../all/ComposeTask";
 import { useMetaOptions } from "../../all/MetaOptionSelect";
 import {
@@ -56,15 +57,43 @@ function ProjectPage() {
 		[every, projectOf, projectId],
 	);
 	const name = project?.label ?? "";
-	const suggested = useMemo(
-		() =>
-			suggestedTasks(
-				name,
-				[...items, ...done],
-				open.filter((item) => !(item.key in projectOf)),
-			),
-		[name, items, done, open, projectOf],
+	const hiddenSuggested = useTaskMeta((s) => s.hiddenSuggested);
+	const candidates = useMemo(() => {
+		const hidden = new Set(hiddenSuggested);
+		return open.filter(
+			(item) =>
+				!(item.key in projectOf) && !hidden.has(`${projectId} ${item.key}`),
+		);
+	}, [open, projectOf, hiddenSuggested, projectId]);
+	// By meaning, from a small model: it takes a few seconds and can fail, so
+	// the word matches show at once and its picks go on top when they come.
+	const related = electronTrpc.backlogReview.relatedToProject.useQuery(
+		{
+			name,
+			inProject: [...items, ...done].map((task) => task.title),
+			items: candidates.map(({ key, title, context }) => ({
+				key,
+				title,
+				context,
+			})),
+		},
+		{
+			enabled: !!name && candidates.length > 0,
+			staleTime: Number.POSITIVE_INFINITY,
+			retry: false,
+			placeholderData: (previous) => previous,
+		},
 	);
+	const suggested = useMemo(() => {
+		const byKey = new Map(candidates.map((item) => [item.key, item]));
+		const picked = (related.data ?? []).flatMap((key) => byKey.get(key) ?? []);
+		return [
+			...new Set([
+				...picked,
+				...suggestedTasks(name, [...items, ...done], candidates),
+			]),
+		].slice(0, 5);
+	}, [name, items, done, candidates, related.data]);
 
 	const back = (
 		<Link
@@ -180,7 +209,7 @@ function ProjectPage() {
 					className="border-b border-border px-[18px] py-2"
 				>
 					<h2
-						title="Open tasks in no project that share words or a ticket with this project's name and tasks"
+						title="Open tasks in no project that look like part of this project, by what they are about or by a shared word or ticket"
 						className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
 					>
 						Suggested
@@ -209,6 +238,27 @@ function ProjectPage() {
 									className={`shrink-0 rounded-[7px] px-2.5 py-0.5 text-[11px] font-semibold ${BUTTON.secondary}`}
 								>
 									Add
+								</button>
+								<button
+									type="button"
+									aria-label={`Hide "${item.title}" from ${project.label}'s suggestions`}
+									onClick={() => {
+										const entry = `${project.id} ${item.key}`;
+										const { hideSuggested } = useTaskMeta.getState();
+										hideSuggested(entry);
+										toast.success(
+											`Hidden from "${project.label}" suggestions`,
+											{
+												action: {
+													label: "Undo",
+													onClick: () => hideSuggested(entry, false),
+												},
+											},
+										);
+									}}
+									className="shrink-0 rounded-[7px] px-2 py-0.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+								>
+									Hide
 								</button>
 							</div>
 						);

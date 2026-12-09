@@ -367,14 +367,19 @@ async function rail(label: string) {
 	}
 	await click("button", label);
 }
-/** Every time the fake claude ran: its pid and the argv it was given. */
+/**
+ * Every time the fake claude ran as a session: its pid and the argv it was
+ * given. Not the headless \`claude -p\` calls Odin makes by itself (a project
+ * page's Suggested): their prompt holds task titles, a session's name too.
+ */
 function fakeClaudeRuns() {
 	return readdirSync(home)
 		.filter((f) => /^claude-\d+\.args$/.test(f))
 		.map((f) => ({
 			pid: Number(f.match(/\d+/)?.[0]),
 			args: readFileSync(join(home, f), "utf8"),
-		}));
+		}))
+		.filter((run) => !run.args.startsWith("-p\n"));
 }
 function isAlive(pid: number) {
 	try {
@@ -1256,6 +1261,7 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 		throw new Error(`unexpected answer: ${added}`);
 	// In no project: the Projects step expects it under Suggested.
 	await odin({ action: "add", text: "Sort the picked apples" });
+	await odin({ action: "add", text: "Peel the picked pears" });
 	const tasks = JSON.parse(await odin({ action: "tasks" })) as {
 		title: string;
 	}[];
@@ -1274,6 +1280,9 @@ await step(
 		// A new project opens on its own page, empty.
 		await waitForText("no tasks in this project yet");
 		// A task with a word of the project's name is suggested, with its own Add.
+		// Hide takes one off the list; it stays on your tasks.
+		await click('[data-suggested-task="Peel the picked pears"] button', "Hide");
+		await waitForText("peel the picked pears", false);
 		await click('[data-suggested-task="Sort the picked apples"] button', "Add");
 		await waitForText("1 open · 0 done");
 		await click("button", "Add existing tasks");
