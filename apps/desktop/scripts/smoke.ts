@@ -1075,6 +1075,49 @@ const SETTINGS: [string, string][] = [
 	["Keyboard", "#/settings/keyboard"],
 	["Advanced", "#/settings/advanced"],
 ];
+await step(
+	"Automations: Edit shows a schedule's whole prompt and Save writes it",
+	async () => {
+		const job = `Sweep job ${Date.now()}`;
+		const dialog = '[role="dialog"][aria-label="Edit schedule"]';
+		// The button in this job's own row: built-in schedules have one too.
+		const rowButton = (label: string) =>
+			page<boolean>(`(() => {
+				const e = [...document.querySelectorAll("button")].find((e) =>
+					__label(e).startsWith(${JSON.stringify(label)}) &&
+					e.closest("div.items-start")?.textContent.includes(${JSON.stringify(job)}));
+				e?.click();
+				return !!e;
+			})()`);
+		await rail("Automations");
+		await fill(
+			'textarea[placeholder="What should run on a schedule?"]',
+			`${job}\nline two of the prompt`,
+		);
+		await click("button", "Add automation");
+		await waitForText(job);
+		if (!(await rowButton("Edit"))) throw new Error("no Edit on the row");
+		await sleep(400);
+		const shown = await page<string>(
+			`document.querySelector(${JSON.stringify(`${dialog} textarea`)})?.value ?? ""`,
+		);
+		if (!shown.includes("line two of the prompt"))
+			throw new Error(`the dialog shows "${shown}", not the whole prompt`);
+		await fill(`${dialog} textarea`, `${job} edited\nline two of the prompt`);
+		await click(`${dialog} button`, "Save");
+		await waitForText("Saved");
+		await waitForText(`${job} edited`);
+		if (
+			await page<boolean>(`!!document.querySelector(${JSON.stringify(dialog)})`)
+		)
+			throw new Error("the dialog stayed open after Save");
+		// Gone again, so it can't come due under a later step.
+		if (!(await rowButton("Delete this automation")))
+			throw new Error("no delete on the row");
+		await waitForText(job, false);
+	},
+);
+
 await step("Settings: exactly its ten screens, and each opens", async () => {
 	await rail("Settings");
 	await waitForText("profiles");
