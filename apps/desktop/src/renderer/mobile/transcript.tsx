@@ -19,7 +19,7 @@ import {
 	launchRequest,
 	withoutMarkdownImages,
 } from "../routes/_authenticated/_odin/board/launch-request";
-import { ActionCard } from "./action-card";
+import { ActionCard, type Move } from "./action-card";
 import { Markdown } from "./markdown";
 
 type Message = {
@@ -336,6 +336,7 @@ export function Transcript({
 	run,
 	dismissed,
 	onDismiss,
+	move,
 }: {
 	messages: Message[];
 	/** The brief's TL;DR of the latest reply, and which reply it describes. */
@@ -346,6 +347,8 @@ export function Transcript({
 	/** Action items you dismissed in this session. */
 	dismissed?: string[];
 	onDismiss?: (item: string) => void;
+	/** On a remote session: the Move of an item asking to move it to your computer. */
+	move?: Move;
 }) {
 	// "#676" and "CRR-851" this session has a URL for link to it, as on the board.
 	const refs = useMemo(
@@ -400,6 +403,7 @@ export function Transcript({
 						send={send}
 						dismissed={dismissed}
 						onDismiss={onDismiss}
+						move={move}
 						commands={
 							index === commandsAt && run
 								? {

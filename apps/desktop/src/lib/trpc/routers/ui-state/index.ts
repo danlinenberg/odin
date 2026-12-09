@@ -90,6 +90,7 @@ export const paneSchema = z.object({
 	odinLocalWhy: z.string().optional(),
 	odinStarred: z.boolean().optional(),
 	odinKeepAwake: z.boolean().optional(),
+	odinSlackSend: z.boolean().optional(),
 	odinPriority: z.enum(["high", "medium", "low"]).optional(),
 	odinGroup: z
 		.object({

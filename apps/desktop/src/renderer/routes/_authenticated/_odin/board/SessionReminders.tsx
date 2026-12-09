@@ -48,6 +48,7 @@ export function useResumeReminder() {
 		if (!r?.resume) return;
 		await electronTrpcClient.repos.reviveSessionWorktree.mutate({
 			path: r.resume.cwd,
+			sessionId: r.resume.sessionId,
 		});
 		const ensured = await ensureWorkspace(r.resume.cwd);
 		if (!ensured.ok) return void toast.error(ensured.error);
@@ -186,7 +187,8 @@ export function RemindButton({
 				</button>
 			</PopoverTrigger>
 			<PopoverContent
-				className="w-auto p-3"
+				// Above the card's right-click menu (z-60), which this opens from.
+				className="z-[70] w-auto p-3"
 				// The portal still bubbles through React: keep clicks off the card,
 				// and mousedowns off a menu that closes on outside mousedown.
 				onClick={(e) => e.stopPropagation()}
