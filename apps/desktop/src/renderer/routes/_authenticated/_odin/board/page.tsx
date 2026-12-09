@@ -473,8 +473,7 @@ function ViewToggle({
 	todayOpen: boolean;
 	onSessions: () => void;
 	onBoard: () => void;
-	/** Opens the Today view. Unset while the Today experiment is off. */
-	onToday?: () => void;
+	onToday: () => void;
 }) {
 	const segment = (active: boolean) =>
 		cn(
@@ -506,18 +505,16 @@ function ViewToggle({
 			>
 				<LuLayoutGrid className="size-3.5" aria-hidden />
 			</button>
-			{onToday && (
-				<button
-					type="button"
-					aria-label="Today view"
-					aria-pressed={!sessionsOpen && todayOpen}
-					title="Today view - your open work in plain words: what needs you, what is running, what waits on someone, and what is due"
-					onClick={onToday}
-					className={segment(!sessionsOpen && todayOpen)}
-				>
-					<LuSun className="size-3.5" aria-hidden />
-				</button>
-			)}
+			<button
+				type="button"
+				aria-label="Today view"
+				aria-pressed={!sessionsOpen && todayOpen}
+				title="Today view - your open work in plain words: what needs you, what is running, what waits on someone, and what is due"
+				onClick={onToday}
+				className={segment(!sessionsOpen && todayOpen)}
+			>
+				<LuSun className="size-3.5" aria-hidden />
+			</button>
 		</div>
 	);
 }
@@ -7731,10 +7728,8 @@ function DevBoardPage() {
 	};
 	// Today: every open session in plain words, grouped by where it stands.
 	// Opens by itself once a day, the first time the board has work on it.
-	// Experimental, off by default (Settings > Advanced > Today).
-	const todayExperiment = useTodayOverview((s) => s.experiment);
 	const [todayShown, setTodayShown] = useState<"today" | null>(null);
-	const todayOpen = todayExperiment && todayShown === "today";
+	const todayOpen = todayShown === "today";
 	drawerViewRef.current = todayOpen ? "today" : "list";
 	const drawerFraction = drawerFractions[drawerViewRef.current];
 	const drawerWidth = `max(${MIN_DRAWER_W}px, calc((100vw - ${RAIL_W}px) * ${drawerFraction}))`;
@@ -7777,7 +7772,6 @@ function DevBoardPage() {
 	useEffect(() => {
 		const today = dayOf(Date.now());
 		if (
-			!todayExperiment ||
 			!shouldShowToday({
 				enabled: todayEnabled,
 				lastShown: todayLastShown,
@@ -7788,7 +7782,7 @@ function DevBoardPage() {
 			return;
 		useTodayOverview.getState().markShown(today);
 		setTodayShown((shown) => shown ?? "today");
-	}, [todayExperiment, todayEnabled, todayLastShown, todayCount]);
+	}, [todayEnabled, todayLastShown, todayCount]);
 	const cardById = (paneId: string) =>
 		[...cardsByStatus.values()].flat().find((card) => card.pane.id === paneId);
 	// The top bar (layout.tsx) owns the slot; it mounts before this page.
@@ -8482,14 +8476,10 @@ function DevBoardPage() {
 								setDrawerCard(null);
 								setTodayShown(null);
 							}}
-							onToday={
-								todayExperiment
-									? () => {
-											setDrawerCard(null);
-											setTodayShown("today");
-										}
-									: undefined
-							}
+							onToday={() => {
+								setDrawerCard(null);
+								setTodayShown("today");
+							}}
 						/>,
 						viewToggleSlot,
 					)}
