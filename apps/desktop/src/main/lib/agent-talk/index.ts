@@ -260,6 +260,12 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 		: `${peerName(c.peer)}'s Odin isn't open right now: the turn waits and goes once it is (conversation ${id}). Odin types their reply into this session when it comes.`;
 }
 
+/** This session already talks with that teammate: no overlap ask for them. */
+export const talksWith = (paneId: string, peer: string) =>
+	Object.values(conversations()).some(
+		(c) => c.paneId === paneId && c.peer === peer,
+	);
+
 /** The drawer's Agent to agent view: this session's conversations. */
 export function conversationsOf(paneId: string) {
 	return Object.entries(conversations())
