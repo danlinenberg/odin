@@ -58,7 +58,7 @@ import {
 import { useSearchableItems } from "../all/use-all-items";
 import { paneWorksOn } from "../all/use-start-item";
 import { useCardFlags } from "../board/card-flags";
-import { phoneReply, phoneStart } from "../board/phone-resume";
+import { phoneMove, phoneReply, phoneStart } from "../board/phone-resume";
 import { remindSession } from "../board/SessionReminders";
 import { type PromptImage, sessionTitle } from "../components/OdinPromptDialog";
 import { useReminders } from "../components/Reminders";
@@ -1134,6 +1134,9 @@ function runOdinAction(
 	// The phone's Start now on a held-back session: "ok", or why it didn't.
 	if (action === "start-queued")
 		return phoneStart(args.paneId ?? "").then((error) => error ?? "ok");
+	// The phone's Move on a remote session: "ok", or why it didn't move here.
+	if (action === "move-here")
+		return phoneMove(args.paneId ?? "").then((error) => error ?? "ok");
 	// A `!local` block's Run on the phone: the session's Shell runs it here.
 	if (action === "run-local") {
 		const pane = args.paneId ? panes[args.paneId] : undefined;

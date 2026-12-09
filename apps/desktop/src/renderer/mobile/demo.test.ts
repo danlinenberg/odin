@@ -40,3 +40,19 @@ test("Tune voice answers the rules it saved", async () => {
 	);
 	expect(rewrite.result.data.json).toHaveLength(1);
 });
+
+test("Move brings the remote sample session to the Mac", async () => {
+	const session = async () =>
+		(
+			await json(
+				demoAnswer(
+					"/trpc/session",
+					`input=${encodeURIComponent('{"json":{"paneId":"p7"}}')}`,
+					"",
+				),
+			)
+		).result.data.json;
+	expect((await session()).details.remote).toBe("dev-host");
+	demoAnswer("/trpc/moveHere", "", '{"json":{"paneId":"p7"}}');
+	expect((await session()).details.remote).toBeNull();
+});

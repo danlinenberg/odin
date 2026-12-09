@@ -179,7 +179,12 @@ import {
 	type SessionPriority,
 } from "shared/session-priority";
 import { hostsNotTakingLogins, loginFailing } from "./host-stuck";
-import { setPhoneReply, setPhoneStart } from "./phone-resume";
+import {
+	moveBlocker,
+	setPhoneMove,
+	setPhoneReply,
+	setPhoneStart,
+} from "./phone-resume";
 import { useReadableSlackTitles, useSlackReadable } from "./slack-titles";
 
 /** Tags the card shows as their own pill instead of in the #tag line. */
@@ -6550,16 +6555,21 @@ function DevBoardPage() {
 	 * A session on the remote host, moved here: its branch and uncommitted work
 	 * land in a worktree of this computer's checkout, its conversation is
 	 * copied from the host, its tmux session there ends, and it resumes told
-	 * where it is now. The way out for a session stuck on the host.
+	 * where it is now. The way out for a session stuck on the host. Null when
+	 * it moved, else why it didn't (the phone's Move shows it).
 	 */
-	const runHere = async (card: BoardCard, prompt?: string, open = true) => {
+	const runHere = async (
+		card: BoardCard,
+		prompt?: string,
+		open = true,
+	): Promise<string | null> => {
 		const shown = open ? shownPaneRef.current : false;
 		const sessionId =
 			card.pane.claudeSessionId ??
 			usePaneMeta.getState().sessionIdByPane[card.pane.id];
 		if (!sessionId) {
 			toast.error("This session has no conversation to move.");
-			return;
+			return "This session has no conversation to move.";
 		}
 		// The pane's own cwd is the host's once a remote terminal reports it.
 		const wanted =
@@ -6605,10 +6615,13 @@ function DevBoardPage() {
 			for (const message of held) message.sent();
 			if (!offline)
 				toast.success("Moved to this computer", { description: cwd });
+			return null;
 		} catch (error) {
 			for (const message of [...held, ...endMove(card.pane.id)]) message.lost();
 			toast.dismiss(loading);
-			toast.error(error instanceof Error ? error.message : String(error));
+			const why = error instanceof Error ? error.message : String(error);
+			toast.error(why);
+			return why;
 		}
 	};
 
@@ -6725,6 +6738,8 @@ function DevBoardPage() {
 
 	const resumeCardRef = useRef(resumeCard);
 	resumeCardRef.current = resumeCard;
+	const runHereRef = useRef(runHere);
+	runHereRef.current = runHere;
 	const agentPaneIdsRef = useRef(agentPaneIds);
 	agentPaneIdsRef.current = agentPaneIds;
 	const cardsRef = useRef(cardsByStatus);
@@ -7028,6 +7043,19 @@ function DevBoardPage() {
 				: null;
 		});
 		return () => setPhoneStart(null);
+	}, []);
+	// The phone's Move: the card menu's Move to this computer, without opening the drawer here.
+	useEffect(() => {
+		setPhoneMove(async (paneId) => {
+			const blocked = moveBlocker(useTabsStore.getState().panes[paneId]);
+			if (blocked) return blocked;
+			const card = [...cardsRef.current.values()]
+				.flat()
+				.find((each) => each.pane.id === paneId);
+			if (!card) return "That session isn't on the board.";
+			return runHereRef.current(card, undefined, false);
+		});
+		return () => setPhoneMove(null);
 	}, []);
 	// Covers the transcript check before resumeCard marks the card resuming.
 	const autoResumingRef = useRef(false);
