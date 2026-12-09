@@ -106,15 +106,18 @@ it("lists a row once in the picker, even when the list holds it twice", () => {
 
 it("finds the board sessions that were not started from a task", () => {
 	const panes = [
-		{ id: "from-task", type: "terminal" },
-		{ id: "loose", type: "terminal" },
-		{ id: "closed", type: "terminal", completed: true },
+		{ id: "from-task", type: "terminal", odinTaskTitle: "Fix login" },
+		{ id: "loose", type: "terminal", odinTaskTitle: "Cut cloud cost" },
+		{ id: "shell", type: "terminal" },
+		{ id: "closed", type: "terminal", odinTaskTitle: "Old", completed: true },
 		{ id: "browser", type: "webview" },
 	];
 	const rows = [{ paneIds: ["from-task"] }];
 	expect(
 		looseSessions(panes, rows, (pane, row) => row.paneIds.includes(pane.id)),
-	).toEqual([{ id: "loose", type: "terminal" }]);
+	).toEqual([
+		{ id: "loose", type: "terminal", odinTaskTitle: "Cut cloud cost" },
+	]);
 });
 
 it("tells a session its task's project, and how to file tasks under it", () => {
