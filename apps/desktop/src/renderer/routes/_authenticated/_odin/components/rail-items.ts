@@ -35,25 +35,6 @@ export const RAIL_ITEMS = [
 		label: "Night Agent",
 		Icon: LuMoon,
 	},
-];
-
-/**
- * Settings is app chrome, not a feed - foot of the rail. The stock entry point
- * lives in the sidebar this fork redirects away from, so without this the
- * settings screen (rail key rebinding included) is unreachable by mouse.
- */
-export const SETTINGS_ITEM = {
-	to: "/settings" as const,
-	hotkey: "OPEN_SETTINGS" as const,
-	label: "Settings",
-	Icon: LuSettings,
-};
-
-/**
- * The views you visit now and then - one "More" button, always the last of
- * the top group. Each keeps its single-key hotkey.
- */
-export const MORE_ITEMS = [
 	// Its own page rather than a feed tab: the strip answers "what's waiting
 	// on me" from a source; this answers "what can go".
 	{
@@ -69,6 +50,18 @@ export const MORE_ITEMS = [
 		Icon: LuChartColumn,
 	},
 ];
+
+/**
+ * Settings is app chrome, not a feed - foot of the rail. The stock entry point
+ * lives in the sidebar this fork redirects away from, so without this the
+ * settings screen (rail key rebinding included) is unreachable by mouse.
+ */
+export const SETTINGS_ITEM = {
+	to: "/settings" as const,
+	hotkey: "OPEN_SETTINGS" as const,
+	label: "Settings",
+	Icon: LuSettings,
+};
 
 import {
 	LuChartColumn,
