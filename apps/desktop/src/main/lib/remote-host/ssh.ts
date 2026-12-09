@@ -64,6 +64,7 @@ export async function connectHost(host: HostLogin): Promise<Client> {
 /** An SSH connection straight to a host on the user's network. */
 export async function connectLan(host: HostLogin): Promise<Client> {
 	const client = new Client();
+	const config = await lanConnectConfig(host);
 	await new Promise<void>((resolve, reject) => {
 		client.once("ready", resolve).on("error", (err) => {
 			reject(
@@ -73,7 +74,7 @@ export async function connectLan(host: HostLogin): Promise<Client> {
 			);
 		});
 		client.connect({
-			...lanConnectConfig(host),
+			...config,
 			readyTimeout: 20_000,
 			keepaliveInterval: 10_000,
 			keepaliveCountMax: 3,

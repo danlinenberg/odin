@@ -18,6 +18,7 @@ import { ODIN_HOME_DIR } from "../lib/app-environment";
 import { canRebootInstance, setUpHost } from "../lib/remote-host/aws-instances";
 import { hostPorts } from "../lib/remote-host/host-service";
 import { hostUpSince, markHostUp } from "../lib/remote-host/host-up";
+import { isLanHost } from "../lib/remote-host/lan-login";
 import {
 	attachScript,
 	type RemoteFile,
@@ -28,7 +29,6 @@ import {
 	sh,
 	stashScript,
 } from "../lib/remote-host/session";
-import { isLanHost } from "../lib/remote-host/lan-login";
 import { connectLan, loginKeyPair } from "../lib/remote-host/ssh";
 import {
 	AWS_DOWN_MESSAGE,

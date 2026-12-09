@@ -121,7 +121,7 @@ export function RemoteHostSection() {
 		onError,
 	});
 	const [ssh, setSsh] = useState({ address: "", user: "", port: "" });
-	const sshReady = ssh.address.trim() !== "" && ssh.user.trim() !== "";
+	const sshReady = ssh.address.trim() !== "";
 	const useSshMachine = () => {
 		const address = ssh.address.trim();
 		const port = Number.parseInt(ssh.port, 10);
@@ -584,24 +584,24 @@ export function RemoteHostSection() {
 			<SettingRow
 				label="A machine on your network"
 				stacked
-				description="Run new sessions on any Linux machine you can SSH to, with no AWS. It needs tmux and Claude Code installed. Odin logs in with your ssh-agent's keys or an unprotected ~/.ssh/id_ed25519, id_ecdsa or id_rsa, and trusts the machine's key the first time it sees it."
+				description="Run new sessions on any Linux machine you can SSH to, with no AWS. Type its address, or the name you give `ssh` (a Host in ~/.ssh/config: its HostName, User, Port and IdentityFile are used; ProxyJump is not). It needs tmux and Claude Code installed. Odin logs in with your ssh-agent's keys or an unprotected ~/.ssh/id_ed25519, id_ecdsa or id_rsa, and trusts the machine's key the first time it sees it."
 			>
 				<span className="flex flex-wrap items-center gap-2">
 					<Input
 						className="w-56"
-						placeholder="Address, e.g. 192.168.1.20"
+						placeholder="Address or ssh name, e.g. newserver"
 						value={ssh.address}
 						onChange={(e) => setSsh({ ...ssh, address: e.target.value })}
 					/>
 					<Input
-						className="w-36"
-						placeholder="Login user"
+						className="w-40"
+						placeholder="User (optional)"
 						value={ssh.user}
 						onChange={(e) => setSsh({ ...ssh, user: e.target.value })}
 					/>
 					<Input
-						className="w-20"
-						placeholder="Port"
+						className="w-32"
+						placeholder="Port (optional)"
 						value={ssh.port}
 						onChange={(e) => setSsh({ ...ssh, port: e.target.value })}
 					/>

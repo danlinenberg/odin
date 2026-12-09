@@ -130,6 +130,7 @@ import {
 	syncHostTeam,
 } from "main/lib/remote-host/host-tokens";
 import { markHostUp } from "main/lib/remote-host/host-up";
+import { sshSettings } from "main/lib/remote-host/lan-login";
 import { bringProblem } from "main/lib/remote-host/local-credentials";
 import {
 	mcpDisplayName,
@@ -1239,14 +1240,22 @@ export const createRemoteHostRouter = () =>
 					on: z.boolean(),
 					instanceId: z.string().min(1),
 					name: z.string(),
-					user: z.string().min(1),
+					/** Empty for a machine reached by address: its ssh config's User, else the login name. */
+					user: z.string(),
 					reposRoot: z.string().min(1),
 					/** A machine reached straight over SSH: its address and port (lan-login). */
 					address: z.string().min(1).optional(),
 					port: z.number().int().min(1).max(65535).optional(),
 				}),
 			)
-			.mutation(async ({ input }) => {
+			.mutation(async ({ input: picked }) => {
+				const input = {
+					...picked,
+					user:
+						picked.user ||
+						(picked.address && (await sshSettings(picked.address))?.user) ||
+						userInfo().username,
+				};
 				if (input.on) await ensureClaudeToken();
 				const { remoteHost: previous, pastRemoteHosts = [] } = readOdinConfig();
 				const kept = pastRemoteHosts.filter(

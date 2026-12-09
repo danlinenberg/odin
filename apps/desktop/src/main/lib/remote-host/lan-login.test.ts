@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isLanHost, lanConnectConfig, lanHostId } from "./lan-login";
+import { isLanHost, lanHostId, parseSshG } from "./lan-login";
 
 test("a host with an address is a direct host", () => {
 	expect(isLanHost({ address: "192.168.1.20" })).toBe(true);
@@ -7,18 +7,27 @@ test("a host with an address is a direct host", () => {
 	expect(isLanHost({})).toBe(false);
 });
 
-test("the login uses the address, the port and the user", () => {
-	const config = lanConnectConfig({
-		address: "192.168.1.20",
-		port: 2222,
+test("ssh -G output gives the alias's name, user, port and keys", () => {
+	const output = [
+		"host newserver",
+		"user riley",
+		"hostname 192.168.1.20",
+		"port 2222",
+		"identityfile /keys/one",
+		"identityfile /keys/two",
+		"proxyjump none",
+	].join("\n");
+	expect(parseSshG(output)).toEqual({
+		hostname: "192.168.1.20",
 		user: "riley",
-	});
-	expect(config).toMatchObject({
-		host: "192.168.1.20",
 		port: 2222,
-		username: "riley",
+		identityFiles: ["/keys/one", "/keys/two"],
+		proxied: false,
 	});
-	expect(lanConnectConfig({ address: "h", user: "u" }).port).toBe(22);
+});
+
+test("a ProxyJump is flagged", () => {
+	expect(parseSshG("proxyjump bastion\n").proxied).toBe(true);
 });
 
 test("a host id is stable and differs by port", () => {
