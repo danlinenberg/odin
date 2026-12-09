@@ -61,7 +61,7 @@ import { attachments } from "./attachments";
 import { forSession } from "./host-files";
 import { hostLinkFor, hostLinksFor } from "./host-link";
 import { namedMessages } from "./mention-names";
-import { menuKey, menuKeys, rawKey } from "./menu-keys";
+import { menuKey, menuKeys, rawKey, terminalText } from "./menu-keys";
 import { readableTitle, readableTitles } from "./readable-title";
 import { readScreens } from "./screens";
 import { rememberFromPhone } from "./sent";
@@ -865,7 +865,18 @@ export const phoneRouter = t.router({
 		.input(z.object({ native: z.number().int() }))
 		.query(({ input }) => input.native < NATIVE_API),
 
-	/** One raw key for a prompt Claude draws as a menu: Enter, Esc, a digit. */
+	/** The session's terminal screen as it is now, as text: the phone's Terminal view. */
+	terminal: t.procedure.input(paneInput).query(async ({ input }) => ({
+		screen: terminalText(
+			stripAnsi(
+				(await terminal()
+					.readScreen(input)
+					.catch(() => null)) ?? "",
+			),
+		),
+	})),
+
+	/** One key by name (menu-keys.ts): Enter, Esc, an arrow, Ctrl+C, a digit. */
 	key: t.procedure
 		.input(paneInput.extend({ key: menuKey }))
 		.mutation(({ input }) => {
