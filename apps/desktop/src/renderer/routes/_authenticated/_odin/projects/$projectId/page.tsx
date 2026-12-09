@@ -1,6 +1,6 @@
 import { toast } from "@odin/ui/sonner";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { LuArrowLeft, LuListPlus, LuPencil, LuTrash2 } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { ComposeTask } from "../../all/ComposeTask";
@@ -42,7 +42,7 @@ function ProjectPage() {
 	const projects = useMetaOptions("project");
 	const project = projects.find((p) => p.id === projectId);
 	const projectOf = useTaskMeta((s) => s.projects);
-	const { open, every, onBoard } = useProjectItems();
+	const { open, every, onBoard, sessions } = useProjectItems();
 	const rows = useTaskRows();
 	const now = Date.now();
 	const [isAdding, setIsAdding] = useState(false);
@@ -57,6 +57,15 @@ function ProjectPage() {
 		[every, projectOf, projectId],
 	);
 	const name = project?.label ?? "";
+	// Run in the box: the task it wrote starts once its row is on the list.
+	const [running, setRunning] = useState<string | null>(null);
+	const toRun = running && items.find((item) => item.key === running);
+	const { start } = rows;
+	useEffect(() => {
+		if (!toRun) return;
+		setRunning(null);
+		void start(toRun);
+	}, [toRun, start]);
 	const hiddenSuggested = useTaskMeta((s) => s.hiddenSuggested);
 	const candidates = useMemo(() => {
 		const hidden = new Set(hiddenSuggested);
@@ -199,6 +208,7 @@ function ProjectPage() {
 				<ComposeTask
 					draftKey={`project-box:${project.id}`}
 					project={project.id}
+					onRun={setRunning}
 					placeholder={`New task in ${project.label}`}
 				/>
 			</div>
@@ -314,6 +324,7 @@ function ProjectPage() {
 					projectOf={projectOf}
 					open={open}
 					onBoard={onBoard}
+					sessions={sessions}
 					onClose={() => setIsAdding(false)}
 				/>
 			)}

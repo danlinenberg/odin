@@ -2,6 +2,8 @@ import { expect, it } from "bun:test";
 import { addableTasks } from "./AddTasksDialog";
 import {
 	groupTaskKeys,
+	looseSessions,
+	projectNote,
 	projectRows,
 	projectSections,
 } from "./project-sections";
@@ -92,4 +94,30 @@ it("a project can hold a row All leaves out, when a session works on it or it is
 		"slack:started",
 		"pr:filed",
 	]);
+});
+
+it("lists a row once in the picker, even when the list holds it twice", () => {
+	const open = [
+		{ key: "meeting:1", title: "Weekly sync", source: "Calendar" },
+		{ key: "meeting:1", title: "Weekly sync", source: "Calendar" },
+	];
+	expect(addableTasks(open, {}, "custom:cost", "")).toHaveLength(1);
+});
+
+it("finds the board sessions that were not started from a task", () => {
+	const panes = [
+		{ id: "from-task", type: "terminal" },
+		{ id: "loose", type: "terminal" },
+		{ id: "closed", type: "terminal", completed: true },
+		{ id: "browser", type: "webview" },
+	];
+	const rows = [{ paneIds: ["from-task"] }];
+	expect(
+		looseSessions(panes, rows, (pane, row) => row.paneIds.includes(pane.id)),
+	).toEqual([{ id: "loose", type: "terminal" }]);
+});
+
+it("tells a session its task's project, and how to file tasks under it", () => {
+	expect(projectNote(undefined)).toBeNull();
+	expect(projectNote("Cloud Cost")).toContain('project=Cloud Cost"');
 });
