@@ -370,3 +370,15 @@ export function askNext<T>(asked: T[], live: T[], writing: boolean): T[] {
 	if (writing || JSON.stringify(asked) === JSON.stringify(live)) return asked;
 	return live;
 }
+
+/** Behind the board, a new write-up starts at most this often. */
+export const WARM_EVERY_MS = 15 * 60_000;
+
+/**
+ * Whether the board may be asked about again now. With Today open, always.
+ * Behind the board each write is a model call nobody is waiting for, so a
+ * busy board is written up every 15 minutes, not on every change.
+ */
+export function mayAsk(open: boolean, askedAt: number, now: number): boolean {
+	return open || now - askedAt >= WARM_EVERY_MS;
+}

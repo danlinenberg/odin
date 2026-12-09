@@ -394,7 +394,7 @@ import {
 	statusAt,
 } from "./session-order";
 import { mergePrompt, parkable, resumable } from "./session-pick";
-import { type TodayCard, TodayOverview } from "./TodayOverview";
+import { type TodayCard, TodayOverview, TodayWarm } from "./TodayOverview";
 import { shouldShowToday } from "./today";
 import { ownPullRequests } from "./today-side";
 import { TRANSIENT_RETRY, transientRetryKey } from "./transient-retry";
@@ -8900,6 +8900,7 @@ function DevBoardPage() {
 
 			{/* Today is a page of its own: it takes the columns' place, and closing
 			    a session opened from it lands back on it. */}
+			{!todayOpen && <TodayWarm cards={todayCards} />}
 			{todayOpen && (
 				<TodayOverview
 					cards={todayCards}

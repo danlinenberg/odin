@@ -2,7 +2,7 @@ import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { Link } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	LuCalendar,
 	LuCircleCheck,
@@ -52,6 +52,7 @@ import {
 	askNext,
 	dueLabel,
 	itemKind,
+	mayAsk,
 	rankToday,
 	type TodayEntry,
 	type TodayGroup,
@@ -146,6 +147,89 @@ function useTodayItems(cards: TodayCard[]): TodayItem[] {
 	}, [cards, rows, panes, waiting, reminders]);
 }
 
+/**
+ * Claude's write-up of the board, and the last one until the next is back.
+ * `open` is false behind the board (TodayWarm), where it is written ahead so
+ * the page has its words the moment it opens.
+ */
+function useTodayWrite(items: TodayItem[], open: boolean) {
+	const [refresh, setRefresh] = useState(0);
+	const live = items.map((item) => ({
+		key: item.key,
+		sessionId: item.sessionId,
+		title: item.title,
+		group: todayGroupLabel(item.group),
+		due: item.due ?? null,
+		priority: item.priority,
+		waitingOn: item.waitingOn,
+		from: item.from ? `${item.from.source}: ${item.from.title}` : null,
+		blocked:
+			item.blockers
+				?.map((blocker) => `the pull request: ${blockerLine(blocker)}`)
+				.join("; ") || null,
+	}));
+	// What Claude is asked about stays the same until it answers. Writing a
+	// full board takes a minute or two, and a session changing state in that
+	// time used to start the write over, so on a busy board it never ended.
+	const [asked, setAsked] = useState(live);
+	// When the board was last asked about after the first time: 0 lets the
+	// first change through, since the board is often still loading at mount.
+	const askedAt = useRef(0);
+	const { data, isFetching, error, isPlaceholderData } =
+		electronTrpc.terminal.todayOverviewLines.useQuery(
+			{ items: asked, refresh: refresh || undefined },
+			{
+				enabled: asked.length > 0,
+				staleTime: 30 * 60_000,
+				retry: false,
+				refetchOnWindowFocus: false,
+				placeholderData: (previous) => previous,
+			},
+		);
+	const liveKey = JSON.stringify(live);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: liveKey stands for live, which is a new array every render
+	useEffect(() => {
+		if (!mayAsk(open, askedAt.current, Date.now())) return;
+		const next = askNext(asked, live, isFetching);
+		if (next === asked) return;
+		askedAt.current = Date.now();
+		setAsked(next);
+	}, [liveKey, isFetching, open]);
+	// The last write-up stays on the page (and over a restart) while the next
+	// one is written, so Today never opens on a spinner twice.
+	const last = useTodayOverview((s) => s.lines);
+	useEffect(() => {
+		if (data && !isPlaceholderData) useTodayOverview.getState().setLines(data);
+	}, [data, isPlaceholderData]);
+	return {
+		data: data ?? last,
+		isFetching,
+		error,
+		refresh: () => setRefresh(Date.now()),
+	};
+}
+
+/** A week without opening Today stops the writing behind the board. */
+const WARM_FOR_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * Writes Today's words behind the board, so opening Today shows them at
+ * once. Only for someone who opened Today in the last week: each write is a
+ * model call.
+ */
+export function TodayWarm({ cards }: { cards: TodayCard[] }) {
+	const recent = useTodayOverview((s) => Date.now() - s.openedAt < WARM_FOR_MS);
+	return recent ? <Warm cards={cards} /> : null;
+}
+
+function Warm({ cards }: { cards: TodayCard[] }) {
+	const today = dayAfter(Date.now(), 0);
+	const board = useTodayItems(cards);
+	const items = useMemo(() => rankToday(board, today), [board, today]);
+	useTodayWrite(items, false);
+	return null;
+}
+
 const GROUP_MARK: Record<
 	TodayGroup,
 	{ Icon: ComponentType<{ className?: string }>; tone: string }
@@ -194,41 +278,8 @@ export function TodayOverview({
 	// page does.
 	const board = useTodayItems(cards);
 	const items = useMemo(() => rankToday(board, today), [board, today]);
-	const [refresh, setRefresh] = useState(0);
-	const live = items.map((item) => ({
-		key: item.key,
-		sessionId: item.sessionId,
-		title: item.title,
-		group: todayGroupLabel(item.group),
-		due: item.due ?? null,
-		priority: item.priority,
-		waitingOn: item.waitingOn,
-		from: item.from ? `${item.from.source}: ${item.from.title}` : null,
-		blocked:
-			item.blockers
-				?.map((blocker) => `the pull request: ${blockerLine(blocker)}`)
-				.join("; ") || null,
-	}));
-	// What Claude is asked about stays the same until it answers. Writing a
-	// full board takes a minute or two, and a session changing state in that
-	// time used to start the write over, so on a busy board it never ended.
-	const [asked, setAsked] = useState(live);
-	const { data, isFetching, error } =
-		electronTrpc.terminal.todayOverviewLines.useQuery(
-			{ items: asked, refresh: refresh || undefined },
-			{
-				enabled: asked.length > 0,
-				staleTime: 30 * 60_000,
-				retry: false,
-				refetchOnWindowFocus: false,
-				placeholderData: (previous) => previous,
-			},
-		);
-	const liveKey = JSON.stringify(live);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: liveKey stands for live, which is a new array every render
-	useEffect(() => {
-		setAsked((was) => askNext(was, live, isFetching));
-	}, [liveKey, isFetching]);
+	const { data, isFetching, error, refresh } = useTodayWrite(items, true);
+	useEffect(() => useTodayOverview.getState().markOpened(Date.now()), []);
 	// Each session's goal from its brief: what a task is about at once, and
 	// wherever the written overview is missing or failed.
 	const sessionIds = items.flatMap((item) =>
@@ -349,7 +400,7 @@ export function TodayOverview({
 								type="button"
 								title="Write it again from the sessions' newest briefs"
 								disabled={!items.length || isFetching}
-								onClick={() => setRefresh(Date.now())}
+								onClick={refresh}
 								className={cn(
 									"ml-auto inline-flex items-center gap-1.5 rounded-[7px] px-2.5 py-1 text-[12px] font-semibold disabled:opacity-50",
 									BUTTON.secondary,
@@ -374,11 +425,7 @@ export function TodayOverview({
 						{error && !isFetching && (
 							<p className="select-text cursor-text text-[12px] text-danger-ink">
 								Couldn't write the overview: {error.message}{" "}
-								<button
-									type="button"
-									onClick={() => setRefresh(Date.now())}
-									className={LINK}
-								>
+								<button type="button" onClick={refresh} className={LINK}>
 									Try again
 								</button>
 							</p>
