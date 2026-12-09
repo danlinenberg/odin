@@ -1,17 +1,47 @@
 import { useState } from "react";
-import { LuCheck, LuX } from "react-icons/lu";
+import { LuCheck, LuLaptop, LuX } from "react-icons/lu";
 import { isDismissed } from "shared/dismissed-match";
 import {
 	actionItemList,
 	isAnswerItem,
 	isApprovalItem,
 	isDoneItem,
+	isMoveHereItem,
 	isYouOnly,
 	itemDetail,
 	itemOptions,
 } from "../routes/_authenticated/_odin/board/action-items";
 import { Markdown } from "./markdown";
 import { RunCommand } from "./run-command";
+
+/**
+ * Move on a remote session: asks the Mac to bring it there, as the board's
+ * Move button does. `needsMac` with the Mac away, which alone can do it.
+ */
+export type Move = {
+	run: () => void;
+	state: "idle" | "needsMac" | "moving" | "moved";
+	/** Why the last try didn't move it. */
+	error?: string;
+};
+
+/** What the Move button reads; off while it moves, after it, and with the Mac away. */
+export function moveButton(state: Move["state"]): {
+	label: string;
+	disabled: boolean;
+} {
+	return {
+		label:
+			state === "moving"
+				? "Moving…"
+				: state === "moved"
+					? "Moved to your Mac"
+					: state === "needsMac"
+						? "Move to my Mac - needs your Mac"
+						: "Move to my Mac",
+		disabled: state !== "idle",
+	};
+}
 
 /**
  * The latest reply's ACTION ITEMS as the board's chat shows them: one row per
@@ -26,8 +56,11 @@ export function ActionCard({
 	dismissed = [],
 	onDismiss,
 	commands,
+	move,
 }: {
 	actions: string;
+	/** A remote session's "Move this session to my computer" item gets a Move button. */
+	move?: Move;
 	/** The reply's `!` commands, each under the item it belongs to (placeCommands). */
 	commands?: {
 		under: string[][];
@@ -61,6 +94,7 @@ export function ActionCard({
 						number={number}
 						detail={itemDetail(item, body, number)}
 						send={send}
+						move={move && isMoveHereItem(item) ? move : undefined}
 						onDismiss={onDismiss && (() => onDismiss(item))}
 						commands={
 							commands && {
@@ -99,9 +133,12 @@ function ActionRow({
 	send,
 	onDismiss,
 	commands,
+	move,
 }: {
 	item: string;
 	number: number;
+	/** This item asks to move the session to your computer: its Move button. */
+	move?: Move;
 	/** This item's `!` commands, run from under it as on the board. */
 	commands?: {
 		list: string[];
@@ -178,6 +215,23 @@ function ActionRow({
 						<LuCheck className="size-4" />
 						Sent
 					</span>
+				) : move ? (
+					<>
+						<button
+							type="button"
+							disabled={moveButton(move.state).disabled}
+							onClick={move.run}
+							className={`${BUTTON} flex items-center gap-1.5`}
+						>
+							<LuLaptop className="size-4 shrink-0" />
+							{moveButton(move.state).label}
+						</button>
+						{move.error && move.state === "idle" && (
+							<span className="w-full select-text text-[12px] text-danger">
+								{move.error}
+							</span>
+						)}
+					</>
 				) : asks ? (
 					<>
 						{options.map((option) => (

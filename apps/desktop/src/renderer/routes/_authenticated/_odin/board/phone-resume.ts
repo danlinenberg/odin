@@ -34,3 +34,28 @@ export const setPhoneStart = (next: PhoneStart | null) => {
 
 export const phoneStart = (paneId: string) =>
 	starter?.(paneId) ?? Promise.resolve("Open the board on your Mac.");
+
+/**
+ * The phone's Move on a remote session: the card menu's Move to this
+ * computer. Null when it moved; else why it didn't.
+ */
+export type PhoneMove = (paneId: string) => Promise<string | null>;
+
+let mover: PhoneMove | null = null;
+
+export const setPhoneMove = (next: PhoneMove | null) => {
+	mover = next;
+};
+
+export const phoneMove = (paneId: string) =>
+	mover?.(paneId) ?? Promise.resolve("Open the board on your Mac.");
+
+/** Why the phone's Move can't move this pane here; null when it can. */
+export function moveBlocker(
+	pane: { odinRemote?: string; odinQueued?: unknown } | undefined,
+): string | null {
+	if (!pane) return "That session isn't on the board.";
+	if (!pane.odinRemote) return "This session is already on your Mac.";
+	if (pane.odinQueued) return "This session hasn't started yet.";
+	return null;
+}
