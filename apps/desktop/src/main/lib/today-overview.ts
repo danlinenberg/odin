@@ -30,6 +30,8 @@ export interface TodayItem {
 	waitingOn: string | null;
 	/** The task it was started from, as "Source: title" (a Jira ticket, a Slack thread...). */
 	from?: string | null;
+	/** What GitHub says stops its pull requests from merging now: failed checks, conflicts. */
+	blocked?: string | null;
 }
 
 /** One task: the sessions that serve it, in plain words. */
@@ -58,7 +60,7 @@ export interface TodayLines {
 }
 
 const INSTRUCTIONS = `You write a morning overview of someone's open work, in plain language, for a busy person reading it over coffee who may not remember the details.
-Each numbered line below is one work session, listed in the order to do them: number | board state (Needs you, Almost done, Running, ...) | due | priority | waiting on | started from | title | opening request (what the person first asked, in their words) | goal | what was done so far | status | next step.
+Each numbered line below is one work session, listed in the order to do them: number | board state (Needs you, Almost done, Running, ...) | due | priority | waiting on | started from | title | opening request (what the person first asked, in their words) | goal | what was done so far | status | next step | pull request problems (from GitHub just now; "-" when none).
 Several sessions often serve the same task (the same feature, bug, request or investigation): put those in one task.
 Reply with ONLY these lines, no markdown, no preamble:
 SUMMARY: <one or two short sentences starting with a verb, like a colleague telling them where to start. Start with the task holding the lowest-numbered session whose next step is theirs, and say why it comes first (a deadline, someone waiting, it unblocks other work, it takes a minute). Then the second only if it is urgent. Call each task exactly by its name from its TASK line.>
@@ -71,6 +73,8 @@ The six parts of a TASK line:
 - what is left: the remaining steps before it is done, and roughly how much ("only a review and a merge", "about half: the email and its test").
 - next: who acts next, then a verb and the exact thing, starting with "You:", "Claude:" or the person's name ("You: pick between the two email wordings", "You: merge the pull request", "Claude: is writing the test", "Alex: has to reply on the ticket"). When the board state is Needs you or Almost done, next starts with "You:" and names the exact question, approval or decision. Never just "You: review" or "You: check".
 Every session number goes in exactly one TASK line. A session that shares nothing with the others is a task of its own.
+
+Pull request problems are newer than everything else on the line. When a session has them, its pull request is not ready to merge, whatever its status says: "where it stands" names the problem, "what is left" starts with fixing it, and "next" is never a merge.
 
 Rules:
 - Always answer in English.
@@ -108,6 +112,7 @@ export function todayLine(
 		clean(brief?.done, 300),
 		clean(brief?.status, 200),
 		clean(brief?.next, 200),
+		clean(item.blocked, 300),
 	].join(" | ");
 }
 

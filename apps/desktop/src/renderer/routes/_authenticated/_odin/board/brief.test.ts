@@ -4,6 +4,7 @@ import {
 	artifactLinks,
 	askedPullRequests,
 	type BriefMessage,
+	blockerItem,
 	byRepo,
 	ciRunning,
 	claimOpened,
@@ -34,6 +35,7 @@ import {
 	type PrStates,
 	parseLinks,
 	postedMessage,
+	prBlockers,
 	prLabel,
 	projectSlug,
 	prsDropped,
@@ -781,6 +783,42 @@ describe("mergeConflicts", () => {
 				[url(4)]: null,
 			}),
 		).toEqual(["PR #1293 has merge conflicts with main"]);
+	});
+});
+
+describe("prBlockers", () => {
+	const url = (n: number) => `https://github.com/o/r/pull/${n}`;
+	it("lists your open PRs that failed checks or conflict, as action items", () => {
+		const blockers = prBlockers({
+			[url(1)]: {
+				state: "OPEN",
+				failed: ["e2e / pytest"],
+				conflicting: true,
+				base: "main",
+				headSha: "abc",
+			},
+			[url(2)]: { state: "OPEN", failed: [], conflicting: true },
+			[url(3)]: { state: "OPEN", failed: [], conflicting: false },
+			[url(4)]: { state: "OPEN", failed: ["lint"], mine: false },
+			[url(5)]: { state: "MERGED", failed: ["lint"] },
+			[url(6)]: null,
+		});
+		expect(blockers.map((b) => b.url)).toEqual([url(1), url(2)]);
+		expect(blockers[0]?.headSha).toBe("abc");
+		expect(blockerItem(blockers[0] as (typeof blockers)[0])).toBe(
+			`Fix ${url(1)} before it can merge: e2e / pytest failed and it conflicts with main`,
+		);
+		expect(
+			blockerItem(
+				blockers[0] as (typeof blockers)[0],
+				"The schema file is out of date: regenerate it",
+			),
+		).toBe(
+			`Fix ${url(1)} before it can merge: e2e / pytest failed - The schema file is out of date: regenerate it, and it conflicts with main`,
+		);
+		expect(blockerItem(blockers[1] as (typeof blockers)[0])).toBe(
+			`Fix ${url(2)} before it can merge: it conflicts with its base`,
+		);
 	});
 });
 
