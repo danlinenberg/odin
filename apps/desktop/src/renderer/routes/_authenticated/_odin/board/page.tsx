@@ -9210,7 +9210,13 @@ function DevBoardPage() {
 																<div className="mx-2 my-1 border-t border-border" />
 															)
 														) : (
-															<div className="mt-2 mb-0.5 px-3 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
+															<div
+																className={cn(
+																	"mt-2 mb-0.5 px-3 text-[10px] font-semibold uppercase tracking-[.4px]",
+																	// The status's own colour, as its icon on the rows below.
+																	STATUS_MARK[card.place].tone,
+																)}
+															>
 																{PANE_STATUS[card.place].label}
 															</div>
 														))}
