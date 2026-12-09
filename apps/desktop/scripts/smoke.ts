@@ -367,14 +367,19 @@ async function rail(label: string) {
 	}
 	await click("button", label);
 }
-/** Every time the fake claude ran: its pid and the argv it was given. */
+/**
+ * Every time the fake claude ran as a session: its pid and the argv it was
+ * given. Not the headless \`claude -p\` calls Odin makes by itself (a project
+ * page's Suggested): their prompt holds task titles, a session's name too.
+ */
 function fakeClaudeRuns() {
 	return readdirSync(home)
 		.filter((f) => /^claude-\d+\.args$/.test(f))
 		.map((f) => ({
 			pid: Number(f.match(/\d+/)?.[0]),
 			args: readFileSync(join(home, f), "utf8"),
-		}));
+		}))
+		.filter((run) => !run.args.startsWith("-p\n"));
 }
 function isAlive(pid: number) {
 	try {
