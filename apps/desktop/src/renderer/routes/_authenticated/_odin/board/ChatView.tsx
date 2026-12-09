@@ -150,6 +150,7 @@ import {
 	isDoneItem,
 	isGsdMessage,
 	isMoveHereItem,
+	isOwnQuestion,
 	isYouOnly,
 	itemDetail,
 	itemOptions,
@@ -4521,8 +4522,13 @@ export function ChatView({
 				for (const item of items) gsdAsked.add(`${paneId}:${item}`);
 			const asked = (item: string) =>
 				gsdAsked.has(`${paneId}:${item}`) || gsdSent.item(told, item);
-			const mine = items.filter((item) => !asked(item));
-			const push = [heldNote, gsdPush(lastText.text, allow, asked)]
+			// The turn answered a question of yours: its items wait for you.
+			const answered = isOwnQuestion(sent.at(-1) ?? "");
+			const mine = answered ? [] : items.filter((item) => !asked(item));
+			const push = [
+				heldNote,
+				answered ? null : gsdPush(lastText.text, allow, asked),
+			]
 				.filter(Boolean)
 				.join("\n\n");
 			const pushes = gsdPushes.get(paneId) ?? 0;
