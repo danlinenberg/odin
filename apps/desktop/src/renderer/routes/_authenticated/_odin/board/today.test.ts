@@ -3,6 +3,7 @@ import {
 	askNext,
 	dueLabel,
 	itemKind,
+	mayAsk,
 	plainLine,
 	rankToday,
 	shouldShowToday,
@@ -14,6 +15,7 @@ import {
 	todayLanes,
 	todayTasks,
 	todayTitle,
+	WARM_EVERY_MS,
 	yourAction,
 } from "./today";
 
@@ -315,5 +317,18 @@ describe("askNext", () => {
 	});
 	it("an unchanged board is not asked again", () => {
 		expect(askNext(was, [{ ...was[0] }], false)).toBe(was);
+	});
+});
+
+describe("mayAsk", () => {
+	it("with Today open the board is asked about on every change", () => {
+		expect(mayAsk(true, 1000, 1001)).toBe(true);
+	});
+	it("behind the board it waits out the interval", () => {
+		expect(mayAsk(false, 1000, 1000 + WARM_EVERY_MS - 1)).toBe(false);
+		expect(mayAsk(false, 1000, 1000 + WARM_EVERY_MS)).toBe(true);
+	});
+	it("the first change after mount goes through", () => {
+		expect(mayAsk(false, 0, Date.now())).toBe(true);
 	});
 });
