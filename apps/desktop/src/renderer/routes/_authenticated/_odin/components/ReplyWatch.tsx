@@ -358,13 +358,16 @@ export function resumeWatchPrompt(condition: string): string {
 
 /**
  * The "Ping me when..." watches to re-arm: their session's Claude was gone
- * and is back (resumed, relaunched, respawned). `before` is null until the
- * first look - a Claude already running then kept its checks.
+ * and is back (resumed, relaunched, respawned), or its terminal was replaced
+ * between two looks (Restart session and Odin's own restarts respawn it in
+ * under a second, so it is never seen gone). Both map a session with Claude
+ * in it to when its terminal started. `before` is null until the first look -
+ * a Claude already running then kept its checks.
  */
 export function restartedWatches(
 	watches: Record<string, Watch>,
-	before: ReadonlySet<string> | null,
-	now: ReadonlySet<string>,
+	before: ReadonlyMap<string, string | undefined> | null,
+	now: ReadonlyMap<string, string | undefined>,
 ): { paneId: string; condition: string }[] {
 	if (!before) return [];
 	return Object.entries(watches).flatMap(([key, w]) =>
@@ -373,7 +376,7 @@ export function restartedWatches(
 		w.condition &&
 		w.paneId &&
 		now.has(w.paneId) &&
-		!before.has(w.paneId)
+		(!before.has(w.paneId) || before.get(w.paneId) !== now.get(w.paneId))
 			? [{ paneId: w.paneId, condition: w.condition }]
 			: [],
 	);

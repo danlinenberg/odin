@@ -36,6 +36,7 @@ export async function resumeSession(
 		};
 	await electronTrpcClient.repos.reviveSessionWorktree.mutate({
 		path: row.cwd,
+		sessionId: row.sessionId,
 	});
 	const ensured = await deps.ensureWorkspace(row.cwd);
 	if (!ensured.ok) return { ok: false, error: ensured.error };

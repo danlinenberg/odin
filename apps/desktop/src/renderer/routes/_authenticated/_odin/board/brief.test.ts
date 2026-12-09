@@ -4,6 +4,7 @@ import {
 	artifactLinks,
 	askedPullRequests,
 	type BriefMessage,
+	blockerItem,
 	byRepo,
 	ciRunning,
 	claimOpened,
@@ -23,7 +24,6 @@ import {
 	linkLabel,
 	linkRefs,
 	listedPullRequests,
-	mergeBlockers,
 	mergeConflicts,
 	mergeReady,
 	mergeTargets,
@@ -35,6 +35,7 @@ import {
 	type PrStates,
 	parseLinks,
 	postedMessage,
+	prBlockers,
 	prLabel,
 	projectSlug,
 	prsDropped,
@@ -785,23 +786,39 @@ describe("mergeConflicts", () => {
 	});
 });
 
-describe("mergeBlockers", () => {
-	const url = (repo: string, n: number) =>
-		`https://github.com/acme/${repo}/pull/${n}`;
-	it("names each open PR of yours that can't merge yet, red CI first", () => {
+describe("prBlockers", () => {
+	const url = (n: number) => `https://github.com/o/r/pull/${n}`;
+	it("lists your open PRs that failed checks or conflict, as action items", () => {
+		const blockers = prBlockers({
+			[url(1)]: {
+				state: "OPEN",
+				failed: ["e2e / pytest"],
+				conflicting: true,
+				base: "main",
+				headSha: "abc",
+			},
+			[url(2)]: { state: "OPEN", failed: [], conflicting: true },
+			[url(3)]: { state: "OPEN", failed: [], conflicting: false },
+			[url(4)]: { state: "OPEN", failed: ["lint"], mine: false },
+			[url(5)]: { state: "MERGED", failed: ["lint"] },
+			[url(6)]: null,
+		});
+		expect(blockers.map((b) => b.url)).toEqual([url(1), url(2)]);
+		expect(blockers[0]?.headSha).toBe("abc");
+		expect(blockerItem(blockers[0] as (typeof blockers)[0])).toBe(
+			`Fix ${url(1)} before it can merge: e2e / pytest failed and it conflicts with main`,
+		);
 		expect(
-			mergeBlockers({
-				[url("web", 822)]: { state: "OPEN", approved: true, failed: [] },
-				[url("web", 5)]: { state: "OPEN", conflicting: true, base: "main" },
-				[url("server", 7655)]: { state: "OPEN", failed: ["e2e / pytest"] },
-				[url("server", 2)]: { state: "OPEN", failed: ["lint"], mine: false },
-				[url("server", 3)]: { state: "MERGED", failed: ["lint"] },
-				[url("server", 4)]: null,
-			}),
-		).toEqual([
-			"server #7655 fails e2e / pytest",
-			"web #5 has merge conflicts with main",
-		]);
+			blockerItem(
+				blockers[0] as (typeof blockers)[0],
+				"The schema file is out of date: regenerate it",
+			),
+		).toBe(
+			`Fix ${url(1)} before it can merge: e2e / pytest failed - The schema file is out of date: regenerate it, and it conflicts with main`,
+		);
+		expect(blockerItem(blockers[1] as (typeof blockers)[0])).toBe(
+			`Fix ${url(2)} before it can merge: it conflicts with its base`,
+		);
 	});
 });
 

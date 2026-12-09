@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BrowserWindow } from "electron";
 import { env } from "shared/env.shared";
 import { WebSocket, WebSocketServer } from "ws";
+import { answers, localPort } from "./local-port";
 import type { HostLogin } from "./ssh";
 import { vscodeHost } from "./vscode-bridge";
 
@@ -17,36 +18,25 @@ import { vscodeHost } from "./vscode-bridge";
  * it stays up for the next click and goes when the ssh dies.
  */
 
-/** A port nothing on this computer listens on. */
-function freePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const server = net.createServer();
-		server.once("error", reject);
-		server.listen(0, "127.0.0.1", () => {
-			const { port } = server.address() as net.AddressInfo;
-			server.close(() => resolve(port));
-		});
-	});
-}
+/** Tunnels by host and port, so a second click on the same block reuses its tunnel. */
+const tunnels = new Map<string, { local: number; ssh: ChildProcess }>();
 
-const answers = (port: number) =>
-	new Promise<boolean>((resolve) => {
-		const socket = net.connect(port, "127.0.0.1");
-		socket.once("connect", () => {
-			socket.destroy();
-			resolve(true);
-		});
-		socket.once("error", () => resolve(false));
-	});
+// A tunnel left running after Odin quits would hold its local port.
+process.once("exit", () => {
+	for (const { ssh } of tunnels.values()) ssh.kill();
+});
 
-/** Tunnels by host port, so a second click on the same block reuses its tunnel. */
-const tunnels = new Map<number, { local: number; ssh: ChildProcess }>();
-
-async function openTunnel(alias: string, port: number): Promise<number> {
-	const open = tunnels.get(port);
+/** The tunnel's local port: `wanted` when given and free here, else any free one. */
+async function openTunnel(
+	alias: string,
+	port: number,
+	wanted?: number,
+): Promise<number> {
+	const key = `${alias}:${port}`;
+	const open = tunnels.get(key);
 	if (open && open.ssh.exitCode === null && (await answers(open.local)))
 		return open.local;
-	const local = await freePort();
+	const local = await localPort(wanted);
 	const ssh = spawn(
 		"ssh",
 		[
@@ -65,9 +55,9 @@ async function openTunnel(alias: string, port: number): Promise<number> {
 	ssh.stderr?.on("data", (chunk) => {
 		said += chunk;
 	});
-	tunnels.set(port, { local, ssh });
+	tunnels.set(key, { local, ssh });
 	ssh.once("exit", () => {
-		if (tunnels.get(port)?.ssh === ssh) tunnels.delete(port);
+		if (tunnels.get(key)?.ssh === ssh) tunnels.delete(key);
 	});
 	// The bridge pushes a one-time key over SSM first: the tunnel takes ~10s.
 	for (const end = Date.now() + 60_000; Date.now() < end; ) {
@@ -79,6 +69,38 @@ async function openTunnel(alias: string, port: number): Promise<number> {
 	throw new Error(
 		`The tunnel to the host did not come up${said.trim() ? `: ${said.trim().split("\n").at(-1)}` : "."}`,
 	);
+}
+
+/** The tunnels each session opened with a `!port` block, by pane. */
+const forwards = new Map<string, Set<string>>();
+
+/**
+ * A `!port <port>` block: a server a remote session started on its host's
+ * localhost, reached from this computer over the same kind of tunnel the
+ * viewer uses. Returns the local port, the host's own number when it is free
+ * here. The tunnel is reused by a second click and closes with the session.
+ */
+export async function forwardPort(
+	host: HostLogin & { name?: string | null },
+	port: number,
+	paneId: string,
+): Promise<number> {
+	const alias = await vscodeHost(host);
+	const local = await openTunnel(alias, port, port);
+	forwards.set(
+		paneId,
+		(forwards.get(paneId) ?? new Set()).add(`${alias}:${port}`),
+	);
+	return local;
+}
+
+/** Done on a session: its `!port` tunnels close, unless another session uses one. */
+export function closeForwards(paneId: string): void {
+	const mine = forwards.get(paneId);
+	forwards.delete(paneId);
+	for (const key of mine ?? [])
+		if (![...forwards.values()].some((keys) => keys.has(key)))
+			tunnels.get(key)?.ssh.kill();
 }
 
 /** WebSocket bridges by tunnel port: noVNC speaks WebSocket, the host's VNC server raw RFB. */
@@ -93,7 +115,7 @@ const bridges = new Map<number, { port: number; server: WebSocketServer }>();
 async function wsBridge(tunnel: number): Promise<number> {
 	const open = bridges.get(tunnel);
 	if (open) return open.port;
-	const port = await freePort();
+	const port = await localPort();
 	const server = new WebSocketServer({ host: "127.0.0.1", port });
 	server.on("connection", (ws) => {
 		const tcp = net.connect(tunnel, "127.0.0.1");

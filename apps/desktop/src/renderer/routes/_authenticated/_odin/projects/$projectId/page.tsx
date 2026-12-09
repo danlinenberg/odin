@@ -5,16 +5,19 @@ import { LuArrowLeft, LuListPlus, LuPencil, LuTrash2 } from "react-icons/lu";
 import { ComposeTask } from "../../all/ComposeTask";
 import { useMetaOptions } from "../../all/MetaOptionSelect";
 import {
+	SOURCE_ICON,
 	TABLE_LIST,
 	TaskRow,
 	TaskTableHeader,
 	useTaskRows,
 } from "../../all/TaskTable";
 import { useTaskMeta } from "../../all/task-meta";
-import { useAllItems, useSearchableItems } from "../../all/use-all-items";
 import { ROW_LINK_BUTTON } from "../../components/FeedChrome";
 import { BUTTON } from "../../components/pill";
 import { AddTasksDialog } from "../AddTasksDialog";
+import { fileUnder } from "../file-under";
+import { suggestedTasks } from "../suggested-tasks";
+import { useProjectItems } from "../use-project-items";
 
 export const Route = createFileRoute(
 	"/_authenticated/_odin/projects/$projectId/",
@@ -28,7 +31,8 @@ const HEADER_BUTTON =
 /**
  * One project: its open tasks in All's table, the finished ones folded under
  * them, a box that writes a new task straight into it, and Add existing tasks
- * to pick from what is already on your list. Rename and Delete sit in the
+ * to pick from what is already on your list. Suggested lists the open tasks
+ * that look like they belong here, each with its own Add. Rename and Delete sit in the
  * header; deleting leaves the tasks on your list.
  */
 function ProjectPage() {
@@ -37,8 +41,7 @@ function ProjectPage() {
 	const projects = useMetaOptions("project");
 	const project = projects.find((p) => p.id === projectId);
 	const projectOf = useTaskMeta((s) => s.projects);
-	const open = useAllItems();
-	const every = useSearchableItems();
+	const { open, every, onBoard } = useProjectItems();
 	const rows = useTaskRows();
 	const now = Date.now();
 	const [isAdding, setIsAdding] = useState(false);
@@ -51,6 +54,16 @@ function ProjectPage() {
 	const done = useMemo(
 		() => every.filter((row) => row.done && projectOf[row.key] === projectId),
 		[every, projectOf, projectId],
+	);
+	const name = project?.label ?? "";
+	const suggested = useMemo(
+		() =>
+			suggestedTasks(
+				name,
+				[...items, ...done],
+				open.filter((item) => !(item.key in projectOf)),
+			),
+		[name, items, done, open, projectOf],
 	);
 
 	const back = (
@@ -161,6 +174,48 @@ function ProjectPage() {
 				/>
 			</div>
 
+			{suggested.length > 0 && (
+				<section
+					aria-label="Suggested tasks"
+					className="border-b border-border px-[18px] py-2"
+				>
+					<h2
+						title="Open tasks in no project that share words or a ticket with this project's name and tasks"
+						className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+					>
+						Suggested
+					</h2>
+					{suggested.map((item) => {
+						const Icon = SOURCE_ICON[item.to];
+						return (
+							<div
+								key={item.key}
+								data-suggested-task={item.title}
+								className="flex items-center gap-2.5 rounded-md px-2 py-1 hover:bg-accent/60"
+							>
+								{Icon && (
+									<Icon
+										className="size-3.5 shrink-0 text-muted-foreground"
+										aria-label={item.source}
+									/>
+								)}
+								<span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
+									{item.title}
+								</span>
+								<button
+									type="button"
+									aria-label={`Add "${item.title}" to ${project.label}`}
+									onClick={() => fileUnder([item.key], project.id)}
+									className={`shrink-0 rounded-[7px] px-2.5 py-0.5 text-[11px] font-semibold ${BUTTON.secondary}`}
+								>
+									Add
+								</button>
+							</div>
+						);
+					})}
+				</section>
+			)}
+
 			<div className={TABLE_LIST}>
 				{items.length === 0 && done.length === 0 ? (
 					<div className="flex flex-col items-center gap-3 px-2 py-12 text-center text-xs text-muted-foreground">
@@ -208,6 +263,7 @@ function ProjectPage() {
 					projects={projects}
 					projectOf={projectOf}
 					open={open}
+					onBoard={onBoard}
 					onClose={() => setIsAdding(false)}
 				/>
 			)}

@@ -22,14 +22,15 @@ import {
 	LuChevronRight,
 	LuCornerDownLeft,
 	LuFileText,
+	LuLaptop,
 	LuListTodo,
 	LuLoaderCircle,
 	LuMonitor,
 	LuMoon,
 	LuPaperclip,
-	LuPlane,
 	LuPlus,
 	LuQrCode,
+	LuRefreshCw,
 	LuScanQrCode,
 	LuStar,
 	LuUser,
@@ -40,8 +41,7 @@ import { odinActivity, odinScreenStatus } from "shared/odin-screen-status";
 import { recentlyEnded } from "shared/recently-ended";
 import type { PaneStatus } from "shared/tabs-types";
 import superjson from "superjson";
-import { splitActionItems } from "../routes/_authenticated/_odin/board/action-items";
-import { ActionCard } from "./action-card";
+import { type Move, moveButton } from "./action-card";
 import {
 	AttachButton,
 	appendWords,
@@ -77,7 +77,7 @@ import {
 import { useConnectStep } from "./connect-step";
 import { demoAnswer } from "./demo";
 import { startEdgeSwipeBack } from "./edge-swipe-back";
-import { Markdown, SaveVoice } from "./markdown";
+import { SaveVoice } from "./markdown";
 import { NATIVE_API } from "./native-api";
 import { NightPage } from "./night";
 import {
@@ -88,7 +88,6 @@ import {
 	routedFetch,
 } from "./odin-fetch";
 import { type Pairing, parsePairLink } from "./pair-link";
-import { pilotQueue } from "./pilot";
 import { MenuCard, PlanCard, QuestionCard } from "./prompt-cards";
 import {
 	markStarted,
@@ -349,7 +348,7 @@ if (native?.Plugins?.App) {
 
 const POLL = 3_000;
 
-/** The screen the hash names: a session (#/s/<paneId>), the Night Agent, Recently ended, Tasks, Cockpit, or the board. */
+/** The screen the hash names: a session (#/s/<paneId>), the Night Agent, Recently ended, Tasks, or the board. */
 const screenInHash = () => {
 	const paneId = location.hash.match(/^#\/s\/(.+)$/)?.[1] ?? null;
 	return {
@@ -357,7 +356,6 @@ const screenInHash = () => {
 		night: location.hash === "#/night",
 		ended: location.hash === "#/ended",
 		tasks: location.hash === "#/tasks",
-		pilot: location.hash === "#/pilot",
 	};
 };
 
@@ -798,7 +796,6 @@ function Home() {
 	// The board's titles at once; the Mac's answer joins them once it's for
 	// what's typed.
 	const onBoard = titleMatches(sessions, typed);
-	const pilotCount = pilotQueue(sessions).length;
 	const hits =
 		settled === typed && search.data
 			? mergeHits(search.data, onBoard)
@@ -822,18 +819,6 @@ function Home() {
 					</div>
 					<div className="flex min-w-0 items-center gap-2">
 						<ProfilePicker macAway={!!away} />
-						<a
-							href="#/pilot"
-							aria-label="Cockpit"
-							className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-primary"
-						>
-							<LuPlane className="size-[18px]" />
-							{pilotCount > 0 && (
-								<span className="absolute -top-1 -right-1 min-w-4 rounded-full bg-attention px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground">
-									{pilotCount}
-								</span>
-							)}
-						</a>
 						<a
 							href="#/night"
 							aria-label="Night Agent"
@@ -1265,6 +1250,13 @@ function Session({ paneId }: { paneId: string }) {
 	const key = phone.key.useMutation({ onSuccess: refetch });
 	const interrupt = phone.interrupt.useMutation({ onSuccess: refetch });
 	const startQueued = phone.startQueued.useMutation({ onSettled: refetch });
+	// Move to my Mac: the board's cloud goes with it.
+	const moveHere = phone.moveHere.useMutation({
+		onSettled: () => {
+			refetch();
+			void utils.board.invalidate();
+		},
+	});
 	const runCommand = phone.run.useMutation({ onSuccess: refetch });
 	// The board's dismissals too: an item closed there is gone here.
 	const dismissed = phone.dismissed.useQuery(
@@ -1453,6 +1445,24 @@ function Session({ paneId }: { paneId: string }) {
 			? held.starred
 			: !!(data as { starred?: boolean } | undefined)?.starred;
 	const waiting = stillWaiting(sent, data?.messages ?? []);
+	const details = data && "details" in data ? (data.details as Details) : null;
+	// A started session on the remote host can move to the Mac; once moved it
+	// reads Local, and the button stays to say so.
+	const move: Move | undefined =
+		(details?.remote && !details.queued) || moveHere.isSuccess
+			? {
+					run: () => moveHere.mutate({ paneId }),
+					state: moveHere.isSuccess
+						? "moved"
+						: moveHere.isPending
+							? "moving"
+							: // Answered by the remote host: the Mac is away, and only it can.
+								answeredByHost(data)
+								? "needsMac"
+								: "idle",
+					error: moveHere.error?.message,
+				}
+			: undefined;
 	// The board's button: Claude's last word is that a limit stopped it.
 	const lastSaid = data?.messages?.at(-1);
 	const limitHit =
@@ -1529,6 +1539,31 @@ function Session({ paneId }: { paneId: string }) {
 						starting={startQueued.isPending}
 					/>
 				)}
+				{move && (
+					<div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+						<button
+							type="button"
+							disabled={moveButton(move.state).disabled}
+							onClick={() => {
+								if (
+									confirm(
+										"Move this session to your Mac? Its conversation and code come from the remote host, and it continues on your Mac.",
+									)
+								)
+									move.run();
+							}}
+							className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[13px] font-medium text-soft-foreground disabled:opacity-50"
+						>
+							<LuLaptop className="size-3.5 shrink-0" />
+							{moveButton(move.state).label}
+						</button>
+						{move.error && move.state === "idle" && (
+							<span className="select-text text-[12px] text-danger">
+								{move.error}
+							</span>
+						)}
+					</div>
+				)}
 				<PrStrip links={links.data} />
 			</header>
 			<main
@@ -1567,6 +1602,7 @@ function Session({ paneId }: { paneId: string }) {
 						run={(command) => runCommand.mutateAsync({ paneId, command })}
 						dismissed={dismissed.data ?? []}
 						onDismiss={(item) => dismiss.mutate({ paneId, item })}
+						move={move}
 					/>
 					{waiting.map((item) => (
 						<div
@@ -1824,6 +1860,11 @@ function Tasks() {
 		},
 	});
 	const utils = phone.useUtils();
+	// The header's refresh: Odin fetches Slack, Jira, GitHub and Notion now,
+	// then the list is read again.
+	const refresh = phone.refresh.useMutation({
+		onSettled: () => board.refetch(),
+	});
 	const [open, setOpen] = useState<string | null>(null);
 	const [adding, setAdding] = useState(false);
 	// Done with Undo, as a session card's: the row goes at once, Odin is told
@@ -1868,12 +1909,25 @@ function Tasks() {
 					<LuChevronLeft className="size-5" />
 					Board
 				</a>
-				<h1 className="mt-1 text-2xl font-bold">Tasks</h1>
+				<div className="mt-1 flex items-center justify-between">
+					<h1 className="text-2xl font-bold">Tasks</h1>
+					<button
+						type="button"
+						aria-label="Refresh"
+						disabled={refresh.isPending}
+						onClick={() => refresh.mutate()}
+						className="flex size-9 items-center justify-center rounded-full bg-secondary text-primary"
+					>
+						<LuRefreshCw
+							className={`size-[18px] ${refresh.isPending ? "animate-spin" : ""}`}
+						/>
+					</button>
+				</div>
 				<div className="text-[13px] text-muted-foreground">
 					Not started yet. Tap one to read all of it, ✓ to mark it done.
 				</div>
 			</header>
-			<ErrorLine error={board.error ?? start.error} />
+			<ErrorLine error={board.error ?? start.error ?? refresh.error} />
 			{board.isLoading && (
 				<div className="flex justify-center py-10">
 					<LuLoaderCircle className="size-8 animate-spin text-primary" />
@@ -1916,8 +1970,9 @@ function Tasks() {
 												{task.title}
 											</span>
 										</div>
-										{(due || task.repo) && (
+										{(due || task.repo || task.source) && (
 											<div className="mt-0.5 flex gap-2 text-xs text-muted-foreground">
+												{task.source && <span>{task.source}</span>}
 												{due && (
 													<span className={due.late ? "text-danger" : ""}>
 														{due.text}
@@ -1985,242 +2040,6 @@ function Tasks() {
 				/>
 			)}
 		</div>
-	);
-}
-
-/**
- * Cockpit: one card at a time, for the sessions whose turn is yours. Each
- * card is what you need to move it on - the brief's TL;DR, its PRs, the
- * latest reply's action items with their buttons, Claude's question - and
- * Done, Skip or a reply. A reply or an answer sets the session working, so
- * the next card comes up by itself.
- */
-function Pilot() {
-	const board = phone.board.useQuery(undefined, {
-		refetchInterval: POLL,
-		select: heldBoard,
-	});
-	const [skipped, setSkipped] = useState<string[]>([]);
-	const putAway = usePutAway();
-	const queue = pilotQueue(board.data?.sessions ?? [], skipped);
-	const current = queue[0];
-	return (
-		<div className="flex min-h-dvh flex-col">
-			<header className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-background/95 px-3.5 pt-[calc(env(safe-area-inset-top)+10px)] pb-2 backdrop-blur">
-				<a
-					href="#/"
-					className="-ml-1.5 flex items-center px-1 py-1.5 text-[15px] text-primary"
-				>
-					<LuChevronLeft className="size-5" />
-					Board
-				</a>
-				<span className="text-[15px] font-semibold">Cockpit</span>
-				<span className="w-16 text-right text-[13px] text-muted-foreground">
-					{board.data ? `${queue.length} left` : ""}
-				</span>
-			</header>
-			<ErrorLine error={board.error} />
-			{board.isLoading && (
-				<div className="flex justify-center py-10">
-					<LuLoaderCircle className="size-8 animate-spin text-primary" />
-				</div>
-			)}
-			{board.data && !current && (
-				<div className="mx-3 my-6 rounded-[10px] border border-dashed border-border px-3 py-6 text-center text-[15px] text-muted-foreground">
-					Nothing waiting on you.
-				</div>
-			)}
-			{current && (
-				<PilotCard
-					key={current.paneId}
-					session={current}
-					skippedBefore={skipped.includes(current.paneId)}
-					onDone={() => putAway(current.paneId, current.title)}
-					onSkip={() =>
-						setSkipped((all) => [
-							...all.filter((id) => id !== current.paneId),
-							current.paneId,
-						])
-					}
-				/>
-			)}
-		</div>
-	);
-}
-
-function PilotCard({
-	session,
-	skippedBefore,
-	onDone,
-	onSkip,
-}: {
-	session: {
-		paneId: string;
-		title: string;
-		column: string;
-		repo: string | null;
-	};
-	skippedBefore: boolean;
-	onDone: () => void;
-	onSkip: () => void;
-}) {
-	const { paneId } = session;
-	const detail = phone.session.useQuery({ paneId }, { refetchInterval: POLL });
-	const brief = phone.brief.useQuery({ paneId }, { refetchInterval: 15_000 });
-	const links = phone.links.useQuery(
-		{ paneId },
-		{ retry: false, staleTime: 30_000, refetchInterval: 60_000 },
-	);
-	const dismissed = phone.dismissed.useQuery(
-		{ paneId },
-		{ refetchInterval: 15_000, retry: false },
-	);
-	const utils = phone.useUtils();
-	const dismiss = phone.dismiss.useMutation({
-		onMutate: ({ item }) =>
-			utils.dismissed.setData({ paneId }, (items) => [...(items ?? []), item]),
-		onSettled: () => void dismissed.refetch(),
-	});
-	const reply = phone.reply.useMutation({
-		onSuccess: () => {
-			toast.success("Sent");
-			void utils.board.invalidate();
-		},
-	});
-	const keys = phone.keys.useMutation({
-		onSuccess: () => void utils.board.invalidate(),
-	});
-	const [text, setText] = useState("");
-	const send = (words: string) =>
-		reply.mutate({ paneId, text: words, paths: [] });
-	const sendKeys = (sequence: string[]) =>
-		keys.mutate({ paneId, keys: sequence });
-	const data = detail.data;
-	const prompt = data && "prompt" in data ? data.prompt : null;
-	const menu = data && "menu" in data ? data.menu : null;
-	const latest = data?.messages.findLast(
-		(message) =>
-			message.role === "assistant" && !!splitActionItems(message.text).actions,
-	);
-	const lastReply = data?.messages.findLast((m) => m.role === "assistant");
-	// The latest reply's items only: an older reply's were answered since.
-	const split =
-		latest && latest === lastReply ? splitActionItems(latest.text) : null;
-	const tldr =
-		brief.data && typeof brief.data === "object"
-			? (brief.data.tldr ?? brief.data.next)
-			: null;
-	const review = session.column === "review";
-	const nothingNeeded = !!data && !prompt && !menu && !split?.actions;
-	const busy = reply.isPending || keys.isPending;
-	return (
-		<>
-			<div className="flex-1 space-y-3 px-3.5 pt-3 pb-40">
-				<div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide">
-					<span className={review ? "text-success" : "text-attention"}>
-						{review ? "Final review" : "Needs you"}
-					</span>
-					{session.repo && (
-						<span className="truncate text-faint-foreground">
-							{session.repo}
-						</span>
-					)}
-					{skippedBefore && (
-						<span className="text-faint-foreground">skipped</span>
-					)}
-				</div>
-				<a
-					href={`#/s/${paneId}`}
-					className="block text-xl font-semibold leading-snug"
-				>
-					{session.title}
-				</a>
-				{tldr && (
-					<div className="text-[15px] leading-snug text-soft-foreground">
-						<Markdown text={tldr} />
-					</div>
-				)}
-				{links.data && <PrStrip links={links.data} />}
-				{detail.isLoading && (
-					<LuLoaderCircle className="size-5 animate-spin text-primary" />
-				)}
-				{prompt ? (
-					prompt.name === "AskUserQuestion" ? (
-						<QuestionCard
-							key={prompt.id}
-							input={prompt.input}
-							onKeys={sendKeys}
-						/>
-					) : (
-						<PlanCard key={prompt.id} input={prompt.input} onKeys={sendKeys} />
-					)
-				) : menu ? (
-					<MenuCard
-						key={`${menu.title}\n${menu.options.join("\n")}`}
-						menu={menu}
-						onKeys={sendKeys}
-					/>
-				) : split?.actions ? (
-					<ActionCard
-						actions={split.actions}
-						body={split.body}
-						send={send}
-						dismissed={dismissed.data ?? []}
-						onDismiss={(item) => dismiss.mutate({ paneId, item })}
-					/>
-				) : null}
-				{nothingNeeded && (
-					<div className="rounded-[10px] bg-secondary px-3 py-2 text-sm text-muted-foreground">
-						Nothing needed from you. Done puts it away.
-					</div>
-				)}
-				<ErrorLine error={reply.error ?? keys.error} />
-			</div>
-			<div
-				className="fixed inset-x-0 bottom-0 space-y-2 border-t border-border bg-background/95 px-3.5 pt-2 backdrop-blur"
-				style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 8px)" }}
-			>
-				<div className="flex items-end gap-2">
-					<GrowingTextarea
-						value={text}
-						onChange={(event) => setText(event.target.value)}
-						placeholder="Reply in your own words"
-						rows={1}
-						className="max-h-32 min-h-10 flex-1 resize-none rounded-[10px] border border-input bg-secondary px-3 py-2 text-base outline-none"
-					/>
-					<button
-						type="button"
-						aria-label="Send"
-						disabled={!text.trim() || busy}
-						onClick={() => {
-							send(text.trim());
-							setText("");
-						}}
-						className="flex size-10 shrink-0 items-center justify-center rounded-full bg-(--brand) text-primary-foreground disabled:opacity-40"
-					>
-						<LuCornerDownLeft className="size-5" />
-					</button>
-				</div>
-				<div className="flex gap-2">
-					<button
-						type="button"
-						onClick={onDone}
-						className={`flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[10px] text-[15px] font-semibold ${review || nothingNeeded ? "bg-success text-primary-foreground" : "bg-secondary"}`}
-					>
-						<LuCheck className="size-5" />
-						Done
-					</button>
-					<button
-						type="button"
-						onClick={onSkip}
-						className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-secondary text-[15px] font-semibold"
-					>
-						Skip
-						<LuChevronRight className="size-5" />
-					</button>
-				</div>
-			</div>
-		</>
 	);
 }
 
@@ -2308,7 +2127,7 @@ function HostLinkSync() {
 }
 
 function App() {
-	const { paneId, night, ended, tasks, pilot } = useScreenFromHash();
+	const { paneId, night, ended, tasks } = useScreenFromHash();
 	// Drawn: screens Odin sent this phone worked, so boot.ts keeps them.
 	useEffect(markStarted, []);
 	if (!pairing && !hostPairing && !devToken && !demo)
@@ -2329,8 +2148,6 @@ function App() {
 				<RecentlyEnded />
 			) : tasks ? (
 				<Tasks />
-			) : pilot ? (
-				<Pilot />
 			) : (
 				<Home />
 			)}

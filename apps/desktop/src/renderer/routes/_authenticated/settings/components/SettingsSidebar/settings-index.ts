@@ -207,19 +207,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 			"install library cli agent reach agent-reach internet web search read youtube subtitles github reddit twitter x bilibili",
 	},
 	{
-		label: "Today",
-		to: "/settings/advanced",
-		section: "Experimental",
-		keywords:
-			"today daily overview morning summary board view experimental beta",
-	},
-	{
-		label: "Cockpit",
-		to: "/settings/advanced",
-		section: "Experimental",
-		keywords: "cockpit auto pilot one task at a time queue experimental beta",
-	},
-	{
 		label: "Autopilot",
 		to: "/settings/advanced",
 		section: "Experimental",

@@ -90,17 +90,19 @@ export function isDoneItem(item: string): boolean {
  * them. The launch prompt asks for that shape; no brackets means no choices.
  */
 export function itemOptions(item: string): { text: string; options: string[] } {
-	// Claude sometimes writes the choices as separate brackets, "[A] [B] [C]": read
-	// two or more of them (not links) at the end as "[A | B | C]".
+	// Claude sometimes writes the choices as separate brackets, "[A] [B] [C]" or
+	// "[A] / [B]": read two or more of them (not links) at the end as "[A | B | C]".
+	// One bracket alone is a choice only right after a colon ("Reviewers: [ask ____]").
 	const run = item.match(
-		/((?:\[[^[\]|]+\](?!\()\s*){2,})(?=(?:\(you only\))?(?:\s*(?:https?:\/\/\S+|\[[^\]]*\]\([^)]*\)))?\W*$)/i,
+		/((?:\[[^[\]|]+\](?!\()\s*(?:(?:\/|,|or\b)\s*)?){2,}|(?<=:\s*)\[[^[\]|]+\](?!\()\s*)(?=(?:\(you only\))?(?:\s*(?:https?:\/\/\S+|\[[^\]]*\]\([^)]*\)))?\W*$)/i,
 	);
 	if (run?.index !== undefined) {
 		const options = [...(run[1] ?? "").matchAll(/\[([^\]]*)\]/g)].map((m) =>
 			m[1]?.trim(),
 		);
+		// The trailing "|" lets a single choice pass the "[A | B]" match below.
 		item =
-			`${item.slice(0, run.index)}[${options.join(" | ")}] ${item.slice(run.index + (run[1] ?? "").length)}`.trim();
+			`${item.slice(0, run.index)}[${options.join(" | ")}${options.length === 1 ? " |" : ""}] ${item.slice(run.index + (run[1] ?? "").length)}`.trim();
 	}
 	// An option may hold a link ("after [#826](url) merges"); a button shows its words.
 	// A trailing "(you only)" still counts: you pick, so the choices are buttons.
@@ -265,12 +267,31 @@ export function viewTarget(
 }
 
 /**
+ * The server of a `!port <port>` or `!port <port> <path>` block: one a remote
+ * session started on its host (localhost only), which Odin tunnels to this
+ * computer and opens at `path` ("" or one that starts with a slash). Null for
+ * any other command.
+ */
+export function portTarget(
+	command: string,
+): { port: number; path: string } | null {
+	const match = command.match(/^port\s+(\d{1,5})(?:\s+(\S+))?$/);
+	const port = Number(match?.[1]);
+	return match && port > 0 && port < 65536
+		? { port, path: match[2] ? `/${match[2].replace(/^\/+/, "")}` : "" }
+		: null;
+}
+
+/**
  * The commands Autopilot runs on its own from a reply: every `!`,
- * `!local` and `!download` block, in the order written. A `!view` block opens
- * a screen rather than doing work, so it keeps its button.
+ * `!local` and `!download` block, in the order written. A `!view` or `!port`
+ * block opens something on your screen rather than doing work, so it keeps
+ * its button.
  */
 export function autoRunCommands(text: string): string[] {
-	return bangCommands(text).filter((command) => !viewTarget(command));
+	return bangCommands(text).filter(
+		(command) => !viewTarget(command) && !portTarget(command),
+	);
 }
 
 /**
@@ -522,12 +543,13 @@ export function describeCommand(command: string): string {
 
 /**
  * A reply's `!` commands the phone shows: not `!download`, which puts a file
- * in this computer's Downloads folder, not on the phone, nor `!view`, which
- * opens a window here.
+ * in this computer's Downloads folder, not on the phone, nor `!view` and
+ * `!port`, which open on this computer.
  */
 export function phoneCommands(text: string): string[] {
 	return bangCommands(text).filter(
-		(command) => !downloadPath(command) && !viewTarget(command),
+		(command) =>
+			!downloadPath(command) && !viewTarget(command) && !portTarget(command),
 	);
 }
 

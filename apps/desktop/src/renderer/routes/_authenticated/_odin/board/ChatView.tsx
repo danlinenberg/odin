@@ -2,6 +2,7 @@ import { ODIN_REPLY_TLDR_DEFAULT } from "@odin/shared/constants";
 import { toast } from "@odin/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
+import { useNavigate } from "@tanstack/react-router";
 import {
 	createContext,
 	type Dispatch,
@@ -27,7 +28,9 @@ import {
 	LuCircleAlert,
 	LuDownload,
 	LuFile,
+	LuGlobe,
 	LuLaptop,
+	LuLink,
 	LuLoaderCircle,
 	LuMic,
 	LuMonitor,
@@ -59,6 +62,10 @@ import {
 	useDismissedActions,
 	withDismissals,
 } from "renderer/stores/dismissed-actions";
+import {
+	sendGroupUpdate,
+	useGroupUpdates,
+} from "renderer/stores/group-updates";
 import { gsdAllow } from "renderer/stores/gsd-limits";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { type HostEvent, useHostEvents } from "renderer/stores/host-connection";
@@ -66,11 +73,16 @@ import {
 	currentHostScreen,
 	FRESH_VIEW_MS,
 	type HostScreen,
+	setForwardedPort,
 	showHostScreen,
 	useHostView,
 } from "renderer/stores/host-view";
 import { openUrl } from "renderer/stores/in-app-browser";
-import { useReplyJump } from "renderer/stores/reply-jump";
+import {
+	copyReplyLink,
+	paneOfSession,
+	useReplyJump,
+} from "renderer/stores/reply-jump";
 import { useSessionView } from "renderer/stores/session-view";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { runInSessionShell } from "renderer/stores/tabs/useAgentHookListener";
@@ -98,6 +110,7 @@ import {
 	stoppedParts,
 } from "shared/odin-screen-status";
 import { CROW_TAG } from "shared/odin-tags";
+import { groupNotifyMode } from "shared/session-group";
 import { typedText } from "shared/typed-text";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
 import {
@@ -115,6 +128,7 @@ import {
 import { attachmentPaths } from "../components/TaskBox";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { replyTodoText, usePaneMeta } from "../hooks/usePaneMeta";
+import { usePendingFocus } from "../hooks/usePendingFocus";
 import {
 	actionItemEntries,
 	actionItemList,
@@ -145,6 +159,7 @@ import {
 	localCommand,
 	localRunMessage,
 	noActionItems,
+	portTarget,
 	settledItem,
 	splitActionItems,
 	viewTarget,
@@ -159,7 +174,13 @@ import {
 	ScreenDialogCard,
 	ScreenMenuCard,
 } from "./ChatPrompts";
-import { linkify, refPairs, withSchemes } from "./chat-links";
+import {
+	linkify,
+	refPairs,
+	replyTarget,
+	withReplyLinks,
+	withSchemes,
+} from "./chat-links";
 import { replyBoxOwnsEsc } from "./drawer-esc";
 import {
 	deliverOnHost,
@@ -1723,7 +1744,7 @@ function YourBubble({
 			<div className={cn(long && !open && "line-clamp-3")}>
 				{/* Typed line breaks stay: markdown would fold them into spaces. */}
 				<MarkdownRenderer
-					content={shown}
+					content={withReplyLinks(shown)}
 					style="default"
 					allowHtml={false}
 					className={cn(
@@ -2777,6 +2798,124 @@ export function ActionItems({
 	);
 }
 
+/**
+ * Odin's own action item on a group parent set to "Ask me first": its turn
+ * ended, and nothing was typed into the other sessions. Pick who the update
+ * matters to and Send types the parent's note into those; the X drops it. A
+ * newer turn's offer takes this one's place.
+ */
+export function GroupUpdateItem({
+	paneId,
+	className,
+}: {
+	paneId: string;
+	className?: string;
+}) {
+	const offered = useGroupUpdates((s) => s.offers[paneId]);
+	return offered ? (
+		<OfferedGroupUpdate
+			// A newer offer starts with nobody picked.
+			key={offered.join()}
+			paneId={paneId}
+			offered={offered}
+			className={className}
+		/>
+	) : null;
+}
+
+function OfferedGroupUpdate({
+	paneId,
+	offered,
+	className,
+}: {
+	paneId: string;
+	offered: string[];
+	className?: string;
+}) {
+	const panes = useTabsStore((s) => s.panes);
+	const titleByPane = usePaneMeta((s) => s.titleByPane);
+	const [picked, setPicked] = useState<string[]>([]);
+	const group = panes[paneId]?.odinGroup;
+	// Still the parent, still asking, and only members that are still in the group.
+	const members =
+		group?.leader && groupNotifyMode(group.notify) === "ask"
+			? offered.filter((id) => panes[id]?.odinGroup?.name === group.name)
+			: [];
+	if (members.length === 0) return null;
+	const sending = picked.filter((id) => members.includes(id));
+	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: on a card, a click here must not open the session
+		<div
+			data-group-update
+			onClick={(event) => event.stopPropagation()}
+			onKeyDown={(event) => event.stopPropagation()}
+			className={cn(
+				"@container rounded-xl border border-attention/35 bg-attention/[0.07] px-4 py-3",
+				className,
+			)}
+		>
+			<div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.08em] text-attention">
+				Action items
+				<button
+					type="button"
+					title="Remove this item - nothing is sent to the group"
+					aria-label="Remove this item"
+					onClick={() => useGroupUpdates.getState().offer(paneId, [])}
+					className="-my-0.5 ml-auto flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-none hover:bg-attention/20 hover:text-attention-ink focus-visible:bg-attention/20 focus-visible:text-attention-ink"
+				>
+					<LuX className="size-4" />
+				</button>
+			</div>
+			<div className="flex items-start gap-2">
+				<button
+					type="button"
+					title="Type a note into the picked sessions: this session finished a turn, and where its transcript is. A working one gets it when its turn ends"
+					disabled={sending.length === 0}
+					onClick={() => sendGroupUpdate(paneId, sending)}
+					className={cn(ACTION_BUTTON, "w-[64px]")}
+				>
+					Send
+				</button>
+				<div className="min-w-0 flex-1 text-[13px]">
+					Send this update to the group
+					<div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+						{members.map((id) => {
+							const pane = panes[id];
+							const on = picked.includes(id);
+							return (
+								<button
+									key={id}
+									type="button"
+									aria-pressed={on}
+									title={
+										on ? "Leave this session out" : "Send it to this session"
+									}
+									onClick={() =>
+										setPicked((list) =>
+											on ? list.filter((each) => each !== id) : [...list, id],
+										)
+									}
+									className={cn(
+										"max-w-full truncate rounded-full border px-2 py-0.5 text-[11px] font-medium",
+										on
+											? "border-attention bg-attention/20 text-attention-ink"
+											: "border-attention/30 text-muted-foreground hover:text-foreground",
+									)}
+								>
+									{pane?.odinTaskTitle ??
+										titleByPane[id] ??
+										pane?.userTitle ??
+										pane?.name}
+								</button>
+							);
+						})}
+					</div>
+				</div>
+			</div>
+		</div>
+	);
+}
+
 /** The action items card's own fold button: it folds the items, never the reply above. */
 export function itemsFoldLabel(folded: boolean, count: number): string {
 	if (!folded) return "Hide items";
@@ -2851,6 +2990,9 @@ export const CommandNotes = createContext<Record<string, string>>({});
 /** Moves this remote session to this computer; unset when it already runs here. */
 const MoveHere = createContext<(() => void) | undefined>(undefined);
 
+/** The session this chat shows, for a `!port` button's local address. */
+const ChatPane = createContext("");
+
 /** Runs a `! command` in Claude's session, where its output comes back to Claude. */
 function RunCommand({
 	command,
@@ -2864,6 +3006,12 @@ function RunCommand({
 	const local = localCommand(command);
 	const download = downloadPath(command);
 	const view = viewTarget(command);
+	const port = portTarget(command);
+	const paneId = useContext(ChatPane);
+	// Once clicked, the button reads where the host's server answers here.
+	const forwarded = useHostView((s) =>
+		port ? s.ports[`${paneId}:${port.port}`] : undefined,
+	);
 	const shown = local ?? download ?? command;
 	// What it does on the button, in Claude's words or read from the
 	// command (a download's file name); the command itself on hover.
@@ -2871,15 +3019,20 @@ function RunCommand({
 		? (download.replace(/\/+$/, "").split("/").at(-1) ?? download)
 		: view
 			? "the app running on the host"
-			: note
-				? commandLabel(note)
-				: describeCommand(shown);
+			: port
+				? forwarded
+					? `localhost:${forwarded}${port.path}`
+					: `port ${port.port} on the host`
+				: note
+					? commandLabel(note)
+					: describeCommand(shown);
 	return (
 		<Tooltip delayDuration={300}>
 			<TooltipTrigger asChild>
 				<button
 					type="button"
-					disabled={state !== "idle"}
+					// A `!port` button stays live: a second click opens the page again.
+					disabled={port ? state === "sending" : state !== "idle"}
 					onClick={() => {
 						setState("sending");
 						onRun(command).then(
@@ -2897,9 +3050,11 @@ function RunCommand({
 							? `Download to this computer: ${download}`
 							: view
 								? "View the app running on the host, on this computer"
-								: local
-									? `Run on my computer: ${local}`
-									: `Run in this session: ! ${command}`
+								: port
+									? `Open port ${port.port} of the host on this computer`
+									: local
+										? `Run on my computer: ${local}`
+										: `Run in this session: ! ${command}`
 					}
 					className={cn(
 						ACTION_BUTTON,
@@ -2910,6 +3065,8 @@ function RunCommand({
 						<LuDownload className="size-3.5 shrink-0" />
 					) : view ? (
 						<LuMonitor className="size-3.5 shrink-0" />
+					) : port ? (
+						<LuGlobe className="size-3.5 shrink-0" />
 					) : (
 						<LuSquareTerminal className="size-3.5 shrink-0" />
 					)}
@@ -2922,13 +3079,15 @@ function RunCommand({
 								? state === "sent"
 									? "Opened on my computer:"
 									: "View on my computer:"
-								: local
-									? state === "sent"
-										? "Started on my computer:"
-										: "Run on my computer:"
-									: state === "sent"
-										? "Sent:"
-										: "Run:"}{" "}
+								: port
+									? "Open on my computer:"
+									: local
+										? state === "sent"
+											? "Started on my computer:"
+											: "Run on my computer:"
+										: state === "sent"
+											? "Sent:"
+											: "Run:"}{" "}
 						{label}
 					</span>
 				</button>
@@ -2952,11 +3111,13 @@ function RunCommand({
 				<p className="mt-1.5 opacity-70">
 					{download
 						? "Copies this file from the remote host to the Downloads folder on this computer, then shows it in Finder."
-						: local
-							? "Runs in this session's Shell on this computer, where you can watch and stop it. When it ends, its output goes back to Claude."
-							: state === "sent"
-								? "Sent to this session; its output went back to Claude."
-								: "Runs in this session; its output goes back to Claude."}
+						: port
+							? "Opens a tunnel from this computer to this port on the remote host, then the page at the local address. The tunnel closes when the session is Done."
+							: local
+								? "Runs in this session's Shell on this computer, where you can watch and stop it. When it ends, its output goes back to Claude."
+								: state === "sent"
+									? "Sent to this session; its output went back to Claude."
+									: "Runs in this session; its output goes back to Claude."}
 				</p>
 			</TooltipContent>
 		</Tooltip>
@@ -3462,7 +3623,7 @@ const ItemView = memo(function ItemView({
 	const fold = foldSetting ?? ODIN_REPLY_TLDR_DEFAULT;
 	const { body, actions } =
 		item.kind === "text"
-			? splitActionItems(linkify(item.text, refs))
+			? splitActionItems(withReplyLinks(linkify(item.text, refs)))
 			: { body: "", actions: null };
 	// "ACTION ITEMS: none" still marks the card Done, but shows no empty card.
 	const cardActions = actions && !noActionItems(actions) ? actions : null;
@@ -3491,7 +3652,10 @@ const ItemView = memo(function ItemView({
 	// Run on my computer is the same computer, and only adds a button.
 	const hasButton = (command: string) =>
 		remote ||
-		(!localCommand(command) && !downloadPath(command) && !viewTarget(command));
+		(!localCommand(command) &&
+			!downloadPath(command) &&
+			!viewTarget(command) &&
+			!portTarget(command));
 	const runnable = (text: string) => bangCommands(text).filter(hasButton);
 	const commands = onRun ? runnable(item.text) : [];
 	const earlier = onRun && earlierText ? runnable(earlierText) : [];
@@ -3531,7 +3695,18 @@ const ItemView = memo(function ItemView({
 				<div className="mt-0.5 flex items-center gap-2">
 					<MessageTime at={item.at} />
 					{paneId && body && (
-						<SaveReplyButton paneId={paneId} id={item.id} text={body} />
+						<>
+							<SaveReplyButton paneId={paneId} id={item.id} text={body} />
+							<button
+								type="button"
+								title="Copy link to reply"
+								aria-label="Copy link to reply"
+								onClick={() => copyReplyLink(paneId, item.id)}
+								className="flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+							>
+								<LuLink className="size-3.5" />
+							</button>
+						</>
 					)}
 				</div>
 				{placement === "card" && shown && (
@@ -3668,6 +3843,7 @@ export function ChatView({
 	/** Draws nothing: only runs Autopilot for a session whose chat isn't on screen. */
 	headless?: boolean;
 }) {
+	const navigate = useNavigate();
 	const { data: home } = electronTrpc.window.getHomeDir.useQuery();
 	// Claude files the conversation under the directory it STARTED in - the
 	// transcript's first cwd. The pane's cwd has often moved on since (a feed
@@ -4632,7 +4808,8 @@ export function ChatView({
 		const el = scrollRef.current;
 		if (!jumpTo || !el) return;
 		const row = el.querySelector<HTMLElement>(
-			`[data-reply-id="${CSS.escape(jumpTo)}"]`,
+			// A reply link names the transcript line; the row's id adds ":<block>".
+			`[data-reply-id="${CSS.escape(jumpTo)}"], [data-reply-id^="${CSS.escape(jumpTo)}:"]`,
 		);
 		if (row) {
 			useReplyJump.getState().clear(paneId);
@@ -4774,7 +4951,25 @@ export function ChatView({
 						const session = anchor
 							?.getAttribute("href")
 							?.match(/^#session=(.+)$/)?.[1];
-						if (session && onOpenSession) {
+						const reply = replyTarget(anchor?.getAttribute("href"));
+						if (reply) {
+							event.preventDefault();
+							const target =
+								reply.sessionId === sessionId
+									? paneId
+									: paneOfSession(reply.sessionId);
+							// Off the board it has ended: Done shows its conversation.
+							if (!target)
+								return void navigate({
+									to: "/sessions",
+									search: { open: reply.sessionId },
+								});
+							useReplyJump.getState().jump(target, reply.replyId);
+							if (target !== paneId) {
+								usePendingFocus.getState().focus(target);
+								navigate({ to: "/board" });
+							}
+						} else if (session && onOpenSession) {
 							event.preventDefault();
 							onOpenSession(decodeURIComponent(session));
 						} else if (anchor?.href.startsWith("http")) {
@@ -4878,33 +5073,35 @@ export function ChatView({
 									? segment[0]?.id
 									: segment.id;
 								const itemView = !Array.isArray(segment) && (
-									<ItemView
-										item={segment}
-										refs={refs}
-										refsKey={refsKey}
-										workspaceId={workspaceId}
-										paneId={paneId}
-										onDo={onShowTerminal || onResumeWith ? doItem : undefined}
-										hideActions={segment.id !== actionsId}
-										earlierText={
-											segment.id === actionsId ? earlierText : undefined
-										}
-										tldr={segment.id === lastTextId ? tldr : null}
-										onRun={
-											// Only a live PTY runs a ! command; a resume or the raven's send can't.
-											onShowTerminal && !onSend ? runApproved : undefined
-										}
-										onRestart={
-											segment.id === lastTextId ? onRestart : undefined
-										}
-										onSend={
-											// Only the latest reply: an old expired-token error is fixed.
-											(onShowTerminal || onResumeWith) &&
-											segment.id === lastTextId
-												? sendToClaude
-												: undefined
-										}
-									/>
+									<ChatPane.Provider value={paneId}>
+										<ItemView
+											item={segment}
+											refs={refs}
+											refsKey={refsKey}
+											workspaceId={workspaceId}
+											paneId={paneId}
+											onDo={onShowTerminal || onResumeWith ? doItem : undefined}
+											hideActions={segment.id !== actionsId}
+											earlierText={
+												segment.id === actionsId ? earlierText : undefined
+											}
+											tldr={segment.id === lastTextId ? tldr : null}
+											onRun={
+												// Only a live PTY runs a ! command; a resume or the raven's send can't.
+												onShowTerminal && !onSend ? runApproved : undefined
+											}
+											onRestart={
+												segment.id === lastTextId ? onRestart : undefined
+											}
+											onSend={
+												// Only the latest reply: an old expired-token error is fixed.
+												(onShowTerminal || onResumeWith) &&
+												segment.id === lastTextId
+													? sendToClaude
+													: undefined
+											}
+										/>
+									</ChatPane.Provider>
 								);
 								return (
 									<div
@@ -5278,6 +5475,7 @@ export function ChatView({
 							)}
 					</div>
 				</div>
+				<GroupUpdateItem paneId={paneId} className="mx-4 mb-2" />
 				{onShowTerminal ? (
 					<>
 						{danger && (
@@ -5402,7 +5600,8 @@ export async function runInClaudePrompt(
 
 /**
  * A reply's `!` command, run the way its Run button does: a download comes
- * off the host, a view opens the host's screen, a `!local` block runs in the
+ * off the host, a view opens the host's screen, a port opens the host's
+ * server in the browser, a `!local` block runs in the
  * session's Shell on this computer (its output then goes to Claude), and the
  * rest go to Claude's own prompt.
  */
@@ -5440,6 +5639,18 @@ export async function runSessionCommand({
 	const view = viewTarget(command);
 	if (view) {
 		showHostScreen(paneId, currentHostScreen(paneId, view));
+		return;
+	}
+	const port = portTarget(command);
+	if (port) {
+		const { port: local } =
+			await electronTrpcClient.remoteHost.forwardPort.mutate({
+				host: useTabsStore.getState().panes[paneId]?.odinRemote,
+				port: port.port,
+				paneId,
+			});
+		setForwardedPort(paneId, port.port, local);
+		openUrl(`http://localhost:${local}${port.path}`);
 		return;
 	}
 	const local = localCommand(command);
@@ -5809,11 +6020,8 @@ function Composer({
 		setDraft(option.insert);
 		setSelected(0);
 	};
-	// Beside Cockpit the keys belong to the card (X, Space, R): the box
-	// waits for a click instead of taking every keystroke.
 	useEffect(() => {
-		if (!document.querySelector('[data-testid="cockpit"]'))
-			inputRef.current?.focus();
+		inputRef.current?.focus();
 	}, []);
 	// The picker's choice until a reply on the new model shows it.
 	const [pickedModel, setPickedModel] = useState<string | null>(null);

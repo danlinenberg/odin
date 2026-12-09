@@ -18,6 +18,8 @@ interface HostViewState {
 	link: Record<string, HostLink>;
 	/** Sessions whose screen shows in its own window, so the drawer holds no viewer. */
 	inWindow: Record<string, true>;
+	/** The local port each `!port` block opened on, by `<pane>:<host port>`. */
+	ports: Record<string, number>;
 }
 
 export type HostLink = "connecting" | "connected" | "lost";
@@ -27,7 +29,19 @@ export const useHostView = create<HostViewState>()(() => ({
 	open: null,
 	link: {},
 	inWindow: {},
+	ports: {},
 }));
+
+/** A session's `!port` block now answers on `local` on this computer. */
+export function setForwardedPort(
+	paneId: string,
+	port: number,
+	local: number,
+): void {
+	useHostView.setState((state) => ({
+		ports: { ...state.ports, [`${paneId}:${port}`]: local },
+	}));
+}
 
 /** Records this session's viewer link; null when no viewer is showing it. */
 export function setHostLink(paneId: string, link: HostLink | null): void {

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { access } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { githubAccountTokens } from "main/lib/github-token";
 import { execWithShellEnv } from "../workspaces/utils/shell-env";
@@ -693,15 +693,6 @@ const mainCheckout = (porcelain: string) =>
 	/^worktree (.+)$/m.exec(porcelain)?.[1] ?? null;
 
 /**
- * Where a session's PRs live on disk: for each PR it linked, the checkout that
- * has the PR's branch. The transcript's cwds can't say - Claude Code resets
- * its shell to the launch dir after every command and agents reach worktrees
- * with `git -C` - but a PR names its branch exactly. A PR in another repo is
- * found through that repo's clone: a sibling of `checkout`'s clone (~/dev/acme/*
- * sit together), else a path the transcript mentions. Newest first; a PR with
- * no checkout (worktree removed, repo not cloned) drops out.
- */
-/**
  * A checkout named like the PR's repo isn't necessarily its clone: a worktree
  * of another repo can share the name (k8s-app-layer/.worktrees/acme-mcp),
  * and picking it lists the wrong repo's worktrees, so the PR's branch is never
@@ -728,6 +719,61 @@ async function originIs(dir: string, repo: string): Promise<boolean> {
 	}
 }
 
+const GIT_DIR_PROBE_TIMEOUT_MS = 1500;
+
+/**
+ * Whether `dir` holds a `.git`, without ever stalling the main process. The
+ * candidates come from transcript text, so one can be a UNC path (`//host/x`
+ * reads as one on Windows) or a dead network drive, and a sync `existsSync` on
+ * those blocks for the ~21s connect timeout. UNC paths are skipped, and the
+ * probe is async and gives up after a short timeout, treating that as absent.
+ */
+async function gitDirExists(dir: string): Promise<boolean> {
+	if (process.platform === "win32" && /^[\\/]{2}/.test(dir)) return false;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<false>((resolve) => {
+		timer = setTimeout(() => resolve(false), GIT_DIR_PROBE_TIMEOUT_MS);
+	});
+	const probe = access(join(dir, ".git")).then(
+		() => true,
+		() => false,
+	);
+	try {
+		return await Promise.race([probe, timeout]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+const URL_IN_TEXT = /\b[a-z][a-z\d+.-]*:\/\/[^\s"'\\<>`)\]]*/gi;
+
+/**
+ * `text` with its URLs blanked. A URL is not a path, but `https://host/o/repo`
+ * contains `//host/o/repo`, which Windows reads as a UNC path and probes over SMB.
+ */
+export const withoutUrls = (text: string) => text.replace(URL_IN_TEXT, " ");
+
+/** Absolute paths in `prose` (see `withoutUrls`) that end in a directory named `repo`. */
+export function dirsNamed(prose: string, repo: string): string[] {
+	return [
+		...prose.matchAll(
+			new RegExp(
+				`(/[\\w./-]*?/${repo.replace(/[.]/g, "\\.")})(?=[/"'\\s\\\\]|$)`,
+				"g",
+			),
+		),
+	].map((match) => match[1]);
+}
+
+/**
+ * Where a session's PRs live on disk: for each PR it linked, the checkout that
+ * has the PR's branch. The transcript's cwds can't say - Claude Code resets
+ * its shell to the launch dir after every command and agents reach worktrees
+ * with `git -C` - but a PR names its branch exactly. A PR in another repo is
+ * found through that repo's clone: a sibling of `checkout`'s clone (~/dev/acme/*
+ * sit together), else a path the transcript mentions. Newest first; a PR with
+ * no checkout (worktree removed, repo not cloned) drops out.
+ */
 export async function pullRequestWorktrees(
 	transcript: string,
 	checkout: string,
@@ -748,18 +794,14 @@ export async function pullRequestWorktrees(
 		return lists.get(dir) as Promise<string>;
 	};
 	const home = mainCheckout(await listOf(checkout)) ?? checkout;
+	const prose = withoutUrls(transcript);
 	const cloneOf = async (repo: string): Promise<string | null> => {
 		if (basename(home) === repo) return home;
-		const mentioned = [
-			...transcript.matchAll(
-				new RegExp(
-					`(/[\\w./-]*?/${repo.replace(/[.]/g, "\\.")})(?=[/"'\\s\\\\]|$)`,
-					"g",
-				),
-			),
-		].map((match) => match[1]);
-		for (const dir of new Set([join(dirname(home), repo), ...mentioned])) {
-			if (existsSync(join(dir, ".git")) && (await originIs(dir, repo))) {
+		for (const dir of new Set([
+			join(dirname(home), repo),
+			...dirsNamed(prose, repo),
+		])) {
+			if ((await gitDirExists(dir)) && (await originIs(dir, repo))) {
 				return dir;
 			}
 		}

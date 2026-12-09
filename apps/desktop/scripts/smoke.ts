@@ -350,13 +350,7 @@ async function expectHealthy() {
 			throw new Error(`"${crash}": ${body.slice(0, 400)}`);
 	}
 }
-/**
- * A rail entry, or one behind its "More" menu. Radix opens that menu on
- * pointerdown, so it takes a real mouse click rather than `.click()`. On a
- * slow CI runner the menu can miss the 400ms after the click, or the press
- * lands while the last page still settles - so wait for it, and press again.
- */
-const MORE_MENU = ["Review", "Insights"];
+/** A rail entry. */
 async function rail(label: string) {
 	// Done is a tab on Tasks, not a rail entry: open Tasks, then its tab.
 	if (label === "Done") {
@@ -371,14 +365,7 @@ async function rail(label: string) {
 		if (!found) throw new Error('no "Done" tab on Tasks');
 		return;
 	}
-	if (!MORE_MENU.includes(label)) return click("button", label);
-	const item = `!!__find('[role="menuitem"]', ${JSON.stringify(label)})`;
-	for (let press = 0; press < 3 && !(await page<boolean>(item)); press++) {
-		await mouseClick('button[aria-label="More"]');
-		for (let t = 0; t < 10 && !(await page<boolean>(item)); t++)
-			await sleep(200);
-	}
-	await click('[role="menuitem"]', label);
+	await click("button", label);
 }
 /** Every time the fake claude ran: its pid and the argv it was given. */
 function fakeClaudeRuns() {
@@ -480,61 +467,10 @@ await step("the Today view opens from the top bar and back", async () => {
 	// Today took the Inbox view's slot: no Inbox button anywhere.
 	if (await page<boolean>(`!!__find("button", "Inbox view")`))
 		throw new Error("an Inbox view button is still in the top bar");
-	// Off by default: no Today button until Settings > Advanced turns it on.
-	if (await page<boolean>(`!!__find("button", "Today view")`))
-		throw new Error("Today view button shown while the setting is off");
-	await rail("Settings");
-	await click("a", "Advanced");
-	await waitForText("adds a today icon");
-	const on = await page<string | null>(`(() => {
-		const e = document.getElementById("today-view");
-		e?.click();
-		return e?.getAttribute("aria-checked") ?? null;
-	})()`);
-	if (!on) throw new Error("no Today switch in Settings > Advanced");
-	await click("a", "Back");
-	await rail("Dev Board");
 	await click("button", "Today view");
 	await todayShown(true);
 	await click("button", "Board view");
 	await todayShown(false);
-	// Cockpit: its own experiment, no button until Settings > Advanced
-	// turns it on.
-	if (await page<boolean>(`!!__find("button", "Cockpit")`))
-		throw new Error("Cockpit button shown while the setting is off");
-	await rail("Settings");
-	await click("a", "Advanced");
-	await waitForText("adds a cockpit icon");
-	await page(`document.getElementById("cockpit")?.click()`);
-	await click("a", "Back");
-	await rail("Dev Board");
-	await click("button", "Cockpit");
-	for (const end = Date.now() + 15_000; ; await sleep(200)) {
-		if (
-			await page<boolean>(
-				`!!document.querySelector('[data-testid="cockpit"] h1')`,
-			)
-		)
-			break;
-		if (Date.now() > end) throw new Error("the Cockpit page never appeared");
-	}
-	await click("button", "Board view");
-	// Back off, as it ships: on, the board switches to Today by itself once a
-	// day when a session lands, and the steps below click the board's cards.
-	await rail("Settings");
-	await click("a", "Advanced");
-	await waitForText("adds a today icon");
-	await page(`document.getElementById("today-view")?.click()`);
-	await page(`document.getElementById("cockpit")?.click()`);
-	if (
-		(await page<string | null>(
-			`document.getElementById("today-view")?.getAttribute("aria-checked") ?? null`,
-		)) !== "false"
-	)
-		throw new Error("the Today switch didn't turn off");
-	await click("a", "Back");
-	await rail("Dev Board");
-	await waitForText("idle");
 });
 
 await step("Tasks: every feed tab opens", async () => {
@@ -1110,6 +1046,49 @@ const SETTINGS: [string, string][] = [
 	["Keyboard", "#/settings/keyboard"],
 	["Advanced", "#/settings/advanced"],
 ];
+await step(
+	"Automations: Edit shows a schedule's whole prompt and Save writes it",
+	async () => {
+		const job = `Sweep job ${Date.now()}`;
+		const dialog = '[role="dialog"][aria-label="Edit schedule"]';
+		// The button in this job's own row: built-in schedules have one too.
+		const rowButton = (label: string) =>
+			page<boolean>(`(() => {
+				const e = [...document.querySelectorAll("button")].find((e) =>
+					__label(e).startsWith(${JSON.stringify(label)}) &&
+					e.closest("div.items-start")?.textContent.includes(${JSON.stringify(job)}));
+				e?.click();
+				return !!e;
+			})()`);
+		await rail("Automations");
+		await fill(
+			'textarea[placeholder="What should run on a schedule?"]',
+			`${job}\nline two of the prompt`,
+		);
+		await click("button", "Add automation");
+		await waitForText(job);
+		if (!(await rowButton("Edit"))) throw new Error("no Edit on the row");
+		await sleep(400);
+		const shown = await page<string>(
+			`document.querySelector(${JSON.stringify(`${dialog} textarea`)})?.value ?? ""`,
+		);
+		if (!shown.includes("line two of the prompt"))
+			throw new Error(`the dialog shows "${shown}", not the whole prompt`);
+		await fill(`${dialog} textarea`, `${job} edited\nline two of the prompt`);
+		await click(`${dialog} button`, "Save");
+		await waitForText("Saved");
+		await waitForText(`${job} edited`);
+		if (
+			await page<boolean>(`!!document.querySelector(${JSON.stringify(dialog)})`)
+		)
+			throw new Error("the dialog stayed open after Save");
+		// Gone again, so it can't come due under a later step.
+		if (!(await rowButton("Delete this automation")))
+			throw new Error("no delete on the row");
+		await waitForText(job, false);
+	},
+);
+
 await step("Settings: exactly its ten screens, and each opens", async () => {
 	await rail("Settings");
 	await waitForText("profiles");
@@ -1185,7 +1164,7 @@ await step(
 );
 
 await step(
-	"New Task adds its task to Tasks, Working with Open on board and Start another",
+	"New Task adds its task to Tasks, its session's status with Open on board and Start another",
 	async () => {
 		await rail("Tasks");
 		await waitForText(SESSION);
@@ -1198,13 +1177,15 @@ await step(
 		const row = title?.closest("[data-task-row]");
 		if (!row) return null;
 		return {
-			working: /Working|Needs you/.test(row.textContent),
+			// The session's Dev Board column, whichever it is in by now.
+			working: /Working|Needs you|Final Review|Idle/.test(row.textContent),
 			goTo: !!row.querySelector('button[aria-label="Open on board"]'),
 			another: !!row.querySelector('button[aria-label="Start another session"]'),
 		};
 	})()`);
 		if (!row) throw new Error("no task row for the New Task session");
-		if (!row.working) throw new Error("the task's row doesn't say Working");
+		if (!row.working)
+			throw new Error("the task's row doesn't say its session's status");
 		if (!row.goTo) throw new Error("the task's row has no Open on board");
 		if (!row.another)
 			throw new Error("the task's row has no Start another session");
@@ -1273,6 +1254,8 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 		!added.includes("in project Smoke project")
 	)
 		throw new Error(`unexpected answer: ${added}`);
+	// In no project: the Projects step expects it under Suggested.
+	await odin({ action: "add", text: "Sort the picked apples" });
 	const tasks = JSON.parse(await odin({ action: "tasks" })) as {
 		title: string;
 	}[];
@@ -1290,6 +1273,9 @@ await step(
 		await click('[role="dialog"] button', "Create project");
 		// A new project opens on its own page, empty.
 		await waitForText("no tasks in this project yet");
+		// A task with a word of the project's name is suggested, with its own Add.
+		await click('[data-suggested-task="Sort the picked apples"] button', "Add");
+		await waitForText("1 open · 0 done");
 		await click("button", "Add existing tasks");
 		await waitForText("your open tasks, from every feed");
 		const ticked = await page<boolean>(`(() => {
@@ -1299,7 +1285,7 @@ await step(
 		})()`);
 		if (!ticked) throw new Error("no open task to pick");
 		await click('[role="dialog"] button', "Add 1 task");
-		await waitForText("1 open · 0 done");
+		await waitForText("2 open · 0 done");
 		await click("a", "Projects");
 		const cards = await page<string[]>(
 			`[...document.querySelectorAll("[data-project-card]")].map((e) => e.dataset.projectCard)`,
@@ -1728,14 +1714,20 @@ await step(
 				},
 			})}\n`,
 		);
-		// Open the session: the drawer's title row gets ⋔ Agents beside ⑂ Diff.
+		// Open the session: the drawer's title row gets Agents beside Diff.
 		await page(`(() => {
 			if (document.querySelector('button[title$="Click to rename this session"]')?.textContent.includes(${JSON.stringify(title)})) return;
 			[...document.querySelectorAll('[role="button"][draggable="true"]')]
 				.find((c) => c.textContent.includes(${JSON.stringify(title)}))
 				?.click();
 		})()`);
-		await waitForText("⋔ agents", true, 30_000);
+		for (const end = Date.now() + 30_000; ; await sleep(250)) {
+			const shown = await page<boolean>(
+				`[...document.querySelectorAll("button")].some((b) => b.textContent.startsWith("Agents"))`,
+			);
+			if (shown) break;
+			if (Date.now() > end) throw new Error('no "Agents" button in the drawer');
+		}
 		// The brief closes from its own chip, for when the title row has no
 		// room left for ⓘ Brief; the title row's button brings it back.
 		await waitForText("what's going on");
@@ -1746,11 +1738,11 @@ await step(
 		// By its text: the button's title says how many agents are out, and
 		// `click` reads a title before the text.
 		const opened = await page<boolean>(`(() => {
-			const e = [...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("⋔ Agents"));
+			const e = [...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("Agents"));
 			e?.click();
 			return !!e;
 		})()`);
-		if (!opened) throw new Error('no "⋔ Agents" button in the drawer');
+		if (!opened) throw new Error('no "Agents" button in the drawer');
 		await waitForText("smoke subagent");
 		// A row opens to what the agent was asked.
 		await click("button", "●Smoke subagent");
