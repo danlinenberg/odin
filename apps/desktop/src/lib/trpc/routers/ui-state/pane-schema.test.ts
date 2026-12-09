@@ -80,7 +80,11 @@ describe("paneSchema", () => {
 	});
 
 	test("keeps a group set to ask before the parent notes the others", () => {
-		const odinGroup = { name: "Release", color: "blue", notify: "ask" };
+		const odinGroup = {
+			name: "Release",
+			color: "blue",
+			notify: "ask",
+		} as const;
 		expect(
 			paneSchema.parse({
 				id: "p1",
