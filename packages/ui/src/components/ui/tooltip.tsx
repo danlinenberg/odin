@@ -36,10 +36,41 @@ function Tooltip({
 	);
 }
 
+/**
+ * True when the event started outside the trigger's own element. React sends a
+ * portal's events to its React parents, so a menu opened from inside a trigger
+ * (right-click a link in it) hands the trigger every hover and focus on the
+ * menu's items, though the menu is nowhere near it on screen.
+ */
+export function startedOutside(event: {
+	target: EventTarget | null;
+	currentTarget: { contains(node: Node | null): boolean };
+}) {
+	return !event.currentTarget.contains(event.target as Node | null);
+}
+
 function TooltipTrigger({
+	onPointerMove,
+	onFocus,
 	...props
 }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
-	return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />;
+	return (
+		<TooltipPrimitive.Trigger
+			data-slot="tooltip-trigger"
+			{...props}
+			// Radix opens the tooltip on these two unless the event is already
+			// prevented: a hover or focus inside a menu the trigger's content
+			// opened must not open the tooltip over that menu.
+			onPointerMove={(event) => {
+				onPointerMove?.(event);
+				if (startedOutside(event)) event.preventDefault();
+			}}
+			onFocus={(event) => {
+				onFocus?.(event);
+				if (startedOutside(event)) event.preventDefault();
+			}}
+		/>
+	);
 }
 
 function TooltipContent({

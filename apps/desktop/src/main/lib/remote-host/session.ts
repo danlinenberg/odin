@@ -11,7 +11,11 @@ import { tmuxSession } from "../../../shared/remote-reconnect";
 import {
 	SLACK_ALLOW_RULES,
 	SLACK_DENY_RULES,
+	SLACK_SEND_HOOK_COMMAND,
+	SLACK_SEND_HOOK_MARKER,
+	SLACK_SEND_HOOK_MATCHER,
 } from "../agent-setup/slack-tools";
+import { anySessionMaySendSlack } from "../slack-send-panes";
 import { HOST_PORT_SH } from "./host-service";
 import { LOCAL_ENV_SCRIPT } from "./local-credentials";
 
@@ -174,7 +178,10 @@ export const stashScript =
  * ~/.claude/settings.json, as Odin does on this computer. The same file gets
  * this computer's Slack rules: drafts allowed, and sending as the user denied
  * unless argv[2] is "allow-send" (Settings > Personalization), which takes
- * back only those deny rules.
+ * back only those deny rules. argv[2] "allow-session" (some session's card
+ * says "Let this session send Slack messages") takes them back too, and
+ * leaves the block to the per-session hook, which is there whenever argv[2]
+ * is not "allow-send" (agent-setup/slack-tools.ts).
  */
 export const SKIP_FIRST_RUN = `import json, os, sys
 def load(p):
@@ -193,10 +200,18 @@ s = load(p)
 before = json.dumps(s, sort_keys=True)
 s["skipDangerousModePermissionPrompt"] = True
 perms = s.get("permissions") if isinstance(s.get("permissions"), dict) else {}
-send = len(sys.argv) > 2 and sys.argv[2] == "allow-send"
+mode = sys.argv[2] if len(sys.argv) > 2 else ""
+send = mode == "allow-send"
 deny_rules = ${JSON.stringify(SLACK_DENY_RULES)}
 deny = [r for r in (perms.get("deny") if isinstance(perms.get("deny"), list) else []) if r not in deny_rules]
-perms["deny"] = deny if send else deny + deny_rules
+perms["deny"] = deny if send or mode == "allow-session" else deny + deny_rules
+hooks = s.get("hooks") if isinstance(s.get("hooks"), dict) else {}
+pre = [g for g in (hooks.get("PreToolUse") if isinstance(hooks.get("PreToolUse"), list) else []) if not (isinstance(g, dict) and any(isinstance(h, dict) and ${JSON.stringify(SLACK_SEND_HOOK_MARKER)} in str(h.get("command")) for h in g.get("hooks") or []))]
+if not send:
+    pre.append({"matcher": ${JSON.stringify(SLACK_SEND_HOOK_MATCHER)}, "hooks": [{"type": "command", "command": ${JSON.stringify(SLACK_SEND_HOOK_COMMAND)}, "timeout": 15}]})
+if pre or "PreToolUse" in hooks:
+    hooks["PreToolUse"] = pre
+    s["hooks"] = hooks
 allow = perms.get("allow") if isinstance(perms.get("allow"), list) else []
 perms["allow"] = allow + [r for r in ${JSON.stringify(SLACK_ALLOW_RULES)} if r not in allow]
 s["permissions"] = perms
@@ -869,7 +884,7 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 			? `d=$(python3 -c ${sh(CONVERSATION_DIR)} ${sh(resumed)} 2>/dev/null) && [ -d "$d" ] && cd "$d"; true`
 			: "",
 		resumed ? placeConversation(resumed) : "",
-		`python3 -c ${sh(SKIP_FIRST_RUN)} "$PWD"${readOdinConfig().slackSendAllowed ? " allow-send" : ""} 2>/dev/null || true`,
+		`python3 -c ${sh(SKIP_FIRST_RUN)} "$PWD"${readOdinConfig().slackSendAllowed ? " allow-send" : anySessionMaySendSlack() ? " allow-session" : ""} 2>/dev/null || true`,
 		NODE_ON_PATH,
 		'export PATH="$HOME/.local/bin:$PATH"',
 		CLAUDE_LOGIN_SCRIPT,

@@ -20,6 +20,19 @@ export function GsdBackground() {
 	const open = useOpenChats((state) => state.count);
 	const ids = Object.keys(on).filter((paneId) => !open[paneId]);
 	useGsdForEverySession();
+	// Main answers the Slack send hook: tell it which cards have "Let this
+	// session send Slack messages".
+	const slackSendPanes = useTabsStore((state) =>
+		Object.keys(state.panes)
+			.filter((paneId) => state.panes[paneId]?.odinSlackSend)
+			.sort()
+			.join("\n"),
+	);
+	useEffect(() => {
+		electronTrpcClient.slack.setSendPanes
+			.mutate({ paneIds: slackSendPanes ? slackSendPanes.split("\n") : [] })
+			.catch(() => {});
+	}, [slackSendPanes]);
 	// The guard on sessions' own tool calls runs in main: tell it who is in Autopilot.
 	// So does the brief its hook hands Claude with each prompt, with the limits.
 	const gsdPanes = Object.keys(on).sort().join("\n");

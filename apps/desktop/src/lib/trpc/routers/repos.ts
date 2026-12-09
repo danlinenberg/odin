@@ -707,12 +707,32 @@ export const createReposRouter = (
 				);
 			}),
 
+		/**
+		 * Done on a session on this computer: the pruner removes its own
+		 * worktree an hour later, unless it is resumed first.
+		 */
+		sessionDone: publicProcedure
+			.input(z.object({ sessionId: z.string().min(1) }))
+			.mutation(async ({ input }) => {
+				const { markSessionDone } = await import("main/lib/prune-worktrees");
+				markSessionDone(input.sessionId);
+			}),
+
 		reviveSessionWorktree: publicProcedure
-			.input(z.object({ path: z.string() }))
+			.input(z.object({ path: z.string(), sessionId: z.string().optional() }))
 			.mutation(async ({ input }) => {
 				const { reviveSessionWorktree } = await import(
 					"main/lib/session-worktree"
 				);
+				// The worktree its Done removed, which need not be `path`.
+				if (input.sessionId) {
+					const { reviveDoneWorktree } = await import(
+						"main/lib/prune-worktrees"
+					);
+					await reviveDoneWorktree(input.sessionId).catch((error) =>
+						console.warn("[repos] could not bring back its worktree", error),
+					);
+				}
 				await reviveSessionWorktree(input.path).catch((error) =>
 					console.warn("[repos] could not bring back", input.path, error),
 				);

@@ -2,7 +2,14 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
-import { pickPerson, talkNote, talkTask, turnRefusal } from "./logic";
+import {
+	contactNote,
+	pickPerson,
+	talkNote,
+	talkTask,
+	teammateFor,
+	turnRefusal,
+} from "./logic";
 import { ask, handle, keepLine, peerName, talkOn, team } from "./peers";
 
 /**
@@ -35,28 +42,45 @@ export type Conversation = {
 	paused?: boolean;
 	/** Its first turn is on my task list, waiting for a session to answer it. */
 	tasked?: boolean;
+	/** Odin already looked for a session of mine on the same thing. */
+	routed?: boolean;
 	at: number;
 };
 
 const statePath = () => join(ODIN_HOME_DIR, "agent-talk.json");
 
+/** Sessions told their task came from a teammate, and since when Odin tells them. */
+type Contacts = { since: number; told: Record<string, number> };
+
 let memory: Record<string, Conversation> | null = null;
+let contacts: Contacts | null = null;
 function conversations(): Record<string, Conversation> {
 	if (memory) return memory;
 	try {
-		memory = JSON.parse(readFileSync(statePath(), "utf8")).conversations ?? {};
+		const file = JSON.parse(readFileSync(statePath(), "utf8"));
+		memory = file.conversations ?? {};
+		contacts = file.contacts ?? null;
 	} catch {
 		memory = {};
 	}
 	return memory as Record<string, Conversation>;
 }
 
+function contactsState(): Contacts {
+	conversations();
+	contacts ??= { since: Date.now(), told: {} };
+	return contacts;
+}
+
 function save() {
 	const all = conversations();
 	for (const [id, c] of Object.entries(all))
 		if (c.at < Date.now() - KEEP_MS) delete all[id];
+	if (contacts)
+		for (const [pane, at] of Object.entries(contacts.told))
+			if (at < Date.now() - KEEP_MS) delete contacts.told[pane];
 	mkdirSync(ODIN_HOME_DIR, { recursive: true });
-	writeFileSync(statePath(), JSON.stringify({ conversations: all }), {
+	writeFileSync(statePath(), JSON.stringify({ conversations: all, contacts }), {
 		mode: 0o600,
 	});
 }
@@ -112,6 +136,13 @@ const deliverUnseen = (id: string) =>
 		const c = conversations()[id];
 		if (!c) return;
 		const name = peerName(c.peer);
+		if (!c.paneId && !c.tasked && !c.routed) {
+			const first = c.messages.find((t) => !t.mine)?.text ?? "";
+			const { paneForTurn } = await import("./overlap");
+			c.paneId = await paneForTurn(name, first).catch(() => undefined);
+			c.routed = true;
+			save();
+		}
 		for (const turn of c.messages) {
 			if (!turn.unseen) continue;
 			if (c.paneId) await deliver(c.paneId, talkNote(id, name, turn.text));
@@ -229,6 +260,12 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 		: `${peerName(c.peer)}'s Odin isn't open right now: the turn waits and goes once it is (conversation ${id}). Odin types their reply into this session when it comes.`;
 }
 
+/** This session already talks with that teammate: no overlap ask for them. */
+export const talksWith = (paneId: string, peer: string) =>
+	Object.values(conversations()).some(
+		(c) => c.paneId === paneId && c.peer === peer,
+	);
+
 /** The drawer's Agent to agent view: this session's conversations. */
 export function conversationsOf(paneId: string) {
 	return Object.entries(conversations())
@@ -259,8 +296,35 @@ async function tick(): Promise<void> {
 		if (c.messages.some((t) => t.unseen))
 			await deliverUnseen(id).catch(() => {});
 	}
+	await tellContacts();
 	const { overlapTick } = await import("./overlap");
 	await overlapTick();
+}
+
+/**
+ * A session whose task came from a teammate's message learns it can ask
+ * their agent. Once per session, and only sessions started since this was
+ * first on, so turning it on doesn't type into every open one.
+ */
+async function tellContacts(): Promise<void> {
+	const { appState } = await import("main/lib/app-state");
+	const state = contactsState();
+	const people = Object.entries(team().peers).map(([id, p]) => ({
+		id,
+		names: [p.name],
+	}));
+	if (!people.length) return;
+	for (const pane of Object.values(appState.data.tabsState.panes ?? {})) {
+		if (!pane.odinContact || !pane.odinTaskTitle || pane.completed) continue;
+		if (state.told[pane.id]) continue;
+		if ((Number(pane.id.split("-")[1]) || 0) < state.since) continue;
+		const key = teammateFor(people, pane.odinContact);
+		if (!key) continue;
+		state.told[pane.id] = Date.now();
+		save();
+		await deliver(pane.id, contactNote(peerName(key))).catch(() => {});
+	}
+	save();
 }
 
 let running = false;
