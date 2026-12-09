@@ -508,6 +508,7 @@ export function TodayOverview({
 					item={shownRow}
 					onGoTo={openSession}
 					onClose={() => setShown(null)}
+					onBoard
 					top={
 						<div className="mb-3">
 							<TaskItems
