@@ -97,6 +97,7 @@ import {
 	remoteConnectLine,
 	stoppedParts,
 } from "shared/odin-screen-status";
+import { CROW_TAG } from "shared/odin-tags";
 import { typedText } from "shared/typed-text";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
 import {
@@ -1429,6 +1430,27 @@ export function currentTurn(items: Item[], landed: boolean) {
 		tools: rest.filter((item): item is Tool => item.kind === "tool"),
 		tokens: outputTokens(rest),
 	};
+}
+
+/**
+ * The session went to Working after the last thing in the transcript, a
+ * finished reply: a new turn whose message Claude hasn't written down yet. A
+ * question asked from outside this view (Huginn's ask box, which may resume
+ * his session first) has no bubble here to say so, and the Working row
+ * counted from the turn before: its steps, and "358h" on a 30 second wait.
+ * The slack covers a remote host's clock.
+ */
+export function turnNotRecorded(
+	items: Item[],
+	workingSince: number | undefined,
+): boolean {
+	const last = items.at(-1);
+	return (
+		workingSince !== undefined &&
+		last?.kind === "text" &&
+		last.at !== undefined &&
+		last.at + 5_000 < workingSince
+	);
 }
 
 /** Time since a moment, ticking: "42s", then "3m 05s", then "1h 02m". */
@@ -2942,9 +2964,12 @@ function RunCommand({
 }
 
 /** Claude on Bedrock stops on an expired AWS SSO token and says to run this. */
-/** Claude Code's reply when it has no sign-in: "Not logged in · Please run /login". */
+/**
+ * Claude Code's reply when it has no sign-in, or one that ran out:
+ * "Not logged in · Please run /login", "Login expired · Please run /login".
+ */
 export function needsClaudeLogin(text: string): boolean {
-	return /^Not logged in\b.*\/login/im.test(text.trim());
+	return /^(Not logged in|Login expired)\b.*\/login/im.test(text.trim());
 }
 
 /** What the restarted session opens with: the turn that failed is still unanswered. */
@@ -3845,9 +3870,17 @@ export function ChatView({
 	// shows every step Claude has run since. The steps are open while Claude
 	// works, so you watch them land; "Hide the steps" folds them for this turn,
 	// and the next turn opens them again.
+	const workingSince = useTabsStore((state) =>
+		working ? state.panes[paneId]?.odinStatusAt : undefined,
+	);
 	const turn = useMemo(
-		() => currentTurn(items, !pending.some((sent) => !sent.lost)),
-		[items, pending],
+		() =>
+			currentTurn(
+				items,
+				!pending.some((sent) => !sent.lost) &&
+					!turnNotRecorded(items, workingSince),
+			),
+		[items, pending, workingSince],
 	);
 	const [hiddenTurn, setHiddenTurn] = useState<string | null>(null);
 	const showSteps = hiddenTurn !== turn.id;
@@ -4095,11 +4128,12 @@ export function ChatView({
 	// with no session to run in says so, rather than the button claiming it
 	// started.
 	const runCommand = useCallback(
-		(command: string) =>
+		(command: string, unattended = false) =>
 			runSessionCommand({
 				paneId,
 				workspaceId,
 				command,
+				unattended,
 				runInClaude,
 				sendToClaude,
 				onShellStarted: () => onShellStartedRef.current?.("local"),
@@ -4357,7 +4391,7 @@ export function ChatView({
 						since: Date.now(),
 					});
 					if (!local) {
-						await runCommand(command);
+						await runCommand(command, true);
 						if (!downloadPath(command))
 							await new Promise((resolve) => setTimeout(resolve, 1_500));
 						continue;
@@ -5376,6 +5410,7 @@ export async function runSessionCommand({
 	paneId,
 	workspaceId,
 	command,
+	unattended,
 	runInClaude,
 	sendToClaude,
 	onShellStarted,
@@ -5384,6 +5419,8 @@ export async function runSessionCommand({
 	paneId: string;
 	workspaceId: string;
 	command: string;
+	/** Autopilot ran it, not a click: a download doesn't open Finder. */
+	unattended?: boolean;
 	runInClaude: (command: string) => Promise<void>;
 	sendToClaude: (text: string) => void;
 	onShellStarted?: () => void;
@@ -5395,6 +5432,7 @@ export async function runSessionCommand({
 			await electronTrpcClient.remoteHost.downloadFromHost.mutate({
 				host: useTabsStore.getState().panes[paneId]?.odinRemote,
 				path: download,
+				reveal: !unattended,
 			});
 		toast.success(`Downloaded to ${path}`);
 		return;
@@ -5578,7 +5616,11 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
 	// An experiment, off until Settings > Advanced turns it on.
 	const enabled = useGsdModeEnabled((s) => s.enabled);
-	if (!enabled) return null;
+	// Huginn's own session, shown on the board: no Autopilot for him.
+	const crow = useTabsStore(
+		(s) => !!s.panes[paneId]?.odinTags?.includes(CROW_TAG),
+	);
+	if (!enabled || crow) return null;
 	return (
 		<button
 			type="button"
@@ -5767,11 +5809,8 @@ function Composer({
 		setDraft(option.insert);
 		setSelected(0);
 	};
-	// Beside Cockpit the keys belong to the card (X, Space, R): the box
-	// waits for a click instead of taking every keystroke.
 	useEffect(() => {
-		if (!document.querySelector('[data-testid="cockpit"]'))
-			inputRef.current?.focus();
+		inputRef.current?.focus();
 	}, []);
 	// The picker's choice until a reply on the new model shows it.
 	const [pickedModel, setPickedModel] = useState<string | null>(null);

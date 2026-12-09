@@ -43,6 +43,7 @@ import {
 	messageAttachments,
 	modelAlias,
 	movedHere,
+	needsClaudeLogin,
 	nextHostStep,
 	opensTerminalScreen,
 	outputTokens,
@@ -57,6 +58,7 @@ import {
 	tokenLabel,
 	toolDescription,
 	transcriptPath,
+	turnNotRecorded,
 	userText,
 	withoutAttachments,
 	withoutDraftCopies,
@@ -536,6 +538,16 @@ describe("ChatView transcript", () => {
 			options: ["CSV", "shareable page"],
 		});
 		expect(itemOptions("Open [the PR](https://x)").options).toEqual([]);
+		expect(itemOptions("(you only) Double scan: [skip it] / [fix it]")).toEqual(
+			{ text: "(you only) Double scan:", options: ["skip it", "fix it"] },
+		);
+		expect(itemOptions("Reviewers: [ask ____ to review the 3 PRs]")).toEqual({
+			text: "Reviewers:",
+			options: ["ask ____ to review the 3 PRs"],
+		});
+		expect(itemOptions("Free 17 GB more [Claude app data]").options).toEqual(
+			[],
+		);
 		expect(
 			itemOptions(
 				"Update main now. [yes | after [#826](https://x/826) merges]",
@@ -1256,6 +1268,25 @@ describe("currentTurn - the turn the Working row shows", () => {
 		expect(turn.id).not.toBe("u2");
 	});
 
+	test("Working that began after the last reply is a turn not recorded yet", () => {
+		const replied = applyLines(items, [
+			{
+				type: "assistant",
+				uuid: "a4",
+				timestamp: "2026-10-10T10:06:00Z",
+				message: { id: "m4", content: [{ type: "text", text: "Done." }] },
+			},
+		]);
+		const at = Date.parse("2026-10-10T10:06:00Z");
+		// Asked two weeks later from outside the view: no bubble, no row yet.
+		expect(turnNotRecorded(replied, at + 14 * 86_400_000)).toBe(true);
+		// The same turn, still working when the reply landed.
+		expect(turnNotRecorded(replied, at - 60_000)).toBe(false);
+		// Mid-turn, a command is the last thing written.
+		expect(turnNotRecorded(items, at + 60_000)).toBe(false);
+		expect(turnNotRecorded(replied, undefined)).toBe(false);
+	});
+
 	test("a message still on its way keeps the landed ones as the prompt on screen", () => {
 		expect(currentTurn(items, false).prompt).toBe("first\nsecond");
 	});
@@ -1609,5 +1640,17 @@ describe("latestView", () => {
 			]),
 		).toEqual({ screen: { port: 5902, password: "new" }, at: 2 });
 		expect(latestView([text("a", "```\n!git status\n```", 1)])).toBeNull();
+	});
+});
+
+describe("needsClaudeLogin", () => {
+	test("a missing or expired Claude sign-in, not an API error", () => {
+		expect(needsClaudeLogin("Not logged in · Please run /login")).toBe(true);
+		expect(needsClaudeLogin("Login expired · Please run /login")).toBe(true);
+		expect(
+			needsClaudeLogin(
+				"Please run /login · API Error: 403 Attention Required!",
+			),
+		).toBe(false);
 	});
 });

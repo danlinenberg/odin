@@ -41,6 +41,12 @@ describe("buildThreadPrompt", () => {
 		expect(prompt).toContain("one-word acknowledgement");
 	});
 
+	it("answers its own questions before a reply asks the thread", () => {
+		const prompt = buildThreadPrompt(THREAD, "hi");
+		expect(prompt).toContain("Ask only what the other person alone knows");
+		expect(prompt).toContain("doesn't end the work");
+	});
+
 	it("keeps its own thread link first, above any link in the message", () => {
 		const pasted =
 			"https://acme.slack.com/archives/C0C1GB6AHCY/p1788966541529909";

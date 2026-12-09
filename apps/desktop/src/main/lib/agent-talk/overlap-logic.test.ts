@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { askNote, parseMatches, revealNote } from "./overlap-logic";
+import {
+	askNote,
+	parseMatches,
+	recentSessions,
+	revealNote,
+} from "./overlap-logic";
 
 describe("overlap", () => {
 	test("only pairs between ids that were sent count", () => {
@@ -17,5 +22,21 @@ describe("overlap", () => {
 		expect(askNote("abc")).toContain("Odin asks the user in its window");
 		expect(revealNote("Alex", "fix login", true)).toContain("invite=Alex");
 		expect(revealNote("Alex", "fix login", false)).not.toContain("invite=");
+	});
+
+	test("past the cap, the most recently active sessions are sent, in a fixed order", () => {
+		const s = Array.from({ length: 30 }, (_, i) => ({
+			id: `pane-${1000 + i}-x`,
+		}));
+		const picked = recentSessions(s, 20).map((p) => p.id);
+		expect(picked).toHaveLength(20);
+		expect(picked).toContain("pane-1029-x");
+		expect(picked).not.toContain("pane-1000-x");
+		// An old session that just changed status is in; the order doesn't follow status.
+		s[0] = { ...s[0], odinStatusAt: 5000 } as (typeof s)[0];
+		expect(recentSessions(s, 20).map((p) => p.id)).toContain("pane-1000-x");
+		expect(recentSessions(s, 20).map((p) => p.id)).toEqual(
+			[...recentSessions(s, 20).map((p) => p.id)].sort(),
+		);
 	});
 });

@@ -350,13 +350,7 @@ async function expectHealthy() {
 			throw new Error(`"${crash}": ${body.slice(0, 400)}`);
 	}
 }
-/**
- * A rail entry, or one behind its "More" menu. Radix opens that menu on
- * pointerdown, so it takes a real mouse click rather than `.click()`. On a
- * slow CI runner the menu can miss the 400ms after the click, or the press
- * lands while the last page still settles - so wait for it, and press again.
- */
-const MORE_MENU = ["Review", "Insights"];
+/** A rail entry. */
 async function rail(label: string) {
 	// Done is a tab on Tasks, not a rail entry: open Tasks, then its tab.
 	if (label === "Done") {
@@ -371,14 +365,7 @@ async function rail(label: string) {
 		if (!found) throw new Error('no "Done" tab on Tasks');
 		return;
 	}
-	if (!MORE_MENU.includes(label)) return click("button", label);
-	const item = `!!__find('[role="menuitem"]', ${JSON.stringify(label)})`;
-	for (let press = 0; press < 3 && !(await page<boolean>(item)); press++) {
-		await mouseClick('button[aria-label="More"]');
-		for (let t = 0; t < 10 && !(await page<boolean>(item)); t++)
-			await sleep(200);
-	}
-	await click('[role="menuitem"]', label);
+	await click("button", label);
 }
 /** Every time the fake claude ran: its pid and the argv it was given. */
 function fakeClaudeRuns() {
@@ -498,34 +485,12 @@ await step("the Today view opens from the top bar and back", async () => {
 	await todayShown(true);
 	await click("button", "Board view");
 	await todayShown(false);
-	// Cockpit: its own experiment, no button until Settings > Advanced
-	// turns it on.
-	if (await page<boolean>(`!!__find("button", "Cockpit")`))
-		throw new Error("Cockpit button shown while the setting is off");
-	await rail("Settings");
-	await click("a", "Advanced");
-	await waitForText("adds a cockpit icon");
-	await page(`document.getElementById("cockpit")?.click()`);
-	await click("a", "Back");
-	await rail("Dev Board");
-	await click("button", "Cockpit");
-	for (const end = Date.now() + 15_000; ; await sleep(200)) {
-		if (
-			await page<boolean>(
-				`!!document.querySelector('[data-testid="cockpit"] h1')`,
-			)
-		)
-			break;
-		if (Date.now() > end) throw new Error("the Cockpit page never appeared");
-	}
-	await click("button", "Board view");
 	// Back off, as it ships: on, the board switches to Today by itself once a
 	// day when a session lands, and the steps below click the board's cards.
 	await rail("Settings");
 	await click("a", "Advanced");
 	await waitForText("adds a today icon");
 	await page(`document.getElementById("today-view")?.click()`);
-	await page(`document.getElementById("cockpit")?.click()`);
 	if (
 		(await page<string | null>(
 			`document.getElementById("today-view")?.getAttribute("aria-checked") ?? null`,
@@ -1279,6 +1244,42 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 	if (!tasks.some((task) => task.title === title))
 		throw new Error(`not in the backlog: ${JSON.stringify(tasks)}`);
 });
+
+await step(
+	"Projects: a card opens the project's page, which takes existing tasks",
+	async () => {
+		await rail("Projects");
+		await waitForText("smoke project");
+		await click("button", "New project");
+		await fill('[role="dialog"] input[aria-label="Project name"]', "Picked");
+		await click('[role="dialog"] button', "Create project");
+		// A new project opens on its own page, empty.
+		await waitForText("no tasks in this project yet");
+		await click("button", "Add existing tasks");
+		await waitForText("your open tasks, from every feed");
+		const ticked = await page<boolean>(`(() => {
+			const box = document.querySelector('[role="dialog"] [data-add-task] input');
+			box?.click();
+			return !!box;
+		})()`);
+		if (!ticked) throw new Error("no open task to pick");
+		await click('[role="dialog"] button', "Add 1 task");
+		await waitForText("1 open · 0 done");
+		await click("a", "Projects");
+		const cards = await page<string[]>(
+			`[...document.querySelectorAll("[data-project-card]")].map((e) => e.dataset.projectCard)`,
+		);
+		for (const name of ["Smoke project", "Picked"])
+			if (!cards.includes(name))
+				throw new Error(`no card for ${name}: ${cards.join(", ")}`);
+		await page(
+			`document.querySelector('[data-project-card="Smoke project"]').click()`,
+		);
+		await waitForText("add existing tasks");
+		if (!(await page<string>("location.hash")).startsWith("#/projects/"))
+			throw new Error("the card did not open its project's page");
+	},
+);
 
 await step(
 	"Autopilot hands a reply's open action items back to Claude by itself",

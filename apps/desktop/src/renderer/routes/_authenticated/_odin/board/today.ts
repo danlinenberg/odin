@@ -362,18 +362,11 @@ export function shouldShowToday({
 }
 
 /**
- * Cockpit's card: the first task waiting on you that you haven't just
- * answered. Skipped tasks come last, in the order you skipped them.
+ * What to ask Claude to write up next: the board as it is now, but only once
+ * the write under way has answered. Same content keeps the same array, so the
+ * question is not asked again.
  */
-export function pilotPick(
-	yours: readonly string[],
-	handled: ReadonlySet<string>,
-	skipped: readonly string[],
-): string | null {
-	const open = yours.filter((id) => !handled.has(id));
-	return (
-		open.find((id) => !skipped.includes(id)) ??
-		skipped.find((id) => open.includes(id)) ??
-		null
-	);
+export function askNext<T>(asked: T[], live: T[], writing: boolean): T[] {
+	if (writing || JSON.stringify(asked) === JSON.stringify(live)) return asked;
+	return live;
 }

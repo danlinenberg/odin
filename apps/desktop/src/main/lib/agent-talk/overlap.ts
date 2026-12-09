@@ -12,6 +12,7 @@ import {
 	askNote,
 	overlapPrompt,
 	parseMatches,
+	recentSessions,
 	revealNote,
 	type Summary,
 	summaryOf,
@@ -86,14 +87,14 @@ export const overlapOn = () =>
 
 function mySessions(): (Summary & { paneId: string })[] {
 	const panes = appState.data.tabsState.panes ?? {};
-	return Object.values(panes)
-		.filter((p) => p.odinTaskTitle && !p.completed)
-		.slice(0, MAX_SESSIONS)
-		.map((p) => ({
-			id: p.id,
-			paneId: p.id,
-			summary: summaryOf(p.odinTaskTitle ?? "", p.odinBrief ?? ""),
-		}));
+	return recentSessions(
+		Object.values(panes).filter((p) => p.odinTaskTitle && !p.completed),
+		MAX_SESSIONS,
+	).map((p) => ({
+		id: p.id,
+		paneId: p.id,
+		summary: summaryOf(p.odinTaskTitle ?? "", p.odinBrief ?? ""),
+	}));
 }
 
 const deliver = async (paneId: string, text: string) =>
@@ -210,10 +211,12 @@ export async function overlapAnswer(
 		"gsd-approve",
 		{
 			paneId,
-			why: "only you decide whether to connect with a teammate",
+			question: yes
+				? "may be working on the same thing as someone on your team. Connect with them?"
+				: "wants to turn down a teammate who may be working on the same thing. Allow it?",
 			what: yes
-				? "Say yes to: someone on your team may be working on the same thing as this session. Names are shown once you both say yes."
-				: "Say no to connecting with a teammate who may work on the same thing. They are never told.",
+				? "Odin doesn't know who yet: names and what each of you works on are shown once you both say yes."
+				: "Nothing is sent: they are never told.",
 		},
 		GSD_ASK_MS,
 	).catch(() => "");

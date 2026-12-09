@@ -367,6 +367,24 @@ export const HOTKEYS_REGISTRY = {
 		category: "Navigation",
 		description: "Open or close the open session's brief beside it",
 	},
+	TOGGLE_AGENTS: {
+		key: { mac: null, windows: null, linux: null },
+		label: "Toggle Agents",
+		category: "Navigation",
+		description: "Open or close the open session's subagents beside it",
+	},
+	TOGGLE_DIFF: {
+		key: { mac: null, windows: null, linux: null },
+		label: "Toggle Diff",
+		category: "Navigation",
+		description: "Open or close what the open session changed beside it",
+	},
+	TOGGLE_SHELL: {
+		key: { mac: null, windows: null, linux: null },
+		label: "Toggle Shell",
+		category: "Navigation",
+		description: "Open or close the open session's shell beside it",
+	},
 	NEXT_SESSION: {
 		key: {
 			mac: "meta+alt+down",
@@ -394,26 +412,6 @@ export const HOTKEYS_REGISTRY = {
 		label: "Today: Open Task",
 		category: "Navigation",
 		description: "Open the picked task's session on the Today page",
-	},
-	PILOT_PEEK: {
-		key: { mac: "space", windows: "space", linux: "space" },
-		label: "Cockpit: Peek",
-		category: "Navigation",
-		description:
-			"Open the Cockpit card's session beside the card, or close it again",
-	},
-	PILOT_SKIP: {
-		key: { mac: L("x"), windows: L("x"), linux: L("x") },
-		label: "Cockpit: Next",
-		category: "Navigation",
-		description:
-			"Move on to the next Cockpit card; this one goes to the end of the queue",
-	},
-	PILOT_REPLY: {
-		key: { mac: L("r"), windows: L("r"), linux: L("r") },
-		label: "Cockpit: Reply",
-		category: "Navigation",
-		description: "Put the cursor in the Cockpit card's reply box",
 	},
 	CLOSE_WORKSPACE: {
 		key: {

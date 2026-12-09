@@ -4,18 +4,24 @@ import { usePersistedDraft } from "renderer/stores/chat-drafts";
 import { NewTaskFieldsPicker, TaskBox } from "../components/TaskBox";
 import { parseTask, useMyTasks } from "../hooks/useOdinTasks";
 import { applyNewTaskFields, NO_NEW_TASK_FIELDS } from "./new-task-fields";
+import { useTaskMeta } from "./task-meta";
 
 /**
  * The compose box above a task list. Its own component so a keystroke
  * re-renders the box, not every row of the list under it.
- * `fields` adds the status, priority and due pickers.
+ * `fields` adds the status, priority and due pickers; `project` files every
+ * task written here under that project.
  */
 export function ComposeTask({
 	draftKey,
 	fields = false,
+	project,
+	placeholder = "What needs doing?",
 }: {
 	draftKey: string;
 	fields?: boolean;
+	project?: string;
+	placeholder?: string;
 }) {
 	const { add } = useMyTasks();
 	const [draft, setDraft, markSent] = usePersistedDraft(draftKey);
@@ -33,12 +39,14 @@ export function ComposeTask({
 			repos={repos}
 			repo={draftRepo}
 			onRepoChange={setDraftRepo}
-			placeholder="What needs doing?"
+			placeholder={placeholder}
 			onChange={setDraft}
 			onSubmit={() => {
 				const id = add(draft, undefined, draftRepo);
 				if (id && fields)
 					applyNewTaskFields(`task:${id}`, parseTask(draft).title, draftFields);
+				if (id && project)
+					useTaskMeta.getState().setProject(`task:${id}`, project);
 				markSent();
 				setDraft("");
 				setDraftRepo("");

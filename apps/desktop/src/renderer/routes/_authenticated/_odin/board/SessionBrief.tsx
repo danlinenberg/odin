@@ -55,6 +55,7 @@ import {
 	listedPullRequests,
 	mergeConflicts,
 	notionPage,
+	type PullRequestLink,
 	parseLinks,
 	postedMessage,
 	prLabel,
@@ -407,6 +408,36 @@ function StateChip({
 	const chip = state ? STATE_CHIP[state] : undefined;
 	if (!chip) return null;
 	return <Chip label={chip.label} className={chip.className} />;
+}
+
+/**
+ * A pull request as the brief shows it: "#12 Its title", then its state and
+ * its checks as chips. Today's session lines show the same line.
+ */
+export function PrLine({
+	pr,
+	status,
+}: {
+	pr: PullRequestLink;
+	status:
+		| (NonNullable<Parameters<typeof StateChip>[0]["status"]> &
+				NonNullable<Parameters<typeof ChecksChip>[0]["status"]> & {
+					title?: string | null;
+				})
+		| null
+		| undefined;
+}) {
+	return (
+		<button
+			type="button"
+			onClick={() => openUrl(pr.url)}
+			className="flex min-w-0 items-center gap-1.5 text-left text-[12px] text-link hover:underline"
+		>
+			<span className="truncate">{prLabel(pr, status?.title)}</span>
+			<StateChip status={status} />
+			<ChecksChip status={status ?? null} />
+		</button>
+	);
 }
 
 // A Jira status category's colour: done like a merged PR, in progress like a
@@ -1240,17 +1271,7 @@ export function SessionBrief({
 									>
 										<div className="group flex items-center gap-1.5">
 											<Hover text={hoverFor(pr.url)}>
-												<button
-													type="button"
-													onClick={() => openUrl(pr.url)}
-													className="flex min-w-0 items-center gap-1.5 text-left text-[12px] text-link hover:underline"
-												>
-													<span className="truncate">
-														{prLabel(pr, prStates?.[pr.url]?.title)}
-													</span>
-													<StateChip status={prStates?.[pr.url]} />
-													<ChecksChip status={prStates?.[pr.url] ?? null} />
-												</button>
+												<PrLine pr={pr} status={prStates?.[pr.url]} />
 											</Hover>
 											<HideButton onClick={() => hide(pr.url)} />
 										</div>

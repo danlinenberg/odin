@@ -40,6 +40,7 @@ export function useStartTask() {
 	};
 
 	const start = async (task: OdinTask, context?: SessionContext) => {
+		const asked = Date.now();
 		const ensured = await ensureWorkspace();
 		if (!ensured.ok) return toast.error(ensured.error);
 		const result = await launch({
@@ -56,9 +57,9 @@ export function useStartTask() {
 		// The task keeps its row and gains a way into the session - starting one
 		// isn't finishing it, so it's still yours to ✕ when it's actually done.
 		setPane(task.id, result.paneId);
-		// In Cockpit the card you are on stays: the new session starts in the
-		// background and comes up in the queue when it needs you.
-		if (!focusStarted(result.paneId))
+		// When you went on typing in another session, that session stays: the
+		// new one starts in the background.
+		if (!focusStarted(result.paneId, asked))
 			return toast.success("Started in the background");
 		navigate({ to: "/board" });
 	};

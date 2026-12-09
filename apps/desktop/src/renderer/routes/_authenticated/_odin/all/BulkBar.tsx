@@ -109,6 +109,7 @@ export function useBulkTicks(
 	const canMerge = options.merge === true && picked.length > 1;
 	const bulk: BulkActions = {
 		count: picked.length,
+		keys: picked,
 		upNext,
 		wait: waitAll,
 		due,

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import {
+	askNext,
 	dueLabel,
 	itemKind,
-	pilotPick,
 	plainLine,
 	rankToday,
 	shouldShowToday,
@@ -304,16 +304,16 @@ describe("todayTitle and itemKind", () => {
 	});
 });
 
-describe("pilotPick", () => {
-	it("takes the first task you haven't answered", () => {
-		expect(pilotPick(["a", "b", "c"], new Set(["a"]), [])).toBe("b");
+describe("askNext", () => {
+	const was = [{ key: "a", group: "Running" }];
+	const now = [{ key: "a", group: "Needs you" }];
+	it("a board that changes while Claude writes does not start the write over", () => {
+		expect(askNext(was, now, true)).toBe(was);
 	});
-	it("puts skipped tasks last, in the order skipped", () => {
-		expect(pilotPick(["a", "b", "c"], new Set(), ["b", "a"])).toBe("c");
-		expect(pilotPick(["a", "b"], new Set(), ["b", "a"])).toBe("b");
+	it("once it answered, the board as it is now is asked", () => {
+		expect(askNext(was, now, false)).toBe(now);
 	});
-	it("is null when nothing is left", () => {
-		expect(pilotPick(["a"], new Set(["a"]), [])).toBeNull();
-		expect(pilotPick([], new Set(), ["x"])).toBeNull();
+	it("an unchanged board is not asked again", () => {
+		expect(askNext(was, [{ ...was[0] }], false)).toBe(was);
 	});
 });

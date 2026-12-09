@@ -46,11 +46,11 @@ import {
 	LuClock,
 	LuCode,
 	LuCoffee,
+	LuCornerDownRight,
 	LuEye,
 	LuEyeOff,
 	LuFileText,
 	LuFlame,
-	LuFolderKanban,
 	LuGitMerge,
 	LuGitPullRequest,
 	LuHourglass,
@@ -63,9 +63,9 @@ import {
 	LuMessageCircleQuestion,
 	LuMessageSquare,
 	LuMoon,
+	LuNetwork,
 	LuPause,
 	LuPencil,
-	LuPlane,
 	LuPlay,
 	LuPlus,
 	LuRadioTower,
@@ -216,7 +216,6 @@ import { DropHint, useDropTask } from "../components/DropHint";
 import { useSearchHotkey } from "../components/FeedChrome";
 import {
 	cardBody,
-	OdinPromptDialog,
 	type PromptImage,
 	restartPrompt,
 	sessionTitle,
@@ -268,6 +267,7 @@ import {
 	usePendingFocus,
 } from "../hooks/usePendingFocus";
 import { PANE_STATUS } from "../pane-status";
+import { BoardProjectSection } from "../projects/BoardProjectSection";
 import { groupTaskKeys } from "../projects/project-sections";
 import { type SweptRow, sessionFor } from "../review/verdicts";
 import { AgentsView, SubagentsButton, SubagentsPill } from "./AgentsView";
@@ -355,7 +355,7 @@ import {
 	planLimitResumeKey,
 	restartedOnKey,
 } from "./plan-limit-resume";
-import { HoverBrief, SessionBrief } from "./SessionBrief";
+import { HoverBrief, PrLine, SessionBrief } from "./SessionBrief";
 import {
 	PREFIX as REMIND_PREFIX,
 	RemindButton,
@@ -380,7 +380,7 @@ import {
 import { mergePrompt, parkable, resumable } from "./session-pick";
 import { type TodayCard, TodayOverview } from "./TodayOverview";
 import { shouldShowToday } from "./today";
-import { prStateLabel } from "./today-side";
+import { ownPullRequests } from "./today-side";
 import { TRANSIENT_RETRY, transientRetryKey } from "./transient-retry";
 import { moveToVsCode } from "./vscode-move";
 
@@ -461,23 +461,18 @@ function ViewToggle({
 	sessionsDisabled,
 	sessionsKey,
 	todayOpen,
-	pilotOpen,
 	onSessions,
 	onBoard,
 	onToday,
-	onPilot,
 }: {
 	sessionsOpen: boolean;
 	sessionsDisabled?: boolean;
 	sessionsKey: string;
 	todayOpen: boolean;
-	pilotOpen: boolean;
 	onSessions: () => void;
 	onBoard: () => void;
 	/** Opens the Today view. Unset while the Today experiment is off. */
 	onToday?: () => void;
-	/** Opens Cockpit. Unset while the Cockpit experiment is off. */
-	onPilot?: () => void;
 }) {
 	const segment = (active: boolean) =>
 		cn(
@@ -513,24 +508,12 @@ function ViewToggle({
 				<button
 					type="button"
 					aria-label="Today view"
-					aria-pressed={!sessionsOpen && todayOpen && !pilotOpen}
+					aria-pressed={!sessionsOpen && todayOpen}
 					title="Today view - your open work in plain words: what needs you, what is running, what waits on someone, and what is due"
 					onClick={onToday}
-					className={segment(!sessionsOpen && todayOpen && !pilotOpen)}
+					className={segment(!sessionsOpen && todayOpen)}
 				>
 					<LuSun className="size-3.5" aria-hidden />
-				</button>
-			)}
-			{onPilot && (
-				<button
-					type="button"
-					aria-label="Cockpit"
-					aria-pressed={!sessionsOpen && pilotOpen}
-					title="Cockpit - one task that needs you at a time, the most pressing first; answer it and the next one comes up"
-					onClick={onPilot}
-					className={segment(!sessionsOpen && pilotOpen)}
-				>
-					<LuPlane className="size-3.5" aria-hidden />
 				</button>
 			)}
 		</div>
@@ -1005,7 +988,15 @@ function useCardPrs(card: BoardCard, live: boolean) {
  */
 function TodayFacts({ card }: { card: BoardCard }) {
 	const live = card.status === "working";
-	const { prs } = useCardPrs(card, live);
+	const sessionId = useCardSessionId(card);
+	const { data: working } = electronTrpc.repos.workingRepoName.useQuery(
+		{ claudeSessionId: sessionId ?? "" },
+		{ enabled: !!sessionId, retry: false, staleTime: 60_000 },
+	);
+	const prs = ownPullRequests(
+		useCardPrs(card, live).prs,
+		working?.name ?? repoName(card),
+	).slice(0, 3);
 	const urls = prs.map((pr) => pr.url);
 	const { data } = electronTrpc.terminal.pullRequestStates.useQuery(
 		{ urls },
@@ -1028,22 +1019,14 @@ function TodayFacts({ card }: { card: BoardCard }) {
 				prefix="last message "
 				className={sep}
 			/>
-			{prs.slice(0, 3).map((pr, i) => {
-				const { label } = prStateLabel(data?.[pr.url]);
-				return (
-					<span key={pr.url} className={sep}>
-						<button
-							type="button"
-							title={data?.[pr.url]?.title ?? pr.url}
-							onClick={() => openUrl(pr.url)}
-							className="text-link hover:underline"
-						>
-							{prs.length > 1 ? `pull request ${i + 1}` : "pull request"}
-							{label ? `: ${label}` : ""}
-						</button>
-					</span>
-				);
-			})}
+			{prs.length > 0 && (
+				// Under the facts, one line each, as the session's brief shows them.
+				<span className="flex min-w-0 basis-full flex-col gap-0.5 pt-0.5">
+					{prs.map((pr) => (
+						<PrLine key={pr.url} pr={pr} status={data?.[pr.url]} />
+					))}
+				</span>
+			)}
 		</>
 	);
 }
@@ -1969,7 +1952,7 @@ function PriorityMark({
 
 /**
  * A session's group as a chip in its colour, before the title on the card;
- * `short` is the drawer row's dot. The leader's chip carries a crown.
+ * `short` is the drawer row's dot. The parent's chip carries a tree icon.
  */
 function GroupMark({
 	group,
@@ -1980,7 +1963,7 @@ function GroupMark({
 }) {
 	if (!group) return null;
 	const hex = GROUP_HEX[group.color];
-	const title = `Group: ${group.name}${group.leader ? " (leader)" : ""} - right-click to change`;
+	const title = `Group: ${group.name}${group.leader ? " (parent)" : ""} - right-click to change`;
 	if (short)
 		return (
 			<>
@@ -1991,13 +1974,11 @@ function GroupMark({
 					style={{ background: hex }}
 				/>
 				{group.leader && (
-					<span
+					<LuNetwork
 						title={title}
-						className="mr-1 text-[10px]"
+						className="mr-1 inline size-2.5 align-[-1px]"
 						style={{ color: hex }}
-					>
-						♛
-					</span>
+					/>
 				)}
 			</>
 		);
@@ -2011,7 +1992,12 @@ function GroupMark({
 				background: `color-mix(in oklab, ${hex} 18%, transparent)`,
 			}}
 		>
-			{group.leader && "♛ Leader · "}
+			{group.leader && (
+				<>
+					<LuNetwork className="mr-1 inline size-2.5 align-[-1px]" />
+					Parent ·{" "}
+				</>
+			)}
 			{group.name}
 		</span>
 	);
@@ -2031,14 +2017,15 @@ function LedBy({ paneId, actions }: { paneId: string; actions: CardActions }) {
 		<button
 			type="button"
 			data-led-by={leaderId}
-			title={`Led by "${title}" - open it`}
+			title={`Child of "${title}" - open it`}
 			onClick={(event) => {
 				event.stopPropagation();
 				actions.openPane(leaderId);
 			}}
 			className="mt-0.5 block max-w-full truncate text-left text-[11px] font-medium text-muted-foreground hover:text-foreground hover:underline"
 		>
-			♛ Led by {title}
+			<LuCornerDownRight className="mr-1 inline size-3 align-[-2px]" />
+			Child of {title}
 		</button>
 	);
 }
@@ -2055,7 +2042,6 @@ function GroupSection({
 	onLeader,
 	onNotify,
 	onColor,
-	onProject,
 }: {
 	group?: SessionGroup;
 	groups: GroupSummary[];
@@ -2063,7 +2049,6 @@ function GroupSection({
 	onLeader: (leader: boolean) => void;
 	onNotify: (notify: boolean) => void;
 	onColor: (color: GroupColor) => void;
-	onProject: () => void;
 }) {
 	const [isOpen, setIsOpen] = useState(false);
 	const [draft, setDraft] = useState("");
@@ -2151,7 +2136,7 @@ function GroupSection({
 								))}
 							</fieldset>
 							<label
-								title="The group's leader: one session that the others follow, and that hears from each of them when its turn ends"
+								title="The group's parent: one session that the others follow, and that hears from each of them when its turn ends"
 								className="mt-1.5 flex cursor-pointer items-center gap-2 px-1.5 py-0.5 text-[12px] text-muted-foreground hover:text-foreground"
 							>
 								<input
@@ -2160,10 +2145,10 @@ function GroupSection({
 									onChange={(event) => onLeader(event.target.checked)}
 									className="size-3 accent-primary"
 								/>
-								Leader of this group
+								Parent of this group
 							</label>
 							<label
-								title="Each time the leader's turn ends, Odin types a short note into the other sessions in the group (the ones at their prompt), pointing at the leader's transcript"
+								title="Each time the parent's turn ends, Odin types a short note into the other sessions in the group (the ones at their prompt), pointing at the parent's transcript"
 								className="flex cursor-pointer items-center gap-2 px-1.5 py-0.5 text-[12px] text-muted-foreground hover:text-foreground"
 							>
 								<input
@@ -2172,17 +2157,8 @@ function GroupSection({
 									onChange={(event) => onNotify(event.target.checked)}
 									className="size-3 accent-primary"
 								/>
-								Leader notes the others
+								Parent notes the others
 							</label>
-							<button
-								type="button"
-								title="File the task of every session in this group under a project named after the group, on the Projects page"
-								onClick={onProject}
-								className="flex w-full items-center gap-2 px-1.5 py-0.5 text-left text-[12px] text-muted-foreground hover:text-foreground"
-							>
-								<LuFolderKanban className="size-3" aria-hidden />
-								Make this group a project
-							</button>
 						</>
 					)}
 				</div>
@@ -2268,6 +2244,7 @@ function TagMenu({
 	onGroupNotify,
 	onGroupColor,
 	onGroupProject,
+	taskKey,
 	onDone,
 	onPark,
 	onDocs,
@@ -2316,6 +2293,8 @@ function TagMenu({
 	onGroupNotify: (notify: boolean) => void;
 	onGroupColor: (color: GroupColor) => void;
 	onGroupProject: () => void;
+	/** The All-feed key of the task this session was started on, if any. */
+	taskKey: string | undefined;
 	onDone: () => void;
 	/** Set unless it already sits in Idle. */
 	onPark?: () => void;
@@ -2769,7 +2748,12 @@ function TagMenu({
 				onLeader={onLeader}
 				onNotify={onGroupNotify}
 				onColor={onGroupColor}
-				onProject={onGroupProject}
+			/>
+			<BoardProjectSection
+				taskKey={taskKey}
+				groupName={group?.name}
+				onGroupProject={onGroupProject}
+				onClose={onClose}
 			/>
 			<button
 				type="button"
@@ -3626,9 +3610,6 @@ function DevBoardPage() {
 
 	const [isComposerOpen, setIsComposerOpen] = useState(false);
 	const [composerRepo, setComposerRepo] = useState("");
-	// A card whose conversation Claude no longer has. Resume stops and puts this
-	// here; the dialog it opens asks whether to start over from the card's brief.
-	const [lostCard, setLostCard] = useState<BoardCard | null>(null);
 	const [drawerCard, setDrawerCard] = useState<BoardCard | null>(null);
 	// Switching profile closes an open session that belongs to the old one, so
 	// the new profile's board shows instead of the other profile's session.
@@ -3691,7 +3672,7 @@ function DevBoardPage() {
 	// a fraction of the width beside the icon rail, not px: a px width measured
 	// once went stale when the window was minimized/resized, and the drawer
 	// stopped short of the rail or overran it. One width over the list, another
-	// beside Today and Cockpit, each saved: a preview beside Today must not
+	// beside Today, each saved: a preview beside Today must not
 	// leave the list's drawer at half width.
 	const [drawerFractions, setDrawerFractions] = useState(() =>
 		loadDrawerFractions(localStorage),
@@ -3708,9 +3689,6 @@ function DevBoardPage() {
 	// The brief panel: open by default, because "what did I walk into?" is the
 	// question you have every single time you open a session.
 	const [isBriefOpen, setIsBriefOpen] = useState(true);
-	// Beside Cockpit the card is the brief, so the session gets the room:
-	// shut there until ⓘ Brief opens it.
-	const [isPilotBriefOpen, setIsPilotBriefOpen] = useState(false);
 	// The diff takes the terminal's place rather than a side panel - a diff needs
 	// the width, and you read one instead of watching the session, not alongside.
 	const [isDiffOpen, setIsDiffOpen] = useState(false);
@@ -3765,7 +3743,7 @@ function DevBoardPage() {
 	// the whole time, and the terminal first mounts (stale) only on this
 	// switch - so terminalPaneId and chatView are triggers too, without them
 	// the terminal opens at 80 columns and Claude's TUI wraps.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: isBriefOpen, isPilotBriefOpen, terminalPaneId and chatView are triggers - each changes the terminal's size
+	// biome-ignore lint/correctness/useExhaustiveDependencies: isBriefOpen, terminalPaneId and chatView are triggers - each changes the terminal's size
 	useEffect(() => {
 		if (!drawerCard || drawerCard.pane.type !== "terminal") return;
 		const paneId = drawerCard.pane.id;
@@ -3795,14 +3773,7 @@ function DevBoardPage() {
 		return () => {
 			for (const timer of timers) clearTimeout(timer);
 		};
-	}, [
-		drawerCard,
-		utils,
-		isBriefOpen,
-		isPilotBriefOpen,
-		terminalPaneId,
-		chatView,
-	]);
+	}, [drawerCard, utils, isBriefOpen, terminalPaneId, chatView]);
 
 	// Read by the Esc handler below, set once the helpers it needs exist.
 	const drawerEscRef = useRef<{
@@ -6029,12 +6000,10 @@ function DevBoardPage() {
 	 * on an ended session reopens it already working on that item. `restart`
 	 * respawns a live session too, so Claude picks up a new login or API key.
 	 * `auto` is the board's own Resume (a session that died working, a remote
-	 * reconnect): no drawer, no dialog. "bulk" is a Resume over ticked rows:
-	 * no dialog either, but someone pressed it, so a conversation that is gone
-	 * starts over from its brief - what the dialog would have offered.
-	 * "phone" is a reply from the phone: nobody is at this Mac to answer a
-	 * dialog, so a conversation that is gone starts over from its brief with
-	 * the reply under it, instead of leaving both screens waiting on the Mac.
+	 * reconnect): no drawer, and a conversation that is gone stays as it is.
+	 * Any Resume someone pressed starts a gone conversation over from its
+	 * brief. "bulk" is a Resume over ticked rows and "phone" a reply from the
+	 * phone (the reply goes under the brief): both leave you where you are.
 	 */
 	/**
 	 * Panes Run here just moved from the remote host: their resume runs here,
@@ -6300,19 +6269,17 @@ function DevBoardPage() {
 							ids.filter((id) => id !== card.pane.id),
 						);
 						if (onHost === null) return;
-						// The board's own Resume asks nobody - don't pop a dialog at
-						// them; the card keeps its Resume button for when they do. A
-						// bulk Resume was pressed, and the only way back for a lost
-						// conversation is a new session from its brief - the dialog's
-						// offer, taken for each row rather than asked a dozen times.
-						if (auto === "bulk" || auto === "phone")
+						// The board's own Resume asks nobody - the card keeps its Resume
+						// button for when they do. A Resume someone pressed has one way
+						// back from a lost conversation: a new session from its brief.
+						// Start it rather than ask.
+						if (auto !== true)
 							await startOverFromLost(
 								card,
 								[lostCardPrompt(card), prompt].filter(Boolean).join("\n\n"),
 								[],
-								true,
+								!!auto,
 							);
-						else if (!auto) setLostCard(card);
 						return;
 					}
 				}
@@ -6427,12 +6394,9 @@ function DevBoardPage() {
 					.get(host)
 					?.names?.includes(tmuxSession(sessionId));
 			const startIn = host && !reattach ? hostStartDelay(host) : 0;
-			if (startIn > 0) {
-				toast.info(
-					`Starting on ${card.pane.odinRemote} in ${Math.ceil(startIn / 1000)}s - one session at a time`,
-				);
+			// No toast for the wait: the card already shows it is resuming.
+			if (startIn > 0)
 				await new Promise((resolve) => setTimeout(resolve, startIn));
-			}
 			// Free the pane (dead or a live cold-restored shell) so the respawn
 			// re-runs the command. Ignore errors - pane may already be dead.
 			await terminalKill
@@ -6811,7 +6775,7 @@ function DevBoardPage() {
 		const id = setInterval(() => void ciWakeRef.current(), 30_000);
 		return () => clearInterval(id);
 	}, []);
-	// A group leader's turn ended: with "Leader notes the others" on, each
+	// A group leader's turn ended: with "Parent notes the others" on, each
 	// other member gets a short note typed at its prompt, pointing at the
 	// leader's transcript (shared/session-group.ts). A member that is closed,
 	// asking you something, or has text in its input box is skipped.
@@ -7357,8 +7321,7 @@ function DevBoardPage() {
 	 * The dead card is left alone - its scrollback is the only record of what
 	 * happened, and Done'ing it for you would throw that away.
 	 *
-	 * `bulk`: one of many from a bulk Resume - you stay where you are, and the
-	 * toast says why this one started over.
+	 * `bulk`: one of many from a bulk Resume - you stay where you are.
 	 */
 	const startOverFromLost = async (
 		card: BoardCard,
@@ -7380,10 +7343,7 @@ function DevBoardPage() {
 			source: card.pane.odinSource,
 			tags: card.pane.odinTags,
 			brief: prompt,
-			// The new card is up: the dialog has nothing more to wait for.
-			onCreated: () => setLostCard(null),
 		});
-		setLostCard(null);
 		if (!result.ok) {
 			toast.error(result.error);
 			return;
@@ -7403,9 +7363,7 @@ function DevBoardPage() {
 		// toast that long covers the cards under it.
 		const shown = title.length > 60 ? `${title.slice(0, 59)}…` : title;
 		toast.success(
-			bulk
-				? `Started over on "${shown}" - Claude kept no transcript to resume`
-				: `Started over on "${shown}"`,
+			`Started over on "${shown}" - Claude kept no transcript to resume`,
 		);
 	};
 
@@ -7757,19 +7715,9 @@ function DevBoardPage() {
 	// Opens by itself once a day, the first time the board has work on it.
 	// Experimental, off by default (Settings > Advanced > Today).
 	const todayExperiment = useTodayOverview((s) => s.experiment);
-	// Cockpit is Today one task at a time: same sessions, same order. Its
-	// own experiment (Settings > Advanced > Cockpit), off by default.
-	const pilotExperiment = useTodayOverview((s) => s.autoPilot);
-	const [todayShown, setTodayShown] = useState<"today" | "pilot" | null>(null);
-	const pilotOpen = pilotExperiment && todayShown === "pilot";
-	const todayOpen = pilotOpen || (todayExperiment && todayShown === "today");
+	const [todayShown, setTodayShown] = useState<"today" | null>(null);
+	const todayOpen = todayExperiment && todayShown === "today";
 	drawerViewRef.current = todayOpen ? "today" : "list";
-	const briefShown = pilotOpen ? isPilotBriefOpen : isBriefOpen;
-	// Read by New task's Start now, which opens no session beside Cockpit.
-	useEffect(() => {
-		usePendingFocus.getState().setPilot(pilotOpen);
-		return () => usePendingFocus.getState().setPilot(false);
-	}, [pilotOpen]);
 	const drawerFraction = drawerFractions[drawerViewRef.current];
 	const drawerWidth = `max(${MIN_DRAWER_W}px, calc((100vw - ${RAIL_W}px) * ${drawerFraction}))`;
 	// The drawer's list of the other sessions, with 2 or more in flight. Not
@@ -7851,10 +7799,34 @@ function DevBoardPage() {
 	const { text: nextSessionKey } = useHotkey("NEXT_SESSION", () =>
 		stepSession(1),
 	);
-	const toggleBrief = () =>
-		(pilotOpen ? setIsPilotBriefOpen : setIsBriefOpen)((open) => !open);
+	const toggleBrief = () => setIsBriefOpen((open) => !open);
 	const { text: toggleBriefKey } = useHotkey("TOGGLE_BRIEF", () => {
 		if (drawerCard) toggleBrief();
+	});
+	const toggleAgents = () => {
+		setIsShellOpen(false);
+		setIsDiffOpen(false);
+		closeHostScreen();
+		setIsAgentsOpen((open) => !open);
+	};
+	const toggleDiff = () => {
+		setIsShellOpen(false);
+		setIsAgentsOpen(false);
+		closeHostScreen();
+		setIsDiffOpen((open) => !open);
+	};
+	const toggleShell = (card: BoardCard) =>
+		isShellOpen ? setIsShellOpen(false) : openShell(card);
+	const sessionInDrawer =
+		drawerCard?.pane.type === "terminal" ? drawerCard : null;
+	useHotkey("TOGGLE_AGENTS", () => {
+		if (sessionInDrawer) toggleAgents();
+	});
+	useHotkey("TOGGLE_DIFF", () => {
+		if (sessionInDrawer) toggleDiff();
+	});
+	useHotkey("TOGGLE_SHELL", () => {
+		if (sessionInDrawer) toggleShell(sessionInDrawer);
 	});
 
 	// Done as you press it: a session with unticked My notes to-dos asks first.
@@ -7927,7 +7899,7 @@ function DevBoardPage() {
 		// leaves queued cards alone, which made a bulk Resume over them do
 		// nothing while its toast said otherwise. So did a row whose
 		// conversation is gone: "bulk" has resumeCard start it over from its
-		// brief instead of waiting for a dialog nobody sees.
+		// brief.
 		resumablePicked.forEach((card, i) => {
 			setTimeout(() => {
 				void (card.pane.odinQueued
@@ -8258,24 +8230,14 @@ function DevBoardPage() {
 						card={drawerCard}
 						alive={agentPaneIds.has(drawerCard.pane.id)}
 						open={isAgentsOpen}
-						onClick={() => {
-							setIsShellOpen(false);
-							setIsDiffOpen(false);
-							closeHostScreen();
-							setIsAgentsOpen((open) => !open);
-						}}
+						onClick={toggleAgents}
 					/>
 				)}
 				{drawerCard.pane.type === "terminal" && (
 					<button
 						type="button"
 						title="Show what this session changed (git diff)"
-						onClick={() => {
-							setIsShellOpen(false);
-							setIsAgentsOpen(false);
-							closeHostScreen();
-							setIsDiffOpen((open) => !open);
-						}}
+						onClick={toggleDiff}
 						className={cn(
 							"flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold",
 							isDiffOpen
@@ -8299,9 +8261,7 @@ function DevBoardPage() {
 										? "This session's shell is disconnected - open it to start a new one"
 										: "Open a shell in this session's checkout"
 							}
-							onClick={() =>
-								isShellOpen ? setIsShellOpen(false) : openShell(drawerCard)
-							}
+							onClick={() => toggleShell(drawerCard)}
 							className={cn(
 								"flex items-center gap-1.5 px-2 py-1 text-xs font-semibold",
 								isShellOpen && drawerShell ? "rounded-l-md" : "rounded-md",
@@ -8343,7 +8303,7 @@ function DevBoardPage() {
 					onClick={toggleBrief}
 					className={cn(
 						"flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold",
-						briefShown
+						isBriefOpen
 							? "bg-primary/15 text-primary"
 							: "bg-secondary text-muted-foreground hover:text-foreground",
 					)}
@@ -8366,15 +8326,7 @@ function DevBoardPage() {
 	);
 
 	return (
-		<div
-			className="flex h-full flex-col"
-			// In Cockpit the session drawer sits over the right of the page with
-			// no backdrop: the header, reminders and queue all make room for it
-			// instead of running under it.
-			style={
-				pilotOpen && drawerCard ? { paddingRight: drawerWidth } : undefined
-			}
-		>
+		<div className="flex h-full flex-col">
 			{hostsDown.map(({ host, sessions }) => (
 				<HostDownBanner key={host} host={host} sessions={sessions} />
 			))}
@@ -8503,7 +8455,6 @@ function DevBoardPage() {
 							sessionsDisabled={switchCards.length === 0}
 							sessionsKey={openSessionsKey}
 							todayOpen={todayOpen}
-							pilotOpen={pilotOpen}
 							onSessions={() => {
 								setTodayShown(null);
 								if (!drawerCard) openSessions();
@@ -8517,14 +8468,6 @@ function DevBoardPage() {
 									? () => {
 											setDrawerCard(null);
 											setTodayShown("today");
-										}
-									: undefined
-							}
-							onPilot={
-								pilotExperiment
-									? () => {
-											setDrawerCard(null);
-											setTodayShown("pilot");
 										}
 									: undefined
 							}
@@ -8610,6 +8553,10 @@ function DevBoardPage() {
 						if (name)
 							updatePanes((current) => withGroupColor(current, name, color));
 					}}
+					taskKey={
+						tagMenuCard &&
+						allTasks.find((item) => paneWorksOn(tagMenuCard.pane, item))?.key
+					}
 					onGroupProject={() => {
 						const name = panes[tagMenu.paneId]?.odinGroup?.name;
 						if (!name) return;
@@ -8760,7 +8707,6 @@ function DevBoardPage() {
 				<TodayOverview
 					cards={todayCards}
 					openPaneId={drawerCard?.pane.id}
-					pilot={pilotOpen}
 					onOpen={(paneId) => {
 						const card = cardById(paneId);
 						if (!card) return;
@@ -9536,7 +9482,7 @@ function DevBoardPage() {
 									/>
 								)}
 							</div>
-							{briefShown && (
+							{isBriefOpen && (
 								<SessionBrief
 									key={drawerCard.pane.id}
 									paneId={drawerCard.pane.id}
@@ -9724,19 +9670,6 @@ function DevBoardPage() {
 						</div>
 					</div>
 				</>
-			)}
-
-			{lostCard && (
-				<OdinPromptDialog
-					heading="That conversation is gone"
-					note={`Claude kept no transcript for "${cardTitle(lostCard)}", so there is nothing to resume. Start a new session from its brief instead?`}
-					defaultPrompt={lostCardPrompt(lostCard)}
-					placeholder="What should the new session pick up?"
-					onCancel={() => setLostCard(null)}
-					onSubmit={(prompt, images) =>
-						startOverFromLost(lostCard, prompt, images)
-					}
-				/>
 			)}
 
 			{isComposerOpen && (
