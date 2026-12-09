@@ -1225,6 +1225,7 @@ export const createRemoteHostRouter = () =>
 									reading,
 									host.name || host.instanceId,
 									Date.now(),
+									Boolean(host.address),
 								)
 							: null,
 					/** Set while the host is too short of memory to run its sessions. */
