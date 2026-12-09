@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,8 +20,10 @@ import {
 	PRUNE_HOOKS_PY,
 	partPaths,
 	requestClaudeSync,
+	STAGED_SUFFIX,
 	statusLineFiles,
 	streamToHost,
+	UNPACK_STAGED,
 } from "./claude-sync";
 
 /**
@@ -327,6 +335,73 @@ describe("hooks on the host", () => {
 			),
 		).toEqual(kept);
 	});
+
+	test("a synced hooks file replaces the live one only once pruned", () => {
+		const home = mkdtempSync(join(tmpdir(), "claude-host-"));
+		const dir = join(home, ".claude", "plugins", "cache", "m", "p", "1");
+		mkdirSync(join(dir, "hooks"), { recursive: true });
+		const live = join(dir, "hooks", "hooks.json");
+		const hook = (command: string) => ({
+			hooks: { Stop: [{ hooks: [{ type: "command", command }] }] },
+		});
+		writeFileSync(live, JSON.stringify(hook("python3 -c old")));
+		writeFileSync(
+			live + STAGED_SUFFIX,
+			JSON.stringify({
+				hooks: {
+					...hook("python3 -c new").hooks,
+					SessionStart: hook("/Users/me/Library/App/cli hook").hooks.Stop,
+				},
+			}),
+		);
+		const out = spawnSync("python3", ["-c", PRUNE_HOOKS_PY], {
+			env: { PATH: process.env.PATH, HOME: home },
+		}).stdout.toString();
+		expect(JSON.parse(out)).toEqual([
+			"SessionStart: /Users/me/Library/App/cli",
+		]);
+		expect(JSON.parse(readFileSync(live, "utf8"))).toEqual(
+			hook("python3 -c new"),
+		);
+		expect(existsSync(live + STAGED_SUFFIX)).toBe(false);
+	});
+
+	// GNU tar, as on a host: macOS's tar has no --transform.
+	test.skipIf(process.platform !== "linux")(
+		"unpacking leaves the live settings and plugin hooks untouched",
+		() => {
+			const from = mkdtempSync(join(tmpdir(), "claude-mac-"));
+			const home = mkdtempSync(join(tmpdir(), "claude-host-"));
+			const hooks = join("plugins", "cache", "m", "p", "1", "hooks");
+			for (const root of [from, join(home, ".claude")]) {
+				mkdirSync(join(root, hooks), { recursive: true });
+				mkdirSync(join(root, "hooks"), { recursive: true });
+				for (const file of [
+					"settings.json",
+					join(hooks, "hooks.json"),
+					join("hooks", "hooks.json"),
+				])
+					writeFileSync(join(root, file), root === from ? "new" : "live");
+			}
+			const run = spawnSync(
+				"sh",
+				[
+					"-c",
+					`tar -czf - -C ${from} settings.json plugins hooks | ${UNPACK_STAGED}`,
+				],
+				{ env: { PATH: process.env.PATH, HOME: home } },
+			);
+			expect(run.stderr.toString()).toBe("");
+			const read = (file: string) =>
+				readFileSync(join(home, ".claude", file), "utf8");
+			expect(read("settings.json")).toBe("live");
+			expect(read(`settings.json${STAGED_SUFFIX}`)).toBe("new");
+			expect(read(join(hooks, "hooks.json"))).toBe("live");
+			expect(read(join(hooks, `hooks.json${STAGED_SUFFIX}`))).toBe("new");
+			// The user's own hooks folder is not a plugin's: copied as it is.
+			expect(read(join("hooks", "hooks.json"))).toBe("new");
+		},
+	);
 
 	test("the status line's script in ~/.claude comes along with the settings", () => {
 		const root = mkdtempSync(join(tmpdir(), "claude-sync-"));
