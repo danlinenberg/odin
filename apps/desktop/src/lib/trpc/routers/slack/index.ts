@@ -1398,6 +1398,19 @@ export const createSlackRouter = () => {
 				return input.allowed;
 			}),
 
+		/**
+		 * The sessions whose card says "Let this session send Slack messages",
+		 * sent by the board whenever a tick changes. While sending is off for
+		 * every session, these alone may send (main/lib/slack-send-panes.ts).
+		 */
+		setSendPanes: publicProcedure
+			.input(z.object({ paneIds: z.array(z.string()).max(1000) }))
+			.mutation(async ({ input }) => {
+				const { setSlackSendPanes } = await import("main/lib/slack-send-panes");
+				setSlackSendPanes(input.paneIds);
+				createClaudeSettingsJson();
+			}),
+
 		/** Local-only handled marker - Slack is never written to. */
 		setDone: publicProcedure
 			.input(z.object({ id: z.string(), done: z.boolean() }))

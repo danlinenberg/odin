@@ -1059,6 +1059,34 @@ describe("agent-wrappers claude settings.json", () => {
 		);
 	});
 
+	it("a session ticked to send lifts the deny rules and leaves the block to the hook", () => {
+		const slackHooks = (content: string | null) =>
+			JSON.parse(content ?? "{}").hooks.PreToolUse.filter(
+				(def: { hooks: { command: string }[] }) =>
+					def.hooks.some((hook) =>
+						hook.command.includes("/slack/send-allowed?pane="),
+					),
+			);
+		const notify = "/tmp/.odin/hooks/notify.sh";
+		// Sending off, nobody ticked: the deny rules and the hook.
+		const off = getClaudeGlobalSettingsJsonContent(notify, false, false);
+		expect(JSON.parse(off ?? "{}").permissions.deny).toContain(
+			"mcp__claude_ai_Slack__slack_send_message",
+		);
+		expect(slackHooks(off)).toHaveLength(1);
+		// One session ticked: only the hook, which tells sessions apart.
+		const ticked = getClaudeGlobalSettingsJsonContent(notify, false, true);
+		expect(JSON.parse(ticked ?? "{}").permissions.deny).toEqual([]);
+		expect(slackHooks(ticked)).toHaveLength(1);
+		// Sending on for every session: neither, and an earlier hook is taken out.
+		const settingsPath = path.join(mockedHomeDir, ".claude", "settings.json");
+		mkdirSync(path.dirname(settingsPath), { recursive: true });
+		writeFileSync(settingsPath, ticked ?? "{}");
+		const on = getClaudeGlobalSettingsJsonContent(notify, true, true);
+		expect(JSON.parse(on ?? "{}").permissions.deny).toEqual([]);
+		expect(slackHooks(on)).toHaveLength(0);
+	});
+
 	it("creates Claude settings.json with hooks when no file exists", () => {
 		const notifyPath = "/tmp/.odin/hooks/notify.sh";
 		const content = getClaudeGlobalSettingsJsonContent(notifyPath);
@@ -1141,6 +1169,7 @@ describe("agent-wrappers claude settings.json", () => {
 			"AskUserQuestion|ExitPlanMode",
 			"Bash|WebFetch|mcp__.*",
 			"Agent|Task",
+			expect.stringContaining("slack_send_message"),
 		]);
 		expect(parsed.hooks.SubagentStop).toBeUndefined();
 		expect(JSON.stringify(parsed.hooks.SessionEnd)).not.toContain(
