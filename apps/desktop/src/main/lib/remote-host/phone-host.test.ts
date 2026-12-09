@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -10,7 +11,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bunInstallScript, phoneHostScript } from "./phone-host";
+import {
+	bunInstallScript,
+	phoneHostBoardScript,
+	phoneHostScript,
+} from "./phone-host";
 
 const home = mkdtempSync(join(tmpdir(), "odin-phone-host-mac-"));
 const dir = join(home, ".odin", "phone-host");
@@ -68,6 +73,28 @@ test("bun is pinned by version and SHA-256, for both architectures", () => {
 	expect(bunInstallScript).toContain("sha256sum -c");
 	expect(bunInstallScript).toContain("x64-baseline");
 	expect(bunInstallScript).toContain("aarch64");
+});
+
+test("the board alone goes to a host that has the server, and to no other", () => {
+	const fresh = mkdtempSync(join(tmpdir(), "odin-phone-host-board-"));
+	const board = {
+		host: "dev-box",
+		sessions: [{ sessionId: "s" }],
+	} as typeof config.board;
+	const send = () =>
+		spawnSync("bash", ["-c", phoneHostBoardScript(board, config.owners)], {
+			env: { PATH: process.env.PATH, HOME: fresh },
+			encoding: "utf8",
+		});
+	const there = join(fresh, ".odin", "phone-host");
+	// No server yet: the token push installs it, with the board.
+	expect(send().status).toBe(0);
+	expect(existsSync(join(there, "board.json"))).toBe(false);
+	mkdirSync(there, { recursive: true });
+	writeFileSync(join(there, "phone-host.js"), "// v1");
+	expect(send().status).toBe(0);
+	expect(readFileSync(join(there, "board.json"), "utf8")).toContain('"s"');
+	expect(statSync(join(there, "board.json")).mode & 0o777).toBe(0o600);
 });
 
 test.skipIf(!hasSetsid)(

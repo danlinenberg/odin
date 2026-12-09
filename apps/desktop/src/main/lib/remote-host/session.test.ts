@@ -17,6 +17,7 @@ import {
 	SLACK_DENY_RULES,
 } from "../agent-setup/slack-tools";
 import { removeWorktreeScript } from "./bring-home";
+import { LOCAL_ENV_SCRIPT } from "./local-credentials";
 import {
 	attachScript,
 	BRANCH_RENAME_RULE,
@@ -38,6 +39,9 @@ import {
 	MEMORY_LIMIT_SCRIPT,
 	MEMORY_PRESSURE_WATCHER,
 	mainCheckoutOf,
+	NO_GIT_PROMPT,
+	NODE_ON_PATH,
+	nodeInstallScript,
 	PROMPT_TAKEN,
 	parseClaudeLogin,
 	pruneInstallScript,
@@ -48,6 +52,7 @@ import {
 	redeemTicket,
 	repoNameOf,
 	runScript,
+	SESSION_CLEANUP,
 	SKIP_FIRST_RUN,
 	secretsFile,
 	sendsConversation,
@@ -245,9 +250,49 @@ describe("remote session scripts", () => {
 		}
 	}, 15000);
 
+	// Session scopes are Linux cgroups, and macOS has no setsid to start the test's processes.
+	test.skipIf(process.platform !== "linux")(
+		"a run script that ends stops what it left running in its scope, and nothing outside it",
+		() => {
+			expect(runScript(spec, "/d")).toContain(
+				`${MEMORY_PRESSURE_WATCHER}\n${SESSION_CLEANUP}\n`,
+			);
+			const dir = mkdtempSync(join(tmpdir(), "odin-scope-"));
+			const start = () =>
+				spawnSync("/bin/sh", [
+					"-c",
+					"setsid sleep 60 >/dev/null 2>&1 & echo $!",
+				])
+					.stdout.toString()
+					.trim();
+			const left = start();
+			const outside = start();
+			try {
+				writeFileSync(join(dir, "cgroup.procs"), `${left}\n`);
+				execFileSync("/bin/bash", ["-c", `${SESSION_CLEANUP}\ntrue`], {
+					env: { PATH: "/usr/bin:/bin", ODIN_CGROUP: dir },
+				});
+				expect(spawnSync("kill", ["-0", left]).status).not.toBe(0);
+				expect(spawnSync("kill", ["-0", outside]).status).toBe(0);
+			} finally {
+				spawnSync("kill", [left, outside]);
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
+	);
+
+	test("outside a session scope the run script leaves every process alone", () => {
+		const out = execFileSync(
+			"/bin/bash",
+			["-c", `${SESSION_CLEANUP}\ntrap -p EXIT`],
+			{ env: { PATH: "/usr/bin:/bin" } },
+		).toString();
+		expect(out).toBe("");
+	});
+
 	test("the host's /etc/environment fills in what the session lacks, never PATH or a name it has", () => {
 		expect(runScript(spec, "/d")).toContain(
-			`${MEMORY_LIMIT_SCRIPT}\n${hostEnvScript()}\n`,
+			`${MEMORY_LIMIT_SCRIPT}\n${hostEnvScript()}\n${LOCAL_ENV_SCRIPT}\n`,
 		);
 		const dir = mkdtempSync(join(tmpdir(), "odin-env-"));
 		try {
@@ -285,6 +330,55 @@ describe("remote session scripts", () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
+	});
+
+	test("git never asks for a username in the session's terminal, so a typed Continue can't answer it", () => {
+		const run = runScript({ ...spec, claudeArgs: "--resume abc" }, "/d");
+		const off = run.indexOf(NO_GIT_PROMPT);
+		expect(off).toBeGreaterThan(-1);
+		expect(off).toBeLessThan(run.indexOf("git clone"));
+		expect(off).toBeLessThan(run.indexOf("fetch --quiet origin"));
+		expect(run).toContain("fetch --quiet origin </dev/null || echo");
+		// And git really doesn't ask: no terminal question, a quick failure.
+		const dir = mkdtempSync(join(tmpdir(), "odin-noprompt-"));
+		try {
+			execFileSync("git", ["init", "-q", dir]);
+			execFileSync("git", [
+				"-C",
+				dir,
+				"remote",
+				"add",
+				"origin",
+				"http://127.0.0.1:9/acme/app.git",
+			]);
+			const fetch = spawnSync(
+				"/bin/bash",
+				[
+					"-c",
+					`${NO_GIT_PROMPT}; git -c credential.helper= -C ${sh(dir)} fetch --quiet origin </dev/null`,
+				],
+				{ timeout: 20_000 },
+			);
+			expect(fetch.status).not.toBe(0);
+			expect(fetch.stderr.toString()).not.toContain("Username for");
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("a reply waiting for Claude is never pasted into the run script's setup", () => {
+		const attach = attachScript(
+			{ ...spec, claudeArgs: "--resume abc", prompt: "Continue" },
+			"/d",
+		);
+		const waitEnd = attach.indexOf("done; case");
+		expect(waitEnd).toBeGreaterThan(-1);
+		expect(attach.slice(waitEnd)).toMatch(
+			/in bash\|sh\|git\|git-\*\|flock\|ssh\|python3\) true ;; \*\) false ;; esac && exit 0; sleep 2;/,
+		);
+		expect(attach.indexOf("exit 0; sleep 2;")).toBeLessThan(
+			attach.indexOf("tmux load-buffer"),
+		);
 	});
 
 	test("a reply that resumes a live tmux session is pasted into it", () => {
@@ -397,7 +491,7 @@ test("git's helper asks the service for the token of the session's account, or t
 	);
 	expect(out).toBe("username=x-access-token\npassword=gho_fresh\n");
 	expect(curl.calls()).toContain(
-		"/token?service=github&login=dan-work&owner=acme",
+		"/token?service=github&login=dan-work&owner=acme&repo=odin",
 	);
 	// GitHub refused it: the token goes back to the service, on stdin, never on the command line.
 	curl.run(
@@ -407,7 +501,7 @@ test("git's helper asks the service for the token of the session's account, or t
 	);
 	const erase = curl.calls().split("\n").slice(2).join("\n");
 	expect(erase).toContain("--data-binary @-");
-	expect(erase).toContain("login=&owner=acme");
+	expect(erase).toContain("login=&owner=acme&repo=odin");
 	expect(erase).toContain("stdin: gho_refused");
 	expect(erase).not.toContain("args: ".concat("gho_refused"));
 });
@@ -1242,4 +1336,54 @@ test("a host session gets the host note back after a compaction, a resume or /cl
 	expect(runScript({ ...spec, pane: "abc" }, "/s")).toContain(
 		'rm -f "$ODIN_RULES_START"',
 	);
+});
+
+/** A bin folder whose node says `version` and whose curl logs its call and writes `body`. */
+function fakeNodeHost(version: string, body: string) {
+	const dir = mkdtempSync(join(tmpdir(), "odin-node-"));
+	mkdirSync(join(dir, "bin"));
+	writeFileSync(
+		join(dir, "bin", "node"),
+		`#!/bin/sh\n[ "$1" = -v ] && echo v${version}\n[ "$1" = -e ] && [ ${version.split(".")[0]} -lt 22 ] && exit 1\nexit 0\n`,
+		{ mode: 0o755 },
+	);
+	writeFileSync(
+		join(dir, "bin", "curl"),
+		`#!/bin/sh\necho "$*" >> "${dir}/curl.log"\nwhile [ "$1" != -o ]; do shift; done\nprintf %s ${sh(body)} > "$2"\n`,
+		{ mode: 0o755 },
+	);
+	const run = (script: string) =>
+		spawnSync("bash", ["-c", script], {
+			env: { PATH: `${join(dir, "bin")}:/usr/bin:/bin` },
+			encoding: "utf8",
+		});
+	const curled = () =>
+		existsSync(join(dir, "curl.log"))
+			? readFileSync(join(dir, "curl.log"), "utf8")
+			: "";
+	return { dir, run, curled };
+}
+
+test("host setup fetches Node 22 for the host's CPU when its node is older, and keeps nothing that fails the checksum", () => {
+	const host = fakeNodeHost("20.18.0", "not node");
+	const target = join(host.dir, "odin-node");
+	host.run(nodeInstallScript(target));
+	const arch = spawnSync("uname", ["-m"], { encoding: "utf8" }).stdout.trim();
+	expect(host.curled()).toContain(
+		`https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-${/aarch64|arm64/.test(arch) ? "arm64" : "x64"}.tar.gz`,
+	);
+	expect(existsSync(target)).toBe(false);
+});
+
+test("a host whose own node is 22 or newer gets no download, and a session's PATH keeps its node", () => {
+	const host = fakeNodeHost("24.1.0", "");
+	host.run(nodeInstallScript(join(host.dir, "odin-node")));
+	expect(host.curled()).toBe("");
+	expect(NODE_ON_PATH).toContain('export PATH="/opt/odin-node/bin:$PATH"');
+});
+
+test("the host note says the CPU may be ARM and what setup installs", () => {
+	const note = hostNote({ user: "me", name: "box", repoName: null, pane: "p" });
+	expect(note).toContain("uname -m");
+	expect(note).toContain("Node 22");
 });

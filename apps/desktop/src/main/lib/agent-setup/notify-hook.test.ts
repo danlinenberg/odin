@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+	BROWSER_RULE,
 	ODIN_TASK_RULE,
 	PR_SCREENSHOT_RULE,
 	SHELL_RULE,
@@ -14,6 +15,7 @@ import {
 	getShellRuleScriptContent,
 	NOTIFY_SCRIPT_MARKER,
 	readScriptTemplate,
+	SESSION_START_CONTEXT_MAX,
 	sessionStartOutput,
 } from "./notify-hook";
 
@@ -469,7 +471,7 @@ describe("shell rule SessionStart hook", () => {
 		expect(JSON.parse(out.stdout.toString())).toEqual({
 			hookSpecificOutput: {
 				hookEventName: "SessionStart",
-				additionalContext: `${SHELL_RULE}\n\n${ODIN_TASK_RULE}\n\n${VIDEO_RULE}\n\n${PR_SCREENSHOT_RULE}\n\n${STE_RULE}\n\n${VOICE_RULE}`,
+				additionalContext: `${SHELL_RULE}\n\n${ODIN_TASK_RULE}\n\n${VIDEO_RULE}\n\n${PR_SCREENSHOT_RULE}\n\n${BROWSER_RULE}\n\n${STE_RULE}\n\n${VOICE_RULE}`,
 			},
 		});
 	});
@@ -479,6 +481,13 @@ describe("shell rule SessionStart hook", () => {
 			.additionalContext;
 		expect(context).toContain("How I write:\nShort, no sign-off.");
 		expect(context).not.toContain(VOICE_RULE);
+	});
+
+	it("fetches a guide too long for SessionStart instead of having it cut off", () => {
+		const context = sessionStartOutput("x".repeat(SESSION_START_CONTEXT_MAX))
+			.hookSpecificOutput.additionalContext;
+		expect(context.endsWith(VOICE_RULE)).toBe(true);
+		expect(context.length).toBeLessThanOrEqual(SESSION_START_CONTEXT_MAX);
 	});
 
 	it("says nothing outside Odin, where there's no Shell to run in", () => {

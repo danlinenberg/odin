@@ -322,6 +322,18 @@ async function fill(selector: string, value: string) {
 	})()`);
 	if (!found) throw new Error(`no field ${selector}`);
 }
+/** Fill the New task dialog and start it, with Start now switched on. */
+async function startNewTask(prompt: string) {
+	const dialog = '[role="dialog"][aria-label="New task"]';
+	await fill(`${dialog} textarea`, prompt);
+	await page(`(() => {
+		const box = [...document.querySelectorAll(${JSON.stringify(`${dialog} label`)})]
+			.find((e) => e.textContent.includes("Start now"))?.querySelector('[role="switch"]');
+		if (box && box.getAttribute("aria-checked") !== "true") box.click();
+	})()`);
+	await sleep(300);
+	await click(`${dialog} button`, "Start task");
+}
 async function waitForText(needle: string, present = true, ms = 15_000) {
 	const expr = `__text().includes(${JSON.stringify(needle.toLowerCase())})`;
 	for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) {
@@ -338,22 +350,22 @@ async function expectHealthy() {
 			throw new Error(`"${crash}": ${body.slice(0, 400)}`);
 	}
 }
-/**
- * A rail entry, or one behind its "More" menu. Radix opens that menu on
- * pointerdown, so it takes a real mouse click rather than `.click()`. On a
- * slow CI runner the menu can miss the 400ms after the click, or the press
- * lands while the last page still settles - so wait for it, and press again.
- */
-const MORE_MENU = ["Review", "Insights", "Session History"];
+/** A rail entry. */
 async function rail(label: string) {
-	if (!MORE_MENU.includes(label)) return click("button", label);
-	const item = `!!__find('[role="menuitem"]', ${JSON.stringify(label)})`;
-	for (let press = 0; press < 3 && !(await page<boolean>(item)); press++) {
-		await mouseClick('button[aria-label="More"]');
-		for (let t = 0; t < 10 && !(await page<boolean>(item)); t++)
-			await sleep(200);
+	// Done is a tab on Tasks, not a rail entry: open Tasks, then its tab.
+	if (label === "Done") {
+		await click("button", "Tasks");
+		await waitForText("waiting on you");
+		const found = await page<boolean>(`(() => {
+			const strip = __find("button", "Slack").parentElement;
+			const e = __find("button", "Done", strip);
+			e?.click();
+			return !!e;
+		})()`);
+		if (!found) throw new Error('no "Done" tab on Tasks');
+		return;
 	}
-	await click('[role="menuitem"]', label);
+	await click("button", label);
 }
 /** Every time the fake claude ran: its pid and the argv it was given. */
 function fakeClaudeRuns() {
@@ -433,7 +445,7 @@ const SCREENS: [string, string][] = [
 	["Automations", "add automation"],
 	["Insights", "who asks"],
 	["Night Agent", "after the picks"],
-	["Session History", "every session odin launched"],
+	["Done", "every session odin launched"],
 	["Dev Board", "next in line"],
 ];
 for (const [label, line] of SCREENS) {
@@ -498,6 +510,7 @@ await step("Tasks: every feed tab opens", async () => {
 		"All",
 		"Tasks",
 		"Docs",
+		"Done",
 		"Slack",
 		"Jira",
 		"GitHub",
@@ -522,7 +535,7 @@ await step("Tasks: every feed tab opens", async () => {
 for (const [label, line] of [
 	["Tasks", "waiting on you"],
 	["Dev Board", "next in line"],
-	["Session History", "every session odin launched"],
+	["Done", "every session odin launched"],
 ]) {
 	await step(`⌘F focuses the search box on ${label}`, async () => {
 		await rail(label);
@@ -558,6 +571,28 @@ await step("Esc closes New task from outside the text box", async () => {
 	);
 	if (still) throw new Error("New task is still open after Esc");
 });
+
+await step(
+	"New task's Advanced fields pair up and scroll above the footer",
+	async () => {
+		await click("button", "Add task");
+		const dialog = '[role="dialog"][aria-label="New task"]';
+		await click(`${dialog} button`, "Advanced");
+		const problem = await page<string>(`(() => {
+		const dialog = document.querySelector(${JSON.stringify(dialog)});
+		const fields = dialog.querySelector('[aria-label="Priority"]').closest("label").parentElement;
+		if (getComputedStyle(fields).gridTemplateColumns.split(" ").length !== 2) return "the fields are not in two columns";
+		const body = dialog.querySelector("textarea").closest("fieldset").parentElement.parentElement;
+		if (getComputedStyle(body).overflowY !== "auto") return "the body doesn't scroll, so its fields can slide under the footer";
+		return "";
+	})()`);
+		await page(
+			`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
+		);
+		await sleep(400);
+		if (problem) throw new Error(problem);
+	},
+);
 
 const TASK = `Smoke task ${Date.now()}`;
 await step("a task written down lands in Tasks", async () => {
@@ -620,7 +655,7 @@ const taskColumns = () =>
 			x(header),
 			x(title),
 			x(row.querySelector('button[aria-label^="Line it up"]')),
-			x(row.querySelector('button[aria-label="Start session"], button[aria-label="Go to session"]')),
+			x(row.querySelector('button[aria-label="Start task"], button[aria-label="Open on board"]')),
 			x(row.querySelector('button[title="Mark done"]')),
 		];
 	})()`);
@@ -667,7 +702,7 @@ await step("a new profile sees none of the first one's tasks", async () => {
 await step("starting a task asks for optional context first", async () => {
 	await rail("Tasks");
 	await waitForText(TASK);
-	await click("button", "Start session");
+	await click("button", "Start task");
 	await click("button", "+ Add context or guidelines (optional)");
 	await waitForText("leave it empty to start as is");
 	await click("button", "Cancel");
@@ -687,7 +722,7 @@ const clickOnTaskRow = (title: string) =>
 	})()`);
 
 /**
- * Where Start session and Done sit on TASK's row. Rows are separate grids, so a
+ * Where Start task and Done sit on TASK's row. Rows are separate grids, so a
  * wider or missing button on one row ("↺ Read later", no Tonight) used to push
  * its buttons out of line with every other row's.
  */
@@ -696,7 +731,7 @@ const taskRowButtons = () =>
 		let row = [...document.querySelectorAll("button")].find((e) => e.textContent.trim() === ${JSON.stringify(TASK)});
 		while (row && !row.querySelector('button[title="Mark done"]')) row = row.parentElement;
 		const done = row?.querySelector('button[title="Mark done"]')?.getBoundingClientRect();
-		const start = [...(row?.querySelectorAll("button") ?? [])].find((e) => /^(Start session|Go to session)/.test(e.getAttribute("aria-label") || e.textContent.trim()))?.getBoundingClientRect();
+		const start = [...(row?.querySelectorAll("button") ?? [])].find((e) => /^(Start task|Open on board)/.test(e.getAttribute("aria-label") || e.textContent.trim()))?.getBoundingClientRect();
 		return done && start ? { start: Math.round(start.right), done: Math.round(done.left) } : null;
 	})()`);
 
@@ -704,10 +739,10 @@ await step("Read later moves a task to Docs and back", async () => {
 	await rail("Tasks");
 	await waitForText(TASK);
 	const buttons = await taskRowButtons();
-	if (!buttons) throw new Error("no Start session and Done on the task's row");
+	if (!buttons) throw new Error("no Start task and Done on the task's row");
 	if (buttons.done - buttons.start > 16)
 		throw new Error(
-			`Start session isn't next to Done: ${buttons.done - buttons.start}px apart`,
+			`Start task isn't next to Done: ${buttons.done - buttons.start}px apart`,
 		);
 	if (!(await clickOnTaskRow("Mark it Read later")))
 		throw new Error("no Read later button on the task's row");
@@ -836,8 +871,8 @@ await step(
 		if (!aside) return "no panel";
 		const labels = ["Status", "Type", "Priority"].filter((l) => ![...aside.querySelectorAll("span")].some((e) => e.textContent.trim() === l));
 		if (labels.length) return "missing labels " + labels.join(", ");
-		const start = [...aside.querySelectorAll("button")].find((e) => e.textContent.trim() === "Start session");
-		return start?.title ? "" : "Start session has no hover text";
+		const start = [...aside.querySelectorAll("button")].find((e) => e.textContent.trim() === "Start task");
+		return start?.title ? "" : "Start task has no hover text";
 	})()`);
 		if (panel) throw new Error(panel);
 		await click("button", "Close details");
@@ -993,6 +1028,26 @@ await step("⌘⇧F Search all finds a task and opens its details", async () => 
 	await waitForText("Tasks feed →", false);
 });
 
+await step("the rail takes a click while a dialog is open", async () => {
+	await rail("Dev Board");
+	await waitForText("next in line");
+	await page(`document.activeElement?.blur()`);
+	await page(
+		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", ${SEARCH_ALL}, bubbles: true }))`,
+	);
+	const open = `!!document.querySelector('[role="dialog"]')`;
+	for (const end = Date.now() + 5_000; !(await page<boolean>(open)); ) {
+		if (Date.now() > end) throw new Error("Search all never opened");
+		await sleep(200);
+	}
+	// A real mouse click: the modal's backdrop and its pointer lock on <body>
+	// are what used to swallow it, and .click() goes around both.
+	await mouseClick('button[aria-label="Tasks"]');
+	await waitForText("waiting on you");
+	if (await page<boolean>(open))
+		throw new Error("the dialog stayed open after the rail click");
+});
+
 await step("Done takes a task off the list", async () => {
 	await rail("Tasks");
 	await waitForText(TASK);
@@ -1010,7 +1065,7 @@ await step("Done takes a task off the list", async () => {
 // Settings is ten fixed screens; each sidebar link and the route it opens.
 const SETTINGS: [string, string][] = [
 	["Connections", "#/settings/connections"],
-	["Sessions", "#/settings/sessions"],
+	["Running tasks", "#/settings/sessions"],
 	["Personalization", "#/settings/personalization"],
 	["Remote", "#/settings/remote"],
 	["Storage", "#/settings/storage"],
@@ -1062,7 +1117,7 @@ await step("The raven opens its panel in place", async () => {
 const SESSION = `Smoke session ${Date.now()}`;
 let sessionPid = 0;
 await step(
-	"New Session puts a card on the board and gives claude the prompt",
+	"New Task puts a card on the board and gives claude the prompt",
 	async () => {
 		// Esc first, so nothing an earlier step opened is in the way.
 		await page(
@@ -1070,9 +1125,8 @@ await step(
 		);
 		await rail("Dev Board");
 		await waitForText("next in line");
-		await click("button", "Describe a task and start an agent session");
-		await fill('textarea[placeholder^="What should the agent do?"]', SESSION);
-		await click("button", "Start session");
+		await click("button", "Describe a task and start it");
+		await startNewTask(SESSION);
 		await waitForText(SESSION, true, 30_000);
 		// The crow keeps its own claude warm, so pick out the run that
 		// carries this session's prompt. The card is up before the launch gate
@@ -1096,7 +1150,7 @@ await step(
 );
 
 await step(
-	"New Session adds its task to Tasks, Working with Go to session and Start another",
+	"New Task adds its task to Tasks, Working with Open on board and Start another",
 	async () => {
 		await rail("Tasks");
 		await waitForText(SESSION);
@@ -1110,13 +1164,13 @@ await step(
 		if (!row) return null;
 		return {
 			working: /Working|Needs you/.test(row.textContent),
-			goTo: !!row.querySelector('button[aria-label="Go to session"]'),
+			goTo: !!row.querySelector('button[aria-label="Open on board"]'),
 			another: !!row.querySelector('button[aria-label="Start another session"]'),
 		};
 	})()`);
-		if (!row) throw new Error("no task row for the New Session session");
+		if (!row) throw new Error("no task row for the New Task session");
 		if (!row.working) throw new Error("the task's row doesn't say Working");
-		if (!row.goTo) throw new Error("the task's row has no Go to session");
+		if (!row.goTo) throw new Error("the task's row has no Open on board");
 		if (!row.another)
 			throw new Error("the task's row has no Start another session");
 		await rail("Dev Board");
@@ -1176,8 +1230,13 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 		text: `${title}\nNotes from the agent`,
 		due: "2030-01-15",
 		up_next: "top",
+		project: "Smoke project",
 	});
-	if (!added.includes(`Added "${title}"`) || !added.includes("due 2030-01-15"))
+	if (
+		!added.includes(`Added "${title}"`) ||
+		!added.includes("due 2030-01-15") ||
+		!added.includes("in project Smoke project")
+	)
 		throw new Error(`unexpected answer: ${added}`);
 	const tasks = JSON.parse(await odin({ action: "tasks" })) as {
 		title: string;
@@ -1187,10 +1246,46 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 });
 
 await step(
-	"GSD Mode hands a reply's open action items back to Claude by itself",
+	"Projects: a card opens the project's page, which takes existing tasks",
+	async () => {
+		await rail("Projects");
+		await waitForText("smoke project");
+		await click("button", "New project");
+		await fill('[role="dialog"] input[aria-label="Project name"]', "Picked");
+		await click('[role="dialog"] button', "Create project");
+		// A new project opens on its own page, empty.
+		await waitForText("no tasks in this project yet");
+		await click("button", "Add existing tasks");
+		await waitForText("your open tasks, from every feed");
+		const ticked = await page<boolean>(`(() => {
+			const box = document.querySelector('[role="dialog"] [data-add-task] input');
+			box?.click();
+			return !!box;
+		})()`);
+		if (!ticked) throw new Error("no open task to pick");
+		await click('[role="dialog"] button', "Add 1 task");
+		await waitForText("1 open · 0 done");
+		await click("a", "Projects");
+		const cards = await page<string[]>(
+			`[...document.querySelectorAll("[data-project-card]")].map((e) => e.dataset.projectCard)`,
+		);
+		for (const name of ["Smoke project", "Picked"])
+			if (!cards.includes(name))
+				throw new Error(`no card for ${name}: ${cards.join(", ")}`);
+		await page(
+			`document.querySelector('[data-project-card="Smoke project"]').click()`,
+		);
+		await waitForText("add existing tasks");
+		if (!(await page<string>("location.hash")).startsWith("#/projects/"))
+			throw new Error("the card did not open its project's page");
+	},
+);
+
+await step(
+	"Autopilot hands a reply's open action items back to Claude by itself",
 	async () => {
 		// A turn that ended on a choice, as a real session writes it: the reply
-		// in the transcript, then the Stop hook. With GSD Mode on nobody clicks a
+		// in the transcript, then the Stop hook. With Autopilot on nobody clicks a
 		// choice - Odin sends the items back itself.
 		const run = fakeClaudeRuns().find((r) => r.args.includes(SESSION));
 		const sessionId = run?.args.match(/--session-id\n(\S+)/)?.[1];
@@ -1251,22 +1346,22 @@ await step(
 			.find((c) => c.textContent.includes(${JSON.stringify(SESSION)}))
 			?.click()`);
 		await waitForText("the export is ready.", true, 30_000);
-		// GSD Mode is an experiment: no switch until Settings > Advanced turns it on.
-		if (await page<boolean>(`!!__find("button", "GSD (Get-Shit-Done) Mode")`))
-			throw new Error("GSD Mode switch shown while the setting is off");
+		// Autopilot is an experiment: no switch until Settings > Advanced turns it on.
+		if (await page<boolean>(`!!__find("button", "Autopilot:")`))
+			throw new Error("Autopilot switch shown while the setting is off");
 		await page(
 			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
 		);
 		await rail("Settings");
 		await click("a", "Advanced");
-		await waitForText("adds the gsd mode switch");
+		await waitForText("adds the autopilot switch");
 		const gsdSwitch = await page<string | null>(`(() => {
 			const e = document.getElementById("gsd-mode");
 			e?.click();
 			return e?.getAttribute("aria-checked") ?? null;
 		})()`);
 		if (!gsdSwitch)
-			throw new Error("no GSD Mode switch in Settings > Advanced");
+			throw new Error("no Autopilot switch in Settings > Advanced");
 		await click("a", "Back");
 		await rail("Dev Board");
 		await page(`[...document.querySelectorAll('[role="button"][draggable="true"]')]
@@ -1274,14 +1369,26 @@ await step(
 			?.click()`);
 		await waitForText("the export is ready.", true, 30_000);
 		// The switch shows once the board has read the session as live.
-		await waitForText("gsd mode", true, 30_000);
-		await click("button", "GSD (Get-Shit-Done) Mode");
+		await waitForText("autopilot", true, 30_000);
+		await click("button", "Autopilot:");
 		// The item Claude can decide goes back, and the one it left for you is
 		// questioned: is it needed, is there a way around it.
-		await waitForText("odin won't wait on these action items", true, 30_000);
+		// Odin's own message is one quiet line in the chat; opened, it reads in full.
+		await waitForText("autopilot told claude to carry on", true, 30_000);
+		// The line is drawn again once the message reaches the transcript,
+		// closed: open it until its text stays.
+		for (const end = Date.now() + 30_000; ; ) {
+			await click("button", "Autopilot told Claude to carry on");
+			try {
+				await waitForText("odin won't wait on these action items", true, 3_000);
+				break;
+			} catch (error) {
+				if (Date.now() > end) throw error;
+			}
+		}
 		await waitForText("try every way around it");
-		await waitForText("don't merge a pull request");
-		await click("button", "GSD (Get-Shit-Done) Mode");
+		// By its title: the quiet line above is a button that starts with "Autopilot" too.
+		await click("button", "Autopilot is on");
 		await page(
 			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
 		);
@@ -1475,8 +1582,7 @@ await step(
 	async () => {
 		const stamp = Date.now();
 		const start = async (prompt: string) => {
-			await fill('textarea[placeholder^="What should the agent do?"]', prompt);
-			await click("button", "Start session");
+			await startNewTask(prompt);
 			await waitForText(prompt, true, 30_000);
 		};
 		// The list shows with two sessions in flight; a queued one isn't.
@@ -1486,7 +1592,7 @@ await step(
 			);
 			await rail("Dev Board");
 			await waitForText("next in line");
-			await click("button", "Describe a task and start an agent session");
+			await click("button", "Describe a task and start it");
 			await start(`Drawer list ${name} ${stamp}`);
 			await sleep(2000);
 			await page(
@@ -1509,7 +1615,7 @@ await step(
 		) {
 			if (Date.now() > end) throw new Error("the drawer has no session list");
 		}
-		await click('nav[aria-label="Sessions"] button', "New session");
+		await click('nav[aria-label="Sessions"] button', "New task");
 		const third = `Drawer list third ${stamp}`;
 		await start(third);
 		const drawerTitle = () =>
@@ -1595,6 +1701,13 @@ await step(
 				?.click();
 		})()`);
 		await waitForText("⋔ agents", true, 30_000);
+		// The brief closes from its own chip, for when the title row has no
+		// room left for ⓘ Brief; the title row's button brings it back.
+		await waitForText("what's going on");
+		await click("button", "Close the brief");
+		await waitForText("what's going on", false);
+		await click("button", "Toggle the session brief");
+		await waitForText("what's going on");
 		// By its text: the button's title says how many agents are out, and
 		// `click` reads a title before the text.
 		const opened = await page<boolean>(`(() => {
@@ -1620,12 +1733,8 @@ await macStep(
 		try {
 			await rail("Dev Board");
 			await waitForText("next in line");
-			await click("button", "Describe a task and start an agent session");
-			await fill(
-				'textarea[placeholder^="What should the agent do?"]',
-				`No git ${Date.now()}`,
-			);
-			await click("button", "Start session");
+			await click("button", "Describe a task and start it");
+			await startNewTask(`No git ${Date.now()}`);
 			await waitForText("macOS just opened an installer", true, 30_000);
 			await page(
 				`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,

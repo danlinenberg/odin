@@ -3,8 +3,11 @@ import stripAnsi from "strip-ansi";
 import {
 	agentOnScreen,
 	awaitsAwsSignIn,
+	awsSignInExpired,
 	backgroundAgentsOnScreen,
+	backgroundShellsOnScreen,
 	blockedOnAwsSignIn,
+	compactingOnScreen,
 	escIsHandledOnScreen,
 	inputBoxEmpty,
 	inputBoxRows,
@@ -16,6 +19,7 @@ import {
 	remoteConnectLine,
 	spacesForCursorForward,
 	stoppedParts,
+	waitForClaudeDrawn,
 } from "./odin-screen-status";
 
 // The screens below are trimmed from real Claude Code sessions.
@@ -254,6 +258,32 @@ describe("backgroundAgentsOnScreen", () => {
 		].join("\n");
 		expect(backgroundAgentsOnScreen(above)).toBe(false);
 		expect(backgroundAgentsOnScreen("? for shortcuts")).toBe(false);
+	});
+});
+
+// A turn that ended on a CI watch: at its prompt, one background command out.
+// Trimmed from a real remote session's screen.
+const SHELL_OUT = [
+	"✻ Cooked for 12m 17s · done 11:18 PM · 1 shell still running",
+	"─".repeat(60),
+	"❯ ",
+	"─".repeat(60),
+	"  ⏵⏵ bypass permissions on · 1 shell · ↓ to manage",
+].join("\n");
+
+describe("backgroundShellsOnScreen", () => {
+	it("sees the status line's shell count, so the scan leaves Working alone", () => {
+		expect(odinScreenStatus(SHELL_OUT)).toBe("review");
+		expect(backgroundShellsOnScreen(SHELL_OUT)).toBe(true);
+		expect(
+			odinScreenWrite("review", "working", backgroundShellsOnScreen(SHELL_OUT)),
+		).toBeUndefined();
+	});
+
+	it("ignores the count above the box, and a prompt with no shells", () => {
+		const done = SHELL_OUT.replace(" · 1 shell · ↓ to manage", "");
+		expect(backgroundShellsOnScreen(done)).toBe(false);
+		expect(backgroundShellsOnScreen("· 2 shells · ↓ to manage")).toBe(false);
 	});
 });
 
@@ -513,6 +543,18 @@ describe("odinActivity", () => {
 	});
 });
 
+describe("compactingOnScreen", () => {
+	const box = "─".repeat(40);
+	it("sees a compaction in the spinner", () => {
+		const screen = `⏺ Done.\n\n✽ Compacting conversation… (1m 7s · ↓ 4.7k tokens)\n  ⎿  Compacting at auto window (400k tokens) · /autocompact to configure\n● full  $0.00  9m 48s\n${box}\n❯ Press up to edit queued messages\n${box}`;
+		expect(compactingOnScreen(screen)).toBe(true);
+	});
+	it("is false for any other turn, and for the words in the transcript", () => {
+		const screen = `⏺ Compacting conversation… (it said)\n${"\nline".repeat(12)}\n✻ Cogitating… (5m 0s · ↑ 12.1k tokens)\n${box}\n> \n${box}`;
+		expect(compactingOnScreen(screen)).toBe(false);
+	});
+});
+
 describe("inputBoxEmpty", () => {
 	it("an empty box", () => {
 		expect(inputBoxEmpty(BOX())).toBe(true);
@@ -550,6 +592,23 @@ describe("awaitsAwsSignIn", () => {
 			awaitsAwsSignIn(remoteConnectLine("\nOdin: connecting to i-0abc...\n")),
 		).toBe(false);
 		expect(awaitsAwsSignIn(undefined)).toBe(false);
+	});
+});
+
+describe("awsSignInExpired", () => {
+	it("is either AWS sign-in step, and not a plain connect line", () => {
+		expect(
+			awsSignInExpired(
+				"\nOdin: Blocked: your AWS sign-in expired, so this session can't reach i-0abc.\n",
+			),
+		).toBe(true);
+		expect(
+			awsSignInExpired(
+				"\nOdin: Still blocked: the AWS sign-in was not approved, so this session is not connected.\n",
+			),
+		).toBe(true);
+		expect(awsSignInExpired("\nOdin: connecting to i-0abc...\n")).toBe(false);
+		expect(awsSignInExpired("")).toBe(false);
 	});
 });
 
@@ -595,5 +654,24 @@ describe("stoppedParts", () => {
 		expect(stoppedParts("Stopped reconnecting")).toEqual({
 			title: "Stopped reconnecting",
 		});
+	});
+});
+
+describe("waitForClaudeDrawn", () => {
+	// A host pane while its run script still sets up: the tmux bar is drawn
+	// (so agentOnScreen says yes), but git, not Claude, is reading the keys.
+	const SETTING_UP =
+		"Username for 'https://github.com/acme/app.git': \n[odin-abc12345:bash* \"host\" 10:00 24-Nov-26";
+
+	it("does not count the tmux bar over the run script's setup as Claude", async () => {
+		expect(agentOnScreen(SETTING_UP)).toBe(true);
+		expect(await waitForClaudeDrawn(() => SETTING_UP, 30, 10)).toBe(false);
+	});
+
+	it("waits for Claude's own screen before saying yes", async () => {
+		let reads = 0;
+		const read = () => (++reads < 3 ? SETTING_UP : IDLE_PROMPT);
+		expect(await waitForClaudeDrawn(read, 1000, 5)).toBe(true);
+		expect(reads).toBe(3);
 	});
 });

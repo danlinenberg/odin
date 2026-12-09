@@ -58,11 +58,21 @@ export function todaySide({
 }): TodaySide {
 	const byKey = new Map(rows.map((row) => [row.key, row]));
 	const parked = new Set(Object.keys(waiting));
+	const seenSeries = new Set<string>();
 	const due = rows
 		.filter((row) => row.due && !parked.has(row.key))
 		.map((row) => ({ ...row, daysLeft: daysUntil(row.due as string) }))
 		.filter((row) => row.daysLeft <= DUE_SOON_DAYS)
-		.sort((a, b) => a.daysLeft - b.daysLeft);
+		.sort((a, b) => a.daysLeft - b.daysLeft)
+		.filter((row) => {
+			// The Calendar feed holds today's and tomorrow's occurrence of a
+			// repeating meeting (key `meeting:<uid>@<start>`): list the next one.
+			if (row.source !== "Calendar") return true;
+			const series = row.key.slice(0, row.key.lastIndexOf("@"));
+			if (seenSeries.has(series)) return false;
+			seenSeries.add(series);
+			return true;
+		});
 	const listed = new Set(due.map((row) => row.key));
 	const upNext = queue
 		.map((key) => byKey.get(key))
@@ -88,29 +98,22 @@ export function todaySide({
 	return { due, upNext, waiting: waitingRows };
 }
 
-/** A PR's state in a word or two, the way Today's session lines say it. */
-export function prStateLabel(
-	state:
-		| {
-				state: "OPEN" | "MERGED" | "CLOSED";
-				isDraft?: boolean;
-				approved?: boolean;
-				failed?: string[];
-				pending?: string[];
-				conflicting?: boolean;
-		  }
-		| null
-		| undefined,
-): { label: string; tone: "success" | "danger" | "attention" | "neutral" } {
-	if (!state) return { label: "", tone: "neutral" };
-	if (state.state === "MERGED") return { label: "merged", tone: "success" };
-	if (state.state === "CLOSED") return { label: "closed", tone: "neutral" };
-	if (state.conflicting) return { label: "conflicts", tone: "danger" };
-	if (state.failed?.length) return { label: "CI failing", tone: "danger" };
-	if (state.approved) return { label: "approved", tone: "success" };
-	if (state.isDraft) return { label: "draft", tone: "neutral" };
-	if (state.pending?.length) return { label: "CI running", tone: "attention" };
-	return { label: "open", tone: "attention" };
+/**
+ * The pull requests a Today session line shows: the ones in the session's own
+ * repo. Two sessions on one piece of work quote each other's pull request, so
+ * each line listed both. A session with none in its repo keeps what it has.
+ */
+export function ownPullRequests<T extends { repo: string }>(
+	prs: T[],
+	repo: string,
+): T[] {
+	const own = prs.filter((pr) => pr.repo.split("/").pop() === repo);
+	return own.length > 0 ? own : prs;
+}
+
+/** Text cut at its links, so each one can be shown by name: odd parts are urls. */
+export function linkParts(text: string): string[] {
+	return text.split(/(https?:\/\/[^\s)\]]*[^\s)\].,;:!?])/);
 }
 
 /** The task picked after a step down (1) or up (-1); null on an empty page. */

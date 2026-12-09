@@ -23,6 +23,48 @@ export const STUCK_RETRY_MAX_MS = 30 * 60_000;
 export const FILE_TRIES = 3;
 
 /**
+ * Asks the connection for a forward until it is held or the connection
+ * closes, every `retryMs` after a miss. ssh2's forwardIn throws "Not
+ * connected" on a connection whose socket went before its close fired: from
+ * the retry's timer nothing caught that, and the helper crashed and ended the
+ * session's pane. A throw is a miss like any other.
+ */
+export function holdForward(
+	client: {
+		forwardIn: (
+			host: string,
+			port: number,
+			done: (err?: Error) => void,
+		) => unknown;
+		once: (event: "close", heard: () => void) => unknown;
+	},
+	port: number,
+	retryMs = 15_000,
+): void {
+	let closed = false;
+	client.once("close", () => {
+		closed = true;
+	});
+	const again = () => {
+		if (!closed) setTimeout(bind, retryMs).unref();
+	};
+	const bind = () => {
+		if (closed) return;
+		try {
+			client.forwardIn("127.0.0.1", port, (err) => {
+				if (err) again();
+			});
+		} catch {
+			again();
+		}
+	};
+	bind();
+}
+
+/** Crashes the helper survives by reconnecting before it gives up and exits. */
+export const MAX_CRASHES = 5;
+
+/**
  * A failed copy of a prompt's file is worth a new connection: the file is
  * here (a missing one fails the same way every time) and tries are left.
  */

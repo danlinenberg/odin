@@ -41,9 +41,11 @@ import {
 	userMissing,
 } from "../lib/remote-host/ssm";
 import {
+	holdForward,
 	keepAttached,
 	LEAVE_TMUX_SCREEN,
 	LOGIN_TIMEOUT_MS,
+	MAX_CRASHES,
 	retryCopy,
 	type StuckChoice,
 	settleWithin,
@@ -229,15 +231,7 @@ async function forwardOdin(client: Client): Promise<void> {
 		odin.on("error", () => remote.end());
 		remote.on("error", () => odin.destroy());
 	});
-	const bind = () =>
-		client.forwardIn("127.0.0.1", tunnel, (err) => {
-			if (err && !closed) setTimeout(bind, 15_000).unref();
-		});
-	let closed = false;
-	client.once("close", () => {
-		closed = true;
-	});
-	bind();
+	holdForward(client, tunnel);
 }
 
 /**
@@ -251,7 +245,7 @@ const PASS_MS = 30_000;
 
 /**
  * Claude's transcript on the host, appended into ~/.claude/projects here as
- * it grows, so the chat view, Resume and Session History read it like any
+ * it grows, so the chat view, Resume and Task History read it like any
  * local session's. Returns what stops it.
  */
 function mirrorTranscript(
@@ -668,6 +662,15 @@ async function attach(
 		"setting up the session",
 		(async () => {
 			const dir = await exec(client, stashScript, env);
+			// The attach script goes over stdin, not on the command line: a long
+			// prompt is in it several times, and an exec request over sshd's
+			// 256 KB packet limit made sshd drop the connection ("Connection
+			// corrupted"), so that pane could never reconnect.
+			await exec(
+				client,
+				`cat > ${sh(`${dir}/attach.sh`)}`,
+				attachScript(spec, dir),
+			);
 			const sftp = await sftpOf(client);
 			await forwardOdin(client);
 			return { dir, sftp };
@@ -701,46 +704,46 @@ async function attach(
 			cols: paneCols(),
 			rows: paneRows(),
 		};
-		client.exec(
-			`bash -lc ${sh(attachScript(spec, dir))}`,
-			{ pty },
-			(err, stream) => {
-				clearTimeout(opening);
-				if (err) return reject(err);
-				opened = true;
-				// Only a command that finished sends an exit status; a dropped
-				// connection doesn't, and a killed tmux exits non-zero or by signal.
-				let exited = false;
-				const resize = () => stream.setWindow(paneRows(), paneCols(), 0, 0);
-				stdin.setRawMode?.(true);
-				stdin.pipe(stream);
-				stream.pipe(stdout, { end: false });
-				stream.stderr.pipe(process.stderr, { end: false });
-				stdout.on("resize", resize);
-				// A resize while the channel opened had no stream to go to, and the
-				// same size again never fires another one: send it now, or the host
-				// keeps drawing at the old width.
-				if (paneCols() !== pty.cols || paneRows() !== pty.rows) resize();
-				stream.on("exit", (code: number | null) => {
-					exited = code === 0;
-				});
-				// A connection that drops closes the client but not this stream.
-				let done = false;
-				const end = () => {
-					if (done) return;
-					done = true;
-					stdin.unpipe(stream);
-					stdout.off("resize", resize);
-					stopMirror();
-					stopLoad();
-					client.end();
-					stdout.write(LEAVE_TMUX_SCREEN);
-					resolve(!exited);
-				};
-				stream.on("close", end);
-				client.once("close", end);
-			},
-		);
+		client.exec(`bash -l ${sh(`${dir}/attach.sh`)}`, { pty }, (err, stream) => {
+			clearTimeout(opening);
+			if (err) return reject(err);
+			opened = true;
+			// Only a terminal that opened wakes the host's other waiting panes. A
+			// login whose attach then failed woke them all again each time, so
+			// none of them ever waited out its retry.
+			void markHostUp(spec.instanceId);
+			// Only a command that finished sends an exit status; a dropped
+			// connection doesn't, and a killed tmux exits non-zero or by signal.
+			let exited = false;
+			const resize = () => stream.setWindow(paneRows(), paneCols(), 0, 0);
+			stdin.setRawMode?.(true);
+			stdin.pipe(stream);
+			stream.pipe(stdout, { end: false });
+			stream.stderr.pipe(process.stderr, { end: false });
+			stdout.on("resize", resize);
+			// A resize while the channel opened had no stream to go to, and the
+			// same size again never fires another one: send it now, or the host
+			// keeps drawing at the old width.
+			if (paneCols() !== pty.cols || paneRows() !== pty.rows) resize();
+			stream.on("exit", (code: number | null) => {
+				exited = code === 0;
+			});
+			// A connection that drops closes the client but not this stream.
+			let done = false;
+			const end = () => {
+				if (done) return;
+				done = true;
+				stdin.unpipe(stream);
+				stdout.off("resize", resize);
+				stopMirror();
+				stopLoad();
+				client.end();
+				stdout.write(LEAVE_TMUX_SCREEN);
+				resolve(!exited);
+			};
+			stream.on("close", end);
+			client.once("close", end);
+		});
 	});
 }
 
@@ -828,12 +831,14 @@ async function main(): Promise<void> {
 	const again = reconnectSpec(spec, startedAt);
 	// Set as each wait starts: only a pane that got in after it counts.
 	let waitingSince = Date.now();
-	const back = () => hostUpSince(spec.instanceId, waitingSince);
+	// This pane's share of the spread when another pane gets in (hostUpSince).
+	const wakeDelay = Math.random() * 30_000;
+	const back = () => hostUpSince(spec.instanceId, waitingSince, wakeDelay);
 	await keepAttached<Client>(
 		{
 			connect: async () => {
 				const client = await connectOnce(spec, target);
-				void markHostUp(spec.instanceId);
+				current = client;
 				return client;
 			},
 			attach: (client, _first, fresh) => {
@@ -876,6 +881,21 @@ async function main(): Promise<void> {
 	);
 	process.exit(0);
 }
+
+/** The connection the pane is on, for the crash handler to close. */
+let current: Client | undefined;
+let crashes = 0;
+// An error nothing caught (a timer on a connection that went, a rejected
+// promise) ended the helper and the session's pane with it, while Claude kept
+// working on the host. The connection is closed instead, so the loop above
+// reconnects to it. A helper that keeps crashing (its pane is gone, so every
+// write fails) still exits.
+process.on("uncaughtException", (err: unknown) => {
+	if (++crashes > MAX_CRASHES) process.exit(1);
+	const why = (err instanceof Error ? err.message : String(err)).split("\n")[0];
+	say(`something went wrong (${why}) - reconnecting...`);
+	current?.end();
+});
 
 main().catch((err: unknown) => {
 	say(`could not connect: ${err instanceof Error ? err.message : String(err)}`);

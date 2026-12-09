@@ -110,6 +110,11 @@ export function addressToUrl(text: string): string | null {
 let opens = 0;
 
 export function openUrl(url: string): void {
+	// The window's open handler opens a local file like a double-click in Finder.
+	if (url.startsWith("file:///")) {
+		window.open(url);
+		return;
+	}
 	const open = ++opens;
 	const site = linkSite(url);
 	const { external, browserSites } = useInAppBrowser.getState();

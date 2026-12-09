@@ -119,6 +119,17 @@ test("a typed message shows whole, however long; image tags go", () => {
 	).toBe("Look here");
 });
 
+test("a reply's photo shows as its thumbnail, not its path", () => {
+	const reply = "/home/me/.odin/attachments/1-abc.png\nFix this too";
+	expect(userBubbleText(reply, { full: false, images: true }).shown).toBe(
+		"Fix this too",
+	);
+	// No thumbnail came: the path stays, so the photo isn't lost from the bubble.
+	expect(userBubbleText(reply, { full: false, images: false }).shown).toBe(
+		reply,
+	);
+});
+
 test("a message's time reads as the board's; none without one", () => {
 	expect(messageTime(null)).toBeNull();
 	expect(messageTime("not a date")).toBeNull();

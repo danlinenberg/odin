@@ -92,6 +92,20 @@ export function phoneHostScript(config: {
 }
 
 /**
+ * The board alone, for a host whose server is already there: a card marked
+ * Done or started on this computer reaches the phone's list on the host
+ * within a minute, not at the next token push. Nothing on a host with no
+ * server yet: the token push installs it.
+ */
+export const phoneHostBoardScript = (board: BoardSnapshot, owners: string[]) =>
+	[
+		"umask 077",
+		ownerCheckScript(owners),
+		`[ -f ${SCRIPT} ] || exit 0`,
+		`printf %s ${sh(Buffer.from(JSON.stringify(board)).toString("base64"))} | base64 -d > ${DIR}/board.json.new && mv -f ${DIR}/board.json.new ${DIR}/board.json`,
+	].join("\n");
+
+/**
  * Prints the stars the phone set here with this computer away and sets them
  * aside (`.taken`), so a star set meanwhile isn't lost; the send of the board
  * that has them drops what was set aside (phoneHostScript's `starsTaken`).

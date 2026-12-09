@@ -161,6 +161,57 @@ describe("notifications/server", () => {
 		});
 	});
 
+	// A session's hidden page: only from a session, and only an http(s) address.
+	describe("POST /browser/open, /browser/screenshot", () => {
+		const post = async (
+			path: string,
+			body: string,
+			headers: Record<string, string> = {},
+		) => {
+			const server = notificationsApp.listen(0, "127.0.0.1");
+			await new Promise((resolve) => server.once("listening", resolve));
+			try {
+				const { port } = server.address() as AddressInfo;
+				const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+					method: "POST",
+					headers: {
+						"content-type": "application/x-www-form-urlencoded",
+						...headers,
+					},
+					body,
+				});
+				return response.status;
+			} finally {
+				server.close();
+			}
+		};
+
+		it("refuses anything a browser sent", async () => {
+			expect(
+				await post("/browser/open", "pane=p1&url=https%3A%2F%2Fa.example", {
+					origin: "https://evil.example",
+				}),
+			).toBe(403);
+		});
+
+		it("needs the session's pane", async () => {
+			expect(await post("/browser/open", "url=https%3A%2F%2Fa.example")).toBe(
+				400,
+			);
+		});
+
+		it("refuses an address that is not http(s)", async () => {
+			expect(
+				await post("/browser/open", "pane=p1&url=file%3A%2F%2F%2Fetc"),
+			).toBe(400);
+		});
+
+		it("has no screenshot or page to run code in before a page is open", async () => {
+			expect(await post("/browser/screenshot", "pane=p1")).toBe(404);
+			expect(await post("/browser/eval", "pane=p1&code=1")).toBe(404);
+		});
+	});
+
 	// It acts as me on a site I'm logged in to, so a browser is refused.
 	describe("POST /browser/eval", () => {
 		const post = async (headers: Record<string, string>, body: string) => {
@@ -248,7 +299,7 @@ describe("notifications/server", () => {
 			};
 			expect(await post({}, { repo: "a/b", number: 1, files: [big] })).toEqual({
 				status: 400,
-				text: "x.svg: only png, jpg and gif images\n",
+				text: "x.svg: only png, jpg and gif images, or mp4, mov and webm videos\n",
 			});
 		});
 	});

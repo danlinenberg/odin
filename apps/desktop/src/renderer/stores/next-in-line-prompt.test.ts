@@ -79,3 +79,10 @@ describe("logNight with a started session", () => {
 		expect(plan?.started).toBeUndefined();
 	});
 });
+
+test("the window follows the picked time zone, not this computer's clock", () => {
+	// 02:00 UTC: 21:00 the evening before in New York, 11:00 in Tokyo.
+	const now = new Date("2026-12-01T02:00:00Z");
+	expect(inOffHours(now, "20:00", "23:00", "America/New_York")).toBe(true);
+	expect(inOffHours(now, "20:00", "23:00", "Asia/Tokyo")).toBe(false);
+});

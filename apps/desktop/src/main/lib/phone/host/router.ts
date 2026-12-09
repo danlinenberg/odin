@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { initTRPC, TRPCError } from "@trpc/server";
 import {
@@ -25,7 +26,9 @@ import {
 	pullRequests,
 	slackThread,
 } from "renderer/routes/_authenticated/_odin/board/brief";
+import { imageLines } from "renderer/routes/_authenticated/_odin/board/launch-request";
 import { parseScreenMenu } from "renderer/routes/_authenticated/_odin/board/screen-menu";
+import { getImageMimeType } from "shared/file-types";
 import superjson from "superjson";
 import { z } from "zod";
 import {
@@ -35,6 +38,7 @@ import {
 	transcriptTail,
 } from "../../claude-sessions/claude-sessions";
 import { namedMessages, namedText } from "../mention-names";
+import { menuKey, menuKeys, rawKey } from "../menu-keys";
 import { hostRows, serviceCall } from "./feeds";
 import { addTask, doneMarks, markDone } from "./inbox";
 import {
@@ -207,6 +211,86 @@ async function sessionOrThrow(paneId: string) {
 	return session;
 }
 
+/** The most an image may weigh to go to the phone as it is, with no ffmpeg here. */
+const RAW_IMAGE_MAX = 400 * 1024;
+
+/** Shrinks an image to a small JPEG. Swapped in tests. */
+export const images = {
+	shrink: (path: string): Promise<Buffer | null> =>
+		new Promise((done) =>
+			execFile(
+				"ffmpeg",
+				[
+					"-v",
+					"error",
+					"-i",
+					path,
+					"-vf",
+					"scale='min(480,iw)':-2",
+					"-frames:v",
+					"1",
+					"-q:v",
+					"5",
+					"-f",
+					"image2pipe",
+					"-vcodec",
+					"mjpeg",
+					"-",
+				],
+				{ encoding: "buffer", timeout: 15_000, maxBuffer: 5 * 1024 * 1024 },
+				(error, stdout) => done(error || !stdout.length ? null : stdout),
+			),
+		),
+};
+
+/**
+ * The photos a reply from the phone named (uploaded here, server.ts), as
+ * thumbnails: shrunk by ffmpeg, or as they are when small and it is missing.
+ * By path, so the phone's polls don't read the files again.
+ */
+const sentThumbs = new Map<string, string | null>();
+export async function sentImages(text: string): Promise<string[]> {
+	const paths = [...new Set(imageLines(text))]
+		.filter((path) =>
+			resolve(path).startsWith(`${hostPaths.attachments}${sep}`),
+		)
+		.slice(0, 4);
+	const thumbs = await Promise.all(
+		paths.map(async (path) => {
+			if (!sentThumbs.has(path)) {
+				const small = await images.shrink(path);
+				const raw = small
+					? null
+					: await readFile(path).then(
+							(data) => (data.length <= RAW_IMAGE_MAX ? data : null),
+							() => null,
+						);
+				if (sentThumbs.size > 200) sentThumbs.clear();
+				sentThumbs.set(
+					path,
+					small
+						? `data:image/jpeg;base64,${small.toString("base64")}`
+						: raw
+							? `data:${getImageMimeType(path)};base64,${raw.toString("base64")}`
+							: null,
+				);
+			}
+			return sentThumbs.get(path) ?? null;
+		}),
+	);
+	return thumbs.filter((url): url is string => url !== null);
+}
+
+/** Types one key or line into a session's terminal, byte for byte. */
+const typeKey = (target: string, key: string) =>
+	tmux.run([
+		"send-keys",
+		"-t",
+		target,
+		"-H",
+		...[...Buffer.from(key, "utf8")].map((byte) => byte.toString(16)),
+	]);
+
 /** The runner's start of a task here, as the phone's answer. */
 async function startHere(id: string) {
 	const { code, out } = await shell.startTask(id);
@@ -284,10 +368,17 @@ export const hostPhoneRouter = t.router({
 	/** The conversation, its screen, and what it asks: as the laptop's `session`. */
 	session: t.procedure.input(paneInput).query(async ({ input }) => {
 		const session = await sessionOrThrow(input.paneId);
-		// The laptop shrinks pasted images first; here they stay out.
+		// Pasted images stay out (the laptop shrinks those); the photos the
+		// phone sent here with a reply show as thumbnails.
 		const messages = await namedMessages(
-			(await tail(session.sessionId)).map(
-				({ images: _images, ...message }) => message,
+			await Promise.all(
+				(await tail(session.sessionId)).map(
+					async ({ images: _images, ...message }) => {
+						const images =
+							message.role === "user" ? await sentImages(message.text) : [];
+						return images.length ? { ...message, images } : message;
+					},
+				),
 			),
 			slackName,
 		);
@@ -370,6 +461,31 @@ export const hostPhoneRouter = t.router({
 		}),
 
 	/**
+	 * The keys a question, plan or menu card answers with, typed into the
+	 * session's Claude here as the laptop's board types them: sent as bytes,
+	 * so tmux reads none of them as a key name.
+	 */
+	keys: t.procedure
+		.input(paneInput.extend({ keys: menuKeys }))
+		.mutation(async ({ input }) => {
+			const session = await sessionOrThrow(input.paneId);
+			for (const key of input.keys) {
+				await typeKey(session.tmux, key);
+				await new Promise((resolve) => setTimeout(resolve, 250));
+			}
+			return { via: { host: hostName() } };
+		}),
+
+	/** One raw key for a prompt Claude draws as a menu: Enter, Esc, a digit. */
+	key: t.procedure
+		.input(paneInput.extend({ key: menuKey }))
+		.mutation(async ({ input }) => {
+			const session = await sessionOrThrow(input.paneId);
+			await typeKey(session.tmux, rawKey(input.key));
+			return { via: { host: hostName() } };
+		}),
+
+	/**
 	 * A star with the Mac away: kept here, shown on this board, and put on
 	 * the Mac's board when it next syncs with this host.
 	 */
@@ -393,26 +509,34 @@ export const hostPhoneRouter = t.router({
 	 * New task on the phone with the Mac away: kept here for the Mac to add to
 	 * Tasks when it wakes (inbox.ts), and with Start, started now in the
 	 * session template the Mac left. The text goes in as the task's text, as
-	 * a reply does. Files need the Mac: they're copied from it.
+	 * a reply does. Its photos and files are the ones the phone uploaded here
+	 * (server.ts): named on their own lines under the text, where a session
+	 * on this host opens them.
 	 */
 	add: t.procedure
 		.input(
 			z.object({
 				text: z.string().max(20_000),
-				paths: z.array(z.unknown()).max(10).default([]),
+				paths: z.array(z.string()).max(10).default([]),
 				repo: z.string().optional(),
 				start: z.boolean().default(false),
 				onHost: z.boolean().optional(),
 			}),
 		)
 		.mutation(async ({ input }) => {
-			if (input.paths.length)
+			// Only what the phone uploaded here: a file sent to the laptop
+			// before it went away isn't on this host.
+			if (
+				input.paths.some(
+					(path) => !resolve(path).startsWith(`${hostPaths.attachments}${sep}`),
+				)
+			)
 				throw new TRPCError({
 					code: "PRECONDITION_FAILED",
 					message:
-						"Files need your Mac. Send the task without them, or open Odin on your Mac.",
+						"That file went to your Mac, which is away now. Attach it again and save.",
 				});
-			if (!input.text.trim())
+			if (!input.text.trim() && !input.paths.length)
 				throw new TRPCError({
 					code: "BAD_REQUEST",
 					message: "Type the task first.",
@@ -423,7 +547,9 @@ export const hostPhoneRouter = t.router({
 					message:
 						"Your Mac is away and Tasks with the Mac closed is off. Open Odin on your Mac to add it.",
 				});
-			const task = addTask(input.text);
+			const task = addTask(
+				[input.text.trim() || "From my phone", ...input.paths].join("\n\n"),
+			);
 			return input.start ? startHere(task.key) : { via: { host: hostName() } };
 		}),
 

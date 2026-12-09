@@ -9,13 +9,24 @@ const EVERY_MS = 2 * 60 * 1000;
 const IDLE_SECONDS = 5 * 60;
 
 /**
+ * Code the running main process has already loaded: a renderer hot reload
+ * can't bring it in, so the renderer would call procedures the old main
+ * process doesn't have ("No query-procedure on path ...").
+ */
+export const needsRestart = (file: string): boolean =>
+	/^(apps\/desktop\/src|packages)\/.*\.tsx?$/.test(file) &&
+	!file.startsWith("apps/desktop/src/renderer/") &&
+	!/\.test\.tsx?$/.test(file);
+
+/**
  * Fast-forward `repo` to origin/main when it sits on main with no local
  * changes to tracked files. Anything else is left alone: another branch, or
- * work not committed yet. Returns what it did, for the log.
+ * work not committed yet. Returns what it did: "restart" is a pull that
+ * changed code only a restart loads.
  */
 export async function pullMainIfClean(
 	repo: string,
-): Promise<"pulled" | "current" | "skipped"> {
+): Promise<"pulled" | "restart" | "current" | "skipped"> {
 	const git = async (...args: string[]) =>
 		(await run("git", ["-C", repo, ...args])).stdout.trim();
 	if ((await git("branch", "--show-current")) !== "main") return "skipped";
@@ -24,15 +35,16 @@ export async function pullMainIfClean(
 	await git("fetch", "--quiet", "origin", "main");
 	if ((await git("rev-list", "--count", "HEAD..origin/main")) === "0")
 		return "current";
+	const files = await git("diff", "--name-only", "HEAD", "origin/main");
 	await git("merge", "--ff-only", "--quiet", "origin/main");
-	return "pulled";
+	return files.split("\n").some(needsRestart) ? "restart" : "pulled";
 }
 
 /**
  * A dev Odin runs from a checkout: keep it on the newest main, so a merged PR
- * reaches the app (renderer edits hot-reload; main-process ones on the next
- * restart) without a manual git pull. It pulls only while you're idle, since
- * a pull can reload the whole window mid-work.
+ * reaches the app (renderer edits hot-reload; main-process ones restart Odin,
+ * open sessions stay live) without a manual git pull. It pulls only while
+ * you're idle, since a pull can reload or restart the whole window mid-work.
  */
 export function startDevMainPuller(): void {
 	if (process.env.NODE_ENV !== "development") return;
@@ -41,8 +53,12 @@ export function startDevMainPuller(): void {
 	const tick = () => {
 		if (powerMonitor.getSystemIdleTime() < IDLE_SECONDS) return;
 		return pullMainIfClean(repo)
-			.then((result) => {
-				if (result === "pulled") console.log(`[dev] pulled main in ${repo}`);
+			.then(async (result) => {
+				if (result === "current" || result === "skipped") return;
+				console.log(`[dev] pulled main in ${repo} (${result})`);
+				// Lazy: restart-odin imports main/index, which imports this file.
+				if (result === "restart")
+					(await import("./restart-odin")).restartOdin();
 			})
 			.catch((error: unknown) => console.error("[dev] pull main:", error));
 	};

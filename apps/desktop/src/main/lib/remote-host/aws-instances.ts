@@ -28,9 +28,15 @@ import {
 	hostPolicyArnProblem,
 	packageNames,
 } from "shared/host-setup";
+import { type OssTool, toolInstallScript } from "shared/oss-tools";
+import { HOST_TOOL_PLACE, installedOssTools } from "../oss-tools";
 import { hostServiceInstallScript } from "./host-service";
 import { hostOwners, ownerCheckScript } from "./owner";
-import { GITHUB_HELPERS_SCRIPT, ghInstallScript } from "./session";
+import {
+	GITHUB_HELPERS_SCRIPT,
+	ghInstallScript,
+	nodeInstallScript,
+} from "./session";
 import { awsClientConfig } from "./ssm";
 
 /**
@@ -480,20 +486,24 @@ export const HOST_MEMORY_GUARD_SCRIPT = [
 
 /**
  * What a host needs for Odin's sessions, installed when missing - run by SSM
- * as root, so it needs no sudo: tmux, git, curl and python3 from the
- * system's package manager, then the packages from Settings (`packages`,
+ * as root, so it needs no sudo: tmux, git, curl, python3 and ffmpeg from the
+ * system's package manager, Node 22 when the host's node is older
+ * (nodeInstallScript), then the packages from Settings (`packages`,
  * space-separated, see shared/host-setup - one install each, so one the
  * manager doesn't have costs only itself); the Odin user's own Linux user,
  * without sudo, and refused when it belongs to another Odin user
  * (ownerCheckScript); other users' processes hidden (HIDE_OTHERS_PROCESSES_SCRIPT);
  * the host kept reachable when memory runs out (HOST_MEMORY_GUARD_SCRIPT);
- * Claude Code and the GitHub CLI into that user's own ~/.local/bin. Safe to
- * run again. Ends with what it found.
+ * Claude Code and the GitHub CLI into that user's own ~/.local/bin, and the
+ * open-source tools installed on this computer (Settings > Advanced), each in
+ * a subshell so one that fails costs only itself. Safe to run again. Ends
+ * with what it found.
  */
 export function setUpScript(
 	user: string,
 	packages = "",
 	owners: string[] = hostOwners(),
+	tools: OssTool[] = installedOssTools(),
 ): string {
 	const extra = packageNames(packages);
 	const asUser = [
@@ -502,12 +512,17 @@ export function setUpScript(
 		"command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash >/dev/null 2>&1",
 		ghInstallScript,
 		GITHUB_HELPERS_SCRIPT,
+		...tools.map(
+			(tool) =>
+				`(\n${toolInstallScript(tool, HOST_TOOL_PLACE)}\n) >/dev/null 2>&1 || true`,
+		),
 		'for t in claude gh tmux git; do echo "$t=$(command -v $t || echo missing)"; done',
 	].join("\n");
 	return [
 		"export DEBIAN_FRONTEND=noninteractive",
 		'pkg() { if command -v apt-get >/dev/null; then apt-get install -y -q "$@" || { apt-get update -q && apt-get install -y -q "$@"; }; elif command -v dnf >/dev/null; then dnf install -y -q "$@"; elif command -v yum >/dev/null; then yum install -y -q "$@"; fi; } >/dev/null 2>&1',
-		"for p in tmux git curl python3; do command -v $p >/dev/null || pkg $p; done",
+		"for p in tmux git curl python3 ffmpeg; do command -v $p >/dev/null || pkg $p; done",
+		nodeInstallScript(),
 		...(extra.length
 			? [`for p in ${extra.map(sh).join(" ")}; do pkg "$p"; done`]
 			: []),

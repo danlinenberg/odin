@@ -49,7 +49,9 @@ describe("parseAttachRequest", () => {
 		});
 		expect(
 			parseAttachRequest({ ...ok, files: [{ name: "x.svg", data: png }] }),
-		).toEqual({ error: "x.svg: only png, jpg and gif images" });
+		).toEqual({
+			error: "x.svg: only png, jpg and gif images, or mp4, mov and webm videos",
+		});
 		expect(
 			parseAttachRequest({
 				...ok,
@@ -71,16 +73,19 @@ describe("parseAttachRequest", () => {
 });
 
 describe("attachmentLinks", () => {
-	test("both forms GitHub writes, in order, and nothing else", () => {
+	test("each form GitHub writes (image Markdown, <img>, a video's own line), in order, and nothing else", () => {
 		const markdown = [
 			"Uploading...",
 			"![home](https://github.com/user-attachments/assets/1a2b-3c)",
 			'<img width="800" alt="modal" src="https://github.com/user-attachments/assets/4d5e-6f" />',
 			"![elsewhere](https://example.com/x.png)",
+			"https://github.com/user-attachments/assets/7a8b-9c",
+			"see https://github.com/user-attachments/assets/0d1e-2f inline",
 		].join("\n");
 		expect(attachmentLinks(markdown)).toEqual([
 			"![home](https://github.com/user-attachments/assets/1a2b-3c)",
 			'<img width="800" alt="modal" src="https://github.com/user-attachments/assets/4d5e-6f" />',
+			"https://github.com/user-attachments/assets/7a8b-9c",
 		]);
 	});
 });
@@ -142,5 +147,53 @@ describe("attachScript", () => {
 		);
 		expect(seen).toEqual(["dragenter", "dragover", "drop"]);
 		expect(result).toEqual({ markdown: `draft\n${link}` });
+	});
+
+	test("stops at once when GitHub writes that the upload failed, and puts the box back", async () => {
+		class FakeTransfer {
+			files: unknown[] = [];
+			items = { add: (file: unknown) => this.files.push(file) };
+		}
+		class FakeDragEvent {
+			constructor(readonly type: string) {}
+		}
+		const box = {
+			value: "draft",
+			offsetParent: {},
+			id: "new_comment_field",
+			getAttribute: () => null,
+			parentElement: { querySelector: () => null, parentElement: null },
+			dispatchEvent(event: FakeDragEvent) {
+				if (event.type === "drop")
+					this.value += '\n<!-- Failed to upload "a.webm" -->';
+			},
+		};
+		class FakeTextArea {}
+		Object.defineProperty(FakeTextArea.prototype, "value", {
+			set(this: typeof box, value: string) {
+				this.value = value;
+			},
+		});
+		const run = new Function(
+			"document",
+			"DataTransfer",
+			"DragEvent",
+			"File",
+			"HTMLTextAreaElement",
+			"Event",
+			`return ${attachScript([{ name: "a.webm", data: png }], ["video/webm"], 60_000)}`,
+		);
+		const started = Date.now();
+		const result = await run(
+			{ querySelectorAll: () => [box] },
+			FakeTransfer,
+			FakeDragEvent,
+			class {},
+			FakeTextArea,
+			class {},
+		);
+		expect(Date.now() - started).toBeLessThan(5_000);
+		expect(result.error).toContain("Failed to upload");
+		expect(box.value).toBe("draft");
 	});
 });

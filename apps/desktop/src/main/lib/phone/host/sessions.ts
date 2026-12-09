@@ -15,6 +15,7 @@ import {
 	odinScreenStatus,
 } from "shared/odin-screen-status";
 import type { PaneStatus } from "shared/tabs-types";
+import { doneMarks } from "./inbox";
 
 /**
  * The sessions Odin runs on this host, as the phone server here sees them
@@ -231,7 +232,10 @@ export async function hostSessions(): Promise<HostSession[]> {
 	// A card whose tmux is gone (the host restarted, or Claude ended) still
 	// sits on the laptop's board: listed from its conversation here, stopped,
 	// so the phone shows what the laptop shows. A reply says to resume it there.
+	// Not one the phone marked Done here: that ended its tmux, and the board
+	// the laptop last sent still has its card until the laptop takes the Done.
 	const listed = new Set(rows.map((row) => row.sessionId));
+	for (const mark of doneMarks()) listed.add(mark.sessionId);
 	const here = transcriptIds();
 	for (const card of cards ?? [])
 		if (!listed.has(card.sessionId) && here.has(card.sessionId))
@@ -307,7 +311,19 @@ export function hostStatus(
 }
 
 /** A task the laptop sent for the phone to start here (remote-host/away). */
-export type AwayTask = { id: string; title: string; started: boolean };
+export type AwayTask = {
+	id: string;
+	title: string;
+	started: boolean;
+	/** What the task says under its title, when the host's board has it. */
+	notes?: string;
+};
+
+/** A board row's text without its title on top: what the phone shows under the title. */
+export function notesOf(title: string, text = ""): string {
+	const [first = "", ...rest] = text.trim().split("\n");
+	return (first.trim() === title.trim() ? rest.join("\n") : text).trim();
+}
 
 /** What the laptop left here with Tasks with the Mac closed on (remote-host/away). */
 export interface AwayList {
@@ -365,7 +381,7 @@ export const ranKeys = () => new Set(ranRows().map((row) => row.key));
  */
 export function awayBacklog(
 	now = Date.now(),
-	board: { key: string; title: string }[] = [],
+	board: { key: string; title: string; text?: string }[] = [],
 	/** Put away on the phone here (inbox.ts). */
 	done: Iterable<string> = [],
 ): AwayTask[] {
@@ -373,11 +389,19 @@ export function awayBacklog(
 	if (!away) return [];
 	const skip = ranKeys();
 	for (const key of done) skip.add(key);
+	// A task the laptop left has its title alone: its text is on the board's row.
+	const texts = new Map(board.map((row) => [row.key, row.text]));
 	const rows: AwayTask[] = [];
 	for (const task of [...(away.tasks ?? []), ...board]) {
 		if (skip.has(task.key)) continue;
 		skip.add(task.key);
-		rows.push({ id: task.key, title: task.title, started: false });
+		const notes = notesOf(task.title, texts.get(task.key));
+		rows.push({
+			id: task.key,
+			title: task.title,
+			started: false,
+			...(notes && { notes }),
+		});
 	}
 	return rows;
 }

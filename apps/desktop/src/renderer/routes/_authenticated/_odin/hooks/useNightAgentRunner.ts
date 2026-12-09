@@ -4,10 +4,12 @@ import { useDoneStore } from "renderer/stores/done";
 import {
 	inOffHours,
 	useNextInLinePrompt,
+	wallClock,
 } from "renderer/stores/next-in-line-prompt";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { awsSignInNeeded } from "shared/host-setup";
 import type { AllItem } from "../all/all-items";
+import { useTaskMeta } from "../all/task-meta";
 import type { StartResult } from "../all/use-start-item";
 import { useNextInLineQueue } from "../board/NextInLine";
 import {
@@ -40,18 +42,34 @@ interface NightRanking {
 
 /**
  * Tonight's window as epoch seconds: the one we're in, or the next one. The
- * host runs on its own clock and timezone, so it gets absolute times.
+ * host runs on its own clock and timezone, so it gets absolute times. The
+ * hours are in `timeZone`, or this computer's zone without one.
  */
 export function nightWindow(
 	now: Date,
 	start: string,
 	end: string,
+	timeZone?: string,
 ): { from: number; to: number } {
+	// How far the zone's clock is ahead of UTC at `t`, in ms.
+	const ahead = (t: number) => {
+		const c = wallClock(new Date(t), timeZone);
+		return (
+			Date.UTC(c.year, c.month, c.day, c.hour, c.minute) -
+			Math.floor(t / 60_000) * 60_000
+		);
+	};
 	const at = (day: Date, hhmm: string) => {
 		const [h, m] = hhmm.split(":").map(Number);
-		const d = new Date(day);
-		d.setHours(h ?? 0, m ?? 0, 0, 0);
-		return d;
+		if (!timeZone) {
+			const d = new Date(day);
+			d.setHours(h ?? 0, m ?? 0, 0, 0);
+			return d;
+		}
+		const { year, month, day: date } = wallClock(day, timeZone);
+		const wall = Date.UTC(year, month, date, h ?? 0, m ?? 0);
+		// Twice, so an hour right after a clock change lands on the new offset.
+		return new Date(wall - ahead(wall - ahead(wall)));
 	};
 	const dayMs = 86_400_000;
 	for (const offset of [-1, 0, 1]) {
@@ -277,7 +295,12 @@ export function useNightAgentRunner() {
 					);
 				}
 			}
-			const window = nightWindow(now, offHours.start, offHours.end);
+			const window = nightWindow(
+				now,
+				offHours.start,
+				offHours.end,
+				offHours.timeZone,
+			);
 			const instructions = nightInstructions(
 				latest.current.prompt,
 				offHours.instructions,
@@ -290,7 +313,7 @@ export function useNightAgentRunner() {
 			);
 			// The next nights too, so a host this computer stops reaching goes on.
 			const nights = nextWindows(window, PLAN_NIGHTS, (at) =>
-				nightWindow(at, offHours.start, offHours.end),
+				nightWindow(at, offHours.start, offHours.end, offHours.timeZone),
 			);
 			const exclude = nightExclude(
 				Object.keys(useDoneStore.getState().done),
@@ -304,7 +327,12 @@ export function useNightAgentRunner() {
 				window,
 				offHours.maxSessions,
 				offHours.instructions,
-				order.map((row) => row.key),
+				// Notes too, so an edit to one reaches the host now, not at the resend.
+				order.map((row) => [
+					row.key,
+					row.launch.description,
+					useTaskMeta.getState().notes[row.key],
+				]),
 				exclude,
 				picksOnly,
 			]);
@@ -375,7 +403,12 @@ export function useNightAgentRunner() {
 					(pane.status === "working" || !!pane.odinQueued),
 			);
 			const now = new Date();
-			const inWindow = inOffHours(now, offHours.start, offHours.end);
+			const inWindow = inOffHours(
+				now,
+				offHours.start,
+				offHours.end,
+				offHours.timeZone,
+			);
 			const span = `${offHours.start}-${offHours.end}`;
 			if (inWindow) {
 				const last = nightLastTick ? new Date(nightLastTick) : null;
@@ -400,7 +433,12 @@ export function useNightAgentRunner() {
 				keepAwake(false);
 				if (running) return;
 				const name = host.name || host.instanceId;
-				const window = nightWindow(now, offHours.start, offHours.end);
+				const window = nightWindow(
+					now,
+					offHours.start,
+					offHours.end,
+					offHours.timeZone,
+				);
 				const forNight = window.from * 1000;
 				// An AWS sign-in made since the last failure (the alert's click,
 				// Settings, a session) is worth a try right away.

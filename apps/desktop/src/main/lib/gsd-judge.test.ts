@@ -18,6 +18,20 @@ test("an answer that can't be read is no verdict, not a pass", () => {
 	expect(parseGsdVerdict('{"hold": [{"n": 7}]}', 2)).toBeNull();
 });
 
+test("the command reviewer is told a read always runs, and gets my own approvals", () => {
+	const prompt = gsdJudgePrompt(
+		["local python3 read_mail.py"],
+		GSD_ALLOW_NOTHING,
+		"",
+		["Approved - go ahead with action item 1: send the draft"],
+	);
+	expect(prompt).toContain("only READS always runs");
+	expect(prompt).toContain("mail read over IMAP");
+	expect(prompt).toContain("- Approved - go ahead with action item 1");
+	expect(prompt).toContain("An action I approved myself runs");
+	expect(gsdJudgePrompt(["ls"], GSD_ALLOW_NOTHING, "")).toContain("(none)");
+});
+
 test("the reviewer is told the settings as they are", () => {
 	const off = gsdJudgePrompt(["gh pr merge 12"], GSD_ALLOW_NOTHING, "Done.");
 	expect(off).toContain("default branch: NOT ALLOWED");

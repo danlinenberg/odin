@@ -160,10 +160,17 @@ jobs:
           if-no-files-found: ignore
 
   # Branch protection requires one check named `check`. It passes only when all
-  # five jobs passed: a skipped required check would count as green.
+  # five jobs succeeded: a skipped required check would count as green. It asks
+  # for success rather than ruling out failure, cancelled and skipped, because a
+  # job GitHub never found a runner for slipped past that list and turned this
+  # green with the smoke never run.
   check:
     if: always()
     needs: [static, test, app, windows, android]
     runs-on: ubuntu-latest
     steps:
-      - run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
+      - run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'all(.[]; .result == "success")' > /dev/null
+        env:
+          NEEDS: ${{ toJSON(needs) }}

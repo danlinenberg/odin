@@ -59,6 +59,11 @@ export interface OdinTask {
 	/** Runs on this computer even while the remote host takes new sessions. */
 	here?: boolean;
 	/**
+	 * Where its session runs, picked in the New task box: true the remote
+	 * host, false this computer. The Start dialog opens on it. Absent: Settings' rule.
+	 */
+	onHost?: boolean;
+	/**
 	 * A run that ends with nothing for you stays on the board. Absent = such
 	 * a run is marked Done by itself, so a schedule doesn't pile up cards.
 	 */

@@ -13,6 +13,8 @@ export interface SessionContext {
 interface Pending {
 	id: number;
 	title: string;
+	/** The pick the dialog opens on - the task's own, when it has one. */
+	onHost?: boolean;
 	resolve: (context: SessionContext | null) => void;
 }
 
@@ -28,10 +30,11 @@ let nextId = 0;
  */
 export function askSessionContext(
 	title: string,
+	onHost?: boolean,
 ): Promise<SessionContext | null> {
 	usePending.getState().pending?.resolve(null);
 	return new Promise((resolve) =>
-		usePending.setState({ pending: { id: nextId++, title, resolve } }),
+		usePending.setState({ pending: { id: nextId++, title, onHost, resolve } }),
 	);
 }
 
@@ -45,7 +48,7 @@ export function SessionContextDialog() {
 /** One big Start; "+ Add context" opens the full prompt box. */
 function Ask({ pending }: { pending: Pending }) {
 	const [expanded, setExpanded] = useState(false);
-	const [onHost, setOnHost] = useState<boolean>();
+	const [onHost, setOnHost] = useState(pending.onHost);
 	const close = (context: SessionContext | null) => {
 		usePending.setState({ pending: null });
 		pending.resolve(context);
@@ -60,7 +63,7 @@ function Ask({ pending }: { pending: Pending }) {
 				onCancel={() => close(null)}
 				wherePicker
 				defaultOnHost={onHost}
-				onSubmit={(guidelines, images, _repo, picked) =>
+				onSubmit={(guidelines, images, picked) =>
 					close({ guidelines, images, onHost: picked })
 				}
 			/>
@@ -93,7 +96,7 @@ function Ask({ pending }: { pending: Pending }) {
 					onClick={() => close({ guidelines: "", images: [], onHost })}
 					className="w-full rounded-[8px] bg-primary py-2.5 text-[14px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
 				>
-					Start session
+					Start task
 				</button>
 				<button
 					type="button"

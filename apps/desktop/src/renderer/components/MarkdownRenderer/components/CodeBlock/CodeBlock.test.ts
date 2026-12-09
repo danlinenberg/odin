@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
 	isRtlText,
+	listMarker,
 	looksLikeProse,
 	markRtlLines,
 	regenerateMessage,
@@ -121,4 +122,12 @@ test("Regenerate sends the draft with the voice change just saved", () => {
 	expect(rule.endsWith("Hey, fixed it.")).toBe(true);
 	const rewrite = regenerateMessage("Hey, fixed it.", { rewrite: "fixed" });
 	expect(rewrite).toContain("fixed\n\nThe draft:\n\nHey, fixed it.");
+});
+
+test("a copied quote keeps its list numbers and bullets", () => {
+	expect(listMarker(true, 1, 0)).toBe("1. ");
+	expect(listMarker(true, 3, 0)).toBe("3. ");
+	expect(listMarker(false, 1, 0)).toBe("- ");
+	expect(listMarker(false, 2, 1)).toBe("   - ");
+	expect(listMarker(true, 2, 2)).toBe("      2. ");
 });

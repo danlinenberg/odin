@@ -6,7 +6,9 @@ import { useTabsStore } from "renderer/stores/tabs/store";
 import { AWAY_TASKS, NIGHT_TASK_PLACEHOLDER } from "shared/away-tasks";
 import { type AllItem, allItems } from "../all/all-items";
 import { useNextInLineQueue } from "../board/NextInLine";
+import { endSession } from "./useDone";
 import { useMyTasks } from "./useOdinTasks";
+import { usePaneMeta } from "./usePaneMeta";
 
 const TICK_MS = 60_000;
 /** Sent again this often while the Mac is awake, so the host's tokens stay fresh. */
@@ -89,6 +91,37 @@ export function typedItem(task: {
 	})[0];
 }
 
+/**
+ * The board's sessions on a conversation the phone marked Done on the host.
+ * One adopted here before the Done would stay on the board, idle, for good.
+ */
+export function panesOnSession(
+	sessionId: string,
+	panes: Record<string, { claudeSessionId?: string | null }>,
+	sessionIdByPane: Record<string, string | undefined>,
+): string[] {
+	if (!sessionId) return [];
+	return Object.keys(panes).filter(
+		(id) => (panes[id].claudeSessionId ?? sessionIdByPane[id]) === sessionId,
+	);
+}
+
+/**
+ * The Done marks not taken in before. A mark stays on the host until the
+ * host's own lists leave its row out, so the same one is read again: taken in
+ * once, a Done undone here since is not put back.
+ */
+export function newMarks<
+	T extends { key: string | null; sessionId: string; at: number },
+>(marks: T[], seen: Set<string>): T[] {
+	return marks.filter((mark) => {
+		const id = `${mark.key}|${mark.sessionId}|${mark.at}`;
+		if (seen.has(id)) return false;
+		seen.add(id);
+		return true;
+	});
+}
+
 export function useAwayTasksSync() {
 	const queue = useNextInLineQueue();
 	const latest = useRef(queue);
@@ -103,6 +136,21 @@ export function useAwayTasksSync() {
 		let sent: { signature: string; at: number } | null = null;
 		let lastTick = Date.now();
 		let eager = 0;
+		const seenMarks = new Set<string>();
+		/** The newest Done mark taken in that the host still keeps. */
+		let marksUntil = 0;
+		// The host forgets the Done marks only once it has what they stood for:
+		// the Done list (awayPush) and the board (awayInbox sends it first).
+		// Dropped when read, a push that failed, or the Mac asleep again before
+		// it, left the host listing the task or session again.
+		const forgetMarks = async () => {
+			if (!marksUntil) return;
+			await electronTrpcClient.remoteHost.awayInbox.mutate({
+				before: marksUntil,
+				only: "done",
+			});
+			marksUntil = 0;
+		};
 		const tick = async () => {
 			// Back from sleep: what the phone started there comes onto the
 			// board now, not at the next five-minute check.
@@ -131,10 +179,19 @@ export function useAwayTasksSync() {
 						if (entry.started?.sessionId) onBoard.add(entry.started.sessionId);
 					// What the phone typed and put away there meanwhile.
 					const inbox = await electronTrpcClient.remoteHost.awayInbox.mutate();
+					const fresh = newMarks(inbox.done, seenMarks);
+					marksUntil = Math.max(marksUntil, ...inbox.done.map((row) => row.at));
 					for (const mark of inbox.done) {
 						// A session ended there isn't put on the board.
 						onBoard.add(mark.sessionId);
-						if (mark.key)
+						// One already on the board ends here too.
+						for (const paneId of panesOnSession(
+							mark.sessionId,
+							useTabsStore.getState().panes,
+							usePaneMeta.getState().sessionIdByPane,
+						))
+							endSession(paneId);
+						if (mark.key && fresh.includes(mark))
 							useDoneStore.getState().setDone(mark.key, {
 								title: mark.title,
 								source: "",
@@ -144,7 +201,15 @@ export function useAwayTasksSync() {
 					const startedKeys = new Set(started.map((run) => run.key));
 					for (const task of inbox.added) {
 						if (startedKeys.has(task.key)) continue;
-						mine.current.add(task.text);
+						const id = mine.current.add(task.text);
+						// Typed and marked Done on the phone before this Mac saw it:
+						// it gets a new id here, so the Done goes on that one.
+						if (id && inbox.done.some((mark) => mark.key === task.key))
+							useDoneStore.getState().setDone(`task:${id}`, {
+								title: task.title,
+								source: "Tasks",
+								url: null,
+							});
 						logNight(
 							`"${task.title}" was added from your phone - it's in Tasks now.`,
 						);
@@ -179,15 +244,13 @@ export function useAwayTasksSync() {
 							},
 						);
 					}
-					// Taken in: the host forgets it.
-					const last = Math.max(
-						0,
-						...inbox.added.map((row) => row.at),
-						...inbox.done.map((row) => row.at),
-					);
+					// Taken in: the host forgets what was typed. The Done marks
+					// stay until the host has the Done list and the board.
+					const last = Math.max(0, ...inbox.added.map((row) => row.at));
 					if (last)
 						await electronTrpcClient.remoteHost.awayInbox.mutate({
 							before: last,
+							only: "added",
 						});
 				}
 				const { pinned, unpinned, duplicateFor, planOnHost, taken } =
@@ -216,8 +279,10 @@ export function useAwayTasksSync() {
 					Math.max(0, ...Object.values(doneHere).map((row) => row.at)),
 					taken.toSorted(),
 				]);
-				if (sent?.signature === signature && Date.now() - sent.at < RESEND_MS)
+				if (sent?.signature === signature && Date.now() - sent.at < RESEND_MS) {
+					await forgetMarks();
 					return;
+				}
 				const tasks = [];
 				for (const item of order) {
 					const plan = await planOnHost(item, "", true);
@@ -251,6 +316,7 @@ export function useAwayTasksSync() {
 					todos,
 				});
 				sent = { signature, at: Date.now() };
+				await forgetMarks();
 			} catch (error) {
 				console.warn("[away-tasks]", error);
 			} finally {

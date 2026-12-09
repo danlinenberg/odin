@@ -3,6 +3,7 @@ import {
 	deliverOnHost,
 	type HostDeps,
 	type HostMessage,
+	menuAnswerKeys,
 	promptLine,
 } from "./host-delivery";
 
@@ -318,5 +319,23 @@ describe("deliverOnHost", () => {
 			expect(typedAt).toEqual([]);
 			expect(log.at(-1)).toBe("A lost");
 		}
+	});
+});
+
+describe("menuAnswerKeys - a question card on a Claude stopped for being idle", () => {
+	test("Claude is up: the menu takes its keys", () => {
+		expect(menuAnswerKeys(CLAUDE, ["2"], "My answer")).toEqual(["2"]);
+	});
+
+	test("stopped: the answer goes in as words and resumes Claude", () => {
+		expect(menuAnswerKeys(IDLE, ["2"], 'My answer to "Which?": B')).toEqual([
+			"\x15",
+			'My answer to "Which?": B',
+			"\r",
+		]);
+	});
+
+	test("stopped with nothing to say: Enter resumes it", () => {
+		expect(menuAnswerKeys(IDLE, ["4"])).toEqual(["\r"]);
 	});
 });

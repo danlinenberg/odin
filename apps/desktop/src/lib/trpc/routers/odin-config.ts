@@ -71,6 +71,12 @@ export interface OdinFileConfig {
 		region?: string;
 		adminUser?: string;
 	}[];
+	/**
+	 * What each host last got of the Claude setup: a fingerprint of the chosen
+	 * parts of ~/.claude, by `instanceId:user` (main/lib/remote-host/setup-autosync).
+	 * A session start copies them again only when this differs.
+	 */
+	claudeSetupSent?: Record<string, string>;
 	/** The EC2 host new sessions run on, reached through SSM, while `on` is true. */
 	remoteHost?: {
 		on: boolean;
@@ -118,6 +124,14 @@ export interface OdinFileConfig {
 		mcpHostSignIns?: string[];
 		/** AWS profile names defined on the host, signed in with its instance role (main/lib/remote-host/aws-on-host). */
 		awsProfiles?: string[];
+		/**
+		 * Files under home the user brings to the host, one by one: copied to
+		 * the same place in the host user's home, mode 0600
+		 * (main/lib/remote-host/local-credentials). Unset or empty: none.
+		 */
+		bringFiles?: string[];
+		/** Env var names the user brings: their values from this computer, for that user's host sessions only. */
+		bringEnv?: string[];
 		/**
 		 * Settings > Remote > Phone, "Tasks with the Mac closed": the top of
 		 * Next in line is kept on the host, for the phone to start there with
@@ -295,6 +309,13 @@ export interface OdinFileConfig {
 	 * denied in Claude's settings (main/lib/agent-setup/slack-tools).
 	 */
 	slackSendAllowed?: boolean;
+	/**
+	 * Settings > Advanced > Agent to agent: sessions talk with teammates'
+	 * Odin sessions over the encrypted relay line (main/lib/agent-talk).
+	 * `overlap` swaps session summaries with teammates' Odins to find the
+	 * same work; `name` is the name teammates see (default: the OS user).
+	 */
+	agentTalk?: { on?: boolean; overlap?: boolean; name?: string };
 	/**
 	 * Settings > Remote > Auto-start: the sources (AUTO_START_SOURCES) whose
 	 * new tasks start a session on their own while the remote host is on.

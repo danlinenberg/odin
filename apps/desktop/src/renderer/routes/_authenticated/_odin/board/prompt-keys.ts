@@ -60,6 +60,28 @@ export function answerKeys(
 	return lone ? keys : [...keys, "\r"];
 }
 
+/**
+ * The same answer as one line of text, for a Claude whose menu is gone: Odin
+ * stopped it for being idle on a host, and it resumes with this as its prompt.
+ */
+export function answerText(
+	questions: Question[],
+	picks: number[][],
+	others: string[] = [],
+): string {
+	return questions
+		.map((question, i) => {
+			const labels = (picks[i] ?? []).map(
+				(pick) => question.options?.[pick]?.label ?? `option ${pick + 1}`,
+			);
+			const answer = oneLine(
+				[...labels, oneLine(others[i])].filter(Boolean).join(", "),
+			);
+			return `My answer to "${oneLine(question.question)}": ${answer}`;
+		})
+		.join(" | ");
+}
+
 /** The menu lists "Type something" after the options, then "Chat about this". */
 export function chatAboutKeys(questions: Question[]): string[] {
 	const count = questions[0]?.options?.length ?? 0;

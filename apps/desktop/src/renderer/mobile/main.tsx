@@ -4,6 +4,7 @@ import { httpBatchLink, httpLink, splitLink } from "@trpc/client";
 import { createTRPCReact } from "@trpc/react-query";
 import type { PhoneRouter } from "main/lib/phone/router";
 import {
+	type ReactNode,
 	type TextareaHTMLAttributes,
 	useCallback,
 	useEffect,
@@ -72,6 +73,8 @@ import {
 } from "./cards";
 import { useConnectStep } from "./connect-step";
 import { demoAnswer } from "./demo";
+import { startEdgeSwipeBack } from "./edge-swipe-back";
+import { SaveVoice } from "./markdown";
 import { NATIVE_API } from "./native-api";
 import { NightPage } from "./night";
 import {
@@ -105,7 +108,14 @@ import {
 	useActionButton,
 	useSpeech,
 } from "./speech";
-import { dueText, type PhoneTask, taskSections } from "./tasks";
+import {
+	dueText,
+	macTaskId,
+	type PhoneTask,
+	type TaskDone,
+	taskSections,
+	withoutDoneTasks,
+} from "./tasks";
 import { Thumbnails, Transcript } from "./transcript";
 import { registerPush, updateWidget } from "./widget";
 import { WorkingCard } from "./working";
@@ -487,11 +497,62 @@ function withoutHeldDone<T extends { paneId: string }>(sessions: T[]): T[] {
 		: sessions;
 }
 
-/** The board's sessions as the phone shows them: held stars and Dones applied. */
+/** Tasks marked Done here, by the Mac's id (tasks.ts): held on every screen, not one's own state. */
+const taskDones = new Map<string, TaskDone>();
+
+const answeredByHost = (answer: unknown) =>
+	!!(answer as { via?: unknown } | undefined)?.via;
+
+/**
+ * Tells Odin a task is done, and who took it. NOT_FOUND from the Mac is a
+ * task it already put away (it took the host's Done in first): done too.
+ */
+function tellTaskDone(utils: ReturnType<typeof phone.useUtils>, id: string) {
+	const key = macTaskId(id);
+	return utils.client.drop.mutate({ id }).then(
+		(answer) => {
+			taskDones.set(key, {
+				at: Date.now(),
+				told: answeredByHost(answer) ? "host" : "mac",
+			});
+		},
+		(error: unknown) => {
+			taskDones.delete(key);
+			throw error;
+		},
+	);
+}
+
+/**
+ * The Mac is back: a Done the remote host took goes to the Mac now. It reads
+ * the host's list only every five minutes, and its board brought the task back.
+ */
+function tellMacHostDones(utils: ReturnType<typeof phone.useUtils>) {
+	for (const [id, done] of taskDones) {
+		if (done.told !== "host") continue;
+		taskDones.set(id, { at: Date.now(), told: "mac" });
+		utils.client.drop.mutate({ id }).then(
+			(answer) => {
+				// The Mac left again and the host answered: still the host's.
+				if (answeredByHost(answer)) taskDones.set(id, done);
+			},
+			() => {},
+		);
+	}
+}
+
+/** The board as the phone shows it: held stars and Dones applied, sessions and tasks. */
 function heldBoard<
-	T extends { sessions: { paneId: string; starred?: boolean }[] },
+	T extends {
+		sessions: { paneId: string; starred?: boolean }[];
+		backlog: { id: string }[];
+	},
 >(data: T): T {
-	return { ...data, sessions: withHeldStars(withoutHeldDone(data.sessions)) };
+	return {
+		...data,
+		sessions: withHeldStars(withoutHeldDone(data.sessions)),
+		backlog: withoutDoneTasks(data.backlog, taskDones, Date.now()),
+	};
 }
 
 /**
@@ -1007,7 +1068,7 @@ function NewTask({ onClose }: { onClose: () => void }) {
 					value={repo}
 					onChange={(event) => setRepo(event.target.value)}
 					aria-label="Repo"
-					className="h-10 rounded-[10px] border border-input bg-secondary px-3 text-[15px] outline-none"
+					className="h-10 rounded-[10px] border border-input bg-secondary px-3 text-[15px] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
 				>
 					<option value="">Default repo</option>
 					{repos.data.map((path) => (
@@ -1022,7 +1083,7 @@ function NewTask({ onClose }: { onClose: () => void }) {
 					value={(onHost ?? host.data.on) ? "host" : "local"}
 					onChange={(event) => setOnHost(event.target.value === "host")}
 					aria-label="Where Start now runs it"
-					className="h-10 rounded-[10px] border border-input bg-secondary px-3 text-[15px] outline-none"
+					className="h-10 rounded-[10px] border border-input bg-secondary px-3 text-[15px] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
 				>
 					<option value="local">Start on: this Mac</option>
 					<option value="host">Start on: remote ({host.data.name})</option>
@@ -1293,6 +1354,8 @@ function Session({ paneId }: { paneId: string }) {
 		// Off the box at once, as the text: it shows in the Sent bubble now.
 		const files = uploads.files;
 		const paths = uploads.paths;
+		// Your own reply brings the view back to the newest message.
+		following.current = true;
 		setText("");
 		uploads.clear();
 		reply.mutate(
@@ -1309,19 +1372,36 @@ function Session({ paneId }: { paneId: string }) {
 	};
 	const bottom = useRef<HTMLDivElement>(null);
 	const scroller = useRef<HTMLElement>(null);
-	// Follow new messages only while you're at the bottom; scroll up even a
-	// little and it stops until you're back at the bottom or tap ↓.
+	// The messages: its last child is the newest one.
+	const thread = useRef<HTMLDivElement>(null);
 	const [atBottom, setAtBottom] = useState(true);
+	// Follow new messages until you scroll away; back at the bottom, or a
+	// reply of your own, starts it again.
 	const following = useRef(true);
-	// A finger on the chat: the 1.5s refresh must not pull it back down.
+	// The newest message's top is held at the top of the screen.
+	const pinned = useRef(false);
+	const newest = useRef<Element | null>(null);
+	// Where stick last put the view: a scroll to anywhere else is yours.
+	const put = useRef(0);
+	// A finger on the chat: the 1.5s refresh must not move it.
 	const touching = useRef(false);
-	const lastTop = useRef(0);
-	// Pinned to the bottom unless you scrolled up: after every refresh, and
-	// when an image finishes loading and pushes the rest down.
+	// A new message goes to the top of the screen and stays there while it
+	// grows, so you read it from its start. Once you have read down to the
+	// bottom, what comes under it is followed there until the next message.
+	// After every refresh, and when an image finishes loading.
 	const stick = () => {
 		const el = scroller.current;
-		if (following.current && !touching.current && el)
-			el.scrollTop = el.scrollHeight;
+		const last = thread.current?.lastElementChild;
+		if (!el || touching.current) return;
+		if (last && last !== newest.current) {
+			newest.current = last;
+			if (following.current) pinned.current = true;
+		}
+		if (pinned.current && last instanceof HTMLElement)
+			el.scrollTop = last.offsetTop - 8;
+		else if (following.current) el.scrollTop = el.scrollHeight;
+		else return;
+		put.current = el.scrollTop;
 	};
 	// Every render: no deps on purpose.
 	useEffect(stick);
@@ -1441,7 +1521,7 @@ function Session({ paneId }: { paneId: string }) {
 			<main
 				ref={scroller}
 				onLoadCapture={stick}
-				className="relative flex-1 overflow-y-auto px-2.5 py-2"
+				className="relative flex-1 overflow-y-auto px-2.5 py-2 [overflow-anchor:none]"
 				onTouchStart={() => {
 					touching.current = true;
 				}}
@@ -1454,48 +1534,50 @@ function Session({ paneId }: { paneId: string }) {
 				onScroll={(event) => {
 					const el = event.currentTarget;
 					const left = el.scrollHeight - el.scrollTop - el.clientHeight;
-					const up = el.scrollTop < lastTop.current;
-					lastTop.current = el.scrollTop;
-					// Any move up stops following, even a few pixels from the
-					// bottom: only reaching the bottom again starts it.
-					if (left < 4) following.current = true;
-					else if (up) following.current = false;
-					setAtBottom(following.current);
+					setAtBottom(left < 4);
+					// Not where stick put it: you scrolled, so it lets go.
+					// Only reaching the bottom again starts the following.
+					if (Math.abs(el.scrollTop - put.current) > 1) {
+						pinned.current = false;
+						following.current = left < 4;
+					}
 				}}
 			>
 				<ErrorLine error={session.error ?? startQueued.error} />
-				<Transcript
-					messages={data?.messages ?? []}
-					brief={
-						brief.data && typeof brief.data === "object" ? brief.data : null
-					}
-					send={sendText}
-					run={(command) => runCommand.mutateAsync({ paneId, command })}
-					dismissed={dismissed.data ?? []}
-					onDismiss={(item) => dismiss.mutate({ paneId, item })}
-				/>
-				{waiting.map((item) => (
-					<div
-						key={item.at}
-						className="my-2 ml-10 select-text whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-(--brand)/70 px-3 py-2 text-[15px] leading-snug text-primary-foreground"
-					>
-						<Thumbnails images={item.previews} />
-						{item.text}
-						{item.files > (item.previews?.length ?? 0) && (
-							<div className="flex items-center gap-1 text-sm">
-								<LuPaperclip className="size-3.5" />
-								{item.files} file{item.files === 1 ? "" : "s"}
+				<div ref={thread}>
+					<Transcript
+						messages={data?.messages ?? []}
+						brief={
+							brief.data && typeof brief.data === "object" ? brief.data : null
+						}
+						send={sendText}
+						run={(command) => runCommand.mutateAsync({ paneId, command })}
+						dismissed={dismissed.data ?? []}
+						onDismiss={(item) => dismiss.mutate({ paneId, item })}
+					/>
+					{waiting.map((item) => (
+						<div
+							key={item.at}
+							className="my-2 ml-10 select-text whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-(--brand)/70 px-3 py-2 text-[15px] leading-snug text-primary-foreground"
+						>
+							<Thumbnails images={item.previews} />
+							{item.text}
+							{item.files > (item.previews?.length ?? 0) && (
+								<div className="flex items-center gap-1 text-sm">
+									<LuPaperclip className="size-3.5" />
+									{item.files} file{item.files === 1 ? "" : "s"}
+								</div>
+							)}
+							<div className="mt-1 text-right text-[11px] opacity-70">
+								{item.deliveredBy
+									? `Delivered on ${item.deliveredBy}`
+									: item.typed
+										? "Delivered · Claude reads it after its current step"
+										: "Sending..."}
 							</div>
-						)}
-						<div className="mt-1 text-right text-[11px] opacity-70">
-							{item.deliveredBy
-								? `Delivered on ${item.deliveredBy}`
-								: item.typed
-									? "Delivered · Claude reads it after its current step"
-									: "Sending..."}
 						</div>
-					</div>
-				))}
+					))}
+				</div>
 				{status === "working" && (
 					<WorkingCard
 						activity={odinActivity(data?.screen ?? "")}
@@ -1765,20 +1847,23 @@ function Tasks() {
 	const utils = phone.useUtils();
 	const [open, setOpen] = useState<string | null>(null);
 	const [adding, setAdding] = useState(false);
-	// Done with Undo, as a session card's: the row goes at once, Odin is told once the toast is gone.
-	const [hidden, setHidden] = useState<string[]>([]);
-	const unhide = (id: string) =>
-		setHidden((ids) => ids.filter((other) => other !== id));
+	// Done with Undo, as a session card's: the row goes at once, Odin is told
+	// once the toast is gone, and the hold outlives this screen and the polls.
 	const markDone = (task: PhoneTask) => {
-		setHidden((ids) => [...ids, task.id]);
+		const key = macTaskId(task.id);
+		taskDones.set(key, { at: Date.now() });
+		void utils.board.cancel();
+		utils.board.setData(undefined, (data) =>
+			data
+				? { ...data, backlog: data.backlog.filter((row) => row.id !== task.id) }
+				: data,
+		);
 		const timer = setTimeout(() => {
-			utils.client.drop.mutate({ id: task.id }).then(
-				() => board.refetch().then(() => unhide(task.id)),
-				(error: unknown) => {
-					unhide(task.id);
-					toast.error(error instanceof Error ? error.message : String(error));
-				},
-			);
+			tellTaskDone(utils, task.id)
+				.catch((error: unknown) =>
+					toast.error(error instanceof Error ? error.message : String(error)),
+				)
+				.finally(() => void utils.board.invalidate());
 		}, UNDO_MS);
 		toast.success(`Done - ${task.title.slice(0, 60)}`, {
 			duration: UNDO_MS,
@@ -1786,14 +1871,13 @@ function Tasks() {
 				label: "Undo",
 				onClick: () => {
 					clearTimeout(timer);
-					unhide(task.id);
+					taskDones.delete(key);
+					void utils.board.invalidate();
 				},
 			},
 		});
 	};
-	const rows = ((board.data?.backlog ?? []) as PhoneTask[]).filter(
-		(task) => !hidden.includes(task.id),
-	);
+	const rows = (board.data?.backlog ?? []) as PhoneTask[];
 	const now = Date.now();
 	return (
 		<div className="min-h-dvh pb-24">
@@ -1807,7 +1891,7 @@ function Tasks() {
 				</a>
 				<h1 className="mt-1 text-2xl font-bold">Tasks</h1>
 				<div className="text-[13px] text-muted-foreground">
-					Not started yet. Tap one for its notes, ✓ to mark it done.
+					Not started yet. Tap one to read all of it, ✓ to mark it done.
 				</div>
 			</header>
 			<ErrorLine error={board.error ?? start.error} />
@@ -1883,11 +1967,22 @@ function Tasks() {
 										Start
 									</button>
 								</div>
-								{expanded && task.notes && (
-									<div className="mt-2 text-sm whitespace-pre-wrap text-muted-foreground select-text">
-										{task.notes}
-									</div>
-								)}
+								{/* Two lines of what it's about; a tap opens the rest. */}
+								{task.notes &&
+									(expanded ? (
+										<div className="mt-2 text-sm whitespace-pre-wrap text-muted-foreground select-text">
+											{task.notes}
+										</div>
+									) : (
+										<button
+											type="button"
+											onClick={() => setOpen(task.id)}
+											className="mt-2 block w-full text-left text-sm whitespace-pre-wrap text-muted-foreground"
+										>
+											{/* The clamp is on a span: iOS Safari doesn't clamp a button. */}
+											<span className="line-clamp-2">{task.notes}</span>
+										</button>
+									))}
 							</div>
 						);
 					})}
@@ -1971,6 +2066,10 @@ function WidgetSync() {
 		if (board.data)
 			updateWidget(recentlyEnded(board.data.sessions).map((s) => s.statusAt));
 	}, [board.data]);
+	const utils = phone.useUtils();
+	useEffect(() => {
+		if (board.data && !answeredByHost(board.data)) tellMacHostDones(utils);
+	}, [board.data, utils]);
 	return null;
 }
 
@@ -2096,12 +2195,22 @@ if (import.meta.hot)
 		});
 	});
 
+/** Tune voice under any draft saves to Your voice on the Mac. */
+function VoiceSaver({ children }: { children: ReactNode }) {
+	const save = phone.voice.useMutation().mutateAsync;
+	return <SaveVoice.Provider value={save}>{children}</SaveVoice.Provider>;
+}
+
+startEdgeSwipeBack();
+
 ReactDom.createRoot(document.getElementById("root") as HTMLElement, {
 	onUncaughtError: showCrash,
 }).render(
 	<phone.Provider client={client} queryClient={queryClient}>
 		<QueryClientProvider client={queryClient}>
-			<App />
+			<VoiceSaver>
+				<App />
+			</VoiceSaver>
 		</QueryClientProvider>
 	</phone.Provider>,
 );

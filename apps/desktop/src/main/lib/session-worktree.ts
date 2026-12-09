@@ -50,6 +50,15 @@ async function excludeWorktrees(repo: string): Promise<void> {
 // A launch waits this long for the fetch; a hung network must not hold the session.
 const FETCH_WAIT_MS = 10_000;
 
+/** Why createSessionWorktree gave none for `repo`, for the agent that asked. */
+export async function whyNoWorktree(repo: string): Promise<string> {
+	if (!isMainCheckout(repo))
+		return `Not a main git checkout: ${repo}. Already in a worktree? Work there.`;
+	if (!(await hasOriginRemote(repo)))
+		return `No worktree: ${repo} has no "origin" remote, and Odin branches a worktree from origin. Work in ${repo} itself, or add the remote (git remote add origin <url>) and ask again.`;
+	return `No worktree for ${repo}.`;
+}
+
 // Null when `repo` isn't a main checkout with an origin: the pruner can only judge work against origin.
 export async function createSessionWorktree(
 	repo: string,
@@ -107,13 +116,21 @@ export async function mainCheckoutOf(dir: string): Promise<string | null> {
 	return stdout.trim() ? path.dirname(stdout.trim()) : null;
 }
 
-// The pruner keeps the branch, and `claude --resume` only finds a conversation from its own directory.
+// The pruner keeps the branch, and `claude --resume` only finds a conversation
+// from its own directory. A branch deleted since (its PR merged) comes back
+// as a detached checkout, and a folder no repo can bring back (the repo moved
+// or is gone) as an empty one under the home folder: without the directory the
+// resume exits with "No conversation found" and the session takes no messages.
 export async function reviveSessionWorktree(dir: string): Promise<void> {
 	if (existsSync(dir)) return;
 	const match = /^(.+)\/\.worktrees\/([^/]+)$/.exec(dir);
-	if (!match) return;
-	const [, repo = "", branch = ""] = match;
-	if (!isMainCheckout(repo)) return;
-	await run("git", ["-C", repo, "worktree", "prune"]);
-	await run("git", ["-C", repo, "worktree", "add", dir, branch]);
+	const [, repo = "", branch = ""] = match ?? [];
+	if (match && isMainCheckout(repo)) {
+		await run("git", ["-C", repo, "worktree", "prune"]);
+		await run("git", ["-C", repo, "worktree", "add", dir, branch])
+			.catch(() => run("git", ["-C", repo, "worktree", "add", "--detach", dir]))
+			.catch(() => {});
+	}
+	if (!existsSync(dir) && dir.startsWith(`${homedir()}/`))
+		await mkdir(dir, { recursive: true });
 }

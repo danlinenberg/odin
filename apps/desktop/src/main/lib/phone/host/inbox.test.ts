@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { typedItem } from "renderer/routes/_authenticated/_odin/hooks/useAwayTasksSync";
 import { AWAY_INBOX_PY } from "../../remote-host/away";
 import { addedTasks, doneMarks } from "./inbox";
-import { hostPhoneRouter, shell } from "./router";
+import { hostPhoneRouter, images, sentImages, shell } from "./router";
 import { hostPaths, tmux } from "./sessions";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
@@ -65,10 +65,21 @@ describe("the phone with the Mac away: New task", () => {
 		expect(started).toEqual([addedTasks()[1].key]);
 	});
 
-	test("refuses files, and a host the Mac left nothing on", async () => {
+	test("takes the files the phone uploaded here, named under the text", async () => {
+		const photo = join(hostPaths.attachments, "1-abc.png");
+		await caller().add({ text: "Fix the gate", paths: [photo] });
+		await caller().add({ text: "", paths: [photo] });
+		expect(addedTasks().map((task) => task.text)).toEqual([
+			`Fix the gate\n\n${photo}`,
+			`From my phone\n\n${photo}`,
+		]);
+	});
+
+	test("refuses a file that isn't here, and a host the Mac left nothing on", async () => {
 		await expect(
-			caller().add({ text: "x", paths: [{ name: "a.png" }] }),
-		).rejects.toThrow(/Files need your Mac/);
+			caller().add({ text: "x", paths: ["/Users/me/.odin/attachments/a.png"] }),
+		).rejects.toThrow(/went to your Mac/);
+		expect(addedTasks()).toEqual([]);
 		rmSync(join(night(), "away.json"));
 		await expect(caller().add({ text: "x" })).rejects.toThrow(
 			/Tasks with the Mac closed is off/,
@@ -84,6 +95,52 @@ describe("the phone with the Mac away: New task", () => {
 			at: 1,
 		});
 		expect(item).toMatchObject({ key: "task:abc", title: "Fix the gate" });
+	});
+});
+
+describe("the phone with the Mac away: a question card's answer", () => {
+	test("types its keys into the session here, as bytes", async () => {
+		const typed: string[][] = [];
+		const run = tmux.run;
+		tmux.run = async (args) => {
+			if (args[0] === "send-keys") typed.push(args.slice(3));
+			return run(args);
+		};
+		await caller().keys({ paneId: SESSION, keys: ["2", "\x1b[B", "\r"] });
+		await caller().key({ paneId: SESSION, key: "esc" });
+		expect(typed).toEqual([
+			["-H", "32"],
+			["-H", "1b", "5b", "42"],
+			["-H", "d"],
+			["-H", "1b"],
+		]);
+		await expect(
+			caller().keys({ paneId: SESSION, keys: ["\x03"] }),
+		).rejects.toThrow();
+	});
+});
+
+describe("the phone with the Mac away: a reply's photo", () => {
+	test("shows as a thumbnail when it was uploaded here, shrunk or small as it is", async () => {
+		const shrink = images.shrink;
+		const dir = hostPaths.attachments;
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, "1-abc.png"), "png");
+		writeFileSync(join(dir, "2-def.jpg"), "jpg");
+		images.shrink = async (path) =>
+			path.endsWith(".png") ? Buffer.from("small") : null;
+		try {
+			expect(
+				await sentImages(
+					`${join(dir, "1-abc.png")}\n${join(dir, "2-def.jpg")}\n/etc/secret.png\nFix this too`,
+				),
+			).toEqual([
+				`data:image/jpeg;base64,${Buffer.from("small").toString("base64")}`,
+				`data:image/jpeg;base64,${Buffer.from("jpg").toString("base64")}`,
+			]);
+		} finally {
+			images.shrink = shrink;
+		}
 	});
 });
 
@@ -136,5 +193,29 @@ describe("the Mac reads and clears what the phone did", () => {
 		});
 		expect(existsSync(join(night(), "done.jsonl"))).toBe(true);
 		expect(readFileSync(join(night(), "done.jsonl"), "utf8")).toBe("");
+	});
+
+	test("drops what was typed alone, so a Done mark still hides its task and session", async () => {
+		writeFileSync(
+			join(night(), "away.json"),
+			JSON.stringify({
+				until: Date.now() / 1000 + 3600,
+				tasks: [{ key: "task:1", title: "Ship it" }],
+			}),
+		);
+		writeFileSync(
+			join(night(), "added.jsonl"),
+			`${JSON.stringify({ key: "task:2", at: 10 })}\n`,
+		);
+		writeFileSync(
+			join(night(), "done.jsonl"),
+			`${JSON.stringify({ key: "task:1", sessionId: "", title: "Ship it", at: 15 })}\n`,
+		);
+		expect(inbox("20", "added.jsonl")).toEqual({
+			added: [],
+			done: [{ key: "task:1", sessionId: "", title: "Ship it", at: 15 }],
+		});
+		expect((await caller().board()).backlog).toEqual([]);
+		expect(inbox("20", "done.jsonl").done).toEqual([]);
 	});
 });

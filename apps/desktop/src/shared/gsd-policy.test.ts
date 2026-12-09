@@ -1,14 +1,19 @@
 import { expect, test } from "bun:test";
 import {
 	GSD_ALLOW_NOTHING,
+	GSD_NEVER_SEND,
+	GSD_NO_WINDOWS,
+	GSD_READS,
+	gsdBrief,
 	gsdHeld,
 	gsdLimitsLine,
 	isMergeItem,
+	isSendItem,
 } from "./gsd-policy";
 
 const all = { merge: true, destructive: true, sensitive: true };
 
-test("by default GSD Mode holds merges, destructive and security-sensitive commands", () => {
+test("by default Autopilot holds merges, destructive and security-sensitive commands", () => {
 	for (const command of [
 		"gh pr merge 12 --squash",
 		"local git push origin main",
@@ -62,7 +67,46 @@ test("some commands stay held with every setting on", () => {
 
 test("the limits are told in words, and nothing when all are lifted", () => {
 	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain("don't merge");
-	expect(gsdLimitsLine(all)).toBe("");
+	expect(gsdLimitsLine(all)).toBe(
+		`${GSD_READS} ${GSD_NEVER_SEND} ${GSD_NO_WINDOWS}`,
+	);
+	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain("never send or submit");
 	expect(isMergeItem("Merge PR #12")).toBe(true);
 	expect(isMergeItem("Tell me the export format [CSV | page]")).toBe(false);
+});
+
+test("an action item asking to send or submit is not Autopilot's to answer", () => {
+	expect(isSendItem("Submit the talk to the conference form")).toBe(true);
+	expect(isSendItem("Send the draft reply to the customer")).toBe(true);
+	expect(isSendItem("Book the apartment, 14-18 Mar, 6 adults")).toBe(true);
+	expect(isSendItem("Pay the invoice before Friday")).toBe(true);
+	expect(isSendItem("Pick the export format [CSV | page]")).toBe(false);
+});
+
+test("opening a browser, app or terminal window stays held with every setting on", () => {
+	for (const command of [
+		'local open -a Arc "https://example.com/book"',
+		"open https://example.com",
+		"cd ~/dev/app && open -a Terminal .",
+		"xdg-open https://example.com",
+		"osascript -e 'tell application \"Safari\" to activate'",
+	])
+		expect(gsdHeld(command, all)).toContain("window");
+	for (const command of [
+		"curl -sf http://127.0.0.1:4000/odin --data-urlencode action=open",
+		"grep -n open src/app.ts",
+		"cat > note.md <<'EOF'\nZen Browser (open source, Firefox-based)\nEOF",
+		"echo 'tabs; open them later'",
+		"osascript -e 'display dialog \"Restart?\"'",
+	])
+		expect(gsdHeld(command, all)).toBeNull();
+});
+
+test("the brief has Claude answer its own questions before it asks anyone", () => {
+	const brief = gsdBrief(GSD_ALLOW_NOTHING);
+	expect(brief).toContain("Before you ask anyone a question");
+	expect(brief).toContain("go find it");
+	expect(brief).toContain("Ask only what that person alone knows");
+	expect(brief).toContain("is not the job done");
+	expect(brief).toContain("Architecture decision:");
 });

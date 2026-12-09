@@ -37,6 +37,22 @@ shared checkout has no owner.
 `git stash` is blocked here by a `reference-transaction` hook for that reason.
 Commit to a branch instead - a commit has an owner and survives a checkout.
 
+## Every change ends as a merged PR
+
+Work on Odin does not stop at "edited the working tree" - Dan's checkout is shared
+with other agent sessions, so uncommitted work gets lost or tangled. Finish the job:
+branch off `main`, commit, push, `gh pr create`, then right away
+`gh pr merge <n> --auto --squash --delete-branch`. `main` requires CI's `check` job
+(lint, typecheck, tests, build, smoke); `--auto` has GitHub merge it the moment that
+passes, so the PR lands even if your session ends while CI is still running. A session
+that sat in `gh pr checks --watch` and then merged left green PRs open whenever it died
+first. If `check` fails, fix it on the branch - auto-merge stays armed. Standing
+instruction - don't ask first, and never push to `main` directly.
+
+This rule sits in the root `CLAUDE.md` on purpose: Claude Code reads a nested
+`CLAUDE.md` (such as `apps/desktop/CLAUDE.md`) only once a file in that folder is
+opened with its Read tool, so a session that reads code through the shell never sees it.
+
 ## Check main before you build
 
 Before writing any code, check whether the feature or fix already exists on

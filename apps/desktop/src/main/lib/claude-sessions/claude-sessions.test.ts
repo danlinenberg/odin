@@ -4,6 +4,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	rmSync,
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
@@ -14,6 +15,7 @@ import {
 	activeLoop,
 	clip,
 	firstPrompt,
+	forgetCopies,
 	opensPr,
 	parseTranscript,
 	pendingPrompt,
@@ -29,6 +31,7 @@ import {
 	slackDrafts,
 	spokenText,
 	summarizeTranscript,
+	transcriptDirs,
 	transcriptLinks,
 	transcriptOf,
 	transcriptTail,
@@ -1012,6 +1015,22 @@ describe("workingRepoOf", () => {
 		expect(await workingWorktreeOf(SESSION, root)).toBe(worktree);
 	});
 
+	/** The tally is kept while the transcript is unchanged - but not past a pruned worktree. */
+	test("a worktree pruned since the last ask resolves to its clone", async () => {
+		const { root, tree } = dirs();
+		repos(tree, { app: "clone" });
+		const worktree = join(tree, "app/.worktrees/fix");
+		mkdirSync(worktree, { recursive: true });
+		writeFileSync(
+			join(worktree, ".git"),
+			`gitdir: ${join(tree, "app")}/.git/worktrees/fix\n`,
+		);
+		transcript(root, Array(3).fill(worktree));
+		expect(await workingRepoOf(SESSION, root)).toBe(worktree);
+		rmSync(worktree, { recursive: true });
+		expect(await workingRepoOf(SESSION, root)).toBe(join(tree, "app"));
+	});
+
 	/**
 	 * A `cd` outside the session's working directories snaps back to the start
 	 * folder, so a worktree cut beside the clone is never a cwd. Its edits are
@@ -1047,6 +1066,46 @@ describe("workingRepoOf", () => {
 
 		expect(await workingRepoOf(SESSION, root)).toBe(clone);
 		expect(await workingWorktreeOf(SESSION, root)).toBe(worktree);
+	});
+
+	/**
+	 * A host session's transcript is mirrored here, but its folders are the
+	 * host's: none exists on this computer. The host's resolver answers.
+	 */
+	test("workingWorktreeOf takes a resolver for folders on a remote host", async () => {
+		const { root } = dirs();
+		const clone = "/home/odin-alex/repos/app";
+		const worktree = `${clone}/.worktrees/odin-1234abcd`;
+		transcript(root, [...Array(9).fill(clone), ...Array(3).fill(worktree)]);
+		const checkouts = {
+			rootOf: (dir: string) => dir,
+			ownerOf: (checkout: string) =>
+				checkout.startsWith(`${clone}/`) ? clone : checkout,
+		};
+		expect(await workingWorktreeOf(SESSION, root)).toBeNull();
+		expect(await workingWorktreeOf(SESSION, root, checkouts)).toBe(worktree);
+		expect(await workingRepoOf(SESSION, root, checkouts)).toBe(clone);
+	});
+
+	test("transcriptDirs lists each cwd and edited file's folder once", () => {
+		const text = [
+			JSON.stringify({ type: "assistant", cwd: "/a" }),
+			JSON.stringify({
+				type: "assistant",
+				cwd: "/a",
+				message: {
+					content: [
+						{
+							type: "tool_use",
+							name: "Edit",
+							input: { file_path: "/b/c/x.ts" },
+						},
+					],
+				},
+			}),
+			"not json",
+		].join("\n");
+		expect(transcriptDirs(text)).toEqual(["/a", "/b/c"]);
 	});
 
 	test("workingWorktreeOf is null when the session never left the clone", async () => {
@@ -1145,6 +1204,34 @@ describe("transcriptOf", () => {
 	});
 });
 
+describe("forgetCopies", () => {
+	test("a copy written to a new folder after a lookup wins at once, once forgotten", async () => {
+		const root = mkdtempSync(join(tmpdir(), "claude-forget-"));
+		const id = "eeee1111-2222-3333-4444-555566667777";
+		const row = `${JSON.stringify({ type: "user", cwd: "/home/ubuntu/app", message: { role: "user", content: "x" } })}\n`;
+		mkdirSync(join(root, "-home-ubuntu-app"));
+		writeFileSync(join(root, "-home-ubuntu-app", `${id}.jsonl`), row);
+		// The host's mirror, looked up (and remembered) by a polling chat view.
+		expect((await transcriptOf(id, root))?.path).toContain(
+			"/-home-ubuntu-app/",
+		);
+		// Run on this computer writes the conversation under its new folder.
+		mkdirSync(join(root, "-Users-me-app"));
+		writeFileSync(join(root, "-Users-me-app", `${id}.jsonl`), row);
+		utimesSync(
+			join(root, "-home-ubuntu-app", `${id}.jsonl`),
+			new Date("2026-10-21T14:00:00Z"),
+			new Date("2026-10-21T14:00:00Z"),
+		);
+		// Remembered folders only: the new copy is not seen yet.
+		expect((await transcriptOf(id, root))?.path).toContain(
+			"/-home-ubuntu-app/",
+		);
+		forgetCopies(id);
+		expect((await transcriptOf(id, root))?.path).toContain("/-Users-me-app/");
+	});
+});
+
 describe("readTranscript's local", () => {
 	const row = (cwd: string, text: string) =>
 		JSON.stringify({
@@ -1165,12 +1252,34 @@ describe("readTranscript's local", () => {
 		expect((await readTranscript({ sessionId: id, root })).local).toBe(true);
 	});
 
+	test("names the folder it is filed under, whichever turn ran there", async () => {
+		const root = mkdtempSync(join(tmpdir(), "claude-filed-"));
+		mkdirSync(join(root, "-Users-me-dev-app--worktrees-fix"));
+		writeFileSync(
+			join(root, "-Users-me-dev-app--worktrees-fix", `${id}.jsonl`),
+			`${row("/home/odin-host", "Task: x")}\n${row("/Users/me", "moved")}\n${row("/Users/me/dev/app/.worktrees/fix", "go on")}\n${row("/Users/me", "back")}\n`,
+		);
+		expect((await readTranscript({ sessionId: id, root })).filedCwd).toBe(
+			"/Users/me/dev/app/.worktrees/fix",
+		);
+	});
+
 	test("a session whose every turn ran on the host is not", async () => {
 		const root = mkdtempSync(join(tmpdir(), "claude-hosted-"));
 		mkdirSync(join(root, "-home-odin-host"));
 		writeFileSync(
 			join(root, "-home-odin-host", `${id}.jsonl`),
 			`${row("/home/odin-host", "Task: x")}\n${row("/home/odin-host/repos/app", "go on")}\n`,
+		);
+		expect((await readTranscript({ sessionId: id, root })).local).toBe(false);
+	});
+
+	test("a host's mirror with a short run here in its middle is not", async () => {
+		const root = mkdtempSync(join(tmpdir(), "claude-mirror-"));
+		mkdirSync(join(root, "-home-odin-host"));
+		writeFileSync(
+			join(root, "-home-odin-host", `${id}.jsonl`),
+			`${row("/home/odin-host", "Task: x")}\n${row(homedir(), "run here")}\n${row("/home/odin-host/repos/app", "back on the host")}\n`,
 		);
 		expect((await readTranscript({ sessionId: id, root })).local).toBe(false);
 	});

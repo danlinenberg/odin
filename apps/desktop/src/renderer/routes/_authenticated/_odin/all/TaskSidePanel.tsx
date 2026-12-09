@@ -40,7 +40,7 @@ import { START_ANOTHER_TIP, START_SESSION_TIP } from "./use-start-item";
 
 /**
  * A task in full beside a list: its fields, its text and notes, its
- * sessions' to-dos, and Start or Go to session, Read later, Drop and Done.
+ * sessions' to-dos, and Start or Open on board, Read later, Drop and Done.
  * Tasks shows it beside its list; Today shows it for a task its sessions
  * were started from.
  */
@@ -75,10 +75,12 @@ export function TaskSidePanel({
 	const {
 		statuses,
 		types,
+		projects,
 		notes: rowNotes,
 		queue,
 		setStatus: setRowStatus,
 		setType: setRowType,
+		setProject: setRowProject,
 		setNote: setRowNote,
 		enqueue,
 		dequeue,
@@ -106,6 +108,8 @@ export function TaskSidePanel({
 				<TaskFields
 					status={statuses[item.key] ?? ""}
 					type={typeOf(item, types) ?? ""}
+					project={projects[item.key] ?? ""}
+					onProject={(value) => setRowProject(item.key, value || null)}
 					priority={
 						task
 							? String(priorityOf(task))
@@ -168,7 +172,10 @@ export function TaskSidePanel({
 				isLaunching={rows.isLaunching}
 				launching={rows.launchingKey === item.launch.key}
 				onStart={() => void rows.start(item)}
-				onGoTo={onGoTo}
+				onGoTo={(paneId) => {
+					rows.logLivePanes(item);
+					onGoTo(paneId);
+				}}
 				reading={rows.readingKeys.has(item.key)}
 				onReadLater={() =>
 					rows.readingKeys.has(item.key)
@@ -266,7 +273,7 @@ function DetailsPanel({
 						<div>
 							<div
 								className={PANEL_LABEL}
-								title="Kept in Odin only - nothing goes back to the source. Start session adds them to the brief."
+								title="Kept in Odin only - nothing goes back to the source. Start task adds them to the brief."
 							>
 								Notes
 							</div>
@@ -348,7 +355,7 @@ function DetailsActions({
 	onDrop,
 }: {
 	activePaneId: string | null;
-	/** Sessions open on this task; Go to session opens the newest. */
+	/** Sessions open on this task; Open on board opens the newest. */
 	sessionCount: number;
 	isLaunching: boolean;
 	launching: boolean;
@@ -373,7 +380,7 @@ function DetailsActions({
 						}
 						className={ROW_LIVE_BUTTON}
 					>
-						Go to session →
+						Open on board →
 					</button>
 					<button
 						type="button"
@@ -390,11 +397,11 @@ function DetailsActions({
 					type="button"
 					disabled={isLaunching}
 					onClick={onStart}
-					aria-label="Start session"
+					aria-label="Start task"
 					title={START_SESSION_TIP}
 					className={ROW_START_BUTTON}
 				>
-					{launching ? "Starting…" : "Start session"}
+					{launching ? "Starting…" : "Start task"}
 				</button>
 			)}
 			<ReadLaterButton on={reading} onClick={onReadLater} />
@@ -446,7 +453,7 @@ const SOURCE_PRIORITIES: [string, string][] = ["High", "Medium", "Low"].map(
 
 /** The name box "+ Add status..." / "+ Add type..." opens, sized like the pill it replaces. */
 const PANEL_INPUT =
-	"w-[180px] rounded-full border border-primary bg-card px-2.5 py-1 text-[12px] text-foreground outline-none";
+	"w-[180px] rounded-full border border-primary bg-card px-2.5 py-1 text-[12px] text-foreground outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
 /**
  * Status, type, priority and Up next for any row. Priority on another
@@ -460,6 +467,8 @@ function TaskFields({
 	queued,
 	onStatus,
 	onType,
+	project,
+	onProject,
 	onPriority,
 	onQueue,
 	waiting,
@@ -474,6 +483,8 @@ function TaskFields({
 	queued: boolean;
 	onStatus: (value: string) => void;
 	onType: (value: string) => void;
+	project: string;
+	onProject: (value: string) => void;
 	onPriority: (value: string) => void;
 	onQueue: () => void;
 	waiting: Waiting | undefined;
@@ -507,6 +518,20 @@ function TaskFields({
 						inputClassName={PANEL_INPUT}
 						select={(value, onChange, options) => (
 							<FeedSelect value={value} onChange={onChange} title="Task type">
+								{options}
+							</FeedSelect>
+						)}
+					/>
+				</PanelField>
+				<PanelField label="Project">
+					<MetaOptionSelect
+						kind="project"
+						value={project}
+						onChange={onProject}
+						empty={<option value="">No project</option>}
+						inputClassName={PANEL_INPUT}
+						select={(value, onChange, options) => (
+							<FeedSelect value={value} onChange={onChange} title="Project">
 								{options}
 							</FeedSelect>
 						)}
@@ -632,7 +657,7 @@ function WaitField({
 
 /** The small name over a side panel field. */
 const PANEL_LABEL =
-	"mb-0.5 select-none text-[10.5px] font-medium text-muted-foreground";
+	"mb-0.5 select-none text-[11px] font-medium text-muted-foreground";
 
 /** A side panel field with its name above it, so the dropdowns tell apart. */
 function PanelField({

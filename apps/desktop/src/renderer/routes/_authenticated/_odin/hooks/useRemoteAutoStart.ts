@@ -6,6 +6,7 @@ import { AUTO_START_SOURCES } from "shared/auto-start";
 import { QUEUE_STARTED_TAG } from "shared/odin-tags";
 import { type AllItem, livePanesOn } from "../all/all-items";
 import { useNextInLineQueue } from "../board/NextInLine";
+import { startedOnHost } from "./host-started";
 
 /** How often the waiting rows are handed to the main process. */
 const LOOK_EVERY_MS = 30_000;
@@ -65,6 +66,10 @@ export function useRemoteAutoStart(): void {
 			const panes = Object.values(useTabsStore.getState().panes);
 			if (livePanesOn(panes, item).length) return;
 			if (duplicateFor(item)) return;
+			// A task on a thread the host's Night Agent already ran, not yet
+			// adopted onto the board: the minute this computer wakes.
+			if (item.source === "Tasks" && (await startedOnHost(item.launch.brief)))
+				return;
 			// The Slack launch reaction starts its rows too: one claim for both.
 			if (item.source === "Slack") {
 				const { claimed } = await electronTrpcClient.slack.claimLaunch.mutate({

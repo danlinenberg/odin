@@ -18,6 +18,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+// biome-ignore lint/style/noRestrictedImports: the Bootstrap cloud is Odin's remote-session icon
 import { BsCloud } from "react-icons/bs";
 import {
 	LuBookmark,
@@ -52,7 +53,7 @@ import {
 	useClaudeCommand,
 } from "renderer/stores/claude-command";
 import { useCompacting } from "renderer/stores/compacting";
-import { useDangerMode } from "renderer/stores/danger-mode";
+import { useDangerMode, useOpenChats } from "renderer/stores/danger-mode";
 import {
 	isDismissed,
 	useDismissedActions,
@@ -61,7 +62,13 @@ import {
 import { gsdAllow } from "renderer/stores/gsd-limits";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { type HostEvent, useHostEvents } from "renderer/stores/host-connection";
-import { showHostScreen, useHostView } from "renderer/stores/host-view";
+import {
+	currentHostScreen,
+	FRESH_VIEW_MS,
+	type HostScreen,
+	showHostScreen,
+	useHostView,
+} from "renderer/stores/host-view";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useReplyJump } from "renderer/stores/reply-jump";
 import { useSessionView } from "renderer/stores/session-view";
@@ -73,20 +80,24 @@ import {
 	isPreviewableVideoFile,
 } from "shared/file-types";
 import { cameFromPhone } from "shared/from-phone";
-import { gsdHeld, gsdLimitsLine } from "shared/gsd-policy";
+import { GSD_ALLOW_ALL, gsdHeld } from "shared/gsd-policy";
 import { interruptClaude } from "shared/interrupt-claude";
 import { freshTldr, sameReply, tldrPlacement } from "shared/latest-reply";
 import { LIMIT_HIT_RE } from "shared/limit-hit";
 import {
 	agentOnScreen,
 	awaitsAwsSignIn,
+	backgroundShellsOnScreen,
 	blockedOnAwsSignIn,
 	claudeDrawn,
+	compactingOnScreen,
 	inputBoxText,
+	odinScreenStatus,
 	reconnectStopped,
 	remoteConnectLine,
 	stoppedParts,
 } from "shared/odin-screen-status";
+import { CROW_TAG } from "shared/odin-tags";
 import { typedText } from "shared/typed-text";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
 import {
@@ -113,14 +124,17 @@ import {
 	commandItem,
 	commandLabel,
 	commandScore,
-	dangerPlan,
 	describeCommand,
 	downloadPath,
+	GSD_RAN,
+	gsdOpen,
 	gsdPush,
+	gsdTold as gsdSent,
 	gsdYouOnly,
 	isAnswerItem,
 	isApprovalItem,
 	isDoneItem,
+	isGsdMessage,
 	isMoveHereItem,
 	isYouOnly,
 	itemDetail,
@@ -151,12 +165,13 @@ import {
 	deliverOnHost,
 	type HostDeps,
 	type HostMessage,
+	menuAnswerKeys,
 	promptLine,
 } from "./host-delivery";
 import { launchRequest } from "./launch-request";
 import { holdForMove, isMoving } from "./moving-home";
 import { PLAN_LIMIT_OPENING } from "./plan-limit-resume";
-import { answerKeys, type Question } from "./prompt-keys";
+import { answerKeys, answerText, type Question } from "./prompt-keys";
 import {
 	cursorReached,
 	menuKeys,
@@ -419,12 +434,17 @@ export function applyLines(items: Item[], lines: Line[]): Item[] {
 		const at = line.timestamp ? Date.parse(line.timestamp) : undefined;
 		if (line.type === "user") {
 			if (typeof content === "string") {
+				// Claude logs your /compact and its "Compacted ..." output after
+				// the boundary: the compaction row already says both.
+				const compacted = next.at(-1)?.kind === "compact";
 				const shell = parseShell(content);
 				if (shell) {
+					if (compacted && shell.stdout.startsWith("Compacted")) return;
 					pushShell(next, shell, id, at);
 					return;
 				}
 				const text = userText(content);
+				if (compacted && text === "/compact") return;
 				if (text) next.push({ kind: "user", id, text, at });
 				return;
 			}
@@ -589,8 +609,21 @@ export function opensTerminalScreen(text: string): boolean {
 	);
 }
 
-/** The picker's models: New Session's, less "Default model". */
+/** The picker's models: New Task's, less "Default model". */
 const CHAT_MODELS = CLAUDE_MODELS.filter((option) => option.value);
+
+/** The latest `!view` block's screen and when its reply came, if any. */
+export function latestView(
+	items: Item[],
+): { screen: HostScreen; at?: number } | null {
+	for (let i = items.length - 1; i >= 0; i--) {
+		const item = items[i];
+		if (item.kind !== "text") continue;
+		const screen = bangCommands(item.text).map(viewTarget).findLast(Boolean);
+		if (screen) return { screen, at: item.at };
+	}
+	return null;
+}
 
 /**
  * The picker value for a session's model (`claude-opus-5-5`,
@@ -962,7 +995,7 @@ const ToolRow = memo(function ToolRow({
 	const oldText = item.input.old_string;
 	const newText = item.input.new_string;
 	return (
-		<div className="text-[12.5px]">
+		<div className="text-[13px]">
 			<button
 				type="button"
 				onClick={() => setOpen((value) => !value)}
@@ -998,7 +1031,7 @@ const ToolRow = memo(function ToolRow({
 			{open && (
 				<div className="ml-4 mt-1 select-text cursor-text space-y-2 border-l border-border pl-3">
 					{typeof oldText === "string" && typeof newText === "string" ? (
-						<pre className="max-h-[320px] overflow-auto whitespace-pre-wrap break-words font-mono text-[11.5px]">
+						<pre className="max-h-[320px] overflow-auto whitespace-pre-wrap break-words font-mono text-[12px]">
 							<div className="bg-danger/10 text-danger">
 								{oldText.replace(/^/gm, "- ")}
 							</div>
@@ -1007,7 +1040,7 @@ const ToolRow = memo(function ToolRow({
 							</div>
 						</pre>
 					) : (
-						<pre className="max-h-[240px] overflow-auto whitespace-pre-wrap break-words font-mono text-[11.5px] text-soft-foreground">
+						<pre className="max-h-[240px] overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] text-soft-foreground">
 							{typeof item.input.command === "string"
 								? item.input.command
 								: JSON.stringify(item.input, null, 2)}
@@ -1016,7 +1049,7 @@ const ToolRow = memo(function ToolRow({
 					{done && item.result && (
 						<pre
 							className={cn(
-								"max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-secondary/60 p-2 font-mono text-[11.5px]",
+								"max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-secondary/60 p-2 font-mono text-[12px]",
 								item.isError ? "text-danger" : "text-muted-foreground",
 							)}
 						>
@@ -1312,7 +1345,7 @@ function CompactRow({ item }: { item: Extract<Item, { kind: "compact" }> }) {
 				type="button"
 				disabled={!item.summary}
 				onClick={() => setOpen((value) => !value)}
-				className="flex items-center gap-3 text-[11.5px] text-muted-foreground enabled:hover:text-foreground"
+				className="flex items-center gap-3 text-[12px] text-muted-foreground enabled:hover:text-foreground"
 			>
 				<span className="h-px flex-1 bg-border" />
 				{item.summary && (
@@ -1397,6 +1430,27 @@ export function currentTurn(items: Item[], landed: boolean) {
 		tools: rest.filter((item): item is Tool => item.kind === "tool"),
 		tokens: outputTokens(rest),
 	};
+}
+
+/**
+ * The session went to Working after the last thing in the transcript, a
+ * finished reply: a new turn whose message Claude hasn't written down yet. A
+ * question asked from outside this view (Huginn's ask box, which may resume
+ * his session first) has no bubble here to say so, and the Working row
+ * counted from the turn before: its steps, and "358h" on a 30 second wait.
+ * The slack covers a remote host's clock.
+ */
+export function turnNotRecorded(
+	items: Item[],
+	workingSince: number | undefined,
+): boolean {
+	const last = items.at(-1);
+	return (
+		workingSince !== undefined &&
+		last?.kind === "text" &&
+		last.at !== undefined &&
+		last.at + 5_000 < workingSince
+	);
 }
 
 /** Time since a moment, ticking: "42s", then "3m 05s", then "1h 02m". */
@@ -1522,7 +1576,7 @@ function ShellCard({ shell }: { shell: Shell }) {
 	];
 	const shown = open ? lines : lines.slice(0, SHELL_LINES);
 	return (
-		<div className="mt-5 mb-1 select-text cursor-text overflow-hidden rounded-lg border border-border bg-secondary/60 font-mono text-[11.5px] first:mt-0">
+		<div className="mt-5 mb-1 select-text cursor-text overflow-hidden rounded-lg border border-border bg-secondary/60 font-mono text-[12px] first:mt-0">
 			{shell.command !== undefined && (
 				<div className="flex items-start gap-2 border-b border-border px-3 py-1.5 text-foreground last:border-b-0">
 					<LuSquareTerminal className="mt-[2px] size-3.5 shrink-0 text-pink-500" />
@@ -1559,10 +1613,50 @@ function ShellCard({ shell }: { shell: Shell }) {
 }
 
 /**
+ * What Odin told Claude in Autopilot: one quiet line, not a bubble of yours.
+ * Click it to read the message.
+ */
+function GsdRow({ text }: { text: string }) {
+	const [open, setOpen] = useState(false);
+	return (
+		<div className="my-3 flex flex-col">
+			<button
+				type="button"
+				onClick={() => setOpen((value) => !value)}
+				className="flex items-center gap-3 text-[12px] text-muted-foreground hover:text-foreground"
+			>
+				<span className="h-px flex-1 bg-border" />
+				<LuChevronRight
+					className={cn(
+						"size-3.5 shrink-0 transition-transform",
+						open && "rotate-90",
+					)}
+				/>
+				<span className="shrink-0">Autopilot told Claude to carry on</span>
+				<span className="h-px flex-1 bg-border" />
+			</button>
+			{open && (
+				<div className="mt-2 max-h-[420px] select-text cursor-text overflow-y-auto whitespace-pre-wrap rounded-lg border border-border bg-secondary/20 p-3 text-[12px] text-muted-foreground">
+					{text}
+				</div>
+			)}
+		</div>
+	);
+}
+
+/** A message in the chat: yours as a bubble, Autopilot's own as a quiet line. */
+function UserBubble(props: Parameters<typeof YourBubble>[0]) {
+	// One Odin could not deliver keeps its bubble, with Resend and Dismiss.
+	if (isGsdMessage(props.text) && !props.lost)
+		return <GsdRow text={props.text} />;
+	return <YourBubble {...props} />;
+}
+
+/**
  * Your message: a violet bubble on the right with room above it, so a reply
  * opens a new turn instead of reading as a line in Claude's text.
  */
-function UserBubble({
+function YourBubble({
 	text,
 	images,
 	pending,
@@ -1617,7 +1711,7 @@ function UserBubble({
 	return (
 		<div
 			className={cn(
-				"mt-5 mb-1 ml-auto max-w-[75%] select-text cursor-text break-words rounded-2xl rounded-br-md border border-primary/30 bg-primary/15 px-4 py-2.5 text-[13.5px] leading-relaxed text-foreground shadow-sm first:mt-0",
+				"mt-5 mb-1 ml-auto max-w-[75%] select-text cursor-text break-words rounded-2xl rounded-br-md border border-primary/30 bg-primary/15 px-4 py-2.5 text-[14px] leading-relaxed text-foreground shadow-sm first:mt-0",
 				pending && !lost && "opacity-60",
 				pending && ENTER,
 				lost && "border-danger/50",
@@ -1634,7 +1728,7 @@ function UserBubble({
 					allowHtml={false}
 					className={cn(
 						COMPACT_MARKDOWN,
-						"text-[13.5px] text-foreground [&_li]:whitespace-pre-wrap [&_p]:whitespace-pre-wrap",
+						"text-[14px] text-foreground [&_li]:whitespace-pre-wrap [&_p]:whitespace-pre-wrap",
 					)}
 				/>
 			</div>
@@ -2170,7 +2264,7 @@ function ReconnectStoppedRow({
 			<div className="flex min-w-0 items-start gap-2.5">
 				<LuCircleAlert className="mt-0.5 size-3.5 shrink-0 text-danger" />
 				<div className="min-w-0 select-text cursor-text">
-					<div className="text-[12.5px] font-medium text-danger [overflow-wrap:anywhere]">
+					<div className="text-[13px] font-medium text-danger [overflow-wrap:anywhere]">
 						{title}
 					</div>
 					{reason && (
@@ -2870,9 +2964,12 @@ function RunCommand({
 }
 
 /** Claude on Bedrock stops on an expired AWS SSO token and says to run this. */
-/** Claude Code's reply when it has no sign-in: "Not logged in · Please run /login". */
+/**
+ * Claude Code's reply when it has no sign-in, or one that ran out:
+ * "Not logged in · Please run /login", "Login expired · Please run /login".
+ */
 export function needsClaudeLogin(text: string): boolean {
-	return /^Not logged in\b.*\/login/im.test(text.trim());
+	return /^(Not logged in|Login expired)\b.*\/login/im.test(text.trim());
 }
 
 /** What the restarted session opens with: the turn that failed is still unanswered. */
@@ -3001,61 +3098,46 @@ export function needsAwsSsoLogin(text: string): boolean {
 	return /run 'aws sso login'/i.test(text);
 }
 
-/** How long GSD Mode shows what it's about to run before it runs it. */
-const DANGER_WARN_MS = 30_000;
+/** Commands you ran yourself with their Run button (`paneId:command`): your approval, so Autopilot runs the same one from then on. */
+const gsdApproved = new Set<string>();
 
-/** The GSD Mode warning's title, counting down to the run each second. */
-function DangerCountdown({ count }: { count: number }) {
-	const [left, setLeft] = useState(DANGER_WARN_MS / 1000);
-	useEffect(() => {
-		const timer = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000);
-		return () => clearInterval(timer);
-	}, []);
-	return (
-		<>
-			GSD Mode runs {count === 1 ? "a command" : `${count} commands`} in{" "}
-			<span className="tabular-nums">{left}s</span>
-		</>
-	);
-}
-
-/** Replies GSD Mode already ran (`paneId:replyId`), so a remount doesn't run them twice. */
+/** Replies Autopilot already ran (`paneId:replyId`), so a remount doesn't run them twice. */
 const dangerRan = new Set<string>();
 
-/** Sessions GSD Mode already told what it means, since it was last turned on. */
-const gsdBriefed = new Set<string>();
+/**
+ * Sessions Odin sent something to since Autopilot was last turned on. What Autopilot
+ * means reaches Claude through a hook (shared/gsd-guard.ts), not a message.
+ */
+const gsdTold = new Set<string>();
 
-/** Sessions whose Claude still thinks GSD Mode is on: your next message tells it otherwise. */
-const gsdEnded = new Set<string>();
-
-/** Your message, led by the news that GSD Mode went off when Claude hasn't heard it yet. */
-function withGsdOff(paneId: string, text: string): string {
-	return gsdEnded.delete(paneId)
-		? `GSD Mode is off: I'm here again. Stop deciding for me, and leave open action items and questions for me as usual.\n\n${text}`
-		: text;
-}
-
-/** How many times in a row GSD Mode hands a reply's action items back, per session. */
+/** How many times in a row Autopilot hands a reply's action items back, per session. */
 const gsdPushes = new Map<string, number>();
 const GSD_PUSH_MAX = 3;
 
-/** The "(you only)" items GSD Mode already questioned (`paneId:item`), so each is asked about once. */
+/** The items Autopilot already handed back or questioned (`paneId:item`), so each is sent once. */
 const gsdAsked = new Set<string>();
 
-/** Menus GSD Mode already answered (`paneId:menu`), so a poll doesn't answer one twice. */
+/**
+ * Commands Autopilot already held (`paneId:command`), by its settings or its
+ * reviewer. A later reply that carries the same one leaves it to its button:
+ * it is not judged, run or reported again, so a held command can't loop.
+ */
+const gsdRefused = new Set<string>();
+
+/** How many messages of your own a session had when Autopilot last looked (by pane): a new one may be an approval. */
+const gsdSaid = new Map<string, number>();
+
+/**
+ * Sessions whose last push handed back or questioned items. The reply to it is
+ * Claude's answer: what it still leaves for you is settled, however reworded.
+ */
+const gsdQuestioned = new Set<string>();
+
+/** Menus Autopilot already answered (`paneId:menu`), so a poll doesn't answer one twice. */
 const gsdAnswered = new Set<string>();
 
-/** How long a turn that ended without a reply stays quiet before GSD Mode tells Claude to carry on. */
+/** How long a turn that ended without a reply stays quiet before Autopilot tells Claude to carry on. */
 const GSD_QUIET_MS = 20_000;
-
-/** What GSD Mode tells Claude when it goes on, so it gets the job done without waiting. */
-const GSD_BRIEF =
-	"GSD Mode is on (Get-Shit-Done): I'm not here to answer until I turn it off. Don't wait for me. For every open action item or choice, pick the one you'd recommend and do it. Decide anything you would ask me yourself, and keep working until the job is done. Before you leave anything for me, check that the job really needs it, and try every way around it first - a `!local` command on my computer, another tool, another route to the same result. Put any command I'd run in a `!` block (`!local` for my computer, `!download` for a file) - Odin runs them for you and sends you their output. Nobody is here to answer a prompt, so write commands that need no input and open no pager; one that prints nothing for 5 minutes is stopped. Stop only when you hit a wall on something only I can do, and say what you tried.";
-
-/** The brief with the limits set in Settings > Sessions > GSD Mode, as they are now. */
-function gsdBrief(): string {
-	return [GSD_BRIEF, gsdLimitsLine(gsdAllow())].filter(Boolean).join(" ");
-}
 
 /** Replies whose sign-in already ran on its own, so a remount doesn't open another tab. */
 const autoSsoTried = new Set<string>();
@@ -3545,6 +3627,7 @@ export function ChatView({
 	onOpenSession,
 	resuming = false,
 	tldrOnly = false,
+	headless = false,
 }: {
 	paneId: string;
 	sessionId: string | null;
@@ -3566,7 +3649,7 @@ export function ChatView({
 	onResumeWith?: (text: string) => void;
 	/** Sends a reply in place of typing it into the PTY - the raven's, which brings a dead PTY back first. */
 	onSend?: (text: string) => void;
-	/** Quits Claude and reopens this conversation (the board's Restart session), opening with `prompt` when given. */
+	/** Quits Claude and reopens this conversation (the board's Restart), opening with `prompt` when given. */
 	onRestart?: (prompt?: string) => void;
 	/** Moves a remote session whose host is down to the remote host `to`. */
 	onMoveToHost?: (to: string) => void;
@@ -3582,6 +3665,8 @@ export function ChatView({
 	resuming?: boolean;
 	/** Every reply folds on its TL;DR, with no Needs you / FYI mark - the raven's panel. */
 	tldrOnly?: boolean;
+	/** Draws nothing: only runs Autopilot for a session whose chat isn't on screen. */
+	headless?: boolean;
 }) {
 	const { data: home } = electronTrpc.window.getHomeDir.useQuery();
 	// Claude files the conversation under the directory it STARTED in - the
@@ -3642,6 +3727,11 @@ export function ChatView({
 		}
 		for (const ms of [300, 1000, 2500]) setTimeout(poke, ms);
 		void screen.refetch();
+	};
+	// An answer to Claude's question or plan: as words when its menu is gone.
+	const answerPrompt = async (keys: string[], text?: string) => {
+		const { data } = await screen.refetch();
+		await sendKeys(menuAnswerKeys(data?.text ?? "", keys, text));
 	};
 	// A screen menu pick: the arrows, then Enter only once the screen shows the
 	// cursor on the picked row. Enter on the wrong row of the folder-trust
@@ -3761,18 +3851,17 @@ export function ChatView({
 	useEffect(() => {
 		setPending((list) => list.filter((sent) => !isEchoed(items, sent)));
 	}, [items]);
-	// The latest `!view` block gives the drawer its ▣ View button.
+	// The latest `!view` block gives the drawer its ▣ View button, and a new
+	// one in a fresh reply opens the app right away: you started it to see it.
 	useEffect(() => {
-		const view = items
-			.flatMap((item) =>
-				item.kind === "text" ? bangCommands(item.text).map(viewTarget) : [],
-			)
-			.findLast((target) => target !== null);
+		const latest = latestView(items);
+		if (!latest) return;
+		const { screen: view, at } = latest;
 		const known = useHostView.getState().byPane[paneId];
-		if (
-			view &&
-			(view.port !== known?.port || view.password !== known?.password)
-		)
+		if (view.port === known?.port && view.password === known?.password) return;
+		if (at !== undefined && Date.now() - at < FRESH_VIEW_MS)
+			showHostScreen(paneId, view);
+		else
 			useHostView.setState((state) => ({
 				byPane: { ...state.byPane, [paneId]: view },
 			}));
@@ -3781,9 +3870,17 @@ export function ChatView({
 	// shows every step Claude has run since. The steps are open while Claude
 	// works, so you watch them land; "Hide the steps" folds them for this turn,
 	// and the next turn opens them again.
+	const workingSince = useTabsStore((state) =>
+		working ? state.panes[paneId]?.odinStatusAt : undefined,
+	);
 	const turn = useMemo(
-		() => currentTurn(items, !pending.some((sent) => !sent.lost)),
-		[items, pending],
+		() =>
+			currentTurn(
+				items,
+				!pending.some((sent) => !sent.lost) &&
+					!turnNotRecorded(items, workingSince),
+			),
+		[items, pending, workingSince],
 	);
 	const [hiddenTurn, setHiddenTurn] = useState<string | null>(null);
 	const showSteps = hiddenTurn !== turn.id;
@@ -3816,6 +3913,12 @@ export function ChatView({
 	);
 	const liveAt = liveLines[0]?.at;
 	const liveCommand = liveSteps.findLast((step) => step.kind === "tool");
+	// The turn ended on a command left running (a CI watch): Claude sits at its
+	// prompt until it reports back, so the row says what the wait is for.
+	const waitingOnShell =
+		!!screenText &&
+		odinScreenStatus(screenText) === "review" &&
+		backgroundShellsOnScreen(screenText);
 	// The turn's steps: its recorded commands, and the one running now.
 	const hasSteps = turn.tools.length > 0 || liveCommand !== undefined;
 	const stepsShown = showSteps && hasSteps;
@@ -3885,9 +3988,12 @@ export function ChatView({
 			autoRestarted.add(paneId);
 			setTimeout(() => autoRestarted.delete(paneId), 120_000);
 			setPending((list) => list.filter((sent) => sent.id !== id));
-			toast.info(
-				"Claude never took your message - restarting the session to resend it",
-			);
+			// Only while this session is still the one on screen: the restart of
+			// a session you moved off is not news on the one you are reading.
+			if (shownRef.current)
+				toast.info(
+					"Claude never took your message - restarting the session to resend it",
+				);
 			restart(text);
 			return true;
 		};
@@ -3968,9 +4074,17 @@ export function ChatView({
 	onResumeRef.current = onResumeWith;
 	const onRestartRef = useRef(onRestart);
 	onRestartRef.current = onRestart;
+	// False once this view is gone: you moved to another session.
+	const shownRef = useRef(true);
+	useEffect(() => {
+		shownRef.current = true;
+		return () => {
+			shownRef.current = false;
+		};
+	}, []);
 	const sendToClaude = useCallback(
 		(message: string) => {
-			const text = withGsdOff(paneId, withDismissals(paneId, message));
+			const text = withDismissals(paneId, message);
 			if (isMoving(paneId)) {
 				onSentRef.current(text, undefined, true).holdForMove(text);
 				return;
@@ -4014,17 +4128,26 @@ export function ChatView({
 	// with no session to run in says so, rather than the button claiming it
 	// started.
 	const runCommand = useCallback(
-		(command: string) =>
+		(command: string, unattended = false) =>
 			runSessionCommand({
 				paneId,
 				workspaceId,
 				command,
+				unattended,
 				runInClaude,
 				sendToClaude,
 				onShellStarted: () => onShellStartedRef.current?.("local"),
 				onShellDone: () => onShellDoneRef.current?.(),
 			}),
 		[paneId, workspaceId, runInClaude, sendToClaude],
+	);
+	// Your click on a command's Run button is your approval of that command.
+	const runApproved = useCallback(
+		(command: string) => {
+			gsdApproved.add(`${paneId}:${command}`);
+			return runCommand(command);
+		},
+		[paneId, runCommand],
 	);
 	const doItem = useCallback(
 		(item: string, number: number, approve: boolean, answer?: string) => {
@@ -4041,14 +4164,17 @@ export function ChatView({
 	const lastText = items.findLast(
 		(item): item is Extract<Item, { kind: "text" }> => item.kind === "text",
 	);
-	// GSD Mode: once a turn ends, the reply's `!` blocks run one after
+	// Autopilot: once a turn ends, the reply's `!` blocks run one after
 	// another without a click, then their output goes to Claude in one
 	// message so it carries on. A `!local` run is awaited before the next;
 	// a `!` one typed into Claude gets a short pause instead, as the chat
 	// can't see it end. Each reply runs once, and only while it is still the
 	// last thing in the session - one you already answered or ran stays put.
 	const danger = useDangerMode((state) => !!state.on[paneId]);
-	// What GSD Mode is doing right now, for its red line: the command it
+	// A card you dragged to Idle stays there: Autopilot tells it nothing until
+	// you move it out, as the CI and conflict wakes and group notes already do.
+	const parked = useTabsStore((state) => !!state.panes[paneId]?.odinParked);
+	// What Autopilot is doing right now, for its red line: the command it
 	// runs and since when, or where it stopped.
 	const [dangerStep, setDangerStep] = useState<DangerStep | null>(null);
 	// A new turn moves past where it stopped.
@@ -4068,7 +4194,6 @@ export function ChatView({
 	useEffect(() => {
 		const was = wasDanger.current;
 		wasDanger.current = danger;
-		if (danger) gsdEnded.delete(paneId);
 		if (!was || danger || !onShowTerminal) return;
 		const step = dangerStepRef.current;
 		const shell = useTabsStore.getState().panes[paneId]?.odinNamedShells?.local;
@@ -4077,8 +4202,7 @@ export function ChatView({
 				.mutate({ paneId: shell, data: "\x03" })
 				.catch(() => {});
 		setDangerStep(null);
-		if (!gsdBriefed.has(paneId)) return;
-		gsdEnded.add(paneId);
+		if (!gsdTold.has(paneId)) return;
 		if (onStopRef.current) onStopRef.current();
 		else
 			void interruptClaude(
@@ -4089,43 +4213,88 @@ export function ChatView({
 	}, [danger]);
 	useEffect(() => {
 		if (!danger) {
-			gsdBriefed.delete(paneId);
+			gsdTold.delete(paneId);
 			gsdPushes.delete(paneId);
+			for (const refused of gsdRefused)
+				if (refused.startsWith(`${paneId}:`)) gsdRefused.delete(refused);
+			gsdQuestioned.delete(paneId);
 		}
-		if (!danger || working || !onShowTerminal || !lastText) return;
+		if (!danger || parked || working || !onShowTerminal || !lastText) return;
 		if (lastItemId !== lastText.id) return;
 		const key = `${paneId}:${lastText.id}`;
-		// Just turned on: tell Claude what it means, with the commands' output
-		// when the reply has some, else right away.
-		const brief = !gsdBriefed.has(paneId);
-		gsdBriefed.add(paneId);
-		if (dangerRan.has(key)) {
-			if (brief) sendToClaude(gsdBrief());
-			return;
-		}
+		if (dangerRan.has(key)) return;
 		dangerRan.add(key);
-		// What the settings don't let GSD Mode do is never run: those commands
+		// What the settings don't let Autopilot do is never run: those commands
 		// keep their buttons, and Claude is told to leave them to you.
 		const allow = gsdAllow();
+		// A command you already ran yourself is approved: only what Autopilot
+		// never does still holds it, and the reviewer is not asked about it.
+		const approved = (command: string) =>
+			gsdApproved.has(`${paneId}:${command}`);
 		const heldWhy = (command: string) =>
-			gsdHeld(localCommand(command) ?? command, allow);
-		const written = autoRunCommands(lastText.text);
+			gsdHeld(
+				localCommand(command) ?? command,
+				approved(command) ? GSD_ALLOW_ALL : allow,
+			);
+		// What you said yourself, newest last: the reviewer reads it for an approval.
+		const own = itemsRef.current
+			.flatMap((item) =>
+				item.kind === "user" && !item.shell && !isGsdMessage(item.text)
+					? [item.text]
+					: [],
+			)
+			.filter(Boolean);
+		// You said something since the last hold: it may be your go-ahead, so
+		// what was held is looked at again.
+		// Odin's own memory of what it told Claude is gone after a restart, and
+		// every session then got its last push again: the session's messages
+		// say it too. Held commands count since you last spoke, like the set.
+		const sent = itemsRef.current.flatMap((item) =>
+			item.kind === "user" && !item.shell ? [item.text] : [],
+		);
+		const told = sent.filter(isGsdMessage);
+		const toldSince = sent.slice(
+			sent.findLastIndex((text) => !isGsdMessage(text)) + 1,
+		);
+		if (gsdSaid.get(paneId) !== own.length) {
+			gsdSaid.set(paneId, own.length);
+			for (const refused of gsdRefused)
+				if (refused.startsWith(`${paneId}:`)) gsdRefused.delete(refused);
+		}
+		// One held before stays with its button: not judged or reported again,
+		// until you run it yourself - then it is approved, and runs.
+		const written = autoRunCommands(lastText.text).filter(
+			(command) =>
+				approved(command) ||
+				!(
+					gsdRefused.has(`${paneId}:${command}`) ||
+					gsdSent.held(toldSince, command)
+				),
+		);
 		const commands = written.filter((command) => !heldWhy(command));
-		const held = written
-			.filter(heldWhy)
-			.map((command) => `- \`${command}\`: ${heldWhy(command)}`);
+		const held = written.filter(heldWhy).map((command) => {
+			gsdRefused.add(`${paneId}:${command}`);
+			return `- \`${command}\`: ${heldWhy(command)}`;
+		});
 		const heldNote = held.length
-			? `GSD Mode did not run these, and won't:\n${held.join("\n")}\nLeave each as an action item for me and go on with the rest.`
+			? `Autopilot did not run these, and won't:\n${held.join("\n")}\nLeave each as an action item for me and go on with the rest.`
 			: "";
 		if (!commands.length) {
 			// The turn stopped on action items Claude can still move: Odin
 			// hands them back itself instead of trusting Claude to remember
 			// the brief. A few times in a row at most, so a reply that never
 			// changes can't loop forever.
-			const asked = (item: string) => gsdAsked.has(`${paneId}:${item}`);
-			const mine = gsdYouOnly(lastText.text, allow).filter(
-				(item) => !asked(item),
-			);
+			// Exact text alone would question a reworded item again, and Claude
+			// would redo the same checks.
+			const items = [
+				...gsdOpen(lastText.text, allow),
+				...gsdYouOnly(lastText.text, allow),
+			];
+			if (gsdQuestioned.delete(paneId) || gsdSent.handed(sent.at(-1) ?? ""))
+				for (const item of items) gsdAsked.add(`${paneId}:${item}`);
+			const asked = (item: string) =>
+				gsdAsked.has(`${paneId}:${item}`) || gsdSent.item(told, item);
+			const mine = items.filter((item) => !asked(item));
 			const push = [heldNote, gsdPush(lastText.text, allow, asked)]
 				.filter(Boolean)
 				.join("\n\n");
@@ -4134,7 +4303,9 @@ export function ChatView({
 			if (push && pushes < GSD_PUSH_MAX) {
 				gsdPushes.set(paneId, pushes + 1);
 				for (const item of mine) gsdAsked.add(`${paneId}:${item}`);
-				sendToClaude(brief ? `${gsdBrief()}\n\n${push}` : push);
+				if (mine.length) gsdQuestioned.add(paneId);
+				gsdTold.add(paneId);
+				sendToClaude(push);
 				if (held.length)
 					setDangerStep({
 						text: `held back ${held.length === 1 ? "a command" : `${held.length} commands`} its settings don't allow - run ${held.length === 1 ? "it" : "them"} from the reply yourself`,
@@ -4149,46 +4320,22 @@ export function ChatView({
 					since: Date.now(),
 					stopped: true,
 				});
-			if (brief) sendToClaude(gsdBrief());
 			return;
 		}
 		gsdPushes.delete(paneId);
 		void (async () => {
-			// Say what's about to run before it does, with a few seconds to stop it.
-			const stop = () => useDangerMode.getState().toggle(paneId, false);
-			setDangerStep({
-				text: `about to run ${commands.length === 1 ? "a command" : `${commands.length} commands`} - Stop in the warning cancels it, Go runs it now`,
-				since: Date.now(),
-			});
-			// A second model reads the commands while the warning counts down:
-			// what it won't let run alone waits for you, and no verdict is no run.
-			const judging = electronTrpcClient.terminal.judgeGsdCommands
-				.mutate({ commands, allow, reply: lastText.text })
-				.catch((error: unknown) =>
-					error instanceof Error ? error : new Error(String(error)),
-				);
-			// Go skips the rest of the countdown and runs them now.
-			let go = () => {};
-			const wait = new Promise<void>((resolve) => {
-				go = resolve;
-				setTimeout(resolve, DANGER_WARN_MS);
-			});
-			toast.warning(<DangerCountdown count={commands.length} />, {
-				description: (
-					<ol className="list-decimal pl-4">
-						{dangerPlan(lastText.text, (command) => !heldWhy(command)).map(
-							(line, i) => (
-								// biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, two commands can read the same
-								<li key={i}>{line}</li>
-							),
-						)}
-					</ol>
-				),
-				duration: DANGER_WARN_MS,
-				cancel: { label: "Stop", onClick: stop },
-				action: { label: "Go", onClick: () => go() },
-			});
-			await wait;
+			// Straight to the reviewer: what it won't let run alone waits for you,
+			// and no verdict is no run.
+			// It reads your own latest messages too: an action you approved there runs.
+			const unjudged = commands.filter((command) => !approved(command));
+			const said = own.slice(-5);
+			const judging: Promise<Record<number, string> | Error> = unjudged.length
+				? electronTrpcClient.terminal.judgeGsdCommands
+						.mutate({ commands: unjudged, allow, reply: lastText.text, said })
+						.catch((error: unknown) =>
+							error instanceof Error ? error : new Error(String(error)),
+						)
+				: Promise.resolve({});
 			if (!useDangerMode.getState().on[paneId]) {
 				setDangerStep(null);
 				return;
@@ -4197,28 +4344,36 @@ export function ChatView({
 				text: "its reviewer is checking the commands",
 				since: Date.now(),
 			});
-			const verdict = await judging;
-			if (verdict instanceof Error) {
+			const judged = await judging;
+			if (judged instanceof Error) {
 				toast.error(
-					`GSD Mode ran nothing: its reviewer couldn't check the commands (${verdict.message})`,
+					`Autopilot ran nothing: its reviewer couldn't check the commands (${judged.message})`,
 				);
 				setDangerStep({
-					text: `ran nothing: its reviewer couldn't check the commands (${verdict.message}). Run them from the reply yourself.`,
+					text: `ran nothing: its reviewer couldn't check the commands (${judged.message}). Run them from the reply yourself.`,
 					since: Date.now(),
 					stopped: true,
 				});
 				return;
 			}
-			const refused = commands.flatMap((command, index) =>
-				verdict[index]
-					? [`- \`${command}\`: its reviewer held it - ${verdict[index]}`]
-					: [],
+			// The reviewer numbered only what it was asked about.
+			const verdict = new Map(
+				unjudged.flatMap((command, index) =>
+					judged[index] ? [[command, judged[index]] as const] : [],
+				),
 			);
+			const refused = commands.flatMap((command) => {
+				if (!verdict.has(command)) return [];
+				gsdRefused.add(`${paneId}:${command}`);
+				return [
+					`- \`${command}\`: its reviewer held it - ${verdict.get(command)}`,
+				];
+			});
 			const outputs: string[] = [
 				...(heldNote ? [heldNote] : []),
 				...(refused.length
 					? [
-							`GSD Mode did not run these, and won't:\n${refused.join("\n")}\nLeave each as an action item for me and go on with the rest.`,
+							`Autopilot did not run these, and won't:\n${refused.join("\n")}\nLeave each as an action item for me and go on with the rest.`,
 						]
 					: []),
 			];
@@ -4227,7 +4382,7 @@ export function ChatView({
 					setDangerStep(null);
 					return;
 				}
-				if (verdict[index]) continue;
+				if (verdict.has(command)) continue;
 				const step = `${index + 1} of ${commands.length}`;
 				try {
 					const local = localCommand(command);
@@ -4236,7 +4391,7 @@ export function ChatView({
 						since: Date.now(),
 					});
 					if (!local) {
-						await runCommand(command);
+						await runCommand(command, true);
 						if (!downloadPath(command))
 							await new Promise((resolve) => setTimeout(resolve, 1_500));
 						continue;
@@ -4271,18 +4426,18 @@ export function ChatView({
 					if (!result) throw new Error(`\`${local}\` never ended.`);
 					outputs.push(
 						(result.quiet
-							? `GSD Mode stopped the command below: it printed nothing for ${QUIET_STOP_MS / 60_000} minutes, so it was most likely waiting for input nobody is here to give. Run it another way that needs no input, or go on without it.\n\n`
+							? `Autopilot stopped the command below: it printed nothing for ${QUIET_STOP_MS / 60_000} minutes, so it was most likely waiting for input nobody is here to give. Run it another way that needs no input, or go on without it.\n\n`
 							: "") + localRunMessage(local, result),
 					);
 				} catch (error) {
 					const why = error instanceof Error ? error.message : String(error);
-					toast.error(`GSD Mode stopped: ${why}`);
+					toast.error(`Autopilot stopped: ${why}`);
 					setDangerStep({
 						text: `Stopped at ${step}: ${why}`,
 						since: Date.now(),
 						stopped: true,
 					});
-					outputs.push(`GSD Mode couldn't run \`${command}\`: ${why}`);
+					outputs.push(`Autopilot couldn't run \`${command}\`: ${why}`);
 					break;
 				}
 			}
@@ -4290,15 +4445,12 @@ export function ChatView({
 			setDangerStep((now) => (now?.stopped ? now : null));
 			// Turned off during the last command: its output is not sent.
 			if (!useDangerMode.getState().on[paneId]) return;
-			sendToClaude(
-				[
-					...outputs,
-					brief ? gsdBrief() : "GSD Mode ran your commands. Carry on.",
-				].join("\n\n"),
-			);
+			gsdTold.add(paneId);
+			sendToClaude([...outputs, GSD_RAN].join("\n\n"));
 		})();
 	}, [
 		danger,
+		parked,
 		working,
 		onShowTerminal,
 		lastText,
@@ -4309,14 +4461,14 @@ export function ChatView({
 		sendToClaude,
 	]);
 	// A turn that ended with no reply to act on - cut short, or its last step a
-	// tool call - would leave GSD Mode waiting forever: after a quiet spell
+	// tool call - would leave Autopilot waiting forever: after a quiet spell
 	// Odin tells Claude to carry on. Counted with the other pushes, so a
 	// session that keeps stopping is left alone after a few.
 	const lastKind = items.at(-1)?.kind;
 	const waitingOnMenu = !!prompt || !!screenMenu || !!screenDialog;
 	const sending = pending.some((sent) => !sent.lost);
 	useEffect(() => {
-		if (!danger || working || !onShowTerminal || !lastItemId) return;
+		if (!danger || parked || working || !onShowTerminal || !lastItemId) return;
 		if (lastKind === "text" || waitingOnMenu || sending) return;
 		const key = `${paneId}:${lastItemId}:quiet`;
 		if (dangerRan.has(key)) return;
@@ -4333,20 +4485,15 @@ export function ChatView({
 				return;
 			}
 			gsdPushes.set(paneId, pushes + 1);
-			const brief = !gsdBriefed.has(paneId);
-			gsdBriefed.add(paneId);
+			gsdTold.add(paneId);
 			sendToClaude(
-				[
-					brief ? gsdBrief() : "",
-					"GSD Mode: your turn ended without a reply, and nobody is here. Carry on from where you stopped and finish the job.",
-				]
-					.filter(Boolean)
-					.join("\n\n"),
+				"Autopilot: your turn ended without a reply, and nobody is here. Carry on from where you stopped and finish the job.",
 			);
 		}, GSD_QUIET_MS);
 		return () => clearTimeout(timer);
 	}, [
 		danger,
+		parked,
 		working,
 		onShowTerminal,
 		lastItemId,
@@ -4356,7 +4503,7 @@ export function ChatView({
 		paneId,
 		sendToClaude,
 	]);
-	// What GSD Mode can't answer for you, for its red line: a check its
+	// What Autopilot can't answer for you, for its red line: a check its
 	// settings hold back, a menu with no Yes, or a dialog Odin can't read.
 	const gsdYes = screenMenu
 		? screenMenu.options.findIndex((option) => /^yes\b/i.test(option))
@@ -4380,7 +4527,7 @@ export function ChatView({
 	const [screenMovedAt, setScreenMovedAt] = useState(Date.now());
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the screen and the transcript are the triggers
 	useEffect(() => setScreenMovedAt(Date.now()), [screenText, lastItemId]);
-	// GSD Mode answers Claude's own menus too, as nobody is there to: a
+	// Autopilot answers Claude's own menus too, as nobody is there to: a
 	// question gets its first option (the one Claude recommends), a plan is
 	// approved, and a yes/no check (a permission, folder trust) gets its Yes.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: sendKeys and pickScreenMenu are new each render; each menu is answered once
@@ -4397,18 +4544,15 @@ export function ChatView({
 				Array.isArray(prompt.input.questions) ? prompt.input.questions : []
 			) as Question[];
 			const plan = prompt.name !== "AskUserQuestion";
-			void sendKeys(
-				plan
-					? ["1"]
-					: answerKeys(
-							questions,
-							questions.map(() => [0]),
-						),
+			const first = questions.map(() => [0]);
+			void answerPrompt(
+				plan ? ["1"] : answerKeys(questions, first),
+				plan ? "I approve the plan. Go ahead." : answerText(questions, first),
 			);
 			toast.info(
 				plan
-					? "GSD Mode approved Claude's plan"
-					: "GSD Mode answered Claude's question with its first option",
+					? "Autopilot approved Claude's plan"
+					: "Autopilot answered Claude's question with its first option",
 			);
 		} else if (
 			screenMenu &&
@@ -4420,13 +4564,12 @@ export function ChatView({
 			if (!answer(`${screenMenu.title}\n${screenMenu.options.join("\n")}`))
 				return;
 			void pickScreenMenu(screenMenu, gsdYes);
-			toast.info(`GSD Mode answered "${screenMenu.options[gsdYes]}"`);
+			toast.info(`Autopilot answered "${screenMenu.options[gsdYes]}"`);
 		}
 	}, [danger, paneId, prompt, screenMenu]);
 	// It goes off with the session.
 	useEffect(() => {
-		if (danger && !onShowTerminal)
-			useDangerMode.getState().toggle(paneId, false);
+		if (danger && !onShowTerminal) useDangerMode.getState().end(paneId);
 	}, [danger, onShowTerminal, paneId]);
 	const lastTextId = lastText?.id;
 	// The brief's TL;DR of the latest reply. Asked for once the turn is over -
@@ -4549,13 +4692,25 @@ export function ChatView({
 	// Claude's PreCompact hook marked the start; the boundary it writes when
 	// done ends it.
 	const compactStart = useCompacting((state) => state.since[paneId]);
-	const compacting =
+	const compactingSince =
 		compactStart !== undefined &&
 		!items.some(
 			(item) => item.kind === "compact" && (item.at ?? 0) >= compactStart,
 		)
 			? compactStart
 			: null;
+	// The hook's mark is dropped by any later hook or a reload: the screen
+	// still says it.
+	const compacting =
+		compactingSince !== null ||
+		(!!screenText && compactingOnScreen(screenText));
+	// A chat on screen runs Autopilot itself, so the background one steps aside.
+	useEffect(() => {
+		if (headless || !onShowTerminal) return;
+		useOpenChats.getState().open(paneId, true);
+		return () => useOpenChats.getState().open(paneId, false);
+	}, [headless, onShowTerminal, paneId]);
+	if (headless) return null;
 	const starting =
 		!!onShowTerminal &&
 		!screenMenu &&
@@ -4646,17 +4801,17 @@ export function ChatView({
 									<button
 										type="button"
 										onClick={onShowTerminal}
-										className="px-1 text-[11.5px] text-muted-foreground hover:text-foreground"
+										className="px-1 text-[12px] text-muted-foreground hover:text-foreground"
 									>
 										Show terminal
 									</button>
 								)}
 							</ReconnectStoppedRow>
 						) : starting ? (
-							<div className="flex items-center gap-3 text-[12.5px] text-working">
+							<div className="flex items-center gap-3 text-[13px] text-working">
 								<WorkingMark />
 								<span className="select-text cursor-text">
-									{connecting ?? "Starting session…"}
+									{connecting ?? "Starting…"}
 								</span>
 								{awaitsAwsSignIn(connecting) && (
 									<AwsSignInButton onClick={() => void sendKeys(["\r"])} />
@@ -4669,7 +4824,7 @@ export function ChatView({
 									<button
 										type="button"
 										onClick={onShowTerminal}
-										className="text-[11.5px] text-muted-foreground hover:text-foreground"
+										className="text-[12px] text-muted-foreground hover:text-foreground"
 									>
 										Stuck? Show terminal
 									</button>
@@ -4737,7 +4892,7 @@ export function ChatView({
 										tldr={segment.id === lastTextId ? tldr : null}
 										onRun={
 											// Only a live PTY runs a ! command; a resume or the raven's send can't.
-											onShowTerminal && !onSend ? runCommand : undefined
+											onShowTerminal && !onSend ? runApproved : undefined
 										}
 										onRestart={
 											segment.id === lastTextId ? onRestart : undefined
@@ -4846,20 +5001,20 @@ export function ChatView({
 										<QuestionCard
 											key={prompt.id}
 											input={prompt.input}
-											onKeys={sendKeys}
+											onKeys={answerPrompt}
 										/>
 									) : (
 										<PlanCard
 											key={prompt.id}
 											input={prompt.input}
-											onKeys={sendKeys}
+											onKeys={answerPrompt}
 										/>
 									)}
 									{!noTerminal && (
 										<button
 											type="button"
 											onClick={onShowTerminal}
-											className="mt-1.5 text-[11.5px] text-muted-foreground hover:text-foreground"
+											className="mt-1.5 text-[12px] text-muted-foreground hover:text-foreground"
 										>
 											Answer in Terminal View instead
 										</button>
@@ -4881,7 +5036,7 @@ export function ChatView({
 										<button
 											type="button"
 											onClick={onShowTerminal}
-											className="mt-1.5 text-[11.5px] text-muted-foreground hover:text-foreground"
+											className="mt-1.5 text-[12px] text-muted-foreground hover:text-foreground"
 										>
 											Answer in Terminal View instead
 										</button>
@@ -4938,7 +5093,7 @@ export function ChatView({
 											? onRestart(PLAN_LIMIT_OPENING)
 											: void sendKeys(["/rate-limit-options", "\r"])
 									}
-									className="h-7 rounded-lg border border-attention/35 bg-attention/[0.07] px-3 text-[12.5px] font-medium text-attention hover:bg-attention/15"
+									className="h-7 rounded-lg border border-attention/35 bg-attention/[0.07] px-3 text-[13px] font-medium text-attention hover:bg-attention/15"
 								>
 									{onRestart
 										? "Restart and continue"
@@ -4958,7 +5113,7 @@ export function ChatView({
 									<button
 										type="button"
 										onClick={onShowTerminal}
-										className="px-1 text-[11.5px] text-muted-foreground hover:text-foreground"
+										className="px-1 text-[12px] text-muted-foreground hover:text-foreground"
 									>
 										Show terminal
 									</button>
@@ -4967,7 +5122,7 @@ export function ChatView({
 						)}
 						{connecting && !starting && !stopped && (
 							// A resumed remote session: its old turns are above, the host isn't reached yet.
-							<div className="flex min-h-7 items-center gap-3 text-[12.5px] text-working">
+							<div className="flex min-h-7 items-center gap-3 text-[13px] text-working">
 								<WorkingMark />
 								<span className="select-text cursor-text">{connecting}</span>
 								{awaitsAwsSignIn(connecting) && (
@@ -4983,7 +5138,7 @@ export function ChatView({
 									<button
 										type="button"
 										onClick={onShowTerminal}
-										className="text-[11.5px] text-muted-foreground hover:text-foreground"
+										className="text-[12px] text-muted-foreground hover:text-foreground"
 									>
 										Show terminal
 									</button>
@@ -4998,7 +5153,7 @@ export function ChatView({
 								items.length <= hostEvent.items) && (
 								<div
 									className={cn(
-										"flex h-7 items-center gap-3 text-[12.5px]",
+										"flex h-7 items-center gap-3 text-[13px]",
 										hostEvent.kind === "connected"
 											? "text-success"
 											: "text-danger",
@@ -5058,9 +5213,9 @@ export function ChatView({
 											</div>
 										</div>
 									)}
-									<div className="flex min-w-0 gap-3 text-[12.5px] text-working">
+									<div className="flex min-w-0 gap-3 text-[13px] text-working">
 										<WorkingMark />
-										{compacting === null ? (
+										{!compacting ? (
 											<div className="flex min-w-0 flex-1 flex-col">
 												{liveCommand && !stepsShown && (
 													// The command running now, before the transcript has it: the
@@ -5081,7 +5236,11 @@ export function ChatView({
 													}
 													className="flex h-7 items-center gap-3 self-start rounded-md enabled:hover:text-foreground"
 												>
-													<span className="shrink-0">Working…</span>
+													<span className="shrink-0">
+														{waitingOnShell
+															? "Waiting on a background command…"
+															: "Working…"}
+													</span>
 													{turn.start !== undefined && (
 														<Elapsed since={turn.start} />
 													)}
@@ -5109,7 +5268,9 @@ export function ChatView({
 										) : (
 											<div className="flex h-7 items-center gap-3">
 												Compacting conversation…
-												<Elapsed since={compacting} />
+												{compactingSince !== null && (
+													<Elapsed since={compactingSince} />
+												)}
 											</div>
 										)}
 									</div>
@@ -5120,23 +5281,13 @@ export function ChatView({
 				{onShowTerminal ? (
 					<>
 						{danger && (
-							<div className="flex items-center gap-2 border-t border-destructive/40 bg-destructive/15 px-5 py-1.5 text-[11.5px] text-destructive">
-								<LuZap className="size-3.5 shrink-0" />
-								<DangerStatus
-									step={dangerStep}
-									working={working}
-									sent={sending}
-									waits={gsdWaits}
-									stillSince={screenMovedAt}
-								/>
-								<button
-									type="button"
-									onClick={() => useDangerMode.getState().toggle(paneId, false)}
-									className="shrink-0 rounded-md px-1.5 py-0.5 font-medium hover:bg-destructive/20"
-								>
-									Turn off
-								</button>
-							</div>
+							<DangerStatus
+								paneId={paneId}
+								step={dangerStep}
+								working={working}
+								waits={gsdWaits}
+								stillSince={screenMovedAt}
+							/>
 						)}
 						{/* While a menu, /btw or a sign-in waits, typed text would land in it - the card answers. */}
 						{!prompt && !screenMenu && !screenAside && !screenAuth && (
@@ -5170,7 +5321,7 @@ export function ChatView({
 						model={transcript?.usage?.model}
 					/>
 				) : (
-					<div className="border-t border-border px-5 py-2 text-center text-[11.5px] text-muted-foreground">
+					<div className="border-t border-border px-5 py-2 text-center text-[12px] text-muted-foreground">
 						{resuming ? "Resuming session…" : "Session ended - Resume to reply"}
 					</div>
 				)}
@@ -5179,7 +5330,7 @@ export function ChatView({
 	);
 }
 
-/** How long a run GSD Mode waits on may print nothing before it is stopped. */
+/** How long a run Autopilot waits on may print nothing before it is stopped. */
 const QUIET_STOP_MS = 5 * 60_000;
 
 /**
@@ -5259,6 +5410,7 @@ export async function runSessionCommand({
 	paneId,
 	workspaceId,
 	command,
+	unattended,
 	runInClaude,
 	sendToClaude,
 	onShellStarted,
@@ -5267,6 +5419,8 @@ export async function runSessionCommand({
 	paneId: string;
 	workspaceId: string;
 	command: string;
+	/** Autopilot ran it, not a click: a download doesn't open Finder. */
+	unattended?: boolean;
 	runInClaude: (command: string) => Promise<void>;
 	sendToClaude: (text: string) => void;
 	onShellStarted?: () => void;
@@ -5278,13 +5432,14 @@ export async function runSessionCommand({
 			await electronTrpcClient.remoteHost.downloadFromHost.mutate({
 				host: useTabsStore.getState().panes[paneId]?.odinRemote,
 				path: download,
+				reveal: !unattended,
 			});
 		toast.success(`Downloaded to ${path}`);
 		return;
 	}
 	const view = viewTarget(command);
 	if (view) {
-		showHostScreen(paneId, view);
+		showHostScreen(paneId, currentHostScreen(paneId, view));
 		return;
 	}
 	const local = localCommand(command);
@@ -5431,7 +5586,10 @@ function copyToHost(path: string, host?: string): Promise<string> {
 }
 
 /** The host copy of each path, copying any not on its way yet; done with them after. */
-async function hostPathsOf(paths: string[], host?: string): Promise<string[]> {
+export async function hostPathsOf(
+	paths: string[],
+	host?: string,
+): Promise<string[]> {
 	try {
 		return await Promise.all(
 			paths.map((path) =>
@@ -5453,20 +5611,24 @@ async function hostPathsOf(paths: string[], host?: string): Promise<string[]> {
  * attachment and a video stays a path (Claude takes no video). Any other
  * file goes into the draft as its path, as the terminal does with a drop.
  */
-/** The composer's GSD Mode switch: on, the session's `!` commands run without a click. */
+/** The composer's Autopilot switch: on, the session's `!` commands run without a click. */
 function DangerModeToggle({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
 	// An experiment, off until Settings > Advanced turns it on.
 	const enabled = useGsdModeEnabled((s) => s.enabled);
-	if (!enabled) return null;
+	// Huginn's own session, shown on the board: no Autopilot for him.
+	const crow = useTabsStore(
+		(s) => !!s.panes[paneId]?.odinTags?.includes(CROW_TAG),
+	);
+	if (!enabled || crow) return null;
 	return (
 		<button
 			type="button"
 			aria-pressed={on}
 			title={
 				on
-					? "GSD (Get-Shit-Done) Mode is on: Claude makes the calls itself and Odin runs every command this session writes, without asking. Click to turn it off and stop Claude."
-					: "GSD (Get-Shit-Done) Mode: Claude stops waiting for you - Odin hands its open action items back to it, answers its questions and yes/no checks, and approves its plans - and Odin runs every command this session writes (Run, Run on my computer, Download) without asking, until you turn it off or the session ends. Only runs this session's commands on your computer, so use it on a session you trust."
+					? "Autopilot is on: Claude makes the calls itself and Odin runs every command this session writes, without asking. Click to turn it off and stop Claude."
+					: "Autopilot: Claude stops waiting for you - Odin hands its open action items back to it, answers its questions and yes/no checks, and approves its plans - and Odin runs every command this session writes (Run, Run on my computer, Download) without asking, until you turn it off or the session ends. Only runs this session's commands on your computer, so use it on a session you trust."
 			}
 			onClick={() => useDangerMode.getState().toggle(paneId, !on)}
 			className={cn(
@@ -5477,7 +5639,7 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 			)}
 		>
 			<LuZap className="size-3.5" />
-			GSD Mode
+			Autopilot
 		</button>
 	);
 }
@@ -5647,7 +5809,9 @@ function Composer({
 		setDraft(option.insert);
 		setSelected(0);
 	};
-	useEffect(() => inputRef.current?.focus(), []);
+	useEffect(() => {
+		inputRef.current?.focus();
+	}, []);
 	// The picker's choice until a reply on the new model shows it.
 	const [pickedModel, setPickedModel] = useState<string | null>(null);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new reply's model is the trigger
@@ -5663,7 +5827,7 @@ function Composer({
 			? command
 			: bash
 				? `!${body}`
-				: withGsdOff(paneId, withDismissals(paneId, body));
+				: withDismissals(paneId, body);
 		if (!command) {
 			if (bash) sentAsBash.add(body);
 			setDraft("");
@@ -5758,7 +5922,7 @@ function Composer({
 				)}
 			>
 				{noFiles && (
-					<div className="absolute inset-x-0 bottom-full mb-1.5 rounded-[10px] border border-border bg-popover px-3 py-1.5 text-[11.5px] text-muted-foreground shadow-[0_12px_40px_rgba(0,0,0,0.5)]">
+					<div className="absolute inset-x-0 bottom-full mb-1.5 rounded-[10px] border border-border bg-popover px-3 py-1.5 text-[12px] text-muted-foreground shadow-[0_12px_40px_rgba(0,0,0,0.5)]">
 						{noFiles}
 					</div>
 				)}
@@ -5786,10 +5950,10 @@ function Composer({
 											"bg-primary/15 shadow-[inset_2px_0_0_var(--primary)]",
 									)}
 								>
-									<span className="shrink-0 font-mono text-[12.5px] font-semibold text-foreground">
+									<span className="shrink-0 font-mono text-[13px] font-semibold text-foreground">
 										{option.label}
 									</span>
-									<span className="min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">
+									<span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">
 										{option.detail}
 									</span>
 								</button>
@@ -5811,7 +5975,7 @@ function Composer({
 				)}
 				<div className="flex gap-1.5">
 					{bash && (
-						<span className="font-mono text-[13.5px] leading-relaxed text-pink-500">
+						<span className="font-mono text-[14px] leading-relaxed text-pink-500">
 							!
 						</span>
 					)}
@@ -5918,12 +6082,12 @@ function Composer({
 						// Grows with the text up to ~10 lines, sized by CSS: measuring
 						// it in JS forced a layout of the whole conversation per key.
 						className={cn(
-							"block max-h-[220px] w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-foreground outline-none [field-sizing:content] placeholder:text-faint-foreground",
+							"block max-h-[220px] w-full resize-none bg-transparent text-[14px] leading-relaxed text-foreground outline-none [field-sizing:content] placeholder:text-faint-foreground",
 							bash && "font-mono",
 						)}
 					/>
 				</div>
-				<div className="mt-1.5 flex items-center gap-2 whitespace-nowrap">
+				<div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 whitespace-nowrap">
 					{!noTerminal && (
 						<button
 							type="button"
@@ -5951,7 +6115,7 @@ function Composer({
 								setPickedModel(event.target.value);
 								void send(false, `/model ${event.target.value}`);
 							}}
-							className="h-6 shrink-0 cursor-pointer rounded-md bg-foreground/10 pl-1.5 pr-1 text-[11px] text-muted-foreground outline-none [color-scheme:inherit] hover:text-foreground disabled:cursor-default disabled:opacity-60"
+							className="h-6 shrink-0 cursor-pointer rounded-md bg-foreground/10 pl-1.5 pr-1 text-[11px] text-muted-foreground outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring [color-scheme:inherit] hover:text-foreground disabled:cursor-default disabled:opacity-60"
 						>
 							{!CHAT_MODELS.some((o) => o.value === modelAlias(model)) && (
 								<option value={model}>{model}</option>
@@ -6037,23 +6201,24 @@ function Composer({
 type DangerStep = { text: string; since: number; stopped?: boolean };
 
 /**
- * The GSD Mode line's text: the command running now and for how long,
- * else Claude working, else where it stopped, that a message is on its way
- * to Claude, or that it waits for you. A run
- * past 30 seconds says when Odin gives up on it.
+ * The Autopilot line, shown only when it has something to say: the command
+ * running now and for how long, what the terminal asks, a screen that stopped
+ * moving, or where it stopped. A run past 30 seconds says when Odin gives up
+ * on it. While Claude just works, a message is on its way to it, or it finished
+ * with nothing left to run, there is no line: the switch under the reply box
+ * says it is on.
  */
 function DangerStatus({
+	paneId,
 	step,
 	working,
-	sent,
 	waits,
 	stillSince,
 }: {
+	paneId: string;
 	step: DangerStep | null;
 	working: boolean;
-	/** A message is on its way to Claude, which hasn't started on it yet. */
-	sent: boolean;
-	/** What the terminal asks that GSD Mode won't answer for you. */
+	/** What the terminal asks that Autopilot won't answer for you. */
 	waits: string | null;
 	/** When Claude's screen last changed. */
 	stillSince: number;
@@ -6066,27 +6231,35 @@ function DangerStatus({
 		return () => clearInterval(timer);
 	}, [running, working]);
 	const still = Math.floor((now - stillSince) / 60_000);
-	let text: string;
+	let text: string | null;
 	if (running) {
 		const seconds = Math.max(0, Math.round((now - running.since) / 1_000));
-		text = `GSD Mode: ${running.text} (${seconds}s)${seconds >= 30 ? " - Odin stops it if it prints nothing for 5 minutes" : ""}`;
-	} else if (waits) text = `GSD Mode: ${waits}`;
+		text = `Autopilot: ${running.text} (${seconds}s)${seconds >= 30 ? " - Odin stops it if it prints nothing for 5 minutes" : ""}`;
+	} else if (waits) text = `Autopilot: ${waits}`;
 	else if (working)
 		text =
 			still >= 2
-				? `GSD Mode: Claude's screen has not changed for ${still} minutes. It may be waiting on something - look in Terminal View.`
-				: "GSD Mode: Claude is working. Its commands run when the turn ends.";
-	else if (step?.stopped) text = `GSD Mode: ${step.text}`;
-	else if (sent) text = "GSD Mode: told Claude. Waiting for it to start.";
-	else
-		text =
-			"GSD Mode: nothing left to run. Claude stopped - tell it what's next.";
+				? `Autopilot: Claude's screen has not changed for ${still} minutes. It may be waiting on something - look in Terminal View.`
+				: null;
+	else if (step?.stopped) text = `Autopilot: ${step.text}`;
+	else text = null;
+	if (!text) return null;
 	return (
-		<span
-			className="min-w-0 flex-1 truncate select-text cursor-text"
-			title={text}
-		>
-			{text}
-		</span>
+		<div className="flex items-center gap-2 border-t border-destructive/40 bg-destructive/15 px-5 py-1.5 text-[12px] text-destructive">
+			<LuZap className="size-3.5 shrink-0" />
+			<span
+				className="min-w-0 flex-1 truncate select-text cursor-text"
+				title={text}
+			>
+				{text}
+			</span>
+			<button
+				type="button"
+				onClick={() => useDangerMode.getState().toggle(paneId, false)}
+				className="shrink-0 rounded-md px-1.5 py-0.5 font-medium hover:bg-destructive/20"
+			>
+				Turn off
+			</button>
+		</div>
 	);
 }

@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { useClaudeCommand } from "renderer/stores/claude-command";
-import { crowCli, crowScreenRepair } from "./useCrow";
+import { useTabsStore } from "renderer/stores/tabs/store";
+import type { Pane } from "renderer/stores/tabs/types";
+import { DEFAULT_PROFILE_ID } from "shared/odin-profile";
+import { awayProfile, crowCli, crowScreenRepair } from "./useCrow";
 
 test("crowCli: the raven runs on the picked model, Opus by default", () => {
 	useClaudeCommand.setState({ commands: [], active: "" });
@@ -37,4 +40,23 @@ test("crowScreenRepair: a quiet Working on Huginn is fixed from his screen", () 
 	// Claude gone, a bare shell left after a restart: idle.
 	expect(crowScreenRepair("dan@mac ~/dev % ")).toBe("idle");
 	expect(crowScreenRepair("")).toBe("idle");
+});
+
+test("awayProfile: a session of another profile than the one on screen keeps its own", () => {
+	const pane = (id: string, odinProfile?: string) =>
+		({ id, tabId: "t", type: "chat", name: id, odinProfile }) as Pane;
+	useTabsStore.setState({
+		tabs: [],
+		panes: { work: pane("work", "work"), old: pane("old") },
+	});
+	// The window is on the private profile: what the work session adds is work's.
+	expect(awayProfile("work", "private")).toBe("work");
+	expect(awayProfile("work", "work")).toBeUndefined();
+	// A session from before profiles is the default profile's.
+	expect(awayProfile("old", DEFAULT_PROFILE_ID)).toBeUndefined();
+	expect(awayProfile("old", "work")).toBe(DEFAULT_PROFILE_ID);
+	// Nobody asked, or a pane that is gone: the profile on screen, as before.
+	expect(awayProfile(undefined, "work")).toBeUndefined();
+	expect(awayProfile("gone", "work")).toBeUndefined();
+	useTabsStore.setState({ panes: {} });
 });

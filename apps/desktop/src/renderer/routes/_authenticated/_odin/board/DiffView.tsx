@@ -49,6 +49,7 @@ export function DiffView({
 	cwd,
 	claudeSessionId,
 	workspaceId,
+	host,
 }: {
 	/** The session's terminal - where the review is typed in. */
 	paneId: string;
@@ -59,6 +60,9 @@ export function DiffView({
 	 * shell noticing, so its transcript - not `cwd` - knows where the work is. */
 	claudeSessionId: string | null;
 	workspaceId: string;
+	/** The host a remote session runs on: its checkout is there, so git runs
+	 * there. Null for a session on this computer. */
+	host: string | null;
 }) {
 	/** The diff on screen: null is the checkout's uncommitted work, BRANCH
 	 * everything its branch did since it left main, else a PR's url. */
@@ -77,8 +81,8 @@ export function DiffView({
 			return true;
 		}
 	});
-	/** Every line of each file, not only the changed hunks. Working tree only:
-	 * GitHub sends a PR's diff with three lines of context and no more. */
+	/** Every line of each file, not only the changed hunks. For a PR, Odin
+	 * reads each file from GitHub, since its diff has three lines of context. */
 	const [wholeFile, setWholeFile] = useState(false);
 	const toggleWrap = () => {
 		setWrap(!wrap);
@@ -119,9 +123,10 @@ export function DiffView({
 			cwd,
 			claudeSessionId,
 			workspaceId,
+			host,
 			pr,
 			branch,
-			wholeFile: !pr && wholeFile,
+			wholeFile,
 			since: sinceReview,
 		},
 		{
@@ -167,7 +172,8 @@ export function DiffView({
 	const [editError, setEditError] = useState<string | null>(null);
 	const utils = electronTrpc.useUtils();
 	const saveFile = electronTrpc.repos.saveWorkingFile.useMutation();
-	const editable = canEditDiffFile(choice, data?.source, current);
+	// Edit reads and writes this computer's files; a host session's are there.
+	const editable = !host && canEditDiffFile(choice, data?.source, current);
 	const checkout = { cwd, claudeSessionId, workspaceId };
 	const closeEditor = () => {
 		setEditing(null);
@@ -275,6 +281,7 @@ export function DiffView({
 					cwd,
 					claudeSessionId,
 					workspaceId,
+					host,
 				});
 				setSince(tree);
 				try {
@@ -326,7 +333,7 @@ export function DiffView({
 						setSelected(0);
 					}}
 					title="Which diff to show"
-					className="rounded-[5px] border border-border bg-card px-1.5 py-0.5 text-[11px] normal-case tracking-normal text-soft-foreground outline-none hover:border-input"
+					className="rounded-[5px] border border-border bg-card px-1.5 py-0.5 text-[11px] normal-case tracking-normal text-soft-foreground outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring hover:border-input"
 				>
 					<option value="">Working tree</option>
 					<option value={BRANCH}>Branch commits</option>
@@ -368,20 +375,18 @@ export function DiffView({
 						{showSince ? "◷ since review" : "± all changes"}
 					</button>
 				)}
-				{!pr && (
-					<button
-						type="button"
-						onClick={() => setWholeFile(!wholeFile)}
-						title={
-							wholeFile
-								? "Showing the whole file - click to show only the changes"
-								: "Showing only the changes - click to scroll the whole file"
-						}
-						className={`${!choice && since ? "" : "ml-auto "}normal-case tracking-normal hover:underline ${wholeFile ? "text-primary" : "text-muted-foreground"}`}
-					>
-						{wholeFile ? "≡ whole file" : "± changes only"}
-					</button>
-				)}
+				<button
+					type="button"
+					onClick={() => setWholeFile(!wholeFile)}
+					title={
+						wholeFile
+							? "Showing the whole file - click to show only the changes"
+							: "Showing only the changes - click to scroll the whole file"
+					}
+					className={`${!choice && since ? "" : "ml-auto "}normal-case tracking-normal hover:underline ${wholeFile ? "text-primary" : "text-muted-foreground"}`}
+				>
+					{wholeFile ? "≡ whole file" : "± changes only"}
+				</button>
 				<button
 					type="button"
 					onClick={toggleWrap}
@@ -390,7 +395,7 @@ export function DiffView({
 							? "Long lines wrap - click to keep them on one line and scroll sideways"
 							: "Long lines run on - click to wrap them"
 					}
-					className={`${pr ? "ml-auto " : ""}normal-case tracking-normal hover:underline ${wrap ? "text-primary" : "text-muted-foreground"}`}
+					className={`normal-case tracking-normal hover:underline ${wrap ? "text-primary" : "text-muted-foreground"}`}
 				>
 					{wrap ? "↵ wrap on" : "→ wrap off"}
 				</button>
@@ -498,12 +503,12 @@ export function DiffView({
 													{file.path.slice(slash + 1)}
 												</span>
 												{slash > 0 && (
-													<span className="block truncate text-[10.5px] text-faint-foreground">
+													<span className="block truncate text-[11px] text-faint-foreground">
 														{file.path.slice(0, slash)}
 													</span>
 												)}
 											</span>
-											<span className="shrink-0 text-[10.5px] tabular-nums">
+											<span className="shrink-0 text-[11px] tabular-nums">
 												{binary && (
 													<span className="rounded-[4px] border border-border px-1 text-muted-foreground">
 														binary
@@ -551,7 +556,7 @@ export function DiffView({
 					) : current ? (
 						<>
 							{editable && (
-								<div className="flex items-center gap-2 border-b border-border px-4 py-1 text-[11.5px]">
+								<div className="flex items-center gap-2 border-b border-border px-4 py-1 text-[12px]">
 									<span
 										className="min-w-0 truncate text-faint-foreground"
 										title={current.path}
@@ -679,9 +684,9 @@ function DraftBox({
 				}}
 				placeholder="What should the agent change here?"
 				rows={3}
-				className="w-full resize-y rounded border border-border bg-background px-2 py-1 text-[12.5px] text-soft-foreground outline-none focus:border-input"
+				className="w-full resize-y rounded border border-border bg-background px-2 py-1 text-[13px] text-soft-foreground outline-none focus:border-input"
 			/>
-			<div className="mt-1 flex justify-end gap-2 text-[11.5px]">
+			<div className="mt-1 flex justify-end gap-2 text-[12px]">
 				<button
 					type="button"
 					onClick={onCancel}
@@ -711,10 +716,10 @@ function CommentCard({
 }) {
 	return (
 		<div
-			className={`m-2 flex items-start gap-2 rounded-md border border-border bg-card px-3 py-2 font-sans text-[12.5px] ${comment.sent ? "opacity-60" : ""}`}
+			className={`m-2 flex items-start gap-2 rounded-md border border-border bg-card px-3 py-2 font-sans text-[13px] ${comment.sent ? "opacity-60" : ""}`}
 		>
 			<div className="min-w-0 flex-1">
-				<div className="text-[10.5px] text-faint-foreground">
+				<div className="text-[11px] text-faint-foreground">
 					{comment.location}
 					{comment.sent && (
 						<span className="ml-2 rounded-[4px] border border-border px-1 text-muted-foreground">

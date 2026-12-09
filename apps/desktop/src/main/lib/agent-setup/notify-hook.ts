@@ -1,11 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+	BROWSER_RULE,
 	ODIN_TASK_RULE,
 	PR_SCREENSHOT_RULE,
 	SHELL_RULE,
 	STE_RULE,
 	VIDEO_RULE,
+	VOICE_RULE,
 	voiceRuleWith,
 } from "shared/constants";
 import { env } from "shared/env.shared";
@@ -25,15 +27,25 @@ const SUBAGENT_CAP_SCRIPT_MARKER = "# Odin subagent cap hook v1";
 const DEFAULT_SUBAGENT_CAP = 4;
 
 export const SHELL_RULE_SCRIPT_NAME = "shell-rule.sh";
-const SHELL_RULE_SCRIPT_MARKER = "# Odin shell rule hook v4";
+const SHELL_RULE_SCRIPT_MARKER = "# Odin shell rule hook v5";
+
+export const SESSION_START_CONTEXT_MAX = 10_000;
 
 /** A session's SessionStart context: the Shell, Odin task, video and STE rules, and my voice guide when Odin has one. */
-export const sessionStartOutput = (voiceGuide: string) => ({
-	hookSpecificOutput: {
-		hookEventName: "SessionStart",
-		additionalContext: `${SHELL_RULE}\n\n${ODIN_TASK_RULE}\n\n${VIDEO_RULE}\n\n${PR_SCREENSHOT_RULE}\n\n${STE_RULE}\n\n${voiceRuleWith(voiceGuide)}`,
-	},
-});
+export const sessionStartOutput = (voiceGuide: string) => {
+	const rules = `${SHELL_RULE}\n\n${ODIN_TASK_RULE}\n\n${VIDEO_RULE}\n\n${PR_SCREENSHOT_RULE}\n\n${BROWSER_RULE}\n\n${STE_RULE}`;
+	const withGuide = `${rules}\n\n${voiceRuleWith(voiceGuide)}`;
+	return {
+		hookSpecificOutput: {
+			hookEventName: "SessionStart",
+			// Claude Code shows the session only a short preview of context over this size, which would cut the guide off.
+			additionalContext:
+				withGuide.length <= SESSION_START_CONTEXT_MAX
+					? withGuide
+					: `${rules}\n\n${VOICE_RULE}`,
+		},
+	};
+};
 
 /**
  * A template script as bash can run it: LF line ends. A copy with CRLF (a

@@ -6,6 +6,8 @@ export interface OffHours {
 	/** "HH:MM", local time. A start after the end wraps past midnight. */
 	start: string;
 	end: string;
+	/** The IANA zone the hours are in ("America/New_York"); empty: this computer's. */
+	timeZone?: string;
 	/** A ceiling on one night's sessions, so a bad night can't burn the quota. */
 	maxSessions: number;
 	/** Appended to every Night Agent task's prompt. */
@@ -62,13 +64,67 @@ export const DEFAULT_OFF_HOURS: OffHours = {
 		"This is a Night Agent run: I'm asleep and will read the result in the morning. Get it as far as you can on your own - investigate, find the root cause, and make and verify the change on a branch with a PR open. Don't do anything other people would see before I've looked: no Slack or email messages, no Jira or PR comments, no merging, no deploys. Leave those in ACTION ITEMS.",
 };
 
-/** Whether `now` falls in the window - `end` exclusive, wrapping midnight. */
-export function inOffHours(now: Date, start: string, end: string): boolean {
+/**
+ * The date and time a clock in `timeZone` shows at `at`. This computer's own
+ * clock when the zone is empty or not one the runtime knows.
+ */
+export function wallClock(at: Date, timeZone?: string) {
+	if (timeZone) {
+		try {
+			const parts = new Intl.DateTimeFormat("en-US", {
+				timeZone,
+				hourCycle: "h23",
+				year: "numeric",
+				month: "numeric",
+				day: "numeric",
+				hour: "numeric",
+				minute: "numeric",
+			}).formatToParts(at);
+			const part = (type: string) =>
+				Number(parts.find((p) => p.type === type)?.value);
+			return {
+				year: part("year"),
+				month: part("month") - 1,
+				day: part("day"),
+				hour: part("hour"),
+				minute: part("minute"),
+			};
+		} catch {
+			// An unknown zone: fall through to this computer's clock.
+		}
+	}
+	return {
+		year: at.getFullYear(),
+		month: at.getMonth(),
+		day: at.getDate(),
+		hour: at.getHours(),
+		minute: at.getMinutes(),
+	};
+}
+
+/** "America/New_York" as "New York time", for next to an hour; "" for this computer's zone. */
+export function zoneSuffix(timeZone?: string): string {
+	return timeZone
+		? ` ${timeZone.split("/").pop()?.replaceAll("_", " ")} time`
+		: "";
+}
+
+/**
+ * Whether `now` falls in the window - `end` exclusive, wrapping midnight. The
+ * hours are read on a clock in `timeZone`, or this computer's without one.
+ */
+export function inOffHours(
+	now: Date,
+	start: string,
+	end: string,
+	timeZone?: string,
+): boolean {
 	const minutes = (hhmm: string) => {
 		const [h = 0, m = 0] = hhmm.split(":").map(Number);
 		return h * 60 + m;
 	};
-	const t = now.getHours() * 60 + now.getMinutes();
+	const clock = wallClock(now, timeZone);
+	const t = clock.hour * 60 + clock.minute;
 	const [s, e] = [minutes(start), minutes(end)];
 	return s <= e ? t >= s && t < e : t >= s || t < e;
 }

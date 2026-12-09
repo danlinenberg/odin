@@ -1,8 +1,8 @@
 import {
 	GSD_ALLOW_NOTHING,
 	type GsdAllow,
-	gsdLimitsLine,
 	isMergeItem,
+	isSendItem,
 } from "shared/gsd-policy";
 import {
 	actionItemEntries,
@@ -90,17 +90,19 @@ export function isDoneItem(item: string): boolean {
  * them. The launch prompt asks for that shape; no brackets means no choices.
  */
 export function itemOptions(item: string): { text: string; options: string[] } {
-	// Claude sometimes writes the choices as separate brackets, "[A] [B] [C]": read
-	// two or more of them (not links) at the end as "[A | B | C]".
+	// Claude sometimes writes the choices as separate brackets, "[A] [B] [C]" or
+	// "[A] / [B]": read two or more of them (not links) at the end as "[A | B | C]".
+	// One bracket alone is a choice only right after a colon ("Reviewers: [ask ____]").
 	const run = item.match(
-		/((?:\[[^[\]|]+\](?!\()\s*){2,})(?=(?:\(you only\))?(?:\s*(?:https?:\/\/\S+|\[[^\]]*\]\([^)]*\)))?\W*$)/i,
+		/((?:\[[^[\]|]+\](?!\()\s*(?:(?:\/|,|or\b)\s*)?){2,}|(?<=:\s*)\[[^[\]|]+\](?!\()\s*)(?=(?:\(you only\))?(?:\s*(?:https?:\/\/\S+|\[[^\]]*\]\([^)]*\)))?\W*$)/i,
 	);
 	if (run?.index !== undefined) {
 		const options = [...(run[1] ?? "").matchAll(/\[([^\]]*)\]/g)].map((m) =>
 			m[1]?.trim(),
 		);
+		// The trailing "|" lets a single choice pass the "[A | B]" match below.
 		item =
-			`${item.slice(0, run.index)}[${options.join(" | ")}] ${item.slice(run.index + (run[1] ?? "").length)}`.trim();
+			`${item.slice(0, run.index)}[${options.join(" | ")}${options.length === 1 ? " |" : ""}] ${item.slice(run.index + (run[1] ?? "").length)}`.trim();
 	}
 	// An option may hold a link ("after [#826](url) merges"); a button shows its words.
 	// A trailing "(you only)" still counts: you pick, so the choices are buttons.
@@ -177,6 +179,9 @@ function bangBlocks(text: string): BangBlock[] {
 			label: labels.filter(Boolean).join(" ") || undefined,
 		});
 	}
+	// And sometimes the whole command sits on the fence line with nothing inside (```!download /x/y.md): same intent.
+	for (const match of text.matchAll(/```!(\S[^\n]*)\n[ \t]*```/g))
+		blocks.push({ command: match[1]?.trim() ?? "", index: match.index ?? 0 });
 	return blocks
 		.filter((block) => block.command)
 		.sort((a, b) => a.index - b.index);
@@ -262,7 +267,7 @@ export function viewTarget(
 }
 
 /**
- * The commands GSD Mode runs on its own from a reply: every `!`,
+ * The commands Autopilot runs on its own from a reply: every `!`,
  * `!local` and `!download` block, in the order written. A `!view` block opens
  * a screen rather than doing work, so it keeps its button.
  */
@@ -271,8 +276,17 @@ export function autoRunCommands(text: string): string[] {
 }
 
 /**
+ * An item Claude left for a major architecture decision (a new service or
+ * storage, how parts talk, a new dependency, anything costly to undo): Autopilot
+ * never decides it for you, so it is neither handed back nor questioned.
+ */
+export function isArchitectureItem(item: string): boolean {
+	return /\barchitecture decision\b/i.test(item);
+}
+
+/**
  * The items a reply left for you alone - "(you only)", or a move to your
- * computer - that GSD Mode may still question: not a merge while it may not
+ * computer - that Autopilot may still question: not a merge while it may not
  * merge.
  */
 export function gsdYouOnly(
@@ -284,68 +298,101 @@ export function gsdYouOnly(
 	return actionItemList(actions).filter(
 		(item) =>
 			(isYouOnly(item) || isMoveHereItem(item)) &&
-			(allow.merge || !isMergeItem(item)),
+			!isArchitectureItem(item) &&
+			(allow.merge || !isMergeItem(item)) &&
+			!isSendItem(item),
 	);
 }
 
 /**
- * What GSD Mode answers when a turn stops on action items with nobody there.
- * The items Claude can still move are handed back for it to do or decide. The
- * ones it left for you alone are questioned once each (`asked` says which
+ * The items a reply left open that Autopilot hands back for Claude to do or
+ * decide: not "(you only)", a move to your computer, an architecture decision,
+ * a merge while it may not merge, or a send, booking or payment.
+ */
+export function gsdOpen(
+	text: string,
+	allow: GsdAllow = GSD_ALLOW_NOTHING,
+): string[] {
+	const { actions } = splitActionItems(text);
+	if (!actions || noActionItems(actions)) return [];
+	return actionItemList(actions).filter(
+		(item) =>
+			!isYouOnly(item) &&
+			!isMoveHereItem(item) &&
+			!isArchitectureItem(item) &&
+			(allow.merge || !isMergeItem(item)) &&
+			!isSendItem(item),
+	);
+}
+
+/**
+ * What Autopilot answers when a turn stops on action items with nobody there.
+ * The items Claude can still move are handed back for it to do or decide, and
+ * the ones it left for you alone are questioned - each once (`asked` says which
  * already were): does the job need it, and is there a way around it. Null
- * when nothing is left to send - no items, "none", merges while GSD Mode may
- * not merge, or only items it already questioned.
+ * when nothing is left to send - no items, "none", merges while Autopilot may
+ * not merge, architecture decisions, or only items it already questioned.
  */
 export function gsdPush(
 	text: string,
 	allow: GsdAllow = GSD_ALLOW_NOTHING,
 	asked: (item: string) => boolean = () => false,
 ): string | null {
-	const { actions } = splitActionItems(text);
-	if (!actions || noActionItems(actions)) return null;
-	const open = actionItemList(actions).filter(
-		(item) =>
-			!isYouOnly(item) &&
-			!isMoveHereItem(item) &&
-			(allow.merge || !isMergeItem(item)),
-	);
+	const open = gsdOpen(text, allow).filter((item) => !asked(item));
 	const mine = gsdYouOnly(text, allow).filter((item) => !asked(item));
 	if (!open.length && !mine.length) return null;
 	return [
 		...(open.length
 			? [
-					"GSD Mode: nobody is here to answer, and Odin won't wait on these action items. Do each one yourself now - where it asks me to choose, approve or tell you something, take the answer you'd recommend and go on:",
+					"Autopilot: nobody is here to answer, and Odin won't wait on these action items. Do each one yourself now - where it asks me to choose, approve or tell you something, take the answer you'd recommend and go on:",
 					...open.map((item) => `- ${item}`),
 				]
 			: []),
 		...(mine.length
 			? [
-					"GSD Mode: you left these for me, and nobody is here. Before one stays open, check that the job really needs it - drop it if not. If it does, try every way around it: a `!local` command Odin runs on my computer, another tool or account you do have, another route to the same result. Leave it for me only when you hit a wall, and then say in one line what you tried:",
+					"Autopilot: you left these for me, and nobody is here. Before one stays open, check that the job really needs it - drop it if not. If it does, try every way around it: a `!local` command Odin runs on my computer, another tool or account you do have, another route to the same result. Leave it for me only when you hit a wall, and then say in one line what you tried:",
 					...mine.map((item) => `- ${item}`),
 				]
 			: []),
 		"Then keep working until the job is done.",
-		gsdLimitsLine(allow),
-	]
-		.filter(Boolean)
-		.join("\n");
+	].join("\n");
 }
 
 /**
- * What GSD Mode is about to do with a reply, one line per command in the
- * order it runs: Claude's note above the block, or what the command reads as.
+ * What Odin already told Claude in Autopilot, read back from the messages it
+ * sent in the session (`told`): its own memory of them is lost when Odin
+ * restarts, the transcript is not, and a forgotten push is sent again.
  */
-export function dangerPlan(
-	text: string,
-	runs: (command: string) => boolean = () => true,
-): string[] {
-	const notes = bangCommandNotes(text);
-	return autoRunCommands(text)
-		.filter(runs)
-		.map((command) => {
-			const note = notes[command];
-			return note ? commandLabel(note) : describeCommand(command);
-		});
+export const gsdTold = {
+	/** An item it already handed back or questioned. */
+	item: (told: string[], item: string): boolean =>
+		told.some((text) => `${text}\n`.includes(`\n- ${item}\n`)),
+	/** A command it already held, by its settings or its reviewer. */
+	held: (told: string[], command: string): boolean =>
+		told.some((text) => text.includes(`- \`${command}\`: `)),
+	/** The message handed back or questioned items: the reply to it settles them. */
+	handed: (text: string): boolean =>
+		/^(Autopilot|GSD Mode): (nobody is here to answer|you left these for me)/m.test(
+			text,
+		),
+};
+
+/** How the command output Odin sends back in Autopilot ends. */
+export const GSD_RAN = "Autopilot ran your commands. Carry on.";
+
+/**
+ * A message Odin typed to Claude in Autopilot, not one of yours: every one
+ * starts with "Autopilot", or is command output that ends with GSD_RAN. The
+ * chat shows it as one quiet line instead of a bubble.
+ */
+export function isGsdMessage(text: string): boolean {
+	const said = text.trim();
+	// "GSD Mode" is the old name: messages already in a chat still carry it.
+	return (
+		/^(Autopilot|GSD Mode)/.test(said) ||
+		said.endsWith(GSD_RAN) ||
+		said.endsWith(GSD_RAN.replace("Autopilot", "GSD Mode"))
+	);
 }
 
 /**
@@ -716,7 +763,8 @@ export function withoutButtonBlocks(
 	hasButton: (command: string) => boolean,
 ): string {
 	return text.replace(
-		/(?:^[^\n]*:[ \t]*\n(?:[ \t]*\n)*)?^[ \t]*```[^\n]*\n\s*!([\s\S]*?)\n?[ \t]*```/gm,
-		(block, command: string) => (hasButton(command.trim()) ? "" : block),
+		/(?:^[^\n]*:[ \t]*\n(?:[ \t]*\n)*)?^[ \t]*```(?:!(\S[^\n]*)\n[ \t]*|[^\n]*\n\s*!([\s\S]*?)\n?[ \t]*)```/gm,
+		(block, onFence?: string, inside?: string) =>
+			hasButton((onFence ?? inside ?? "").trim()) ? "" : block,
 	);
 }

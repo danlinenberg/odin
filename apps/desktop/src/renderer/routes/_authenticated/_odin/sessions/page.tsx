@@ -3,7 +3,12 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useTabsStore } from "renderer/stores/tabs/store";
-import { ROW_PRIMARY_BUTTON, useSearchHotkey } from "../components/FeedChrome";
+import {
+	FeedDivider,
+	FeedHeader,
+	ROW_PRIMARY_BUTTON,
+	useSearchHotkey,
+} from "../components/FeedChrome";
 import { PersonChip } from "../components/PersonChip";
 import { BUTTON, PILL } from "../components/pill";
 import { Highlight, TranscriptView } from "../components/TranscriptView";
@@ -27,7 +32,7 @@ export const Route = createFileRoute("/_authenticated/_odin/sessions/")({
 });
 
 /**
- * Session History - search every session Odin has launched by what was said in
+ * Done - the Tasks screen's tab for finished tasks: search every session Odin has launched by what was said in
  * it, read it, and resume it.
  *
  * The board can't do this: its cards are named by whatever was typed at launch
@@ -196,21 +201,21 @@ function SessionsPage() {
 
 	return (
 		<div className="flex h-full flex-col">
-			<div className="flex items-center gap-3 px-[18px] pb-2.5 pt-3.5">
-				<h1 className="text-[15px] font-semibold">Session History</h1>
+			<FeedHeader>
+				<FeedDivider />
 				<span className="text-xs text-muted-foreground">
 					every session Odin launched in {activeName} · search what was said,
 					read it, resume it
 				</span>
-			</div>
+			</FeedHeader>
 
-			<div className="flex items-center gap-2 px-[18px] pb-3">
+			<div className="flex items-center gap-2 px-[18px] pb-3 pt-3">
 				<input
 					ref={inputRef}
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
 					placeholder={`Keywords or a person - any words you remember, best matches first (e.g. datadog cost)${hint}`}
-					className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
+					className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
 				/>
 				{draft && (
 					<button
@@ -282,7 +287,7 @@ function SessionsPage() {
 								onClick={() => setOpenRow(row)}
 								className="min-w-0 flex-1 text-left"
 							>
-								<div className="truncate text-[12.5px] font-semibold text-foreground">
+								<div className="truncate text-[13px] font-semibold text-foreground">
 									<Highlight text={row.title} terms={terms} />
 								</div>
 								<div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -314,7 +319,7 @@ function SessionsPage() {
 										{row.snippets.map((snippet, index) => (
 											<div
 												key={`${index}-${snippet.role}`}
-												className="text-[11.5px] leading-relaxed text-muted-foreground"
+												className="text-[12px] leading-relaxed text-muted-foreground"
 											>
 												<span
 													className={cn(
@@ -332,7 +337,7 @@ function SessionsPage() {
 									</div>
 								) : (
 									row.prompt && (
-										<div className="mt-1.5 line-clamp-2 text-[11.5px] leading-relaxed text-muted-foreground">
+										<div className="mt-1.5 line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
 											{row.prompt}
 										</div>
 									)

@@ -7,7 +7,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { PR_RULES_HEADER } from "shared/odin-rules";
 import {
 	activeLoop,
@@ -146,6 +146,13 @@ function fullRead(jsonl: string, path: string) {
 		links: transcriptLinks(jsonl),
 		cwd,
 		local: ranHere(cwd) || ranHere(lastCwd(jsonl)),
+		filedCwd:
+			[...jsonl.matchAll(/"cwd":"([^"]*)"/g)]
+				.map((match) => match[1] ?? "")
+				.find(
+					(dir) =>
+						dir.replace(/[^A-Za-z0-9]/g, "-") === basename(dirname(path)),
+				) ?? null,
 		title: aiTitle,
 		prompt,
 		loop: activeLoop(jsonl),

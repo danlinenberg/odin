@@ -33,7 +33,7 @@ function SessionsSettingsPage() {
 	const gsdEnabled = useGsdModeEnabled((s) => s.enabled);
 	return (
 		<SettingsPage
-			title="Sessions"
+			title="Running tasks"
 			description="Where a new agent session starts, when it has to wait its turn, and what the board does with it afterwards."
 		>
 			<SettingsSection title="Where they start">
@@ -101,9 +101,10 @@ function SessionsSettingsPage() {
 
 			{gsdEnabled && (
 				<SettingsSection
-					title="GSD Mode"
-					description="What a session in GSD Mode may do with nobody there. Odin won't run a command of a kind that is off, or answer Yes to a check for one: it stays in the reply with its button, for you. A second model also reviews each reply's commands against these before they run, and holds what is too risky. Never allowed, whatever is on here: deleting your home or root folder, force-pushing main or master, running a download as a script, and wiping a disk."
+					title="Autopilot"
+					description="What a session in Autopilot may do with nobody there. Odin won't run a command of a kind that is off, or answer Yes to a check for one: it stays in the reply with its button, for you. A second model also reviews each reply's commands against these before they run, and holds what is too risky. Never allowed, whatever is on here: deleting your home or root folder, force-pushing main or master, running a download as a script, and wiping a disk."
 				>
+					<GsdGlobalRow />
 					<GsdLimitRow
 						kind="merge"
 						label="Merge pull requests"
@@ -138,7 +139,7 @@ function SessionsSettingsPage() {
 
 /**
  * The checkout a session starts in when nothing else names one - the board's
- * new-task input, "Start session", anything without a repo picked. Machine-wide,
+ * new-task input, "Start task", anything without a repo picked. Machine-wide,
  * not per-profile.
  */
 function DefaultRepoRow() {
@@ -246,7 +247,7 @@ function ChromeExtensionRow() {
 	return (
 		<SettingRow
 			label="Chrome extension"
-			description="Its icon counts the sessions that worked on the page you're on, and lists them: pick one to open it in Session History. Load it in Chrome from the folder this shows (chrome://extensions, Developer mode, Load unpacked). Pasting a page's link into Session History finds the same sessions without it."
+			description="Its icon counts the sessions that worked on the page you're on, and lists them: pick one to open it in Done, on Tasks. Load it in Chrome from the folder this shows (chrome://extensions, Developer mode, Load unpacked). Pasting a page's link into Done finds the same sessions without it."
 		>
 			<Button
 				variant="outline"
@@ -424,7 +425,22 @@ function IdleCloseRow() {
  * into Idle, so the conversation is summarized while Claude's cache of it is
  * still warm.
  */
-/** One kind of thing GSD Mode may do by itself; all off until you turn them on. */
+/** Autopilot for every session, on until you switch a session off by hand. */
+function GsdGlobalRow() {
+	const global = useGsdModeEnabled((s) => s.global);
+	const setGlobal = useGsdModeEnabled((s) => s.setGlobal);
+	return (
+		<SettingRow
+			label="Autopilot for every session"
+			htmlFor="gsd-global"
+			description="Every session, open now or started later, goes into Autopilot by itself. Switch it off under a session's reply box and that session stays off. Turning this off ends Autopilot in every session."
+		>
+			<Switch id="gsd-global" checked={global} onCheckedChange={setGlobal} />
+		</SettingRow>
+	);
+}
+
+/** One kind of thing Autopilot may do by itself; all off until you turn them on. */
 function GsdLimitRow({
 	kind,
 	label,

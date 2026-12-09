@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
-import { draftText } from "./markdown";
+import { draftText, savedLabel } from "./markdown";
 
 const fence = (language: string | undefined, text: string) =>
 	createElement(
@@ -25,5 +25,29 @@ describe("draftText", () => {
 			"היי, מצאתי את זה",
 		);
 		expect(draftText(fence(undefined, "git status -sb"))).toBeNull();
+	});
+});
+
+describe("savedLabel", () => {
+	test("a rule is saved as typed", () => {
+		expect(savedLabel({ note: "shorter" }, ["shorter"])).toBe(
+			"Saved to Your voice",
+		);
+	});
+
+	test("a rewrite says how many rules Your voice learned from it", () => {
+		const rewrite = { draft: "Hello there, team.", rewrite: "hey" };
+		expect(savedLabel(rewrite, ["Open with hey"])).toBe(
+			"Learned 1 rule from your version",
+		);
+		expect(savedLabel(rewrite, ["a", "b"])).toBe(
+			"Learned 2 rules from your version",
+		);
+		expect(savedLabel(rewrite, [])).toBe(
+			"No style change found in your version",
+		);
+		expect(savedLabel(rewrite, null)).toBe(
+			"Turn on Your voice in Settings to learn from it",
+		);
 	});
 });

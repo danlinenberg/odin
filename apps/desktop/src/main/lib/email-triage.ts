@@ -6,9 +6,9 @@ import {
 	readOdinConfig,
 	updateOdinConfig,
 } from "lib/trpc/routers/odin-config";
-import { execWithShellEnv } from "lib/trpc/routers/workspaces/utils/shell-env";
 import { isCalendarMail } from "shared/calendar-mail";
 import { transcriptOf } from "./claude-sessions/claude-sessions";
+import { claudePrint } from "./claude-sessions/summarize";
 
 /**
  * Which unread emails are junk. A model reads sender, subject and preview -
@@ -139,7 +139,7 @@ async function ask(
 	// Named so its transcript can be deleted, like the Next in line ranking.
 	const sessionId = randomUUID();
 	try {
-		const { stdout } = await execWithShellEnv(
+		const { stdout } = await claudePrint(
 			"claude",
 			[
 				"-p",

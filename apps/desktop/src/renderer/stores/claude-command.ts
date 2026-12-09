@@ -10,22 +10,19 @@ interface ClaudeCommandState {
 	model: string;
 	/** `--model` for the raven: Opus unless his panel's picker says otherwise. */
 	crowModel: string;
-	/** New Session: park the prompt on My Tasks instead of starting it. */
-	toBacklog: boolean;
 	/** New task: start a session on it right away instead of just listing it. */
 	startNow: boolean;
 	/** Remote Control: on for no session, every session, or the ones you pick. */
 	remoteControl: RemoteControlMode;
 	/** "selected": the panes you turned it on for, newest last. */
 	remotePanes: string[];
-	/** New Session's one-click repos: the last ones started in, newest first. */
+	/** New Task's one-click repos: the last ones started in, newest first. */
 	recentRepos: string[];
 	addRecentRepo: (repo: string) => void;
 	setCommands: (commands: string[]) => void;
 	setActive: (command: string) => void;
 	setModel: (model: string) => void;
 	setCrowModel: (model: string) => void;
-	setToBacklog: (toBacklog: boolean) => void;
 	setStartNow: (startNow: boolean) => void;
 	setRemoteControl: (remoteControl: RemoteControlMode) => void;
 	toggleRemotePane: (paneId: string) => void;
@@ -35,7 +32,7 @@ export type RemoteControlMode = "off" | "all" | "selected";
 
 export const RECENT_REPOS = 5;
 
-/** The New Session model picker: CLI aliases, so each tracks the latest. */
+/** The New Task model picker: CLI aliases, so each tracks the latest. */
 export const CLAUDE_MODELS = [
 	{ value: "", label: "Default model" },
 	{ value: "fable", label: "Fable" },
@@ -59,7 +56,6 @@ export const useClaudeCommand = create<ClaudeCommandState>()(
 			active: "",
 			model: "",
 			crowModel: CROW_DEFAULT_MODEL,
-			toBacklog: false,
 			startNow: false,
 			remoteControl: "off",
 			remotePanes: [],
@@ -75,7 +71,6 @@ export const useClaudeCommand = create<ClaudeCommandState>()(
 			setActive: (active) => set({ active }),
 			setModel: (model) => set({ model }),
 			setCrowModel: (crowModel) => set({ crowModel }),
-			setToBacklog: (toBacklog) => set({ toBacklog }),
 			setStartNow: (startNow) => set({ startNow }),
 			setRemoteControl: (remoteControl) => set({ remoteControl }),
 			toggleRemotePane: (paneId) =>
@@ -165,18 +160,27 @@ export function remoteControlName(name: string): string {
 /** Written by claude-auto's hook while the plan's usage limit is in effect. */
 const PLAN_LIMIT_FILE = "~/.claude/plan-limit.json";
 
+/** Unsets ANTHROPIC_API_KEY when the API turns it away (401). */
+const DROP_REJECTED_KEY = `[ -z $ANTHROPIC_API_KEY ] || [ 0$(curl -s -m 5 -o /dev/null -w %{http_code} -H x-api-key:$ANTHROPIC_API_KEY -H anthropic-version:2023-06-01 \${ANTHROPIC_BASE_URL:-https://api.anthropic.com}/v1/models 2>/dev/null) != 0401 ] || unset ANTHROPIC_API_KEY; `;
+
 /**
  * Remote Control needs your claude.ai login. A `claude setup-token` token or an
  * API key in the environment (often exported from ~/.zshenv) wins over it, and
  * then Claude starts as "Claude API" with Remote Control silently off. Drop
  * both for this one session's shell - except the key while the plan is out
- * (claude-auto's PLAN_LIMIT_FILE), so claude-auto can move the session onto
- * it: the plan can't run it anyway. No quotes, as it goes inside a wrapper's.
+ * (claude-auto's PLAN_LIMIT_FILE, until its "until" passes: a note left
+ * behind after the limit kept a stale key on every session), so claude-auto
+ * can move the session onto it: the plan can't run it anyway. The first
+ * number in the note is "until", as both of its writers put it first. A key
+ * the API turns away (401) is dropped too, so the session starts on the plan
+ * instead of failing with "Invalid API key"; no answer (offline, no curl)
+ * keeps it. No quotes or globs, as it goes inside a wrapper's quotes, zsh's
+ * included.
  */
 export function remoteControlEnv(on: boolean): string {
-	return on
-		? `unset CLAUDE_CODE_OAUTH_TOKEN; [ -f ${PLAN_LIMIT_FILE} ] || unset ANTHROPIC_API_KEY; `
-		: "";
+	// The 401 check runs with Remote Control off too: a stale key failed every
+	// session there, since only the plan-limit gate depends on the login.
+	return `${on ? `unset CLAUDE_CODE_OAUTH_TOKEN; [ 0$(tr -cs 0-9 _ 2>/dev/null <${PLAN_LIMIT_FILE} | cut -d_ -f2) -gt 0$(date +%s) ] || unset ANTHROPIC_API_KEY; ` : ""}${DROP_REJECTED_KEY}`;
 }
 
 /**

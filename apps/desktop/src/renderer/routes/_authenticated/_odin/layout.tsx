@@ -1,10 +1,3 @@
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuShortcut,
-	DropdownMenuTrigger,
-} from "@odin/ui/dropdown-menu";
 import { toast } from "@odin/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
@@ -16,7 +9,6 @@ import {
 } from "@tanstack/react-router";
 import type { ClaudeUsageWindow } from "lib/trpc/routers/resource-metrics";
 import { memo, useEffect, useMemo, useState } from "react";
-import { HiOutlineEllipsisVertical } from "react-icons/hi2";
 import { ClaudeCommandPicker } from "renderer/components/ClaudeCommandPicker";
 import { ZoomStable } from "renderer/components/ZoomStable/ZoomStable";
 import { QUEUE_POLL, useTaskQueue } from "renderer/hooks/useTaskQueue";
@@ -32,6 +24,7 @@ import {
 } from "shared/machine-load";
 import { useApplyDropRules } from "./all/drop-rules";
 import { useWakeWaiting } from "./all/use-wake-waiting";
+import { GsdBackground } from "./board/GsdBackground";
 import { ClaudeSignInBanner } from "./components/ClaudeSignInBanner";
 import { CrowButton } from "./components/CrowButton";
 import { FEED_TABS } from "./components/feed-counts";
@@ -45,9 +38,10 @@ import {
 	useReminders,
 } from "./components/Reminders";
 import { useReplyWatcher } from "./components/ReplyWatch";
-import { MORE_ITEMS, RAIL_ITEMS, SETTINGS_ITEM } from "./components/rail-items";
+import { RAIL_ITEMS, SETTINGS_ITEM } from "./components/rail-items";
 import { SearchAll } from "./components/SearchAll";
 import { SessionContextDialog } from "./components/SessionContextDialog";
+import { StatusAnnouncer } from "./components/StatusAnnouncer";
 import { QuickAddTask } from "./components/TaskBox";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { useMeetingActionItemsRunner } from "./hooks/meeting-action-items";
@@ -63,9 +57,13 @@ import { useHostRulesSync } from "./hooks/useHostRulesSync";
 import { useNightAgentRunner } from "./hooks/useNightAgentRunner";
 import { useOdinFeeds } from "./hooks/useOdinFeeds";
 import { useOdinProfile } from "./hooks/useOdinProfile";
-import { usePendingFocus } from "./hooks/usePendingFocus";
+import {
+	focusSessionInItsProfile,
+	usePendingFocus,
+} from "./hooks/usePendingFocus";
 import { useRemoteAutoStart } from "./hooks/useRemoteAutoStart";
 import { useSlackAutoLaunch } from "./hooks/useStartReaction";
+import { NewProjectDialog } from "./projects/NewProjectDialog";
 
 /**
  * Odin's shell - minimal chrome for the Dev Board, My Tasks, Slack, Session
@@ -121,7 +119,7 @@ function loadStatus(
 			: `This computer: ${load.agentCount} session(s) using ${load.agentMemoryGb} GB of memory, ${load.availableMemoryGb} GB free. Agents are on ${load.agentCpuPercent}% of the CPU · this computer is ${load.cpuPercent}% busy.`
 	}${
 		load.diskFreeGb !== null
-			? ` Disk ${load.diskFreeGb} GB free; new sessions wait below ${limits.minFreeDiskGb} GB (Settings → Sessions).`
+			? ` Disk ${load.diskFreeGb} GB free; new sessions wait below ${limits.minFreeDiskGb} GB (Settings → Running tasks).`
 			: ""
 	}`;
 	if (freeing) return { tone: "attention", bar: "Freeing disk…", detail };
@@ -246,8 +244,14 @@ const ShellRunners = memo(function ShellRunners({
 	// "Ping me on replies" - same reason: it pings whatever screen is open.
 	// Clicking the banner opens the session it was set on.
 	const navigate = useNavigate();
+	const { switchTo: switchProfile } = useOdinProfile();
 	useReplyWatcher((paneId) => {
-		usePendingFocus.getState().focus(paneId);
+		focusSessionInItsProfile(
+			paneId,
+			useTabsStore.getState().panes[paneId]?.odinProfile,
+			activeProfileId,
+			switchProfile,
+		);
 		navigate({ to: "/board" });
 	});
 
@@ -500,10 +504,6 @@ function OdinShell() {
 	const [isSearchAllOpen, setIsSearchAllOpen] = useState(false);
 	useHotkey("ODIN_SEARCH_ALL", () => setIsSearchAllOpen(true));
 
-	const isMoreActive = MORE_ITEMS.some(
-		({ to }) => !!matchRoute({ to, fuzzy: true }),
-	);
-
 	const renderRailItem = ({
 		to,
 		label,
@@ -579,7 +579,7 @@ function OdinShell() {
 							value={activeProfileId}
 							disabled={isSwitchingProfile}
 							onChange={(event) => switchProfile(event.target.value)}
-							className="cursor-pointer rounded-[6px] bg-secondary px-1.5 py-[3px] text-[11px] font-semibold text-muted-foreground outline-none transition-colors hover:text-foreground disabled:opacity-50"
+							className="cursor-pointer rounded-[6px] bg-secondary px-1.5 py-[3px] text-[11px] font-semibold text-muted-foreground outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring transition-colors hover:text-foreground disabled:opacity-50"
 						>
 							{/* Names only. A native <select> is as wide as its widest
 							    option, so the other profile's counts in its label
@@ -617,16 +617,16 @@ function OdinShell() {
 					</ZoomStable>
 				))}
 				<div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />
-				{/* The board's Sessions / Board view toggle portals in here: centred
-				    in the free space between two drag fillers, so a narrow window
-				    shrinks the fillers instead of sliding the toggle over the
-				    status badges. It never moves when the session drawer opens. */}
-				<div className="shrink-0">
+				{/* The board's view toggle portals in here: centred on the window,
+				    not on the free space, so it sits in the middle of the app
+				    whatever the left and right of the bar hold. It never moves when
+				    the session drawer opens. It lies over the drag filler, so it
+				    opts out of dragging: macOS gave its clicks to the window. */}
+				<div className="absolute left-1/2 -translate-x-1/2 [-webkit-app-region:no-drag]">
 					<ZoomStable enabled={isMac}>
 						<div id="odin-view-toggle" />
 					</ZoomStable>
 				</div>
-				<div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />
 				<ZoomStable enabled={isMac}>
 					<div className="flex items-center gap-1.5">
 						<ClaudeCommandPicker />
@@ -644,41 +644,14 @@ function OdinShell() {
 
 			<div className="flex min-h-0 flex-1">
 				{/* icon rail - scrolls when zoomed in past its height, or the bottom
-				    icons (Settings, the raven) clip off with no way back to them. */}
-				<div className="hide-scrollbar flex w-[52px] shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r border-border bg-tertiary/70 py-2.5 [&>*]:shrink-0">
+				    icons (Settings, the raven) clip off with no way back to them.
+				    Always clickable: z-[55] lifts it over every backdrop (session
+				    drawers, start-session and prompt dialogs, Radix overlays at
+				    z-50), and pointer-events-auto beats the pointer-events: none a
+				    Radix modal puts on <body>. A click on it still dismisses a
+				    Radix dialog or menu, as any click outside one does. */}
+				<div className="hide-scrollbar pointer-events-auto relative z-[55] flex w-[52px] shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r border-border bg-tertiary/70 py-2.5 [&>*]:shrink-0">
 					{RAIL_ITEMS.map(renderRailItem)}
-					<DropdownMenu>
-						<Tooltip delayDuration={300}>
-							<TooltipTrigger asChild>
-								<DropdownMenuTrigger asChild>
-									<button
-										type="button"
-										aria-label="More"
-										className={cn(
-											"flex size-9 items-center justify-center rounded-[9px] transition-colors",
-											isMoreActive
-												? BUTTON.selected
-												: "text-muted-foreground hover:text-foreground",
-										)}
-									>
-										<HiOutlineEllipsisVertical className="size-[17px]" />
-									</button>
-								</DropdownMenuTrigger>
-							</TooltipTrigger>
-							<TooltipContent side="right">More</TooltipContent>
-						</Tooltip>
-						<DropdownMenuContent side="right" align="start" className="w-52">
-							{MORE_ITEMS.map(({ to, hotkey, label, Icon }) => (
-								<DropdownMenuItem key={to} onSelect={() => navigate({ to })}>
-									<Icon className="size-4" />
-									{label}
-									<DropdownMenuShortcut>
-										{railHotkeys[hotkey].text}
-									</DropdownMenuShortcut>
-								</DropdownMenuItem>
-							))}
-						</DropdownMenuContent>
-					</DropdownMenu>
 					<div className="flex-1" />
 					{renderRailItem(SETTINGS_ITEM)}
 					<CrowButton
@@ -708,11 +681,14 @@ function OdinShell() {
 						newTaskKeys={newTaskKeys.text}
 					/>
 					<InAppBrowser />
+					<StatusAnnouncer />
+					<GsdBackground />
 				</div>
 			</div>
 
 			<SessionContextDialog />
 			<OpenTodosDialog />
+			<NewProjectDialog />
 			{isQuickAddOpen && <QuickAddTask onClose={closeQuickAdd} />}
 			{isSearchAllOpen && (
 				<SearchAll onClose={() => setIsSearchAllOpen(false)} />

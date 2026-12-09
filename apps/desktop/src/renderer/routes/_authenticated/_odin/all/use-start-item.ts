@@ -7,20 +7,24 @@ import {
 	askSessionContext,
 	type SessionContext,
 } from "../components/SessionContextDialog";
-import { ATTACHMENT_URL, useMyTasks } from "../hooks/useOdinTasks";
+import {
+	ATTACHMENT_URL,
+	useMyTasks,
+	useOdinTasks,
+} from "../hooks/useOdinTasks";
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
 import { usePaneMeta } from "../hooks/usePaneMeta";
-import { usePendingFocus } from "../hooks/usePendingFocus";
-import { type AllItem, livePanesOn } from "./all-items";
+import { focusStarted, usePendingFocus } from "../hooks/usePendingFocus";
+import { type AllItem, livePanesOn, paneMatchRule } from "./all-items";
 import { useTaskMeta } from "./task-meta";
 
-/** Hover text on Start / Start session, in the panel and on a row. */
+/** Hover text on Start / Start task, in the panel and on a row. */
 export const START_SESSION_TIP =
-	"Start a Claude session on this task: pick where it runs, then it opens on the Dev Board with the task (and your notes) as its brief. The session stays linked to the task, so this button turns into Go to session while it runs.";
+	"Start a Claude session on this task: pick where it runs, then it opens on the Dev Board with the task (and your notes) as its brief. The session stays linked to the task, so this button turns into Open on board while it runs.";
 
 /** Hover text on Start another session, on a row or in the panel. */
 export const START_ANOTHER_TIP =
-	"Start another session on this task - it stays linked too, and Go to session opens the newest";
+	"Start another session on this task - it stays linked too, and Open on board opens the newest";
 
 export { paneWorksOn } from "./all-items";
 
@@ -34,6 +38,25 @@ export type StartResult =
  * feed, or the board's Next in line. `onSlackStarted` refetches whatever
  * list the Slack row should now leave.
  */
+/**
+ * Your notes on a Slack, Jira or other row, for its session; your own tasks'
+ * notes are already their brief (launch.description).
+ */
+/** Where a task of mine was set to run in the New task box, if it was. */
+function taskOnHost(item: AllItem): boolean | undefined {
+	if (item.source !== "Tasks") return undefined;
+	return useOdinTasks
+		.getState()
+		.tasks.find((task) => task.id === item.launch.key)?.onHost;
+}
+
+function myNotes(item: AllItem): string | null {
+	const note = useTaskMeta.getState().notes[item.key];
+	return note
+		? `My notes:\n${note.replaceAll(ATTACHMENT_URL, "~/.odin/attachments/")}`
+		: null;
+}
+
 export function useStartAllItem(onSlackStarted?: () => void) {
 	const navigate = useNavigate();
 	const { ensureWorkspace } = useOdinWorkspace();
@@ -50,16 +73,41 @@ export function useStartAllItem(onSlackStarted?: () => void) {
 	/**
 	 * The pane already working this row, if there is one. Panes carry the page
 	 * id for Slack/Notion and the launch title for everything else - matching
-	 * both is what keeps Start session from opening a second agent on a ticket
+	 * both is what keeps Start task from opening a second agent on a ticket
 	 * that already has one. The brief too: it's written once at launch, while
 	 * the title gets auto-retitled and a session started from the Notion mirror
 	 * of a Slack message carries the Notion page id, not the Slack one.
 	 */
 	const livePanesFor = (item: AllItem): string[] =>
 		livePanesOn(Object.values(panes), item).map((pane) => pane.id);
-	/** The newest of them - where Go to session goes. */
+	/** The newest of them - where Open on board goes. */
 	const livePaneFor = (item: AllItem): string | null =>
 		livePanesFor(item)[0] ?? null;
+	/**
+	 * Open on board writes which sessions matched this row, and by which rule,
+	 * to ~/.odin/session-match.log - for a row that opens another task's session.
+	 */
+	const logLivePanes = (item: AllItem): void => {
+		const cut = (s?: string) => s?.slice(0, 80);
+		console.info(
+			`[session-match] ${JSON.stringify({
+				row: item.key,
+				title: cut(item.launch.title),
+				brief: cut(item.launch.brief),
+				pageId: item.launch.pageId,
+				source: item.launch.source,
+				paneIds: item.paneIds,
+				matches: livePanesOn(Object.values(panes), item).map((pane) => ({
+					id: pane.id,
+					rule: paneMatchRule(pane, item),
+					pageId: pane.odinPageId,
+					source: pane.odinSource,
+					title: cut(pane.odinTaskTitle),
+					brief: cut(pane.odinBrief),
+				})),
+			})}`,
+		);
+	};
 
 	/**
 	 * `offHours` is the overnight runner's launch: tagged, told nobody is
@@ -78,20 +126,20 @@ export function useStartAllItem(onSlackStarted?: () => void) {
 	): Promise<StartResult> => {
 		// Nobody is there to answer at night. A bulk start asked once already.
 		const context =
-			picked ?? (offHours ? {} : await askSessionContext(item.launch.title));
+			picked ??
+			(offHours
+				? {}
+				: await askSessionContext(item.launch.title, taskOnHost(item)));
 		if (!context) return { ok: false, error: "Cancelled" };
+		const asked = Date.now();
 		const ensured = await ensureWorkspace();
 		if (!ensured.ok) {
 			toast.error(ensured.error);
 			return { ok: false, error: ensured.error };
 		}
-		// Your notes on a Slack, Jira or other row ride along; your own tasks'
-		// notes are already their brief.
-		const note = useTaskMeta.getState().notes[item.key];
 		const description = [
 			item.launch.description,
-			note &&
-				`My notes:\n${note.replaceAll(ATTACHMENT_URL, "~/.odin/attachments/")}`,
+			myNotes(item),
 			offHours?.instructions,
 		]
 			.filter(Boolean)
@@ -124,8 +172,9 @@ export function useStartAllItem(onSlackStarted?: () => void) {
 			sessionId: result.sessionId,
 		};
 		if (offHours || picked) return started;
-		usePendingFocus.getState().focus(result.paneId);
-		navigate({ to: "/board" });
+		// You went on typing in another session: this one stays in the background.
+		if (focusStarted(result.paneId, asked)) navigate({ to: "/board" });
+		else toast.success("Started in the background");
 		return started;
 	};
 
@@ -189,8 +238,9 @@ export function useStartAllItem(onSlackStarted?: () => void) {
 		const plan = await planForHost({
 			...item.launch,
 			description:
-				[item.launch.description, instructions].filter(Boolean).join("\n\n") ||
-				null,
+				[item.launch.description, myNotes(item), instructions]
+					.filter(Boolean)
+					.join("\n\n") || null,
 			workspaceId: ensured.workspace.id,
 			tags: away ? [] : ["off-hours"],
 		});
@@ -203,6 +253,7 @@ export function useStartAllItem(onSlackStarted?: () => void) {
 		startMany,
 		planOnHost,
 		livePaneFor,
+		logLivePanes,
 		livePanesFor,
 		isLaunching,
 		launchingKey,

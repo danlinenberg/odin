@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
 import {
 	LuArrowUp,
+	LuCamera,
 	LuImage,
 	LuLoaderCircle,
 	LuMic,
-	LuPaperclip,
 	LuPlus,
+	LuSmartphone,
 	LuSquare,
 	LuX,
 } from "react-icons/lu";
@@ -176,6 +177,7 @@ export function AttachButton({
 	uploads: ReturnType<typeof useUploads>;
 }) {
 	const input = useRef<HTMLInputElement>(null);
+	const cameraInput = useRef<HTMLInputElement>(null);
 	const [menu, setMenu] = useState(false);
 	const item =
 		"flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] text-foreground";
@@ -212,8 +214,19 @@ export function AttachButton({
 								if (shot) uploads.add([shot]);
 							}}
 						>
-							<LuImage className="size-5 text-primary" />
+							<LuSmartphone className="size-5 text-primary" />
 							Screenshot this screen
+						</button>
+						<button
+							type="button"
+							className={item}
+							onClick={() => {
+								setMenu(false);
+								cameraInput.current?.click();
+							}}
+						>
+							<LuCamera className="size-5 text-primary" />
+							Take photo
 						</button>
 						<button
 							type="button"
@@ -223,8 +236,8 @@ export function AttachButton({
 								input.current?.click();
 							}}
 						>
-							<LuPaperclip className="size-5 text-primary" />
-							Photos, camera or files
+							<LuImage className="size-5 text-primary" />
+							Photos & files
 						</button>
 					</div>
 				</>
@@ -233,6 +246,17 @@ export function AttachButton({
 				ref={input}
 				type="file"
 				multiple
+				className="hidden"
+				onChange={(event) => {
+					uploads.add(event.target.files);
+					event.target.value = "";
+				}}
+			/>
+			<input
+				ref={cameraInput}
+				type="file"
+				accept="image/*"
+				capture="environment"
 				className="hidden"
 				onChange={(event) => {
 					uploads.add(event.target.files);

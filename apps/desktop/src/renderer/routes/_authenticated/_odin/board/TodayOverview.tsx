@@ -32,9 +32,10 @@ import {
 	isYouOnly,
 	itemOptions,
 } from "./action-items";
-import { actionItems } from "./brief";
+import { actionItems, linkLabel } from "./brief";
 import { phoneReply } from "./phone-resume";
 import {
+	askNext,
 	dueLabel,
 	itemKind,
 	rankToday,
@@ -49,7 +50,12 @@ import {
 	todayTasks,
 	todayTitle,
 } from "./today";
-import { moveSelection, type SideRow, todaySide } from "./today-side";
+import {
+	linkParts,
+	moveSelection,
+	type SideRow,
+	todaySide,
+} from "./today-side";
 
 /** A board session, as the board hands it to the overview. */
 export interface TodayCard {
@@ -156,6 +162,7 @@ export function TodayOverview({
 	cards,
 	openPaneId,
 	onOpen,
+	onClose,
 	onDone,
 	onSnooze,
 }: {
@@ -170,29 +177,36 @@ export function TodayOverview({
 	const board = useTodayItems(cards);
 	const items = useMemo(() => rankToday(board, today), [board, today]);
 	const [refresh, setRefresh] = useState(0);
+	const live = items.map((item) => ({
+		key: item.key,
+		sessionId: item.sessionId,
+		title: item.title,
+		group: todayGroupLabel(item.group),
+		due: item.due ?? null,
+		priority: item.priority,
+		waitingOn: item.waitingOn,
+		from: item.from ? `${item.from.source}: ${item.from.title}` : null,
+	}));
+	// What Claude is asked about stays the same until it answers. Writing a
+	// full board takes a minute or two, and a session changing state in that
+	// time used to start the write over, so on a busy board it never ended.
+	const [asked, setAsked] = useState(live);
 	const { data, isFetching, error } =
 		electronTrpc.terminal.todayOverviewLines.useQuery(
+			{ items: asked, refresh: refresh || undefined },
 			{
-				items: items.map((item) => ({
-					key: item.key,
-					sessionId: item.sessionId,
-					title: item.title,
-					group: todayGroupLabel(item.group),
-					due: item.due ?? null,
-					priority: item.priority,
-					waitingOn: item.waitingOn,
-					from: item.from ? `${item.from.source}: ${item.from.title}` : null,
-				})),
-				refresh: refresh || undefined,
-			},
-			{
-				enabled: items.length > 0,
+				enabled: asked.length > 0,
 				staleTime: 30 * 60_000,
 				retry: false,
 				refetchOnWindowFocus: false,
 				placeholderData: (previous) => previous,
 			},
 		);
+	const liveKey = JSON.stringify(live);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: liveKey stands for live, which is a new array every render
+	useEffect(() => {
+		setAsked((was) => askNext(was, live, isFetching));
+	}, [liveKey, isFetching]);
 	// Each session's goal from its brief: what a task is about at once, and
 	// wherever the written overview is missing or failed.
 	const sessionIds = items.flatMap((item) =>
@@ -264,7 +278,12 @@ export function TodayOverview({
 		return lanes.yours[at + 1] ?? lanes.yours.find((task) => task.id !== id);
 	};
 	const advance = (id: string) => setShown(nextAfter(id)?.id ?? null);
-	const actions: TodayActions = { onOpen: openSession, onDone, onSnooze };
+	const actions: TodayActions = {
+		onOpen: openSession,
+		onClose,
+		onDone,
+		onSnooze,
+	};
 	const step = (by: 1 | -1) => {
 		const next = moveSelection(by, selected, tasks.length);
 		if (next === null) return;
@@ -273,7 +292,10 @@ export function TodayOverview({
 			.querySelector(`[data-today-task="${tasks[next].id}"]`)
 			?.scrollIntoView({ block: "nearest" });
 	};
-	const keys = { enableOnFormTags: false, enableOnContentEditable: false };
+	const keys = {
+		enableOnFormTags: false,
+		enableOnContentEditable: false,
+	};
 	useHotkey("TODAY_NEXT", () => step(1), keys);
 	useHotkey("TODAY_PREV", () => step(-1), keys);
 	useHotkey(
@@ -307,7 +329,7 @@ export function TodayOverview({
 								disabled={!items.length || isFetching}
 								onClick={() => setRefresh(Date.now())}
 								className={cn(
-									"ml-auto inline-flex items-center gap-1.5 rounded-[7px] px-2.5 py-1 text-[11.5px] font-semibold disabled:opacity-50",
+									"ml-auto inline-flex items-center gap-1.5 rounded-[7px] px-2.5 py-1 text-[12px] font-semibold disabled:opacity-50",
 									BUTTON.secondary,
 								)}
 							>
@@ -354,7 +376,7 @@ export function TodayOverview({
 									<span className="text-[17px] font-semibold text-attention-ink">
 										Waiting on you
 									</span>
-									<span className="text-[12.5px] text-muted-foreground">
+									<span className="text-[13px] text-muted-foreground">
 										in the order to do them
 									</span>
 								</h2>
@@ -405,7 +427,7 @@ export function TodayOverview({
 											<span className="text-[17px] font-semibold text-working-ink">
 												Moving without you
 											</span>
-											<span className="text-[12.5px] text-muted-foreground">
+											<span className="text-[13px] text-muted-foreground">
 												nothing to do, just so you know
 											</span>
 										</h2>
@@ -446,7 +468,7 @@ export function TodayOverview({
 					)}
 					{tasks.length === 0 && <ComingUp side={side} onOpen={openSession} />}
 
-					<label className="flex items-center gap-2 border-t border-border pt-3 text-[11.5px] text-muted-foreground">
+					<label className="flex items-center gap-2 border-t border-border pt-3 text-[12px] text-muted-foreground">
 						<input
 							type="checkbox"
 							checked={enabled}
@@ -519,7 +541,7 @@ function TaskMarks({
 	const starred = task.items.some((item) => item.starred);
 	if (!due && !high && !starred) return null;
 	return (
-		<span className="inline-flex flex-wrap items-baseline gap-1.5 text-[11.5px] font-semibold">
+		<span className="inline-flex flex-wrap items-baseline gap-1.5 text-[12px] font-semibold">
 			{due && left !== null && (
 				<span className={cn(CHIP, dueTone(left))}>{dueLabel(due, left)}</span>
 			)}
@@ -567,8 +589,14 @@ const LABEL =
 export interface TodayActions {
 	/** Opens the session in the drawer beside the page. */
 	onOpen: (paneId: string) => void;
-	/** Ends the session and takes it off the board, like the board's Done. */
-	onDone?: (paneId: string) => void;
+	/** Closes the session open beside the page. */
+	onClose?: () => void;
+	/**
+	 * Ends the session and takes it off the board, like the board's Done.
+	 * `then` runs once it really is done: a Done you cancel in its confirm
+	 * leaves the task where it was.
+	 */
+	onDone?: (paneId: string, then?: () => void) => void;
 	/** Done for now; it comes back on `day` (YYYY-MM-DD), like Remind me. */
 	onSnooze?: (paneId: string, day: string) => void;
 }
@@ -609,7 +637,7 @@ function StartHere({
 					Start here
 				</span>
 				{todo[0] && (
-					<span className={cn(CHIP, "text-[11.5px] font-semibold")}>
+					<span className={cn(CHIP, "text-[12px] font-semibold")}>
 						{itemKind(todo[0])}
 					</span>
 				)}
@@ -627,7 +655,10 @@ function StartHere({
 				<span className="font-semibold">{task.name}</span>
 				{task.about && <>: {sentence(task.about)}</>}
 			</p>
-			<div className="grid select-text cursor-text gap-x-6 gap-y-2.5 text-[13.5px] leading-relaxed @2xl:grid-cols-2">
+			<div
+				hidden={!task.explain && !stands}
+				className="grid select-text cursor-text gap-x-6 gap-y-2.5 text-[14px] leading-relaxed @2xl:grid-cols-2"
+			>
 				{task.explain && (
 					<div>
 						<p className={LABEL}>Why it matters</p>
@@ -711,7 +742,7 @@ function SessionItems({
 							: `${todayGroupLabel(item.group)} - open it beside this page`
 					}
 					onClick={() => onOpen(item.key)}
-					className={cn(LINK, "text-[12.5px]")}
+					className={cn(LINK, "text-[13px]")}
 				>
 					{item.title}
 				</button>
@@ -721,7 +752,7 @@ function SessionItems({
 					</span>
 				)}
 				{item.facts && (
-					<span className="inline-flex flex-wrap items-baseline gap-x-1.5">
+					<span className="inline-flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1.5">
 						<span>-</span>
 						{item.facts}
 					</span>
@@ -793,13 +824,31 @@ function AnswerItem({
 				});
 			});
 	};
+	const button = ITEM_BUTTON;
 	const answerWith = (said: string) =>
 		reply(`Action item ${number} (${item}): ${said}`);
 	return (
 		<li className="flex flex-col gap-1.5 rounded-lg border border-attention/35 bg-attention/[0.07] px-3 py-2">
-			<p className="flex items-baseline gap-2 select-text cursor-text text-[13.5px] leading-snug">
+			<p className="flex items-baseline gap-2 select-text cursor-text text-[14px] leading-snug">
 				<span className="font-semibold text-attention-ink">{number}.</span>
-				<span className="min-w-0 break-words">{text}</span>
+				<span className="min-w-0 break-words">
+					{linkParts(text).map((part, i) =>
+						i % 2 ? (
+							<button
+								// biome-ignore lint/suspicious/noArrayIndexKey: parts of one fixed sentence
+								key={i}
+								type="button"
+								title={part}
+								onClick={() => openUrl(part)}
+								className="text-link hover:underline"
+							>
+								{linkLabel(part)}
+							</button>
+						) : (
+							part
+						),
+					)}
+				</span>
 			</p>
 			{sent ? (
 				<p className="pl-5 text-[12px] text-muted-foreground">Sent.</p>
@@ -808,7 +857,7 @@ function AnswerItem({
 					{isApprovalItem(item) ? (
 						<button
 							type="button"
-							className={ITEM_BUTTON}
+							className={button}
 							onClick={() =>
 								reply(`Approved - go ahead with action item ${number}: ${item}`)
 							}
@@ -818,7 +867,7 @@ function AnswerItem({
 					) : isDoneItem(item) ? (
 						<button
 							type="button"
-							className={ITEM_BUTTON}
+							className={button}
 							onClick={() => answerWith("Done")}
 						>
 							Done
@@ -829,7 +878,7 @@ function AnswerItem({
 								<button
 									key={option}
 									type="button"
-									className={ITEM_BUTTON}
+									className={button}
 									onClick={() => answerWith(option)}
 								>
 									{option}
@@ -846,12 +895,12 @@ function AnswerItem({
 									value={answer}
 									onChange={(event) => setAnswer(event.target.value)}
 									placeholder="Your answer"
-									className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-0.5 text-[12.5px]"
+									className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-0.5 text-[13px]"
 								/>
 								<button
 									type="submit"
 									disabled={!answer.trim()}
-									className={ITEM_BUTTON}
+									className={button}
 								>
 									Send
 								</button>
@@ -860,7 +909,7 @@ function AnswerItem({
 					) : isYouOnly(item) ? null : (
 						<button
 							type="button"
-							className={ITEM_BUTTON}
+							className={button}
 							onClick={() => reply(`Do action item ${number} for me: ${item}`)}
 						>
 							Do it
@@ -873,9 +922,9 @@ function AnswerItem({
 }
 
 const ITEM_BUTTON =
-	"shrink-0 rounded-md border border-attention/40 px-2 py-0.5 text-[11.5px] font-medium text-attention-ink hover:bg-attention/15 disabled:opacity-50";
+	"shrink-0 rounded-md border border-attention/40 px-2 py-0.5 text-[12px] font-medium text-attention-ink hover:bg-attention/15 disabled:opacity-50";
 
-/** Go to session, Done and Snooze until tomorrow, for the task's first session. */
+/** Open on board, Done and Snooze until tomorrow, for the task's first session. */
 function TaskButtons({
 	task,
 	actions,
@@ -898,16 +947,13 @@ function TaskButtons({
 				onClick={() => actions.onOpen(paneId)}
 				className={ROW_LIVE_BUTTON}
 			>
-				Go to session →
+				Open on board →
 			</button>
 			{actions.onDone && (
 				<button
 					type="button"
 					title="End the session and take it off the board"
-					onClick={() => {
-						actions.onDone?.(paneId);
-						onActed();
-					}}
+					onClick={() => actions.onDone?.(paneId, onActed)}
 					className={ghost}
 				>
 					✓ Done
@@ -964,9 +1010,9 @@ function YourRow({
 				<span className="w-5 shrink-0 text-[14px] font-semibold text-attention">
 					{number}
 				</span>
-				<span className="min-w-0 flex-1 text-[14.5px] font-medium leading-snug">
+				<span className="min-w-0 flex-1 text-[15px] font-medium leading-snug">
 					{todayTitle(task, todo[0])}
-					<span className="ml-2 text-[12.5px] font-normal text-muted-foreground">
+					<span className="ml-2 text-[13px] font-normal text-muted-foreground">
 						{task.name}
 					</span>
 				</span>
@@ -999,7 +1045,7 @@ function MovingRow({ task, now, picked, open, onShow }: TaskProps) {
 				title={task.about ?? "Show its summary beside the page"}
 				onClick={() => onShow(task.id)}
 				className={cn(
-					"flex w-full flex-wrap items-baseline gap-x-2 rounded-lg px-3 py-1.5 text-left text-[13.5px] text-muted-foreground hover:bg-secondary/60",
+					"flex w-full flex-wrap items-baseline gap-x-2 rounded-lg px-3 py-1.5 text-left text-[14px] text-muted-foreground hover:bg-secondary/60",
 					open && "bg-primary/10",
 					picked && "ring-2 ring-primary/60",
 				)}
@@ -1020,7 +1066,7 @@ function MovingRow({ task, now, picked, open, onShow }: TaskProps) {
 /**
  * A task's summary beside the page: its action items to answer here, what
  * it is, why it matters, where it stands and who acts next, its sessions,
- * the task it was started from, and Go to session, Done, Snooze and Next.
+ * the task it was started from, and Open on board, Done, Snooze and Next.
  */
 function TodayTaskPanel({
 	task,
@@ -1095,7 +1141,7 @@ function TodayTaskPanel({
 				{parts.map(([label, text]) => (
 					<div key={label}>
 						<p className={LABEL}>{label}</p>
-						<p className="select-text cursor-text text-[13.5px] leading-relaxed text-foreground/90">
+						<p className="select-text cursor-text text-[14px] leading-relaxed text-foreground/90">
 							{sentence(text)}
 						</p>
 					</div>
@@ -1172,10 +1218,19 @@ function ComingUp({
 	const { start, isLaunching } = useStartAllItem();
 	const panes = useTabsStore((s) => s.panes);
 	const now = Date.now();
-	const due = side.due.filter((row) => !row.started);
-	const upNext = side.upNext;
-	const waiting = side.waiting;
-	if (!due.length && !upNext.length && !waiting.length) return null;
+	const hiddenToday = useTaskMeta((s) => s.hiddenToday);
+	const hideToday = useTaskMeta((s) => s.hideToday);
+	const unhideToday = useTaskMeta((s) => s.unhideToday);
+	const hidden = new Set(hiddenToday);
+	const shown = (row: { key: string }) => !hidden.has(row.key);
+	const due = side.due.filter((row) => !row.started && shown(row));
+	const upNext = side.upNext.filter(shown);
+	const waiting = side.waiting.filter(shown);
+	const hiddenCount = [...side.due, ...side.upNext, ...side.waiting].filter(
+		(row) => hidden.has(row.key),
+	).length;
+	if (!due.length && !upNext.length && !waiting.length && !hiddenCount)
+		return null;
 	const links = (
 		key: string,
 		url: string | null,
@@ -1192,9 +1247,9 @@ function ComingUp({
 					<button
 						type="button"
 						onClick={() => onOpen(paneId)}
-						className={cn(LINK, "text-[12.5px]")}
+						className={cn(LINK, "text-[13px]")}
 					>
-						Go to session
+						Open on board
 					</button>
 				) : (
 					row && (
@@ -1202,7 +1257,7 @@ function ComingUp({
 							type="button"
 							disabled={isLaunching}
 							onClick={() => void start(row)}
-							className={cn(LINK, "text-[12.5px]")}
+							className={cn(LINK, "text-[13px]")}
 						>
 							Start
 						</button>
@@ -1214,12 +1269,20 @@ function ComingUp({
 						<button
 							type="button"
 							onClick={() => openUrl(url)}
-							className={cn(LINK, "text-[12.5px]")}
+							className={cn(LINK, "text-[13px]")}
 						>
 							Open in {source}
 						</button>
 					</>
 				)}
+				{" · "}
+				<button
+					type="button"
+					onClick={() => hideToday(key)}
+					className={cn(LINK, "text-[13px] text-muted-foreground")}
+				>
+					Hide
+				</button>
 			</>
 		);
 	};
@@ -1228,8 +1291,17 @@ function ComingUp({
 			aria-label="Not started yet"
 			className="border-t border-border pt-5 first:border-t-0 first:pt-0"
 		>
-			<h2 className="mb-2 text-[15px] font-semibold text-muted-foreground">
+			<h2 className="mb-2 flex items-baseline gap-3 text-[15px] font-semibold text-muted-foreground">
 				Not started yet
+				{hiddenCount > 0 && (
+					<button
+						type="button"
+						onClick={unhideToday}
+						className={cn(LINK, "text-[13px] font-normal")}
+					>
+						Show {hiddenCount} hidden
+					</button>
+				)}
 			</h2>
 			<ul className="flex list-disc flex-col gap-1.5 pl-5 text-[14px] leading-relaxed marker:text-muted-foreground">
 				{due.map((row) => (

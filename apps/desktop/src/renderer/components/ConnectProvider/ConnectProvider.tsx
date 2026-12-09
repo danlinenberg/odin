@@ -106,6 +106,7 @@ export function ConnectProvider({
 			name="Determ"
 			tokenUrl="https://app.determ.com"
 			tokenHelp="Settings → Account Settings → API token (only on plans with API access). Then paste it."
+			guideUrl="https://developers.determ.com/getting-started.html"
 			tokenPlaceholder="API token"
 			linksHelp="One feed link per line, copied from the address bar (app.determ.com/…/feed/q/…)."
 			linksPlaceholder="https://app.determ.com/…/feed/q/…"
@@ -156,6 +157,7 @@ function OAuthConnect({
 		provider,
 	});
 	const [state, setState] = useState<string | null>(null);
+	const [ownApp, setOwnApp] = useState(false);
 
 	const start = electronTrpc.connections.oauthStart.useMutation({
 		onSuccess: (data) => setState(data.state),
@@ -181,6 +183,23 @@ function OAuthConnect({
 			setState(null);
 		}
 	}, [state, result.data, name]);
+
+	// The main process forgets a sign-in after 10 minutes, and a callback that
+	// never arrives (the browser's "Open Odin?" prompt dismissed, or another
+	// Odin build owning odin://) would otherwise leave this waiting forever.
+	useEffect(() => {
+		if (!state) return;
+		const timer = setTimeout(
+			() => {
+				toast.error(
+					`${name} never handed the sign-in back to Odin. If the browser asked to open Odin, allow it, then try again.`,
+				);
+				setState(null);
+			},
+			10 * 60 * 1000,
+		);
+		return () => clearTimeout(timer);
+	}, [state, name]);
 
 	if (configured.isLoading) return null;
 
@@ -220,20 +239,41 @@ function OAuthConnect({
 					: `Sign in with ${signInName}`}
 			</Button>
 			<p className="text-xs text-muted-foreground">{SCOPE_BLURB[provider]}</p>
+			<button
+				type="button"
+				onClick={() => setOwnApp((open) => !open)}
+				className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+			>
+				Use my own OAuth app
+			</button>
+			{ownApp && (
+				<OAuthAppForm
+					provider={provider}
+					override
+					onSaved={() => {
+						setOwnApp(false);
+						void configured.refetch();
+					}}
+				/>
+			)}
 		</div>
 	);
 }
 
 /**
- * A build compiled without this provider's app - a fresh clone run in dev -
- * takes it here instead, once per machine. Release builds have it baked in.
+ * Point this provider at an OAuth app from ~/.config/odin.json. A build with no
+ * app baked in - a fresh clone run in dev - lands here to set one up; `override`
+ * is the same form reached from "Use my own OAuth app" on a build that does have
+ * one baked in, to run on your own app instead (the file wins over the baked one).
  */
 function OAuthAppForm({
 	provider,
 	onSaved,
+	override = false,
 }: {
 	provider: OAuthProvider;
 	onSaved: () => void;
+	override?: boolean;
 }) {
 	const name = provider === "calendar" ? "Google" : PROVIDER_NAME[provider];
 	const [app, setApp] = useState({
@@ -258,9 +298,12 @@ function OAuthAppForm({
 	return (
 		<div className="space-y-2">
 			<p className="text-xs text-muted-foreground">
-				This build has no {name} app. Paste its Client ID, Client Secret and
-				Redirect URL once on this machine (another machine has them in
-				~/.config/odin.json). Setup: docs/oauth/README.md.
+				{override
+					? `Use your own ${name} app instead of the one built into this build. Paste its Client ID, Client Secret and Redirect URL - they go in ~/.config/odin.json on this machine and win over the built-in app. `
+					: `This build has no ${name} app. Paste its Client ID, Client Secret and Redirect URL once on this machine (another machine has them in ~/.config/odin.json). `}
+				<GuideLink url={`${OAUTH_GUIDE}#${OAUTH_GUIDE_SECTION[provider]}`}>
+					{`How to set up the ${name} app`}
+				</GuideLink>
 			</p>
 			{field("clientId", "Client ID")}
 			{field("clientSecret", "Client Secret")}
@@ -278,6 +321,31 @@ function OAuthAppForm({
 				Save
 			</Button>
 		</div>
+	);
+}
+
+const OAUTH_GUIDE =
+	"https://github.com/danlinenberg/odin/blob/main/docs/oauth/README.md";
+/** Each provider's heading in docs/oauth/README.md, as GitHub anchors it. */
+const OAUTH_GUIDE_SECTION: Record<OAuthProvider, string> = {
+	slack: "2-create-the-slack-app",
+	jira: "jira",
+	notion: "notion",
+	calendar: "google-calendar",
+	airtable: "airtable",
+};
+
+/** An inline link out to a setup guide, opened in the browser. */
+function GuideLink({ url, children }: { url: string; children: string }) {
+	const openUrl = electronTrpc.external.openUrl.useMutation();
+	return (
+		<button
+			type="button"
+			onClick={() => openUrl.mutate(url)}
+			className="text-[#a394ff] underline-offset-2 hover:underline"
+		>
+			{children} ↗
+		</button>
 	);
 }
 
@@ -548,6 +616,7 @@ function LinkedConnect({
 	name,
 	tokenUrl,
 	tokenHelp,
+	guideUrl,
 	tokenPlaceholder,
 	linksHelp,
 	linksPlaceholder,
@@ -557,6 +626,7 @@ function LinkedConnect({
 	name: string;
 	tokenUrl: string;
 	tokenHelp: string;
+	guideUrl: string;
 	tokenPlaceholder: string;
 	linksHelp: string;
 	linksPlaceholder: string;
@@ -588,7 +658,10 @@ function LinkedConnect({
 			>
 				1. Get an API token ↗
 			</button>
-			<p className="text-xs text-muted-foreground">{tokenHelp}</p>
+			<p className="text-xs text-muted-foreground">
+				{tokenHelp}{" "}
+				<GuideLink url={guideUrl}>{`${name}'s API guide`}</GuideLink>
+			</p>
 			<Input
 				type="password"
 				placeholder={tokenPlaceholder}

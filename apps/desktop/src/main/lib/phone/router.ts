@@ -20,6 +20,11 @@ import { askRenderer } from "main/lib/notifications/server";
 import { appCaller } from "main/lib/odin-api";
 import { hostFileSources } from "main/lib/remote-host/host-files";
 import { boardLook, loadSessions } from "main/lib/tray";
+import {
+	addVoiceNote,
+	correctionsFromDrafts,
+	readVoice,
+} from "main/lib/voice-profile";
 import { getWorkspaceRuntimeRegistry } from "main/lib/workspace-runtime";
 import { NATIVE_API } from "renderer/mobile/native-api";
 import {
@@ -35,6 +40,7 @@ import {
 	slackThread,
 } from "renderer/routes/_authenticated/_odin/board/brief";
 import {
+	imageLines,
 	launchFiles,
 	markdownImages,
 } from "renderer/routes/_authenticated/_odin/board/launch-request";
@@ -44,7 +50,7 @@ import { boardSection } from "shared/board-section";
 import { withDismissalNote } from "shared/dismissed-match";
 import { getImageMimeType } from "shared/file-types";
 import { interruptClaude } from "shared/interrupt-claude";
-import { odinScreenStatus } from "shared/odin-screen-status";
+import { awsSignInExpired, odinScreenStatus } from "shared/odin-screen-status";
 import { boardTags, QUEUE_STARTED_TAG } from "shared/odin-tags";
 import type { PaneStatus } from "shared/tabs-types";
 import stripAnsi from "strip-ansi";
@@ -55,6 +61,7 @@ import { attachments } from "./attachments";
 import { forSession } from "./host-files";
 import { hostLinkFor, hostLinksFor } from "./host-link";
 import { namedMessages } from "./mention-names";
+import { menuKey, menuKeys, rawKey } from "./menu-keys";
 import { readableTitle, readableTitles } from "./readable-title";
 import { readScreens } from "./screens";
 import { rememberFromPhone } from "./sent";
@@ -180,15 +187,22 @@ async function thumbnail(dataUrl: string): Promise<string> {
 }
 
 /**
- * A message's images, as thumbnails: a launch prompt's "Attached files" and
- * the ![](path) images a task's notes embed. A remote host's copy is read from
+ * A message's images, as thumbnails: a launch prompt's "Attached files", the
+ * ![](path) images a task's notes embed, and the photos a reply names on
+ * their own lines. A remote host's copy is read from
  * the file it was copied from here; one this Mac can't read is left to the
  * bubble's file names. By
  * path, so the phone's polls don't read the files again.
  */
 const attachedThumbs = new Map<string, string | null>();
 async function attachedImages(text: string): Promise<string[]> {
-	const paths = [...new Set([...launchFiles(text), ...markdownImages(text)])]
+	const paths = [
+		...new Set([
+			...launchFiles(text),
+			...markdownImages(text),
+			...imageLines(text),
+		]),
+	]
 		.filter(getImageMimeType)
 		.slice(0, 4);
 	if (!paths.length) return [];
@@ -215,7 +229,6 @@ async function attachedImages(text: string): Promise<string[]> {
 }
 
 /** Enter, Tab, Esc and the arrows: what a menu takes besides numbers. */
-const MENU_KEYS = new Set(["\r", "\t", "\x1b", "\x1b[A", "\x1b[B"]);
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -276,6 +289,21 @@ async function typeIntoClaude(
 	await pause(30);
 	// Ctrl+X Ctrl+S, the board's Send now: lands mid-turn, not after it.
 	write(now ? "\x18\x13" : "\r");
+}
+
+/**
+ * A message from Odin itself into a session, as the phone's reply goes: an
+ * exited session resumes with it, a running one gets it typed in.
+ */
+export async function deliverToSession(
+	paneId: string,
+	text: string,
+): Promise<void> {
+	const answer = await askRenderer("phone-reply", { paneId, text }).catch(
+		() => null,
+	);
+	if (answer !== "resumed" && answer !== "delivered")
+		await typeIntoClaude(paneId, text, []);
 }
 
 /** The remote host's copy of a message's files, from the board's own procedure. */
@@ -433,6 +461,8 @@ export const phoneRouter = t.router({
 					!!pane.odinQueued &&
 					(!pane.odinQueued.remote || !!pane.odinQueued.remote.prompt),
 				connected,
+				// The Mac's AWS sign-in expired: the pane can't reach the host.
+				awsSignIn: !!pane.odinRemote && awsSignInExpired(fullScreen),
 				tags: boardTags(pane.odinTags, boardLook().customTags),
 				launchEmoji: pane.odinTags?.includes("auto-started")
 					? pane.odinTags.includes(QUEUE_STARTED_TAG)
@@ -641,7 +671,7 @@ export const phoneRouter = t.router({
 		),
 
 	/**
-	 * Every session's conversation, searched as Session History does (the
+	 * Every session's conversation, searched as Task History does (the
 	 * desktop's ⌘F): titles, prompts and what was said. A session on the board
 	 * comes with its paneId, which the phone opens.
 	 */
@@ -795,22 +825,7 @@ export const phoneRouter = t.router({
 	keys: t.procedure
 		.input(
 			paneInput.extend({
-				keys: z
-					.array(
-						z
-							.string()
-							.min(1)
-							.max(4_000)
-							.refine(
-								(key) =>
-									MENU_KEYS.has(key) ||
-									/^\d{1,2}$/.test(key) ||
-									// biome-ignore lint/suspicious/noControlCharactersInRegex: typed text has none
-									!/[\x00-\x1f\x7f]/.test(key),
-							),
-					)
-					.min(1)
-					.max(60),
+				keys: menuKeys,
 			}),
 		)
 		.mutation(async ({ input }) => {
@@ -852,10 +867,9 @@ export const phoneRouter = t.router({
 
 	/** One raw key for a prompt Claude draws as a menu: Enter, Esc, a digit. */
 	key: t.procedure
-		.input(paneInput.extend({ key: z.enum(["enter", "esc", "1", "2", "3"]) }))
+		.input(paneInput.extend({ key: menuKey }))
 		.mutation(({ input }) => {
-			const data = { enter: "\r", esc: "\x1b" }[input.key as "enter" | "esc"];
-			terminal().write({ paneId: input.paneId, data: data ?? input.key });
+			terminal().write({ paneId: input.paneId, data: rawKey(input.key) });
 		}),
 
 	add: t.procedure
@@ -976,6 +990,33 @@ export const phoneRouter = t.router({
 	setNight: t.procedure
 		.input(z.object({ enabled: z.boolean() }))
 		.mutation(({ input }) => board("night", { on: String(input.enabled) })),
+
+	/**
+	 * Tune voice under a draft: one rule on how drafts should sound, or the
+	 * draft with what I would have written instead, saved to Your voice as the
+	 * desktop's draft block does. Answers the rules it saved (none when a
+	 * rewrite shows no style change), null for a rewrite while Your voice is off.
+	 */
+	voice: t.procedure
+		.input(
+			z.union([
+				z.object({ note: z.string().trim().min(1).max(300) }),
+				z.object({
+					draft: z.string().min(1).max(20_000),
+					rewrite: z.string().trim().min(1).max(20_000),
+				}),
+			]),
+		)
+		.mutation(async ({ input }) => {
+			if ("note" in input) {
+				await addVoiceNote(input.note);
+				return [input.note];
+			}
+			if (!(await readVoice()).enabled) return null;
+			return correctionsFromDrafts([
+				{ draft: input.draft, sent: [input.rewrite] },
+			]);
+		}),
 });
 
 export type PhoneRouter = typeof phoneRouter;

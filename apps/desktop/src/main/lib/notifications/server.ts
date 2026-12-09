@@ -18,7 +18,7 @@ import { recordHostLoad } from "../remote-host/host-load";
 import type { HostConnector } from "../remote-host/host-service";
 import { hostTokens, hostTunnelSecret } from "../remote-host/host-tokens";
 import { redeemTicket } from "../remote-host/session";
-import { createSessionWorktree } from "../session-worktree";
+import { createSessionWorktree, whyNoWorktree } from "../session-worktree";
 import { HOOK_PROTOCOL_VERSION } from "../terminal/env";
 import { mapEventType } from "./map-event-type";
 import { resolvePaneId } from "./resolve-pane-id";
@@ -54,7 +54,9 @@ const app = express();
 // screenshots: this one's 100kb default would refuse them first.
 const json = express.json();
 app.use((req, res, next) =>
-	req.path === "/github/attach" ? next() : json(req, res, next),
+	req.path === "/github/attach" || req.path === "/gsd/guard"
+		? next()
+		: json(req, res, next),
 );
 
 // CORS
@@ -202,7 +204,36 @@ export function replyToOdinAction(id: string, text: string): void {
  * Changes the board, so browsers are refused like /shell/run.
  */
 const ODIN_ACTIONS =
-	"Need action: guide, tasks, start, add, schedule, sessions, night, settings, setting, state, set, run, open, done, api, call, service or worktree.\n";
+	"Need action: guide, tasks, start, add, schedule, sessions, night, settings, setting, state, set, run, open, done, api, call, service, talk or worktree.\n";
+
+// Autopilot's guard: the PreToolUse hook (GSD_GUARD_HOOK_COMMAND) posts each
+// Bash, WebFetch and MCP call here and prints the answer. An empty answer
+// lets the call run; a session not in Autopilot always gets one.
+// Its own parser: a large MCP call refused at 100kb would fail the hook open.
+app.post("/gsd/guard", express.json({ limit: "10mb" }), async (req, res) => {
+	if (req.headers.origin) return res.status(403).send("Not from a browser.\n");
+	const paneId = typeof req.query.pane === "string" ? req.query.pane : "";
+	const body = (req.body ?? {}) as Record<string, unknown>;
+	if (!paneId || typeof body.tool_name !== "string") return res.send("");
+	const { guardToolCall } = await import("../gsd-guard");
+	res.send(
+		await guardToolCall(paneId, {
+			tool_name: body.tool_name,
+			tool_input: body.tool_input,
+			cwd: typeof body.cwd === "string" ? body.cwd : undefined,
+		}),
+	);
+});
+
+// Autopilot's brief: the UserPromptSubmit hook (GSD_BRIEF_HOOK_COMMAND) asks
+// for it with each prompt, so it never shows as a message in the chat.
+app.get("/gsd/brief", async (req, res) => {
+	if (req.headers.origin) return res.status(403).send("Not from a browser.\n");
+	const paneId = typeof req.query.pane === "string" ? req.query.pane : "";
+	if (!paneId) return res.send("");
+	const { briefForPrompt } = await import("../gsd-guard");
+	res.send(briefForPrompt(paneId));
+});
 
 // A GET used to 404, and a session read that as "Odin has no such API".
 app.get("/odin", (_req, res) => {
@@ -233,8 +264,21 @@ app.post("/odin", express.urlencoded({ extended: false }), async (req, res) => {
 					String(rest.path ?? ""),
 					rest.method,
 					rest.body,
+					rest,
 				).catch((error) => `Failed: ${error.message ?? error}`),
 			)}\n`,
+		);
+	if (action === "talk")
+		return res.send(
+			`${await import("main/lib/agent-talk")
+				.then(({ talk }) => talk(rest))
+				.catch((error) => `Failed: ${error.message ?? error}`)}\n`,
+		);
+	if (action === "overlap")
+		return res.send(
+			`${await import("main/lib/agent-talk/overlap")
+				.then(({ overlapAnswer }) => overlapAnswer(rest))
+				.catch((error) => `Failed: ${error.message ?? error}`)}\n`,
 		);
 	if (action === "worktree") {
 		if (typeof rest.repo !== "string" || !rest.repo)
@@ -245,11 +289,7 @@ app.post("/odin", express.urlencoded({ extended: false }), async (req, res) => {
 		).catch((error) => `Failed: ${error.message ?? error}`);
 		if (typeof made === "string") return res.status(500).send(`${made}\n`);
 		if (!made)
-			return res
-				.status(400)
-				.send(
-					`Not a main git checkout: ${rest.repo}. Already in a worktree? Work there.\n`,
-				);
+			return res.status(400).send(`${await whyNoWorktree(rest.repo)}\n`);
 		return res.send(`${made.path}\n`);
 	}
 	const args = Object.fromEntries(
@@ -350,7 +390,7 @@ app.get("/sessions/for-url", async (req, res) => {
 			sessionId: session.sessionId,
 			title: session.title,
 			updatedAt: session.updatedAt,
-			// Session History with this URL searched and the session open.
+			// Task History with this URL searched and the session open.
 			open: `${PROTOCOL_SCHEME}://sessions?${new URLSearchParams({
 				q: url,
 				open: session.sessionId,
@@ -361,7 +401,7 @@ app.get("/sessions/for-url", async (req, res) => {
 
 /**
  * Opens a session from the extension's list in the Odin that answered, with
- * Session History searched for the page. An `odin://` link would go to
+ * Task History searched for the page. An `odin://` link would go to
  * whichever Odin macOS registered for it, which is never a dev build.
  */
 app.post(
@@ -505,10 +545,56 @@ app.get("/frames", async (req, res) => {
 	}
 });
 
+const NO_AGENT_PAGE =
+	"This session has no page open. Open one with /browser/open first.\n";
+
 /**
- * Runs `code` in an Odin browser tab open on `origin`, as that page - for a
- * call that needs my login there, such as an admin API whose token the page
- * keeps. Answers `{ result }` with what the code returns (awaited).
+ * A session's own hidden page in Odin's browser (agent-browser), so its web
+ * work stays off my screen: /browser/open loads `url` in the page of session
+ * `pane` and answers `{ url, title }`; /browser/screenshot answers its PNG;
+ * /browser/close ends it.
+ */
+app.post(
+	["/browser/open", "/browser/screenshot", "/browser/close"],
+	express.urlencoded({ extended: false }),
+	async (req, res) => {
+		if (req.headers.origin) {
+			return res.status(403).send("Not from a browser.\n");
+		}
+		const { pane, url } = req.body ?? {};
+		if (typeof pane !== "string" || !pane) {
+			return res.status(400).send("Need pane.\n");
+		}
+		const { agentPage, agentUrl, closeAgentPage, openAgentPage } = await import(
+			"../browser/agent-browser"
+		);
+		try {
+			if (req.path === "/browser/close") {
+				closeAgentPage(pane);
+				return res.json({ closed: true });
+			}
+			if (req.path === "/browser/open") {
+				const target = agentUrl(url);
+				if (!target) return res.status(400).send("Need an http(s) url.\n");
+				return res.json(await openAgentPage(pane, target));
+			}
+			const page = agentPage(pane);
+			if (!page) return res.status(404).send(NO_AGENT_PAGE);
+			res.type("image/png").send((await page.capturePage()).toPNG());
+		} catch (error) {
+			res
+				.status(502)
+				.send(`${error instanceof Error ? error.message : String(error)}\n`);
+		}
+	},
+);
+
+/**
+ * Runs `code` in a page of Odin's browser, as that page, and answers
+ * `{ result }` with what the code returns (awaited). With `pane`: the
+ * session's own hidden page. With `origin`: the Odin browser tab open on it -
+ * for a call that needs my login there, such as an admin API whose token the
+ * page keeps.
  */
 app.post(
 	"/browser/eval",
@@ -517,27 +603,54 @@ app.post(
 		if (req.headers.origin) {
 			return res.status(403).send("Not from a browser.\n");
 		}
-		const { origin, code } = req.body ?? {};
+		const { origin, pane, code } = req.body ?? {};
+		const target = typeof pane === "string" && pane ? pane : origin;
 		if (
-			typeof origin !== "string" ||
-			!origin ||
+			typeof target !== "string" ||
+			!target ||
 			typeof code !== "string" ||
 			!code
 		) {
-			return res.status(400).send("Need origin and code.\n");
+			return res.status(400).send("Need code, and pane or origin.\n");
 		}
-		const { browserManager } = await import("../browser/browser-manager");
-		const page = browserManager.findByOrigin(origin);
-		if (!page) {
-			return res
-				.status(404)
-				.send(
-					`No Odin browser tab is open on ${origin}. Open it in Odin's browser, log in, then retry.\n`,
-				);
+		let page: Electron.WebContents | null;
+		if (target === pane) {
+			const { agentPage } = await import("../browser/agent-browser");
+			page = agentPage(target);
+			if (!page) return res.status(404).send(NO_AGENT_PAGE);
+		} else {
+			const { browserManager } = await import("../browser/browser-manager");
+			page = browserManager.findByOrigin(target);
+			if (!page) {
+				return res
+					.status(404)
+					.send(
+						`No Odin browser tab is open on ${target}. Open it in Odin's browser, log in, then retry.\n`,
+					);
+			}
 		}
+		// Code still waiting when its page goes to another address never
+		// answers: give up after 30 seconds instead of holding the call open.
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
-			res.json({ result: await page.executeJavaScript(code, true) });
+			const result = await Promise.race([
+				page.executeJavaScript(code, true),
+				new Promise((_, reject) => {
+					timer = setTimeout(
+						() =>
+							reject(
+								new Error(
+									"The code did not answer in 30 seconds. Code that waits while its page goes to another address never answers: click, return, then read the new page in the next call.",
+								),
+							),
+						30_000,
+					);
+				}),
+			]);
+			clearTimeout(timer);
+			res.json({ result });
 		} catch (error) {
+			clearTimeout(timer);
 			res
 				.status(502)
 				.send(`${error instanceof Error ? error.message : String(error)}\n`);

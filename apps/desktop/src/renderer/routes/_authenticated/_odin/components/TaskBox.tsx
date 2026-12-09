@@ -1,4 +1,5 @@
 import { toast } from "@odin/ui/sonner";
+import { Switch } from "@odin/ui/switch";
 import { cn } from "@odin/ui/utils";
 import type { AgentSkill } from "lib/trpc/routers/skills";
 import type { OdinDoc } from "lib/trpc/routers/system";
@@ -6,15 +7,19 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useId,
 	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
-import { HiOutlineClock, HiOutlineSparkles, HiXMark } from "react-icons/hi2";
+import { LuChevronRight, LuClock, LuSparkles, LuX } from "react-icons/lu";
 import { isHotkey, useHotkeyDisplay } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { usePersistedDraft } from "renderer/stores/chat-drafts";
-import { useClaudeCommand } from "renderer/stores/claude-command";
+import {
+	CLAUDE_MODELS,
+	useClaudeCommand,
+} from "renderer/stores/claude-command";
 import { describeCron, nextRun } from "shared/cron";
 import { getImageMimeType, isVideoFile } from "shared/file-types";
 import { MetaOptionSelect } from "../all/MetaOptionSelect";
@@ -69,6 +74,10 @@ export const FIELD_SELECT =
 /** A field that is one menu and nothing else: Doc, and the dialog's Where. */
 const FIELD_MENU =
 	"h-6 shrink-0 cursor-pointer rounded-[6px] bg-secondary px-1.5 text-[11px] font-semibold outline-none ring-1 ring-inset ring-border transition-[color,box-shadow] [color-scheme:inherit] focus:ring-primary/60";
+
+/** Advanced's fields: each one stretched to its column, inputs filling it. */
+const TWO_EVEN_COLUMNS =
+	"grid grid-cols-2 [&>*]:min-w-0 [&>*>input]:grow [&>*>select]:min-w-0 [&>*>select]:grow";
 
 /** What the box takes on a drop or paste: photos, videos and markdown docs. */
 const isAttachable = (file: File) =>
@@ -149,7 +158,7 @@ const attachmentSrc = (path: string): string =>
 
 /**
  * One attachment under the text: a photo as its thumbnail, a video or doc by
- * name. Clicking it takes it off the task, like the New Session dialog's.
+ * name. Clicking it takes it off the task, like the New Task dialog's.
  */
 function AttachmentChip({
 	path,
@@ -221,6 +230,7 @@ export function TaskBox({
 	onCancel,
 	submitLabel,
 	extraFields,
+	advanced,
 }: {
 	value: string;
 	placeholder?: string;
@@ -249,7 +259,7 @@ export function TaskBox({
 	repos?: string[];
 	repo?: string;
 	onRepoChange?: (repo: string) => void;
-	/** One-click picks under the fields, newest first - like New Session's Recent row. */
+	/** One-click picks under the fields, newest first - like New Task's Recent row. */
 	recentRepos?: string[];
 	onChange: (text: string) => void;
 	onSubmit: () => void;
@@ -258,6 +268,11 @@ export function TaskBox({
 	submitLabel?: string;
 	/** More fields after Priority - the new task's Up next, due date and the rest. */
 	extraFields?: ReactNode;
+	/**
+	 * The fields fold under an "Advanced" toggle, in two columns, so the box is
+	 * the text and the footer until you need more. The New Task dialog's.
+	 */
+	advanced?: boolean;
 }) {
 	// What the textbox shows is the text alone; the paths ride along as chips.
 	const { text, paths } = splitAttachments(value);
@@ -285,6 +300,8 @@ export function TaskBox({
 		else onSubmit();
 	};
 	const [focused, setFocused] = useState(false);
+	const [advancedOpen, setAdvancedOpen] = useState(false);
+	const showFields = !advanced || advancedOpen;
 	const folded = !!compact && !focused && !value.trim() && pending.length === 0;
 	// Typing "/" at the head of the title opens the skill menu, like the
 	// session composer's. Opened by an edit, not by the text: an edit box that
@@ -471,12 +488,36 @@ export function TaskBox({
 			    the text, which is what the store reads either way. Typing "!" and
 			    picking Low are the same edit, so neither can go stale. Medium is
 			    the no-"!"s case, so the box you just typed into already reads as it. */}
-			{/* Left to right, wrapping as a set: nothing is pushed to the far edge,
-			    so a narrow dialog never leaves one field alone on a second line.
-			    Nothing in it grows as you type, and at the quick-add's 600px the
-			    four fields fit one row. */}
-			{!folded && (
-				<div className="flex flex-wrap items-center gap-1.5">
+			{/* Inline: left to right, wrapping as a set - nothing is pushed to the
+			    far edge, so a narrow box never leaves one field alone on a second
+			    line, and nothing in it grows as you type. Advanced: two columns. */}
+			{!folded && advanced && (
+				<button
+					type="button"
+					aria-expanded={advancedOpen}
+					onClick={() => setAdvancedOpen((open) => !open)}
+					className="flex items-center gap-1 self-start text-[11px] font-semibold text-muted-foreground transition-colors hover:text-foreground"
+				>
+					<LuChevronRight
+						className={cn(
+							"size-3 transition-transform",
+							advancedOpen && "rotate-90",
+						)}
+					/>
+					Advanced
+					{/* Folded, the repo still says where the session will run. */}
+					{!advancedOpen && repo && (
+						<span className="font-normal">· {repoLabel(repo)}</span>
+					)}
+				</button>
+			)}
+			{!folded && showFields && (
+				<div
+					className={cn(
+						"gap-1.5",
+						advanced ? TWO_EVEN_COLUMNS : "flex flex-wrap items-center",
+					)}
+				>
 					{skills && skills.length > 0 && (
 						<SkillSelect skills={skills} value={text} onChange={change} />
 					)}
@@ -496,7 +537,8 @@ export function TaskBox({
 							// longest title only pushed the fields after it onto a second line.
 							className={cn(
 								FIELD_MENU,
-								"w-[66px] text-muted-foreground hover:text-foreground",
+								advanced ? "w-full" : "w-[66px]",
+								"text-muted-foreground hover:text-foreground",
 							)}
 						>
 							<option value="" disabled>
@@ -550,28 +592,32 @@ export function TaskBox({
 					)}
 				</div>
 			)}
-			{!folded && onRepoChange && recentRepos && recentRepos.length > 0 && (
-				<div className="flex flex-wrap items-center gap-1.5">
-					<span className="select-none text-[11px] text-muted-foreground">
-						Recent
-					</span>
-					{recentRepos.map((path) => (
-						<button
-							key={path}
-							type="button"
-							title={path}
-							aria-pressed={repo === path}
-							onClick={() => onRepoChange(repo === path ? "" : path)}
-							className={cn(
-								"h-6 max-w-[160px] truncate rounded-[6px] px-2 text-[11px] font-semibold transition-colors",
-								repo === path ? BUTTON.selected : BUTTON.secondary,
-							)}
-						>
-							{repoLabel(path)}
-						</button>
-					))}
-				</div>
-			)}
+			{!folded &&
+				showFields &&
+				onRepoChange &&
+				recentRepos &&
+				recentRepos.length > 0 && (
+					<div className="flex flex-wrap items-center gap-1.5">
+						<span className="select-none text-[11px] text-muted-foreground">
+							Recent
+						</span>
+						{recentRepos.map((path) => (
+							<button
+								key={path}
+								type="button"
+								title={path}
+								aria-pressed={repo === path}
+								onClick={() => onRepoChange(repo === path ? "" : path)}
+								className={cn(
+									"h-6 max-w-[160px] truncate rounded-[6px] px-2 text-[11px] font-semibold transition-colors",
+									repo === path ? BUTTON.selected : BUTTON.secondary,
+								)}
+							>
+								{repoLabel(path)}
+							</button>
+						))}
+					</div>
+				)}
 		</div>
 	);
 }
@@ -709,7 +755,10 @@ function SkillSelect({
 				/>
 			</label>
 			{current && !known && query === null && (
-				<span className="text-[11px] text-muted-foreground">not installed</span>
+				// col-span-2: in Advanced's grid it takes its own row, so the fields after it stay paired.
+				<span className="col-span-2 text-[11px] text-muted-foreground">
+					not installed
+				</span>
 			)}
 			{at && matches.length > 0 && (
 				<SkillMenu
@@ -767,7 +816,7 @@ function SkillMenu({
 					<span className="shrink-0 font-mono text-[11px] font-semibold text-foreground">
 						/{skill.name}
 					</span>
-					<span className="min-w-0 flex-1 truncate text-[10.5px] text-muted-foreground">
+					<span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
 						{skill.description}
 					</span>
 				</button>
@@ -777,7 +826,7 @@ function SkillMenu({
 }
 
 /**
- * Which checkout the session starts in - the New Session dialog's search.
+ * Which checkout the session starts in - the New Task dialog's search.
  *
  * Resolved on every keystroke: exactly one hit is the pick, anything else is
  * none. Leaving the field rewrites a pick as its short `parent/name`, so the
@@ -836,7 +885,7 @@ function RepoSelect({
 						onChange(resolve(event.target.value).repo);
 					}}
 					onBlur={() => value && setQuery(repoLabel(value))}
-					// Same :autofill override as the New Session dialog - a picked option
+					// Same :autofill override as the New Task dialog - a picked option
 					// otherwise paints white-on-black over any bg-*.
 					className={cn(
 						FIELD_INPUT,
@@ -905,7 +954,7 @@ export function BuiltinChip() {
 				PILL.brand,
 			)}
 		>
-			<HiOutlineSparkles className="size-3" />
+			<LuSparkles className="size-3" />
 			Built-in
 		</span>
 	);
@@ -977,7 +1026,7 @@ export function AutomationChip({
 				paused ? "bg-card text-faint-foreground" : PILL.brand,
 			)}
 		>
-			<HiOutlineClock className="size-3" />
+			<LuClock className="size-3" />
 			{/* In words, not in cron: this row is being scanned, not edited, and
 			    "0 9 * * 1-5" is something you decode. The panel is where the
 			    expression itself is worth seeing, and the tooltip has it here. */}
@@ -1078,6 +1127,26 @@ export function NewTaskFieldsPicker({
 					)}
 				/>
 			</div>
+			<div className={FIELD}>
+				<span className={FIELD_LABEL}>Project</span>
+				<MetaOptionSelect
+					kind="project"
+					value={value.project}
+					onChange={(project) => onChange({ ...value, project })}
+					empty={<option value="">No project</option>}
+					inputClassName={cn(FIELD_INPUT, "w-[140px] text-foreground")}
+					select={(current, pick, options) => (
+						<select
+							aria-label="Project"
+							value={current}
+							onChange={(event) => pick(event.target.value)}
+							className={cn(FIELD_SELECT, "text-foreground")}
+						>
+							{options}
+						</select>
+					)}
+				/>
+			</div>
 		</>
 	);
 }
@@ -1097,8 +1166,16 @@ export function parseSize(stored: string | null): [string, string] | null {
  * task lands on My Tasks and you go back to what you were doing; walking to
  * the list to write it down is how a task gets lost on the way.
  */
-export function QuickAddTask({ onClose }: { onClose: () => void }) {
-	const { add } = useMyTasks();
+export function QuickAddTask({
+	onClose,
+	defaultRepo = "",
+}: {
+	onClose: () => void;
+	/** The repo to start from - the session you were in. It may arrive after
+	    the box opens, and only fills a repo you haven't picked yet. */
+	defaultRepo?: string;
+}) {
+	const { add, setOnHost: setTaskOnHost } = useMyTasks();
 	const { startTask } = useStartTask();
 	const startNow = useClaudeCommand((state) => state.startNow);
 	const setStartNow = useClaudeCommand((state) => state.setStartNow);
@@ -1110,7 +1187,13 @@ export function QuickAddTask({ onClose }: { onClose: () => void }) {
 	// Kept until the task is added: closing the box, a reload or a restart
 	// brings it back the next time it opens.
 	const [draft, setDraft, markSent] = usePersistedDraft("quick-add-task");
-	const [repo, setRepo] = useState("");
+	const [repo, setRepo] = useState(defaultRepo);
+	const pickedRepo = useRef(false);
+	useEffect(() => {
+		if (defaultRepo && !pickedRepo.current) setRepo(defaultRepo);
+	}, [defaultRepo]);
+	const model = useClaudeCommand((state) => state.model);
+	const setModel = useClaudeCommand((state) => state.setModel);
 	const [fields, setFields] = useState(NO_NEW_TASK_FIELDS);
 	// This computer or the remote host, for the session Start now opens.
 	// Undefined until picked, so the launch keeps Settings' rule.
@@ -1118,6 +1201,7 @@ export function QuickAddTask({ onClose }: { onClose: () => void }) {
 	const dialog = useRef<HTMLDivElement>(null);
 	const body = useRef<HTMLDivElement>(null);
 	const { keys: submitKeys } = useHotkeyDisplay("SUBMIT");
+	const startNowId = useId();
 
 	// The height you picked - the class default, the stored size or a drag -
 	// and the height the box last grew itself to. A style height that isn't the
@@ -1152,7 +1236,9 @@ export function QuickAddTask({ onClose }: { onClose: () => void }) {
 		const content = body.current?.firstElementChild;
 		const text = box?.querySelector("textarea");
 		if (!box || !content || !text) return;
-		if (box.style.height !== grown.current) picked.current = box.offsetHeight;
+		// No stored size yet: both heights are "", so read the class default.
+		if (!picked.current || box.style.height !== grown.current)
+			picked.current = box.offsetHeight;
 		box.style.height = `${picked.current}px`;
 		const overflow =
 			Math.max(0, text.scrollHeight - text.clientHeight) +
@@ -1189,6 +1275,8 @@ export function QuickAddTask({ onClose }: { onClose: () => void }) {
 		if (!parseTask(draft).title) return onClose();
 		const id = add(draft, undefined, repo);
 		if (id) applyNewTaskFields(`task:${id}`, parseTask(draft).title, fields);
+		// Kept on the task: its Start dialog opens on this pick later.
+		if (id && !startNow && onHost !== undefined) setTaskOnHost(id, onHost);
 		markSent();
 		if (repo) addRecentRepo(repo);
 		onClose();
@@ -1230,10 +1318,14 @@ export function QuickAddTask({ onClose }: { onClose: () => void }) {
 						onClick={onClose}
 						className="-mr-1 ml-auto rounded-[6px] p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
-						<HiXMark className="size-4" />
+						<LuX className="size-4" />
 					</button>
 				</div>
-				<div ref={body} className="flex min-h-0 grow flex-col px-4">
+				{/* At max-h on a short window this scrolls; visible, the fields slid under the footer. */}
+				<div
+					ref={body}
+					className="flex min-h-0 grow flex-col overflow-y-auto px-4"
+				>
 					<TaskBox
 						value={draft}
 						autoFocus
@@ -1241,7 +1333,10 @@ export function QuickAddTask({ onClose }: { onClose: () => void }) {
 						docs={docs}
 						repos={repos}
 						repo={repo}
-						onRepoChange={setRepo}
+						onRepoChange={(picked) => {
+							pickedRepo.current = true;
+							setRepo(picked);
+						}}
 						recentRepos={recentRepos.filter((path) => repos.includes(path))}
 						placeholder="What needs doing?"
 						onChange={setDraft}
@@ -1249,33 +1344,50 @@ export function QuickAddTask({ onClose }: { onClose: () => void }) {
 						extraFields={
 							<NewTaskFieldsPicker value={fields} onChange={setFields} />
 						}
+						advanced
 					/>
 				</div>
 				{/* The footer is what a resize can't squeeze: TaskBox's brief takes
 				    the slack, so the button never slides out of view. */}
 				<div className="mt-3 flex shrink-0 items-center gap-3 border-t border-border bg-card/50 px-4 py-2.5">
+					{/* A switch, not a checkbox: it's a mode the dialog remembers,
+					    and the button says what it does. One line, never squeezed. */}
 					<label
+						htmlFor={startNowId}
 						title="Start a session on it right away, not just add it to My Tasks"
-						className="flex cursor-pointer select-none items-center gap-2 text-[11px] font-semibold text-soft-foreground"
+						className="flex shrink-0 cursor-pointer select-none items-center gap-2 whitespace-nowrap text-[11px] font-semibold text-soft-foreground"
 					>
-						<input
-							type="checkbox"
+						<Switch
+							id={startNowId}
 							checked={startNow}
-							onChange={(event) => setStartNow(event.target.checked)}
-							className="peer sr-only"
-						/>
-						{/* A switch, not a checkbox: it's a mode the dialog remembers,
-						    and the button below says what it does. */}
-						<span
-							aria-hidden
-							className="relative h-4 w-7 rounded-full bg-secondary ring-1 ring-inset ring-border transition-colors after:absolute after:top-0.5 after:left-0.5 after:size-3 after:rounded-full after:bg-soft-foreground after:transition-transform peer-checked:bg-primary peer-checked:ring-primary peer-checked:after:translate-x-3 peer-checked:after:bg-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary"
+							onCheckedChange={setStartNow}
 						/>
 						Start now
 					</label>
-					{/* Only with Start now: a task added to the list is asked where
-					    to run when its row is started, so a pick here would be lost. */}
-					{startNow && <WherePicker value={onHost} onChange={setOnHost} />}
-					<span className="ml-auto text-[11px] text-faint-foreground">
+					{/* With Start now it's where the session starts; without, the
+					    task keeps it and its Start dialog opens on it. */}
+					<WherePicker value={onHost} onChange={setOnHost} />
+					{/* The pick sticks for every later launch. */}
+					{startNow && (
+						<select
+							aria-label="Model"
+							value={model}
+							onChange={(event) => setModel(event.target.value)}
+							className={cn(
+								FIELD_MENU,
+								// Gives way first when the footer is tight, never the button.
+								"min-w-0 max-w-[120px]",
+								model ? "text-foreground" : "text-muted-foreground",
+							)}
+						>
+							{CLAUDE_MODELS.map((option) => (
+								<option key={option.value} value={option.value}>
+									{option.label}
+								</option>
+							))}
+						</select>
+					)}
+					<span className="ml-auto min-w-0 truncate whitespace-nowrap text-[11px] text-faint-foreground">
 						esc to cancel
 					</span>
 					<button
@@ -1283,13 +1395,13 @@ export function QuickAddTask({ onClose }: { onClose: () => void }) {
 						onClick={save}
 						disabled={!parseTask(draft).title}
 						// The name without the shortcut glyphs beside it.
-						aria-label={startNow ? "Start session" : "Add task"}
+						aria-label={startNow ? "Start task" : "Add task"}
 						className={cn(
-							"flex h-7 items-center gap-2 rounded-[7px] px-3 text-xs font-semibold disabled:cursor-default disabled:opacity-40 disabled:shadow-none",
+							"flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-[7px] px-3 text-xs font-semibold disabled:cursor-default disabled:opacity-40 disabled:shadow-none",
 							BUTTON.primary,
 						)}
 					>
-						{startNow ? "Start session" : "Add task"}
+						{startNow ? "Start task" : "Add task"}
 						{submitKeys[0] !== "Unassigned" && (
 							<span className="font-medium opacity-70">
 								{submitKeys.join("")}

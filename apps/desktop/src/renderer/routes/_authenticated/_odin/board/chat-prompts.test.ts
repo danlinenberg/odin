@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { answerKeys, chatAboutKeys } from "./ChatPrompts";
 import { collectRefs, linkify } from "./chat-links";
+import { answerText } from "./prompt-keys";
 
 describe("chatAboutKeys - Claude Code's question menu", () => {
 	test("Chat about this sits two past the last option, after Type something", () => {
@@ -122,6 +123,26 @@ describe("chat links", () => {
 	test("leaves unknown refs, code and existing links alone", () => {
 		expect(linkify("#12 and `#676` and [x](https://a.b/#676)", refs)).toBe(
 			"#12 and `#676` and [x](https://a.b/#676)",
+		);
+	});
+});
+
+describe("answerText - the answer in words", () => {
+	test("names each question with its picked labels and typed text", () => {
+		expect(
+			answerText(
+				[
+					{
+						question: "Which\n one?",
+						options: [{ label: "A" }, { label: "B" }],
+					},
+					{ question: "Extras?", multiSelect: true, options: [{ label: "X" }] },
+				],
+				[[1], [0]],
+				["", "and  more"],
+			),
+		).toBe(
+			'My answer to "Which one?": B | My answer to "Extras?": X, and more',
 		);
 	});
 });

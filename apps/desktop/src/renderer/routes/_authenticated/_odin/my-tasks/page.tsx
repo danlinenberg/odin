@@ -1,8 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { electronTrpc } from "renderer/lib/electron-trpc";
-import { usePersistedDraft } from "renderer/stores/chat-drafts";
 import { useBulkTicks } from "../all/BulkBar";
+import { ComposeTask } from "../all/ComposeTask";
 import {
 	TABLE_LIST,
 	TaskRow,
@@ -11,7 +9,6 @@ import {
 } from "../all/TaskTable";
 import { useFeedItems } from "../all/use-all-items";
 import { FeedDivider, FeedHeader } from "../components/FeedChrome";
-import { TaskBox } from "../components/TaskBox";
 import { useDone } from "../hooks/useDone";
 import { useMyTasks } from "../hooks/useOdinTasks";
 
@@ -30,17 +27,12 @@ function MyTasksPage() {
 	// Automations live on their own page; this list is only what waits on you.
 	// Done or Reading material from All tasks is put away here too, the way
 	// the tab's badge already counts it.
-	const { todos, add } = useMyTasks();
+	const { todos } = useMyTasks();
 	const { isDone } = useDone();
 	const tasks = todos.filter((task) => !isDone({ key: `task:${task.id}` }));
 	const items = useFeedItems({ tasks });
 	const rows = useTaskRows();
 	const now = Date.now();
-	const [draft, setDraft, markSent] = usePersistedDraft("my-tasks-box");
-	const [draftRepo, setDraftRepo] = useState("");
-	const { data: skills } = electronTrpc.skills.list.useQuery();
-	const { data: docs } = electronTrpc.system.listDocs.useQuery();
-	const { data: repos } = electronTrpc.repos.list.useQuery();
 
 	// Ticked rows, for acting on many at once - the same bar as All's.
 	const ticks = useBulkTicks(
@@ -57,25 +49,7 @@ function MyTasksPage() {
 			</FeedHeader>
 
 			<div className="border-b border-border px-[18px] py-2">
-				<TaskBox
-					compact
-					value={draft}
-					skills={skills}
-					docs={docs}
-					repos={repos}
-					repo={draftRepo}
-					onRepoChange={setDraftRepo}
-					placeholder="What needs doing?"
-					onChange={setDraft}
-					onSubmit={() => {
-						add(draft, undefined, draftRepo);
-						markSent();
-						setDraft("");
-						setDraftRepo("");
-					}}
-					onCancel={() => setDraft("")}
-					submitLabel="Add task"
-				/>
+				<ComposeTask draftKey="my-tasks-box" />
 			</div>
 
 			<div className={TABLE_LIST}>

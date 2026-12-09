@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
 	copyFile,
+	mkdir,
 	mkdtemp,
 	readFile,
 	realpath,
@@ -194,6 +195,29 @@ function diffOf(all: DiffFile[], note: string[] = []) {
 	return { files, note: note.join(" · ") };
 }
 
+/**
+ * Runs git in one checkout and resolves to its stdout. On a non-zero exit it
+ * rejects with an error carrying `stdout`, as execFile does. This computer's
+ * git by default; a remote host's session runs it on the host.
+ */
+export type GitRunner = (
+	args: string[],
+	env?: Record<string, string>,
+) => Promise<string>;
+
+/** `GitRunner` for a checkout on this computer. */
+export const localGit =
+	(cwd: string): GitRunner =>
+	async (args, env) =>
+		(
+			await execWithShellEnv("git", args, {
+				cwd,
+				env,
+				maxBuffer: 64 * 1024 * 1024,
+				timeout: 60_000,
+			})
+		).stdout;
+
 /** Most new files a diff lists in full; past it the note counts the rest. */
 const MAX_UNTRACKED = 200;
 
@@ -204,7 +228,7 @@ const MAX_UNTRACKED = 200;
  * difference, which for a new file is always.
  */
 async function untrackedFiles(
-	cwd: string,
+	git: GitRunner,
 	paths: string[],
 ): Promise<{ files: DiffFile[]; note: string[] }> {
 	const shown = paths.slice(0, MAX_UNTRACKED);
@@ -212,13 +236,7 @@ async function untrackedFiles(
 		shown.map(async (path) => {
 			const args = ["--no-pager", "diff", "--no-index", "--no-color"];
 			try {
-				return (
-					await execWithShellEnv("git", [...args, "--", "/dev/null", path], {
-						cwd,
-						maxBuffer: 64 * 1024 * 1024,
-						timeout: 30_000,
-					})
-				).stdout;
+				return await git([...args, "--", "/dev/null", path]);
 			} catch (error) {
 				const stdout = (error as { stdout?: unknown }).stdout;
 				return typeof stdout === "string" ? stdout : "";
@@ -246,16 +264,10 @@ export async function renderDiff(
 	cwd: string,
 	transcript?: string,
 	wholeFile = false,
+	run: GitRunner = localGit(cwd),
 ): Promise<RepoDiff> {
 	const context = wholeFile ? ["-U1000000"] : [];
-	const git = async (args: string[]) =>
-		(
-			await execWithShellEnv("git", ["--no-pager", ...args], {
-				cwd,
-				maxBuffer: 64 * 1024 * 1024,
-				timeout: 30_000,
-			})
-		).stdout;
+	const git = (args: string[]) => run(["--no-pager", ...args]);
 	const nothing = {
 		source: "nothing from this session",
 		cwd,
@@ -293,7 +305,7 @@ export async function renderDiff(
 	const added =
 		source === "last commit"
 			? { files: [], note: [] }
-			: await untrackedFiles(cwd, untracked);
+			: await untrackedFiles(run, untracked);
 	const note = added.note;
 	const others = all.length - tracked.length;
 	if (others)
@@ -341,20 +353,18 @@ export async function renderSinceDiff(
 	since: string,
 	transcript?: string,
 	wholeFile = false,
+	run: GitRunner = localGit(cwd),
+	snapshot: () => Promise<string> = () => snapshotTree(cwd),
 ): Promise<RepoDiff> {
-	const now = await snapshotTree(cwd);
-	const { stdout } = await execWithShellEnv(
-		"git",
-		[
-			"--no-pager",
-			"diff",
-			"--no-color",
-			...(wholeFile ? ["-U1000000"] : []),
-			since,
-			now,
-		],
-		{ cwd, maxBuffer: 64 * 1024 * 1024, timeout: 30_000 },
-	);
+	const now = await snapshot();
+	const stdout = await run([
+		"--no-pager",
+		"diff",
+		"--no-color",
+		...(wholeFile ? ["-U1000000"] : []),
+		since,
+		now,
+	]);
 	const all = splitPatch(stdout);
 	const files = all.filter(
 		(file) => transcript === undefined || transcript.includes(file.path),
@@ -378,15 +388,10 @@ export async function renderSinceDiff(
 export async function renderBranchDiff(
 	cwd: string,
 	wholeFile = false,
+	run: GitRunner = localGit(cwd),
 ): Promise<RepoDiff> {
 	const git = async (args: string[]) =>
-		(
-			await execWithShellEnv("git", ["--no-pager", ...args], {
-				cwd,
-				maxBuffer: 64 * 1024 * 1024,
-				timeout: 30_000,
-			})
-		).stdout.trim();
+		(await run(["--no-pager", ...args])).trim();
 	const tryGit = (args: string[]) => git(args).catch(() => "");
 
 	const branch =
@@ -433,7 +438,7 @@ export async function renderBranchDiff(
 	const untracked = (await git(["ls-files", "--others", "--exclude-standard"]))
 		.split("\n")
 		.filter(Boolean);
-	const added = await untrackedFiles(cwd, untracked);
+	const added = await untrackedFiles(run, untracked);
 	return {
 		...diffOf([...splitPatch(patch), ...added.files], added.note),
 		source: `${branch} vs ${base} · ${commits} ${commits === 1 ? "commit" : "commits"}`,
@@ -448,6 +453,7 @@ export async function renderBranchDiff(
 export async function renderPullRequestDiff(
 	url: string,
 	exec?: GhExec,
+	wholeFile = false,
 ): Promise<RepoDiff> {
 	const patch = await ghAsAnyAccount(
 		["pr", "diff", url, "--color=never"],
@@ -461,12 +467,170 @@ export async function renderPullRequestDiff(
 		});
 	}
 	// https://github.com/<owner>/<repo>/pull/<n>
-	const [, , , , repo, , number] = url.split("/");
+	const [, , , owner, repo, , number] = url.split("/");
+	const files = splitPatch(patch);
+	const whole = wholeFile
+		? await wholePullRequestFiles(`${owner}/${repo}`, number, files, exec)
+		: { files, note: [] };
 	return {
-		...diffOf(splitPatch(patch)),
+		...diffOf(whole.files, whole.note),
 		source: `${repo} PR #${number}`,
 		cwd: url,
 	};
+}
+
+/** `fn` over `items`, a few at a time: each one is a gh process or two. */
+async function inBatches<T, R>(
+	items: T[],
+	fn: (item: T) => Promise<R>,
+	size = 6,
+): Promise<R[]> {
+	const out: R[] = [];
+	for (let i = 0; i < items.length; i += size)
+		out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+	return out;
+}
+
+/** Most files a PR's whole-file view reads from GitHub; past it, only the changes. */
+const MAX_WHOLE_PR_FILES = 60;
+
+/** A PR file's path before and after, null on the side it doesn't exist. */
+function pullRequestSides(file: DiffFile): {
+	oldPath: string | null;
+	newPath: string | null;
+} {
+	const header = file.patch.split("\n", 1)[0];
+	const oldPath =
+		/^rename from (.*)$/m.exec(file.patch)?.[1] ??
+		/^--- a\/(.*)$/m.exec(file.patch)?.[1] ??
+		header.match(/^diff --git a\/(.*) b\//)?.[1] ??
+		null;
+	return {
+		oldPath: /^new file mode/m.test(file.patch) ? null : oldPath,
+		newPath: /^deleted file mode/m.test(file.patch) ? null : file.path,
+	};
+}
+
+/**
+ * A PR's files with every line as context. GitHub's diff carries three lines
+ * around each change and no more, so each changed file is read at the merge
+ * base and at the head, and diffed here in a scratch repo. A file that can't
+ * be read keeps its changes-only patch, and the note says how many.
+ */
+export async function wholePullRequestFiles(
+	repo: string,
+	number: string,
+	files: DiffFile[],
+	exec?: GhExec,
+): Promise<{ files: DiffFile[]; note: string[] }> {
+	const note: string[] = [];
+	const api = (path: string, raw = false) =>
+		ghAsAnyAccount(
+			[
+				"api",
+				...(raw ? ["-H", "Accept: application/vnd.github.raw+json"] : []),
+				path,
+			],
+			(stdout) => stdout,
+			exec,
+		);
+	const pull = await api(`repos/${repo}/pulls/${number}`);
+	const shas = pull
+		? (JSON.parse(pull) as { base?: { sha?: string }; head?: { sha?: string } })
+		: null;
+	const compare =
+		shas?.base?.sha && shas.head?.sha
+			? await api(`repos/${repo}/compare/${shas.base.sha}...${shas.head.sha}`)
+			: null;
+	const base = compare
+		? (JSON.parse(compare) as { merge_base_commit?: { sha?: string } })
+				.merge_base_commit?.sha
+		: undefined;
+	const head = shas?.head?.sha;
+	if (!base || !head) {
+		note.push("GitHub didn't send the PR's commits - only the changes show");
+		return { files, note };
+	}
+
+	const wanted = files
+		.filter((file) => !file.binary)
+		.slice(0, MAX_WHOLE_PR_FILES);
+	const contentsAt = (path: string, ref: string) =>
+		api(
+			`repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`,
+			true,
+		);
+	const read = await inBatches(wanted, async (file) => {
+		const { oldPath, newPath } = pullRequestSides(file);
+		const [before, after] = await Promise.all([
+			oldPath ? contentsAt(oldPath, base) : "",
+			newPath ? contentsAt(newPath, head) : "",
+		]);
+		if (before === null || after === null) return null;
+		return { file, oldPath, newPath, before, after };
+	});
+
+	const dir = await mkdtemp(join(tmpdir(), "odin-pr-whole-"));
+	const git = async (args: string[]) =>
+		(
+			await execWithShellEnv("git", args, {
+				cwd: dir,
+				maxBuffer: 64 * 1024 * 1024,
+				timeout: 60_000,
+			})
+		).stdout.trim();
+	const whole = new Map<string, DiffFile>();
+	try {
+		await git(["init", "-q"]);
+		const snapshot = async (side: "before" | "after") => {
+			await git(["rm", "-r", "-q", "--cached", "--ignore-unmatch", "."]);
+			for (const entry of read) {
+				const path = side === "before" ? entry?.oldPath : entry?.newPath;
+				if (!entry || !path) continue;
+				const target = resolve(dir, path);
+				if (!target.startsWith(`${dir}${sep}`)) continue;
+				await mkdir(dirname(target), { recursive: true });
+				await writeFile(target, entry[side]);
+				await git(["add", "-f", "--", path]);
+			}
+			return git(["write-tree"]);
+		};
+		const before = await snapshot("before");
+		const after = await snapshot("after");
+		const patch = await git([
+			"--no-pager",
+			"diff",
+			"--no-color",
+			"--no-renames",
+			"-U1000000",
+			before,
+			after,
+		]);
+		for (const file of splitPatch(`${patch}\n`)) whole.set(file.path, file);
+	} catch (error) {
+		console.warn("[repos] whole PR files:", error);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+
+	const shown = files.map((file) => {
+		const entry = read[wanted.indexOf(file)];
+		if (!entry) return file;
+		// A deleted file is listed under its old path.
+		const full = whole.get(entry.newPath ?? entry.oldPath ?? file.path);
+		// Renames come back as a delete and an add: keep GitHub's patch there.
+		if (
+			!full ||
+			(entry.oldPath && entry.newPath && entry.oldPath !== entry.newPath)
+		)
+			return file;
+		return { ...file, patch: full.patch };
+	});
+	const partial = shown.filter(
+		(file, index) => file === files[index] && !file.binary,
+	).length;
+	if (partial) note.push(`${partial} file(s) show only the changes`);
+	return { files: shown, note };
 }
 
 export const createReposRouter = (
@@ -480,7 +644,7 @@ export const createReposRouter = (
 
 		/**
 		 * The checkout a session starts in when nothing else names one. Set in
-		 * Settings → Sessions; `DAN_DEFAULT_REPO` is only a fallback, so a path
+		 * Settings → Running tasks; `DAN_DEFAULT_REPO` is only a fallback, so a path
 		 * picked in the UI is never shadowed by a stale shell export. Neither set:
 		 * the folder the repos live in, detected.
 		 */
@@ -638,19 +802,32 @@ export const createReposRouter = (
 				}),
 			)
 			.query(async ({ input }) => {
-				if (input.pr) return renderPullRequestDiff(input.pr);
-				const { dir, transcript } = await sessionCheckout(input);
-				if (input.branch) return renderBranchDiff(dir, input.wholeFile);
-				return input.since
-					? renderSinceDiff(dir, input.since, transcript, input.wholeFile)
-					: renderDiff(dir, transcript, input.wholeFile);
+				if (input.pr)
+					return renderPullRequestDiff(input.pr, undefined, input.wholeFile);
+				return withSessionCheckout(
+					input,
+					({ dir, transcript, git, snapshot }) => {
+						if (input.branch)
+							return renderBranchDiff(dir, input.wholeFile, git);
+						return input.since
+							? renderSinceDiff(
+									dir,
+									input.since,
+									transcript,
+									input.wholeFile,
+									git,
+									snapshot,
+								)
+							: renderDiff(dir, transcript, input.wholeFile, git);
+					},
+				);
 			}),
 
 		/** A working-tree file of the session's checkout, for the Diff tab's Edit. */
 		workingFile: publicProcedure
 			.input(sessionCheckoutInput.extend({ path: z.string().min(1) }))
 			.query(async ({ input }) => {
-				const { dir } = await sessionCheckout(input);
+				const { dir } = await sessionCheckout(localOnly(input));
 				return readWorkingFile(dir, input.path);
 			}),
 
@@ -665,7 +842,7 @@ export const createReposRouter = (
 				}),
 			)
 			.mutation(async ({ input }) => {
-				const { dir } = await sessionCheckout(input);
+				const { dir } = await sessionCheckout(localOnly(input));
 				return writeWorkingFile(dir, input.path, input.content, input.mtimeMs);
 			}),
 
@@ -673,8 +850,9 @@ export const createReposRouter = (
 		reviewSnapshot: publicProcedure
 			.input(sessionCheckoutInput)
 			.mutation(async ({ input }) => {
-				const { dir } = await sessionCheckout(input);
-				return { tree: await snapshotTree(dir) };
+				return withSessionCheckout(input, async ({ snapshot }) => ({
+					tree: await snapshot(),
+				}));
 			}),
 	});
 };
@@ -800,7 +978,93 @@ const sessionCheckoutInput = z.object({
 	 */
 	claudeSessionId: z.string().nullish(),
 	workspaceId: z.string(),
+	/**
+	 * The host the session runs on (its pane's `odinRemote`), else unset.
+	 * Its checkout and transcript paths are the host's, so git runs there.
+	 */
+	host: z.string().nullish(),
 });
+
+type SessionCheckoutInput = z.infer<typeof sessionCheckoutInput>;
+
+/** Edit reads and writes files on this computer; a host session's are not here. */
+function localOnly(input: SessionCheckoutInput): SessionCheckoutInput {
+	if (input.host)
+		throw new TRPCError({
+			code: "BAD_REQUEST",
+			message: "Edit works on sessions on this computer only.",
+		});
+	return input;
+}
+
+/** A session's checkout, with git and a snapshot that run where it lives. */
+interface SessionGit {
+	dir: string;
+	transcript: string | undefined;
+	git: GitRunner;
+	snapshot: () => Promise<string>;
+}
+
+/**
+ * Runs `fn` on the session's checkout: on this computer, or for a host
+ * session on the host, over one connection. A host session's transcript is
+ * mirrored here, but every folder it names is the host's - resolved here,
+ * none of them exists, and the Diff tab fell back to the pane's folder on
+ * this computer, showing that clone's uncommitted files instead of the
+ * worktree's on the host.
+ */
+async function withSessionCheckout<T>(
+	input: SessionCheckoutInput,
+	fn: (checkout: SessionGit) => Promise<T>,
+): Promise<T> {
+	if (!input.host) {
+		const { dir, transcript } = await sessionCheckout(input);
+		return fn({
+			dir,
+			transcript,
+			git: localGit(dir),
+			snapshot: () => snapshotTree(dir),
+		});
+	}
+	const [{ withSessionHost }, hostGitModule, sessions] = await Promise.all([
+		import("./remote-host"),
+		import("main/lib/remote-host/host-git"),
+		import("main/lib/claude-sessions"),
+	]);
+	const { clientExec, hostCheckouts, hostGit, hostSnapshot } = hostGitModule;
+	const found = input.claudeSessionId
+		? await sessions.transcriptOf(input.claudeSessionId)
+		: null;
+	const transcript = found ? await readFile(found.path, "utf-8") : undefined;
+	return withSessionHost(input.host, async (client) => {
+		const exec = clientExec(client);
+		const id = input.claudeSessionId;
+		let dir: string | null = null;
+		if (id && transcript !== undefined) {
+			const checkouts = await hostCheckouts(
+				exec,
+				sessions.transcriptDirs(transcript),
+			);
+			const root = sessions.projectsRoot();
+			dir =
+				(await sessions.workingWorktreeOf(id, root, checkouts)) ??
+				(await sessions.workingRepoOf(id, root, checkouts));
+		}
+		dir ??= input.cwd ?? null;
+		if (!dir)
+			throw new TRPCError({
+				code: "NOT_FOUND",
+				message: "No checkout known for this session on its host yet.",
+			});
+		const checkout = dir;
+		return fn({
+			dir: checkout,
+			transcript,
+			git: hostGit(exec, checkout),
+			snapshot: () => hostSnapshot(exec, checkout),
+		});
+	});
+}
 
 /** The checkout a session's changes are in, and its transcript's text. */
 async function sessionCheckout(

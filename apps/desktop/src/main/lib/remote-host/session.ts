@@ -1,5 +1,6 @@
 import { readOdinConfig } from "../../../lib/trpc/routers/odin-config";
 import {
+	BROWSER_RULE,
 	ODIN_TASK_RULE,
 	PR_SCREENSHOT_RULE,
 	voiceRuleWith,
@@ -11,6 +12,7 @@ import {
 	SLACK_DENY_RULES,
 } from "../agent-setup/slack-tools";
 import { HOST_PORT_SH } from "./host-service";
+import { LOCAL_ENV_SCRIPT } from "./local-credentials";
 
 export { tmuxSession };
 
@@ -225,6 +227,36 @@ export const ghInstallScript = [
 ].join("\n");
 
 /**
+ * A current Node for sessions on the host: an image's own node is often 20,
+ * which has no global WebSocket or Promise.withResolvers, so scripts Claude
+ * writes there failed. Host setup (run as root) puts Node 22 in
+ * HOST_NODE_DIR, pinned by SHA-256, when the host's node is missing or older
+ * than 22. The host's own node stays where it is for everything else; only a
+ * session's PATH puts this one first (NODE_ON_PATH).
+ */
+export const HOST_NODE_DIR = "/opt/odin-node";
+const NODE_VERSION = "22.23.5";
+const NODE_SHA256: Record<string, string> = {
+	arm64: "8bd3dc69eee8f3f226315a80d7d1d4faccf217a4c8fae500168ac2e38f3bdba3",
+	x64: "c54118104acc524633b5abe106bbf44a53126ec8b4e5fa105cb92b5d7de8a1a1",
+};
+/** Exits 0 when the `node` on PATH is 22 or newer. */
+const NODE_IS_CURRENT = `node -e 'process.exit(+process.versions.node.split(".")[0] < 22)' 2>/dev/null`;
+export const nodeInstallScript = (dir = HOST_NODE_DIR) =>
+	[
+		`if [ "$(${dir}/bin/node -v 2>/dev/null)" != v${NODE_VERSION} ] && ! ${NODE_IS_CURRENT}; then`,
+		`  case "$(uname -m)" in aarch64|arm64) a=arm64; sum=${NODE_SHA256.arm64};; *) a=x64; sum=${NODE_SHA256.x64};; esac`,
+		`  f=node-v${NODE_VERSION}-linux-$a; t=$(mktemp -d)`,
+		`  curl -fsSL -o "$t/node.tgz" "https://nodejs.org/dist/v${NODE_VERSION}/$f.tar.gz" &&`,
+		'  echo "$sum  $t/node.tgz" | sha256sum -c --quiet &&',
+		`  tar -xzf "$t/node.tgz" -C "$t" && rm -rf ${dir} && mv "$t/$f" ${dir}`,
+		'  rm -rf "$t"',
+		"fi",
+	].join("\n");
+/** A session's PATH: Odin's Node first, unless the host's own is current. */
+export const NODE_ON_PATH = `[ -x ${HOST_NODE_DIR}/bin/node ] && ! ${NODE_IS_CURRENT} && export PATH="${HOST_NODE_DIR}/bin:$PATH"`;
+
+/**
  * How a session on the host signs in to GitHub: never with a token in its
  * environment, which is fixed at launch and dies eight hours later with the
  * work stranded on the host. git's credential helper and gh ask Odin's host
@@ -232,9 +264,13 @@ export const ghInstallScript = [
  * answered to this Linux user alone), and the service keeps it fresh:
  * the host's own sign-in refreshed there, or the laptop's latest copy.
  *
- * The helper tells the service the repo owner (useHttpPath), so a repo of
- * another account allowed on the host gets that account's token. `erase`
- * is git saying GitHub refused the token: the service then refreshes once.
+ * The helper tells the service the repo (useHttpPath), so a repo of another
+ * account allowed on the host gets that account's token, and an org's repo
+ * gets the account that can see it: a session pins one account
+ * (ODIN_GITHUB_LOGIN), and git in another repo on the host (a QA run in the
+ * clone of an org repo the session's account isn't in) got "Repository not
+ * found" with it. `erase` is git saying GitHub refused the token: the
+ * service then refreshes once.
  */
 const SERVICE_TOKEN_URL =
 	"http://127.0.0.1:$((40000 + $(id -u) % 10000 * 2))/token?service=github&login=$ODIN_GITHUB_LOGIN";
@@ -242,16 +278,15 @@ export const GIT_CREDENTIAL_HELPER = `#!/bin/sh
 # Odin's git credential helper on a remote host: GitHub gets the token Odin's
 # host service holds now, so a push never goes stale. See Odin's session.ts.
 url="${SERVICE_TOKEN_URL}"
-owner_of() { sed -n 's#^path=\\([^/]*\\)/.*#\\1#p' | head -1 | tr -cd 'A-Za-z0-9-'; }
+in=$(cat)
+owner=$(printf '%s\\n' "$in" | sed -n 's#^path=\\([^/]*\\)/.*#\\1#p' | head -1 | tr -cd 'A-Za-z0-9-')
+repo=$(printf '%s\\n' "$in" | sed -n 's#^path=[^/]*/\\([^/]*\\).*#\\1#p' | head -1 | sed 's/\\.git$//' | tr -cd 'A-Za-z0-9._-')
 case "$1" in
 get)
-  owner=$(owner_of)
-  t=$(curl -sf -m 10 "$url&owner=$owner") && [ -n "$t" ] && printf 'username=x-access-token\\npassword=%s\\n' "$t"
+  t=$(curl -sf -m 20 "$url&owner=$owner&repo=$repo") && [ -n "$t" ] && printf 'username=x-access-token\\npassword=%s\\n' "$t"
   ;;
 erase)
-  in=$(cat)
-  owner=$(printf %s "$in" | owner_of)
-  printf %s "$in" | sed -n 's/^password=//p' | curl -sf -m 30 --data-binary @- "$url&owner=$owner" >/dev/null
+  printf '%s\\n' "$in" | sed -n 's/^password=//p' | curl -sf -m 30 --data-binary @- "$url&owner=$owner&repo=$repo" >/dev/null
   ;;
 esac
 exit 0
@@ -266,8 +301,10 @@ exit 0
 export const GH_WRAPPER = `#!/bin/bash
 # Odin's gh on a remote host: signed in with the token Odin's host service
 # holds now, for the account of the repo here. See Odin's session.ts.
-owner=$(git config --get remote.origin.url 2>/dev/null | sed -n 's#.*github\\.com[:/]\\([^/]*\\)/.*#\\1#p' | tr -cd 'A-Za-z0-9-')
-t=$(curl -sf -m 10 "${SERVICE_TOKEN_URL}&owner=$owner") && [ -n "$t" ] && export GH_TOKEN="$t"
+origin=$(git config --get remote.origin.url 2>/dev/null)
+owner=$(printf %s "$origin" | sed -n 's#.*github\\.com[:/]\\([^/]*\\)/.*#\\1#p' | tr -cd 'A-Za-z0-9-')
+repo=$(printf %s "$origin" | sed -n 's#.*github\\.com[:/][^/]*/\\([^/]*\\)$#\\1#p' | sed 's/\\.git$//' | tr -cd 'A-Za-z0-9._-')
+t=$(curl -sf -m 20 "${SERVICE_TOKEN_URL}&owner=$owner&repo=$repo") && [ -n "$t" ] && export GH_TOKEN="$t"
 real="$HOME/.odin/bin/gh"
 if [ ! -x "$real" ]; then
   for c in $(type -aP gh); do [ "$c" -ef "$0" ] || { real=$c; break; }; done
@@ -329,8 +366,9 @@ export const GITHUB_HELPERS_SCRIPT = [
  * the plan that has a key to fall back to is stopped and named in
  * ~/.odin/resume-<run script pid>, so the run script resumes it on the key.
  * The other way too: a session on the key whose turn ends after the limit
- * has passed is resumed on the plan, which brings back the claude.ai
- * connectors (Gmail and the rest) that the key turns off.
+ * has passed, or whose turn failed with "Invalid API key", is resumed on the
+ * plan, which brings back the claude.ai connectors (Gmail and the rest) that
+ * the key turns off.
  */
 const TURN_END_HOOK = `import json, os, subprocess, sys, time
 raw = sys.stdin.read()
@@ -371,7 +409,7 @@ elif os.environ.get("ANTHROPIC_API_KEY"):
         until = float(json.load(open(state)).get("until", 0))
     except Exception:
         until = 0
-    if until <= time.time():
+    if until <= time.time() or "invalid api key" in raw.lower():
         resume()`;
 
 /**
@@ -481,7 +519,9 @@ sys.exit(1)`;
  * On the API key while the plan is limited, with the key pre-approved. A
  * limit the laptop recorded (ODIN_PLAN_LIMITED_UNTIL) is kept here too, so the
  * host starts on the key as claude-auto does there, instead of failing its
- * first turn on the plan to find out.
+ * first turn on the plan to find out. A key the API turns away (401) stays
+ * on the plan, so a stale key never fails a session with "Invalid API key";
+ * no answer keeps the key.
  */
 export const USE_API_KEY_IF_LIMITED = `import json, os, sys, time
 state = os.path.expanduser("~/.claude/plan-limit.json")
@@ -497,6 +537,17 @@ if laptop > max(until, time.time()):
     os.replace(f"{state}.{os.getpid()}", state)
 if until <= time.time():
     sys.exit(1)
+import urllib.error, urllib.request
+try:
+    urllib.request.urlopen(urllib.request.Request(
+        (os.environ.get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com").rstrip("/") + "/v1/models",
+        headers={"x-api-key": os.environ["ODIN_FALLBACK_API_KEY"], "anthropic-version": "2023-06-01"},
+    ), timeout=5)
+except urllib.error.HTTPError as e:
+    if e.code == 401:
+        sys.exit(1)
+except Exception:
+    pass
 p = os.path.expanduser("~/.claude.json")
 try:
     c = json.load(open(p))
@@ -643,6 +694,18 @@ export const MEMORY_LIMIT_SCRIPT = [
 ].join("\n");
 
 /**
+ * Whatever a session starts in the background (a dev server, a watcher) and
+ * leaves behind stays in its scope after the run script ends, held by no one:
+ * two leftover dev servers held 15 GB and filled a host's disk in a few hours
+ * after their sessions moved on. When the run script exits, closed or with its
+ * tmux session killed, this stops every process still in its scope: TERM,
+ * then KILL a second later for what is left. Runs only inside the session's
+ * own scope (MEMORY_LIMIT_SCRIPT), never in a cgroup it shares. ODIN_CGROUP
+ * points it at another cgroup folder (tests).
+ */
+export const SESSION_CLEANUP = `cg=\${ODIN_CGROUP:-/sys/fs/cgroup$(cut -d: -f3- /proc/self/cgroup 2>/dev/null)}; if [ -n "$ODIN_CGROUP" ] || { [ -n "$ODIN_MEMORY_SCOPE" ] && [ "\${cg%.scope}" != "$cg" ]; }; then trap 'for s in TERM KILL; do l=$(grep -vx "$$" "$cg/cgroup.procs" 2>/dev/null) || break; kill -$s $l 2>/dev/null; [ $s = KILL ] || sleep 1; done' EXIT; trap 'exit 129' HUP; trap 'exit 143' TERM; fi`;
+
+/**
  * The cap alone does not save a session from itself. Near the cap, with no
  * swap, the kernel keeps evicting the session's cached files (node, its
  * node_modules) and reading them back: the session freezes at the disk's read
@@ -723,6 +786,18 @@ function placeConversation(sessionId: string): string {
 	return `if [ -f ${sent} ]; then f=$(ls "$HOME"/.claude/projects/*/${id} 2>/dev/null | head -1); if [ -z "$f" ]; then d="$HOME/.claude/projects/$(printf %s "$PWD" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$d" && mv -f ${sent} "$d"/${id}; elif [ "$(wc -c < ${sent})" -gt "$(wc -c < "$f")" ]; then mv -f ${sent} "$f"; fi; rm -f ${sent}; fi`;
 }
 
+/**
+ * git never asks for a username or password in a host session. The run
+ * script's setup (clone, fetch, worktree add) runs in the session's own
+ * terminal, before Claude starts: when the host could not hand git a GitHub
+ * token, git asked "Username for 'https://github.com/...'" there, and the
+ * Continue a Resume types into the session went in as the username. Exported
+ * for the whole session: a git that Claude runs could open the same terminal
+ * and hang on the same question.
+ */
+export const NO_GIT_PROMPT =
+	"export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never";
+
 /** What runs inside tmux: tokens in, file gone, repo ready, Claude on. */
 export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 	const root = homePath(spec.reposRoot);
@@ -753,7 +828,10 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 	return [
 		MEMORY_LIMIT_SCRIPT,
 		hostEnvScript(),
+		// The env vars the user brought from their computer (Settings), theirs alone.
+		LOCAL_ENV_SCRIPT,
 		MEMORY_PRESSURE_WATCHER,
+		SESSION_CLEANUP,
 		`if [ -f ${sh(secretsDir)}/env ]; then set -a; . ${sh(secretsDir)}/env; set +a; fi`,
 		`rm -rf ${sh(secretsDir)}`,
 		// Sessions starting together take turns at setup: clone, fetch and
@@ -775,11 +853,15 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 		// current token from the host service at each use (GITHUB_HELPERS_SCRIPT).
 		spec.githubLogin ? `export ODIN_GITHUB_LOGIN=${sh(spec.githubLogin)}` : "",
 		GITHUB_HELPERS_SCRIPT,
+		NO_GIT_PROMPT,
 		`mkdir -p ${root}`,
+		// Nothing typed into the session reaches git here: stdin is /dev/null.
 		spec.repoName && spec.cloneUrl
-			? `[ -d ${repo}/.git ] || git clone ${sh(spec.cloneUrl)} ${repo} || echo "Odin: could not clone ${spec.cloneUrl.replaceAll('"', "")}"`
+			? `[ -d ${repo}/.git ] || git clone ${sh(spec.cloneUrl)} ${repo} </dev/null || echo "Odin: could not clone ${spec.cloneUrl.replaceAll('"', "")}"`
 			: "",
-		spec.repoName ? `git -C ${repo} fetch --quiet origin || true` : "",
+		spec.repoName
+			? `git -C ${repo} fetch --quiet origin </dev/null || echo "Odin: could not fetch from GitHub on this host, so the session starts on the code it already has."`
+			: "",
 		spec.repoName ? addWorktree : "",
 		spec.repoName ? `cd ${worktree} 2>/dev/null || cd ${repo}` : `cd ${repo}`,
 		resumed
@@ -787,6 +869,7 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 			: "",
 		resumed ? placeConversation(resumed) : "",
 		`python3 -c ${sh(SKIP_FIRST_RUN)} "$PWD"${readOdinConfig().slackSendAllowed ? " allow-send" : ""} 2>/dev/null || true`,
+		NODE_ON_PATH,
 		'export PATH="$HOME/.local/bin:$PATH"',
 		CLAUDE_LOGIN_SCRIPT,
 		ghInstallScript,
@@ -878,6 +961,13 @@ export function hostReplyScript(pane: string, text: string, now = false) {
 	].join("\n");
 }
 
+/**
+ * Exits 0 while the pane runs the run script's setup (or a git it started)
+ * instead of Claude: a reply pasted then would land in that, not in Claude.
+ */
+const STILL_SETTING_UP = (session: string) =>
+	`case "$(tmux display -p -t ${session} '#{pane_current_command}' 2>/dev/null)" in bash|sh|git|git-*|flock|ssh|python3) true ;; *) false ;; esac`;
+
 /** Reattach, or start the session in tmux. Runs as `bash -lc` in the terminal channel. */
 export function attachScript(
 	spec: RemoteSessionSpec,
@@ -893,7 +983,7 @@ export function attachScript(
 	const paste = pasteIntoTmux(session, promptB64(spec));
 	const reply =
 		spec.prompt && /--resume\b/.test(spec.claudeArgs)
-			? `( for _ in $(seq 1 120); do [ "$(tmux display -p -t ${session} '#{pane_current_command}' 2>/dev/null)" = claude ] && break; if [ -e ${idleMarker(spec.pane)} ]; then printf %s ${promptB64(spec)} | base64 -d > ${idlePrompt(spec.pane)} && tmux send-keys -t ${session} Enter; exit 0; fi; sleep 1; done; sleep 2; ${spec.since ? `${promptTaken(spec)} || ` : ""}{ ${paste}; }; ) >/dev/null 2>&1 & `
+			? `( for _ in $(seq 1 120); do [ "$(tmux display -p -t ${session} '#{pane_current_command}' 2>/dev/null)" = claude ] && break; if [ -e ${idleMarker(spec.pane)} ]; then printf %s ${promptB64(spec)} | base64 -d > ${idlePrompt(spec.pane)} && tmux send-keys -t ${session} Enter; exit 0; fi; sleep 1; done; ${STILL_SETTING_UP(session)} && exit 0; sleep 2; ${spec.since ? `${promptTaken(spec)} || ` : ""}{ ${paste}; }; ) >/dev/null 2>&1 & `
 			: "";
 	return [
 		// tmux sizes a window to one attached client. Its default, `latest`, is
@@ -1043,10 +1133,10 @@ export function hostNote(spec: {
 		"",
 		`You run on ${spec.name}, a Linux server, not on my computer. Odin answers at http://127.0.0.1:$ODIN_PORT as usual, but its worktree action and its Shell work on my computer, so don't use them from here: make worktrees yourself, as below.`,
 		// A host has no claude.ai sign-in for the Slack plugin, and a session sent the user an OAuth link instead.
-		'To search or read Slack, Jira, GitHub or Notion when your own tools for it are missing or not signed in, go through Odin\'s connection, which already holds my sign-in: `curl -s http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=service --data-urlencode service=<slack|jira|github|notion> --data-urlencode "path=<API path, e.g. search.messages?query=...>"`. Never send me a sign-in link for them.',
+		'To search or read Slack, Jira, GitHub or Notion when your own tools for it are missing or not signed in, go through Odin\'s connection, which already holds my sign-in: `curl -s http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=service --data-urlencode service=<slack|jira|github|notion> --data-urlencode "path=<API path, e.g. search.messages?query=...>"`. Never send me a sign-in link for them. To search or read my Gmail, use the same call with service=gmail and "path=<a Gmail search, e.g. from:x newer_than:7d>" (read-only, every profile; profile=<name or address> for one): it runs on my computer, so never read an app password out of ~/.config/odin.json.',
 		"A fenced block whose first line starts with `!` runs here, on this server, in your session. A command I must run on my computer instead (a login, a file on my Mac, an app there) goes in its own fenced block whose first line starts with `!local `, e.g. `!local open ~/Downloads`: Odin shows a Run on my computer button that runs it in my Shell there. When it ends, its output and exit code come back to you here as my next message.",
 		"A file you made here that I want on my computer (a CSV, a report, a log, an image) goes in its own fenced block whose first line is `!download <absolute path on this server>`, e.g. `!download /home/me/out/users.csv`: Odin shows a Download button that copies it to my Downloads folder. Offer one whenever you hand me a file, and never tell me to copy a file off this server myself.",
-		"An app with a screen that runs here on a virtual X display (an Electron app, say) and that I want to see and use on my computer: share that display with a VNC server on this server's localhost only, with a password, then give me a fenced block whose first line is `!view <port> <password>`: Odin shows a View on my computer button that tunnels to it over my connection and shows it in this session's drawer there.",
+		"Whenever you start an app with a screen here on a virtual X display (an Electron app, say), share that display as soon as its window is up, without being asked: a VNC server on this server's localhost only, with a password, then a fenced block whose first line is `!view <port> <password>` in your next reply. Odin opens it in this session's drawer on my computer by itself, so I can watch what you do in it, and keeps a View on my computer button for later.",
 		"Try a `!local` command first when something blocks you here. When one or two of them can't get it done - the work needs my computer turn after turn (an app or sign-in only there, files on my Mac you must keep editing, a tool this server lacks) - don't tell me to paste a prompt into Claude Code on my Mac. Make an action item that starts with \"Move this session to my computer\" and says in a few words what needs it: Odin puts a Move button on it that brings this conversation and your code to my computer and resumes it there.",
 		// A rule like "after the merge, pull main in /Users/.../repo" can't run
 		// here, and a session that made it an item parked a merged PR in Needs
@@ -1064,6 +1154,7 @@ export function hostNote(spec: {
 						: []),
 				].join("\n"),
 		"git and gh are signed in to GitHub with my account.",
+		"This server's CPU may be ARM: check `uname -m` before you download a binary or a build for it (aarch64 takes the arm64 one). Odin's host setup installs ffmpeg, and Node 22 ahead of an older node on your PATH.",
 		// The laptop delivers this with a SessionStart hook ($ODIN_HOME_DIR/hooks/shell-rule.sh)
 		// that the host never has, so a host session would draft in its own voice and keep
 		// corrections out of Settings.
@@ -1072,6 +1163,8 @@ export function hostNote(spec: {
 		ODIN_TASK_RULE,
 		// And /github/attach: the upload runs in Odin's browser on my computer.
 		PR_SCREENSHOT_RULE,
+		// And /browser/*: the page is in Odin's browser on my computer.
+		BROWSER_RULE,
 	].join("\n");
 }
 

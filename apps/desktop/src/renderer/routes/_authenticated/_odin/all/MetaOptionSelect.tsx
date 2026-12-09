@@ -1,20 +1,18 @@
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import {
 	isCustomOption,
+	META_KINDS,
 	type MetaKind,
 	type MetaOption,
-	statusOptions,
-	typeOptions,
+	mergeOptions,
 	useTaskMeta,
 } from "./task-meta";
 
-/** The Status or Type dropdown's choices, built-in and yours, kept current. */
+/** The Status, Type or Project dropdown's choices, built-in and yours, kept current. */
 export function useMetaOptions(kind: MetaKind): MetaOption[] {
-	const custom = useTaskMeta((s) =>
-		kind === "status" ? s.customStatuses : s.customTypes,
-	);
+	const custom = useTaskMeta((s) => s[META_KINDS[kind].list]);
 	return useMemo(
-		() => (kind === "status" ? statusOptions(custom) : typeOptions(custom)),
+		() => mergeOptions(META_KINDS[kind].builtIn, custom),
 		[kind, custom],
 	);
 }
@@ -23,7 +21,7 @@ const ADD = "__odin-add__";
 const REMOVE = "__odin-remove__";
 
 /**
- * A Status or Type dropdown you can add your own values to: "+ Add type..."
+ * A Status, Type or Project dropdown you can add your own values to: "+ Add type..."
  * turns it into a box for the name (Enter adds it and picks it, Esc cancels),
  * and with one of yours picked, "Remove ... from the list" takes it off.
  * `select` draws the caller's own select around the options.
@@ -55,7 +53,7 @@ export function MetaOptionSelect({
 	const [draft, setDraft] = useState("");
 	// Enter or Esc closes the box; the blur that can follow must not add it again.
 	const closed = useRef(false);
-	const noun = kind === "status" ? "status" : "type";
+	const noun = kind;
 	const current = options.find((o) => o.id === value);
 
 	if (adding) {

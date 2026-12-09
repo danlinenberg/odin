@@ -183,6 +183,19 @@ export function decodeBody(mimeHeaders: string, raw: string): string {
 	return decode(bytes, charset);
 }
 
+/** A part's text: a multipart part gives its first leaf (the text/plain of a multipart/alternative). */
+export function partText(mimeHeaders: string, raw: string): string {
+	const boundary = mimeHeaders.match(
+		/content-type:\s*multipart\/[\s\S]*?boundary="?([^";\r\n]+)"?/i,
+	)?.[1];
+	if (!boundary) return decodeBody(mimeHeaders, raw);
+	const first = raw.split(`--${boundary}`)[1] ?? "";
+	const blank = first.search(/\r?\n\r?\n/);
+	return blank < 0
+		? ""
+		: partText(first.slice(0, blank), first.slice(blank).trim());
+}
+
 /** One FETCH response's sections by name ("HEADER.FIELDS (FROM SUBJECT)", "1", ...). */
 export function fetchSections(response: ImapPart[]): {
 	uid: string | null;
@@ -259,7 +272,7 @@ export async function searchGmail(
 			return {
 				subject: field("Subject"),
 				from: field("From"),
-				body: decodeBody(sections["1.MIME"] ?? "", sections["1"]),
+				body: partText(sections["1.MIME"] ?? "", sections["1"]),
 				receivedAt: Number.isNaN(at) ? null : new Date(at).toISOString(),
 			};
 		})

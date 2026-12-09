@@ -41,6 +41,7 @@ import {
 	claimOpened,
 	credentialFacts,
 	emailLink,
+	fileUrl,
 	fixConflictsMessage,
 	jiraIssue,
 	jiraKey,
@@ -53,6 +54,7 @@ import {
 	listedPullRequests,
 	mergeConflicts,
 	notionPage,
+	type PullRequestLink,
 	parseLinks,
 	postedMessage,
 	prLabel,
@@ -173,8 +175,8 @@ function MyTodo({
 			ref={setNodeRef}
 			style={{ transform: CSS.Transform.toString(transform), transition }}
 			className={cn(
-				"group relative flex items-start gap-2 text-[12.5px] leading-relaxed",
-				isDragging && "z-10 rounded bg-accent",
+				"group relative flex items-start gap-2 rounded-[7px] bg-accent px-2 py-1.5 text-[14px] leading-relaxed",
+				isDragging && "z-10 shadow-md",
 			)}
 		>
 			<span
@@ -215,7 +217,7 @@ function MyTodo({
 							setEditing(false);
 						}
 					}}
-					className="min-w-0 flex-1 resize-none rounded border border-border bg-transparent px-1 text-soft-foreground outline-none [field-sizing:content]"
+					className="min-w-0 flex-1 resize-none rounded border border-border bg-transparent px-1 text-foreground outline-none [field-sizing:content]"
 				/>
 			) : (
 				<button
@@ -227,7 +229,7 @@ function MyTodo({
 						"min-w-0 flex-1 cursor-text whitespace-pre-wrap break-words text-left",
 						todo.done
 							? "text-faint-foreground line-through"
-							: "text-soft-foreground",
+							: "font-medium text-foreground",
 					)}
 				>
 					{todo.text}
@@ -297,7 +299,7 @@ function Section({
 			<div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
 				{label}
 			</div>
-			<div className="whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-soft-foreground">
+			<div className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-soft-foreground">
 				{children}
 			</div>
 		</div>
@@ -333,7 +335,7 @@ function Inline({ text }: { text: string }) {
 				<code
 					// biome-ignore lint/suspicious/noArrayIndexKey: parts never reorder
 					key={i}
-					className="rounded bg-secondary px-1 py-px font-mono text-[11.5px] text-foreground"
+					className="rounded bg-secondary px-1 py-px font-mono text-[12px] text-foreground"
 				>
 					{part.slice(1, -1)}
 				</code>
@@ -405,6 +407,36 @@ function StateChip({
 	const chip = state ? STATE_CHIP[state] : undefined;
 	if (!chip) return null;
 	return <Chip label={chip.label} className={chip.className} />;
+}
+
+/**
+ * A pull request as the brief shows it: "#12 Its title", then its state and
+ * its checks as chips. Today's session lines show the same line.
+ */
+export function PrLine({
+	pr,
+	status,
+}: {
+	pr: PullRequestLink;
+	status:
+		| (NonNullable<Parameters<typeof StateChip>[0]["status"]> &
+				NonNullable<Parameters<typeof ChecksChip>[0]["status"]> & {
+					title?: string | null;
+				})
+		| null
+		| undefined;
+}) {
+	return (
+		<button
+			type="button"
+			onClick={() => openUrl(pr.url)}
+			className="flex min-w-0 items-center gap-1.5 text-left text-[12px] text-link hover:underline"
+		>
+			<span className="truncate">{prLabel(pr, status?.title)}</span>
+			<StateChip status={status} />
+			<ChecksChip status={status ?? null} />
+		</button>
+	);
 }
 
 // A Jira status category's colour: done like a merged PR, in progress like a
@@ -710,20 +742,20 @@ export function HoverBrief({ sessionId }: { sessionId?: string | null }) {
 		<>
 			{written?.goal && (
 				<div className="border-t border-border pt-2">
-					<div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+					<div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
 						Goal
 					</div>
-					<div className="break-words text-[12.5px] leading-relaxed text-soft-foreground">
+					<div className="break-words text-[13px] leading-relaxed text-soft-foreground">
 						{written.goal}
 					</div>
 				</div>
 			)}
 			{todo.length > 0 && (
 				<div className="border-t border-border pt-2">
-					<div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-attention">
+					<div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-attention">
 						Action items
 					</div>
-					<ol className="list-decimal space-y-0.5 pl-4 text-[12.5px] leading-relaxed text-soft-foreground">
+					<ol className="list-decimal space-y-0.5 pl-4 text-[13px] leading-relaxed text-soft-foreground">
 						{todo.map((item) => (
 							<li key={item} className="break-words">
 								{item}
@@ -745,6 +777,7 @@ export function SessionBrief({
 	launch = null,
 	starting = false,
 	actions,
+	onClose,
 }: {
 	paneId: string;
 	cwd: string | null;
@@ -758,6 +791,8 @@ export function SessionBrief({
 	starting?: boolean;
 	/** Buttons at the right end of the header. */
 	actions?: React.ReactNode;
+	/** Closes the panel, from the ⓘ Brief chip in its header. */
+	onClose?: () => void;
 }) {
 	const sendKeys = useHotkeyDisplay("SUBMIT").text;
 	// Same lookup Resume uses: the pane's own conversation id, then the legacy
@@ -782,6 +817,10 @@ export function SessionBrief({
 	const hiddenUrls = usePaneMeta((s) => s.hiddenByPane[paneId]) ?? [];
 	const setHidden = usePaneMeta((s) => s.setHidden);
 	const hide = (url: string) => setHidden(paneId, url, true);
+	// Your own names for artifacts: the one guessed from the transcript is often stale.
+	const names = usePaneMeta((s) => s.namesByPane[paneId]);
+	const setName = usePaneMeta((s) => s.setName);
+	const [renaming, setRenaming] = useState<string | null>(null);
 
 	const mirrored = usePaneMeta((s) => s.sessionIdByPane[paneId]);
 	const known = claudeSessionId ?? mirrored ?? null;
@@ -1219,7 +1258,7 @@ export function SessionBrief({
 					<div className="flex flex-col gap-1">
 						{byRepo(ownPrs).map(([repo, repoPrs]) => (
 							<div key={repo} className="flex flex-col gap-1">
-								<div className="mt-1 text-[10.5px] font-medium text-muted-foreground">
+								<div className="mt-1 text-[11px] font-medium text-muted-foreground">
 									{repo.split("/").pop()}
 								</div>
 								{repoPrs.map((pr) => (
@@ -1231,17 +1270,7 @@ export function SessionBrief({
 									>
 										<div className="group flex items-center gap-1.5">
 											<Hover text={hoverFor(pr.url)}>
-												<button
-													type="button"
-													onClick={() => openUrl(pr.url)}
-													className="flex min-w-0 items-center gap-1.5 text-left text-[12px] text-link hover:underline"
-												>
-													<span className="truncate">
-														{prLabel(pr, prStates?.[pr.url]?.title)}
-													</span>
-													<StateChip status={prStates?.[pr.url]} />
-													<ChecksChip status={prStates?.[pr.url] ?? null} />
-												</button>
+												<PrLine pr={pr} status={prStates?.[pr.url]} />
 											</Hover>
 											<HideButton onClick={() => hide(pr.url)} />
 										</div>
@@ -1282,15 +1311,47 @@ export function SessionBrief({
 					<div className="flex flex-col gap-1">
 						{artifacts.map((url) => (
 							<div key={url} className="group flex items-center gap-1.5">
-								<Hover text={hoverFor(url)}>
-									<button
-										type="button"
-										onClick={() => openUrl(url)}
-										className="block min-w-0 flex-1 truncate text-left text-[12px] text-link hover:underline"
-									>
-										{artifactName(said, url, artifacts.length)} ↗
-									</button>
-								</Hover>
+								{renaming === url ? (
+									<input
+										// biome-ignore lint/a11y/noAutofocus: opened by the rename click
+										autoFocus
+										defaultValue={names?.[url] ?? ""}
+										placeholder={artifactName(said, url, artifacts.length)}
+										onFocus={(e) => e.currentTarget.select()}
+										onBlur={(e) => {
+											setName(paneId, url, e.currentTarget.value);
+											setRenaming(null);
+										}}
+										onKeyDown={(e) => {
+											if (e.key === "Enter") e.currentTarget.blur();
+											if (e.key === "Escape") {
+												e.currentTarget.value = names?.[url] ?? "";
+												e.currentTarget.blur();
+											}
+										}}
+										className="min-w-0 flex-1 rounded border border-border bg-transparent px-1 text-[12px] outline-none"
+									/>
+								) : (
+									<Hover text={hoverFor(url)}>
+										<button
+											type="button"
+											onClick={() => openUrl(url)}
+											className="block min-w-0 flex-1 truncate text-left text-[12px] text-link hover:underline"
+										>
+											{names?.[url] ??
+												artifactName(said, url, artifacts.length)}{" "}
+											↗
+										</button>
+									</Hover>
+								)}
+								<button
+									type="button"
+									title="Rename this link (empty brings back the found name)"
+									onClick={() => setRenaming(url)}
+									className="ml-auto shrink-0 text-[11px] text-faint-foreground opacity-0 hover:text-soft-foreground group-hover:opacity-100"
+								>
+									rename
+								</button>
 								<HideButton onClick={() => hide(url)} />
 							</div>
 						))}
@@ -1328,11 +1389,34 @@ export function SessionBrief({
 	);
 
 	return (
-		<div className="flex w-[340px] shrink-0 flex-col border-l border-border bg-tertiary">
+		// biome-ignore lint/a11y/noStaticElementInteractions: drop zone - a file dropped anywhere on the brief becomes one of your links
+		<div
+			onDragOver={(event) => {
+				if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+			}}
+			onDrop={(event) => {
+				const files = [...event.dataTransfer.files];
+				if (!files.length) return;
+				event.preventDefault();
+				for (const file of files) {
+					const path = window.webUtils.getPathForFile(file);
+					if (path) addLink(paneId, fileUrl(path), file.name);
+				}
+			}}
+			className="flex w-[340px] shrink-0 flex-col border-l border-border bg-tertiary"
+		>
 			<div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-4 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
-				<span className="rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary">
+				{/* Closes the brief from the brief itself: the drawer header's own
+				    ⓘ Brief toggle can be pushed out of a narrow session column. */}
+				<button
+					type="button"
+					title="Close the brief"
+					disabled={!onClose}
+					onClick={onClose}
+					className="rounded bg-primary/15 px-1.5 py-0.5 normal-case tracking-normal text-primary enabled:hover:bg-primary/25"
+				>
 					ⓘ Brief
-				</span>
+				</button>
 				What's going on
 				<span className="ml-auto flex items-center gap-2 normal-case tracking-normal">
 					{isWriting && !written && (
@@ -1512,12 +1596,12 @@ export function SessionBrief({
 							for (const link of parsed) addLink(paneId, link.url, link.name);
 							if (parsed.length) setDraftLink("");
 						}}
-						placeholder="Add a link (+ a name), Enter"
+						placeholder="Add a link (+ a name), Enter, or drop a file"
 						className="rounded-[7px] border border-border bg-background px-2 py-1 text-[12px] text-soft-foreground placeholder:text-faint-foreground focus:border-primary focus:outline-none"
 					/>
 				</div>
-				<div className="flex flex-col gap-1 pt-2">
-					<div className="text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
+				<div className="flex flex-col gap-1.5 pt-2">
+					<div className="text-[12px] font-semibold text-foreground">
 						My notes
 					</div>
 					<MyTodos paneId={paneId} />
@@ -1531,7 +1615,7 @@ export function SessionBrief({
 						}}
 						placeholder={`Notes to yourself - saved as you type. ${sendKeys} adds it to your to-dos.`}
 						rows={4}
-						className="resize-y rounded-[7px] border border-border bg-background px-2 py-1.5 text-[12.5px] leading-relaxed text-soft-foreground placeholder:text-faint-foreground focus:border-primary focus:outline-none"
+						className="resize-y rounded-[7px] border border-border bg-background px-2 py-1.5 text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
 					/>
 					{notes.trim() && (
 						<button

@@ -1,3 +1,4 @@
+// biome-ignore lint/style/noRestrictedImports: the Bootstrap cloud is Odin's remote-session icon
 import { BsCloud } from "react-icons/bs";
 import {
 	LuBell,
@@ -29,7 +30,7 @@ export const SCREENS = [
 	},
 	{
 		to: "/settings/sessions",
-		label: "Sessions",
+		label: "Running tasks",
 		hint: "Default folder, limits, idle close",
 		icon: LuSquareTerminal,
 	},
@@ -199,6 +200,13 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		keywords: "skills plugins marketplace update upgrade latest version sync",
 	},
 	{
+		label: "Open-source tools",
+		to: "/settings/advanced",
+		section: "Open-source tools",
+		keywords:
+			"install library cli agent reach agent-reach internet web search read youtube subtitles github reddit twitter x bilibili",
+	},
+	{
 		label: "Today",
 		to: "/settings/advanced",
 		section: "Experimental",
@@ -206,10 +214,30 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 			"today daily overview morning summary board view experimental beta",
 	},
 	{
-		label: "GSD Mode",
+		label: "Autopilot",
 		to: "/settings/advanced",
 		section: "Experimental",
-		keywords: "gsd get shit done mode experimental beta auto run",
+		keywords:
+			"autopilot auto pilot gsd get shit done mode experimental beta auto run",
+	},
+	{
+		label: "Agent conversations",
+		to: "/settings/advanced",
+		section: "Experimental",
+		keywords:
+			"agent to agent teammates sessions talk conversations experimental beta",
+	},
+	{
+		label: "Find teammates working on the same thing",
+		to: "/settings/advanced",
+		section: "Agent to agent",
+		keywords: "overlap same work teammates match relay encrypted agent",
+	},
+	{
+		label: "Your team link",
+		to: "/settings/advanced",
+		section: "Agent to agent",
+		keywords: "team link add teammate invite connect agent to agent relay",
 	},
 	{
 		label: "Default prompt",
@@ -300,24 +328,32 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		keywords: "idle timeout hours close card",
 	},
 	{
+		label: "Autopilot for every session",
+		to: "/settings/sessions",
+		section: "Autopilot",
+		keywords:
+			"autopilot auto pilot gsd get shit done mode global all sessions default always on",
+	},
+	{
 		label: "Merge pull requests",
 		to: "/settings/sessions",
-		section: "GSD Mode",
-		keywords: "gsd get shit done mode limits allow merge pr push main auto",
+		section: "Autopilot",
+		keywords:
+			"autopilot auto pilot gsd get shit done mode limits allow merge pr push main auto",
 	},
 	{
 		label: "Delete and overwrite",
 		to: "/settings/sessions",
-		section: "GSD Mode",
+		section: "Autopilot",
 		keywords:
-			"gsd get shit done mode limits allow destructive delete rm reset force drop",
+			"autopilot auto pilot gsd get shit done mode limits allow destructive delete rm reset force drop",
 	},
 	{
 		label: "Touch credentials and permissions",
 		to: "/settings/sessions",
-		section: "GSD Mode",
+		section: "Autopilot",
 		keywords:
-			"gsd get shit done mode limits allow security sensitive secrets sudo credentials permissions",
+			"autopilot auto pilot gsd get shit done mode limits allow security sensitive secrets sudo credentials permissions",
 	},
 	{
 		label: "Restart Odin completely",
@@ -386,6 +422,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		to: "/settings/backlog",
 		section: "Night Agent",
 		keywords: "night agent window from to time schedule",
+	},
+	{
+		label: "Time zone",
+		to: "/settings/backlog",
+		section: "Night Agent",
+		keywords: "night agent timezone travel abroad clock hours",
 	},
 	{
 		label: "At most",

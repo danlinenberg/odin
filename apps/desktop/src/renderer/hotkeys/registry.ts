@@ -84,9 +84,10 @@ export const HOTKEYS_REGISTRY = {
 	},
 	ODIN_SESSIONS: {
 		key: { mac: L("h"), windows: L("h"), linux: L("h") },
-		label: "Session History",
+		label: "Done tasks",
 		category: "Navigation",
-		description: "Search past Claude sessions and resume one",
+		description:
+			"Open Done on Tasks: search finished tasks' sessions and resume one",
 	},
 	ODIN_TASKS: {
 		key: { mac: L("t"), windows: L("t"), linux: L("t") },
@@ -355,6 +356,34 @@ export const HOTKEYS_REGISTRY = {
 		category: "Navigation",
 		description:
 			"Open the board's first session in flight, with the session list beside it",
+	},
+	TOGGLE_BRIEF: {
+		key: {
+			mac: L("meta+alt+b"),
+			windows: L("ctrl+shift+alt+e"),
+			linux: L("ctrl+shift+alt+e"),
+		},
+		label: "Toggle Brief",
+		category: "Navigation",
+		description: "Open or close the open session's brief beside it",
+	},
+	TOGGLE_AGENTS: {
+		key: { mac: null, windows: null, linux: null },
+		label: "Toggle Agents",
+		category: "Navigation",
+		description: "Open or close the open session's subagents beside it",
+	},
+	TOGGLE_DIFF: {
+		key: { mac: null, windows: null, linux: null },
+		label: "Toggle Diff",
+		category: "Navigation",
+		description: "Open or close what the open session changed beside it",
+	},
+	TOGGLE_SHELL: {
+		key: { mac: null, windows: null, linux: null },
+		label: "Toggle Shell",
+		category: "Navigation",
+		description: "Open or close the open session's shell beside it",
 	},
 	NEXT_SESSION: {
 		key: {

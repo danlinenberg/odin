@@ -570,6 +570,7 @@ const GOOGLE_FILE: Record<string, string> = {
  * so a raw url never has to be read to know where it goes.
  */
 export function linkLabel(url: string): string {
+	if (url.startsWith("file:")) return "File";
 	const google = url.match(
 		/docs\.google\.com\/(document|spreadsheets|presentation|forms)\//,
 	)?.[1];
@@ -585,6 +586,14 @@ export function linkLabel(url: string): string {
 	if (/claude\.ai\/(?:code\/)?artifact\//.test(url)) return "Artifact";
 	if (/mail\.google\.com\/mail\//.test(url)) return "Email";
 	return sourceLink(url)?.label ?? url;
+}
+
+/** A dropped file's path as a file:/// link, with any # or ? kept in the path. */
+export function fileUrl(path: string): string {
+	const slashed = path.replace(/\\/g, "/");
+	return `file://${slashed.startsWith("/") ? "" : "/"}${encodeURI(slashed)
+		.replace(/#/g, "%23")
+		.replace(/\?/g, "%3F")}`;
 }
 
 /**

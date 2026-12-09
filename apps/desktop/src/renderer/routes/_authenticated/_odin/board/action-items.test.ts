@@ -3,11 +3,14 @@ import {
 	autoRunCommands,
 	bangCommandNotes,
 	bangCommands,
-	dangerPlan,
 	describeCommand,
 	downloadPath,
+	GSD_RAN,
+	gsdOpen,
 	gsdPush,
+	gsdTold,
 	gsdYouOnly,
+	isGsdMessage,
 	isMoveHereItem,
 	itemPullRequests,
 	itemSnippets,
@@ -298,7 +301,7 @@ describe("withoutButtonBlocks", () => {
 	});
 });
 
-test("GSD Mode runs every block but a !view, in order", () => {
+test("Autopilot runs every block but a !view, in order", () => {
 	const text = [
 		"ACTION ITEMS",
 		"1. Restart it.",
@@ -322,28 +325,7 @@ test("GSD Mode runs every block but a !view, in order", () => {
 	]);
 });
 
-test("GSD Mode's warning says what each command does, in order", () => {
-	const text = [
-		"ACTION ITEMS",
-		"1. Restart it.",
-		"   Restart the app on this computer:",
-		"   ```",
-		"   !local cd ~/dev/app && ./restart.sh",
-		"   ```",
-		"   ```",
-		"   ! rm -rf /tmp/cache",
-		"   ```",
-		"   ```",
-		"   !view 5901 secret",
-		"   ```",
-	].join("\n");
-	expect(dangerPlan(text)).toEqual([
-		"Restart the app on this computer",
-		"Delete cache",
-	]);
-});
-
-test("GSD Mode hands open action items back, and questions once what was left for you", () => {
+test("Autopilot hands open action items back, and questions once what was left for you", () => {
 	const push = gsdPush(
 		[
 			"Done.",
@@ -368,12 +350,19 @@ test("GSD Mode hands open action items back, and questions once what was left fo
 	expect(gsdYouOnly("ACTION ITEMS\n1. Merge PR #12 (you only)")).toEqual([]);
 });
 
-test("GSD Mode leaves a merge to you unless its settings allow merging", () => {
+test("Autopilot hands an open item back once, and never a booking", () => {
+	const reply =
+		"ACTION ITEMS\n1. Book the apartment, 14-18 Mar\n2. Restart the app to load the fix";
+	expect(gsdOpen(reply)).toEqual(["Restart the app to load the fix"]);
+	expect(gsdPush(reply)).not.toContain("Book the apartment");
+	expect(gsdPush(reply, undefined, () => true)).toBeNull();
+});
+
+test("Autopilot leaves a merge to you unless its settings allow merging", () => {
 	const reply =
 		"ACTION ITEMS\n1. Merge PR #12\n2. Tell me the format [CSV | page]";
 	const held = gsdPush(reply);
 	expect(held).not.toContain("- Merge PR #12");
-	expect(held).toContain("don't merge");
 	const allowed = gsdPush(reply, {
 		merge: true,
 		destructive: true,
@@ -382,4 +371,51 @@ test("GSD Mode leaves a merge to you unless its settings allow merging", () => {
 	expect(allowed).toContain("- Merge PR #12");
 	expect(allowed).not.toContain("limits");
 	expect(gsdPush("ACTION ITEMS\n1. Merge PR #12")).toBeNull();
+});
+
+test("a command written on the fence line, with an empty block, is a button", () => {
+	const text = "The kit:\n\n```!download /home/me/kit.md\n```\n\nDone.";
+	expect(bangCommands(text)).toEqual(["download /home/me/kit.md"]);
+	expect(withoutButtonBlocks(text, () => true)).toBe("\n\nDone.");
+});
+
+test("Autopilot leaves architecture decisions for the user", () => {
+	const reply =
+		"Done.\n\nACTION ITEMS\n1. Architecture decision: store threads in SQLite or a JSON file? I'd pick JSON.\n2. Architecture decision: add a sync service (you only)";
+	expect(gsdPush(reply)).toBeNull();
+	expect(gsdYouOnly(reply)).toEqual([]);
+	expect(gsdPush(`${reply}\n3. Pick a name for the flag`)).toContain(
+		"Pick a name for the flag",
+	);
+});
+
+test("tells a message Autopilot typed from one of yours", () => {
+	const push = gsdPush(
+		"Done.\n\nACTION ITEMS\n1. Pick the copy [short | long]",
+	);
+	expect(isGsdMessage(push ?? "")).toBe(true);
+	expect(isGsdMessage(`$ ls\nREADME.md\n\n${GSD_RAN}`)).toBe(true);
+	expect(isGsdMessage("Why does Autopilot keep typing?")).toBe(false);
+});
+
+test("what Autopilot already told Claude is read back from the session, so a restart forgets nothing", () => {
+	const command = "local cat ~/.config/app/keys.json";
+	const item = "Add `API_KEY` to the app secret on your computer (you only)";
+	const told = [
+		`Autopilot did not run these, and won't:\n- \`${command}\`: it touches credentials or permissions\nLeave each as an action item for me and go on with the rest.\n\n${gsdPush(`ACTION ITEMS\n1. ${item}`)}`,
+	];
+	expect(gsdTold.held(told, command)).toBe(true);
+	expect(gsdTold.held(told, `${command} | grep -x API_KEY`)).toBe(false);
+	expect(gsdTold.item(told, item)).toBe(true);
+	expect(gsdTold.item(told, "Add `API_KEY`")).toBe(false);
+	expect(gsdTold.handed(told[0] ?? "")).toBe(true);
+	expect(gsdTold.handed(`$ ls\nREADME.md\n\n${GSD_RAN}`)).toBe(false);
+	expect(gsdTold.item([], item)).toBe(false);
+});
+
+test("a message under the old name, GSD Mode, is still Odin's", () => {
+	expect(isGsdMessage("GSD Mode: nobody is here to answer")).toBe(true);
+	expect(isGsdMessage("ok\nGSD Mode ran your commands. Carry on.")).toBe(true);
+	expect(isGsdMessage("Autopilot: your turn ended")).toBe(true);
+	expect(isGsdMessage("Rename GSD Mode please")).toBe(false);
 });

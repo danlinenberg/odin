@@ -308,6 +308,8 @@ export const createTerminalRouter = () => {
 			.input(
 				z.object({
 					paneId: z.string(),
+					// Who asked, written to ~/.odin/daemon.log with the kill.
+					source: z.string().optional(),
 				}),
 			)
 			.mutation(async ({ input }) => {
@@ -355,7 +357,22 @@ export const createTerminalRouter = () => {
 				startLocalRun(input.command, undefined, input.unattended),
 			),
 
-		// Odin fork: GSD Mode's reviewer - a second model says which of the
+		// Odin fork: which sessions are in Autopilot, for the guard on their own
+		// tool calls (main/lib/gsd-guard.ts). The renderer sends it on every change.
+		setGsdPanes: publicProcedure
+			.input(
+				z.object({
+					paneIds: z.array(z.string()).max(1000),
+					// What Autopilot means, with the limits set in Settings.
+					brief: z.string().max(10_000).optional(),
+				}),
+			)
+			.mutation(async ({ input }) => {
+				const { setGsdPanes } = await import("main/lib/gsd-guard");
+				setGsdPanes(input.paneIds, input.brief);
+			}),
+
+		// Odin fork: Autopilot's reviewer - a second model says which of the
 		// commands Odin is about to run by itself must wait for you instead.
 		judgeGsdCommands: publicProcedure
 			.input(
@@ -367,11 +384,15 @@ export const createTerminalRouter = () => {
 						sensitive: z.boolean(),
 					}),
 					reply: z.string(),
+					// Your own latest messages: the only place an approval can come from.
+					said: z.array(z.string()).max(10).default([]),
 				}),
 			)
 			.mutation(async ({ input }) => {
 				const { judgeGsdCommands } = await import("main/lib/gsd-judge");
-				return judgeGsdCommands(input.commands, input.allow, input.reply);
+				return judgeGsdCommands(input.commands, input.allow, input.reply, {
+					said: input.said,
+				});
 			}),
 
 		localRunResult: publicProcedure
@@ -670,7 +691,9 @@ export const createTerminalRouter = () => {
 
 			if (beforeIds.length > 0) {
 				const results = await Promise.allSettled(
-					beforeIds.map((paneId) => terminal.kill({ paneId })),
+					beforeIds.map((paneId) =>
+						terminal.kill({ paneId, source: "killAllDaemonSessions" }),
+					),
 				);
 				for (const [index, result] of results.entries()) {
 					if (result.status === "rejected") {
@@ -732,7 +755,12 @@ export const createTerminalRouter = () => {
 				if (toKill.length > 0) {
 					const paneIds = toKill.map((session) => session.sessionId);
 					const results = await Promise.allSettled(
-						paneIds.map((paneId) => terminal.kill({ paneId })),
+						paneIds.map((paneId) =>
+							terminal.kill({
+								paneId,
+								source: "killDaemonSessionsForWorkspace",
+							}),
+						),
 					);
 					for (const [index, result] of results.entries()) {
 						if (result.status === "rejected") {

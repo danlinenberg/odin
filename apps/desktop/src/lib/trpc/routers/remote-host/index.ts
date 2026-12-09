@@ -104,12 +104,19 @@ import {
 	hostByName,
 	pickedHost,
 } from "main/lib/remote-host/host-by-name";
-import { hostHasConversation } from "main/lib/remote-host/host-conversations";
+import {
+	hostHasConversation,
+	withSharedHost,
+} from "main/lib/remote-host/host-conversations";
 import {
 	hostFileSources,
 	rememberHostFiles,
 } from "main/lib/remote-host/host-files";
-import { checkHostHealth, hostProbe } from "main/lib/remote-host/host-health";
+import {
+	checkHostHealth,
+	clusterServiceProblem,
+	hostProbe,
+} from "main/lib/remote-host/host-health";
 import { hostLoad } from "main/lib/remote-host/host-load";
 import {
 	HOST_CONNECTORS,
@@ -120,8 +127,10 @@ import {
 	pushHostMcpSignIn,
 	pushHostOwnPair,
 	pushHostTokens,
+	syncHostTeam,
 } from "main/lib/remote-host/host-tokens";
 import { markHostUp } from "main/lib/remote-host/host-up";
+import { bringProblem } from "main/lib/remote-host/local-credentials";
 import {
 	mcpDisplayName,
 	mcpLoginEntries,
@@ -161,6 +170,12 @@ import {
 	sessionBranch,
 } from "main/lib/remote-host/session";
 import {
+	AUTO_SYNC_WAIT_MS,
+	makeAutoSync,
+	setupFingerprint,
+	waitAtMost,
+} from "main/lib/remote-host/setup-autosync";
+import {
 	connectHost,
 	copyFileFromHost,
 	copyFilesToHost,
@@ -190,6 +205,7 @@ import {
 } from "shared/launch-gate";
 import { type OdinRule, ruleHooks } from "shared/odin-rules";
 import { remoteShellCommand } from "shared/remote-shell-command";
+import type { Client } from "ssh2";
 import { z } from "zod";
 import { publicProcedure, router } from "../..";
 import {
@@ -241,6 +257,26 @@ function clusterExtras(config = readOdinConfig()): RemoteHost[] {
 	return clusterHosts
 		.filter((extra) => extra.instanceId !== remoteHost.instanceId)
 		.map((extra) => clusterMember(remoteHost, extra));
+}
+
+/** A remote session's launch spec: one file per conversation, rewritten each launch. */
+function specFile(pane: string) {
+	return join(
+		ODIN_HOME_DIR,
+		"remote-specs",
+		`${pane.replace(/[^\w-]/g, "_")}.json`,
+	);
+}
+
+/** The spec of a session's last launch on a host; null when it never ran on one. */
+function lastSpec(
+	pane: string,
+): { instanceId?: unknown; user?: unknown } | null {
+	try {
+		return JSON.parse(readFileSync(specFile(pane), "utf8"));
+	} catch {
+		return null;
+	}
 }
 
 /** Every host new sessions may start on: the main host first, then its cluster. */
@@ -300,6 +336,73 @@ async function withAwsSignIn<T>(host: RemoteHost, call: () => Promise<T>) {
 		await awsSsoLogin(host.profile ?? null).done;
 		return call();
 	}
+}
+
+/** One host per Linux user on an instance, for what it last got of the Claude setup. */
+const setupKey = (host: { instanceId: string; user: string }) =>
+	`${host.instanceId}:${host.user}`;
+
+/** The chosen parts of ~/.claude as they are now, fingerprinted (setup-autosync). */
+const claudeSetupPrint = (
+	parts: readonly (typeof CLAUDE_SETUP_PARTS)[number][],
+) => setupFingerprint(parts, join(homedir(), ".claude"));
+
+/** Records that `host` got the Claude setup as `print` fingerprints it. */
+function recordSetupSent(
+	host: { instanceId: string; user: string },
+	print: string,
+) {
+	updateOdinConfig({
+		claudeSetupSent: {
+			...readOdinConfig().claudeSetupSent,
+			[setupKey(host)]: print,
+		},
+	});
+}
+
+/**
+ * Before a session starts or resumes on a host: the parts of ~/.claude chosen
+ * in Settings go there again when they changed since its last copy, so a
+ * skill made here a minute ago works there. Nothing chosen: nothing copied.
+ */
+const autoSyncClaudeSetup = makeAutoSync<RemoteHost>({
+	parts: () =>
+		(readOdinConfig().remoteHost?.claudeSetup ?? []).filter(
+			(part): part is (typeof CLAUDE_SETUP_PARTS)[number] =>
+				(CLAUDE_SETUP_PARTS as readonly string[]).includes(part),
+		),
+	fingerprint: claudeSetupPrint,
+	keyOf: setupKey,
+	sent: (key) => readOdinConfig().claudeSetupSent?.[key],
+	record: (key, print) =>
+		updateOdinConfig({
+			claudeSetupSent: { ...readOdinConfig().claudeSetupSent, [key]: print },
+		}),
+	copy: async (host, parts) => {
+		const { dropped } = await syncClaudeSetup(host, parts);
+		const main = readOdinConfig().remoteHost;
+		if (main?.instanceId === host.instanceId && main.user === host.user)
+			updateOdinConfig({
+				remoteHost: {
+					...main,
+					claudeSetupSyncedAt: Date.now(),
+					claudeSetupDropped: dropped,
+				},
+			});
+	},
+});
+
+/**
+ * Runs `fn` over one SSH connection to the host a session runs on, by its
+ * pane's host name, signing in to AWS again first when that expired.
+ */
+export async function withSessionHost<T>(
+	name: string,
+	fn: (client: Client) => Promise<T>,
+): Promise<T> {
+	const host = hostNamed(name);
+	if (!host) throw new Error("No remote host is set up.");
+	return withAwsSignIn(host, () => withSharedHost(host, fn));
 }
 
 /** The Night Agent's last alert, closed when the next one replaces it. */
@@ -682,13 +785,8 @@ async function addClusterMember(extra: ClusterEntry): Promise<void> {
 			member,
 			(member.connectors ?? []) as HostConnector[],
 		).catch((error) => console.warn("[remote-host] cluster tokens:", error));
-	if (member.claudeSetup?.length)
-		void syncClaudeSetup(
-			member,
-			member.claudeSetup as (typeof CLAUDE_SETUP_PARTS)[number][],
-		).catch((error) =>
-			console.warn("[remote-host] cluster Claude setup:", error),
-		);
+	// Logs its own failure; recorded, so its first session doesn't copy again.
+	void autoSyncClaudeSetup(member);
 }
 
 /**
@@ -716,6 +814,21 @@ async function removeClusterMember(instanceId: string): Promise<void> {
 	// No connector tokens stay behind on it.
 	if (leaving?.connectors?.length)
 		await pushHostTokens(leaving, []).catch(() => {});
+}
+
+/** Agent to agent's teammates on every host I use, now (main/lib/agent-talk/peers). */
+export async function syncHostTeams(): Promise<void> {
+	if (!readOdinConfig().remoteHost?.on) return;
+	await Promise.all(
+		clusterHostsNow().map(async (host) => {
+			const client = await connectHost(host);
+			try {
+				await syncHostTeam(host, client);
+			} finally {
+				client.end();
+			}
+		}),
+	);
 }
 
 let clusterSyncing: Promise<void> | null = null;
@@ -778,6 +891,14 @@ setTimeout(() => {
 	void refreshHostTokens();
 	void syncAutoCluster();
 }, 20_000).unref();
+// The phone's list on the hosts follows the board here: a session marked Done
+// or started on this computer is there within a minute.
+setInterval(() => {
+	if (!readOdinConfig().remoteHost?.on) return;
+	void import("main/lib/remote-host/phone-host-sync")
+		.then(({ syncPhoneBoards }) => syncPhoneBoards(clusterHostsNow()))
+		.catch((error) => console.warn("[phone-host] board:", error));
+}, 60_000).unref();
 // The half-hourly timer doesn't run while this computer sleeps: send fresh
 // copies the moment it wakes or unlocks, not up to half an hour later.
 void app.whenReady().then(() => {
@@ -969,7 +1090,26 @@ export const createRemoteHostRouter = () =>
 		health: publicProcedure.query(async () => {
 			const host = readOdinConfig().remoteHost;
 			if (!host) return null;
-			return checkHostHealth(host, Boolean(claudeToken()), hostProbe(host));
+			const [health, others] = await Promise.all([
+				checkHostHealth(host, Boolean(claudeToken()), hostProbe(host)),
+				Promise.all(
+					clusterExtras().map(async (extra) => ({
+						name: extra.name,
+						problem: await clusterServiceProblem(extra),
+					})),
+				),
+			]);
+			const stale = others.filter((other) => other.problem);
+			const service = health.checks.find((check) => check.id === "service");
+			if (service && others.length > 0)
+				if (stale.length === 0)
+					service.detail += " Up to date on the other cluster hosts too.";
+				else {
+					if (service.state === "ok") service.state = "warn";
+					service.fix ??= "setup";
+					service.detail += ` Out of date on ${stale.map((other) => `${other.name} (${other.problem})`).join(", ")}: your AWS role needs ssm:SendCommand there.`;
+				}
+			return health;
 		}),
 		/**
 		 * Sign in to AWS: the SSO sign-in, done once approved in the browser.
@@ -1231,17 +1371,22 @@ export const createRemoteHostRouter = () =>
 				void requestClaudeSync(input, async (parts) => {
 					const host = readOdinConfig().remoteHost;
 					if (!host) throw new Error("No remote host is set up.");
+					// Taken first, so a change made during the copy goes with the next session.
+					const print = await claudeSetupPrint(parts).catch(() => null);
 					const { dropped } = await withAwsSignIn(host, () =>
 						syncClaudeSetup(host, parts),
 					);
+					if (print) recordSetupSent(host, print);
 					// The cluster gets the same copy; one that fails says so in the log.
 					await Promise.all(
 						clusterExtras().map((extra) =>
-							syncClaudeSetup(extra, parts).catch((error) =>
-								console.warn(
-									`[remote-host] Claude setup on ${extra.name}:`,
-									error,
-								),
+							syncClaudeSetup(extra, parts).then(
+								() => print && recordSetupSent(extra, print),
+								(error) =>
+									console.warn(
+										`[remote-host] Claude setup on ${extra.name}:`,
+										error,
+									),
 							),
 						),
 					);
@@ -1327,6 +1472,61 @@ export const createRemoteHostRouter = () =>
 					pushHostTokens(next, (host.connectors ?? []) as HostConnector[]),
 				);
 				updateOdinConfig({ remoteHost: next });
+			}),
+		/**
+		 * The files (under home) and env var names you bring to the host, one
+		 * by one: saved, then copied to every host now, into your own home
+		 * there, mode 0600. Nothing goes by default. A host that can't be
+		 * reached gets them on the next token send (every 30 minutes).
+		 */
+		setBringCredentials: publicProcedure
+			.input(
+				z.object({
+					files: z
+						.array(z.string().trim().min(1))
+						.max(50)
+						.refine((list) => list.every((f) => !bringProblem("file", f)), {
+							message: "Only files in your home folder can go to the host",
+						}),
+					env: z
+						.array(z.string().trim().min(1))
+						.max(50)
+						.refine((list) => list.every((n) => !bringProblem("env", n)), {
+							message: "That is not an env var name Odin can bring",
+						}),
+				}),
+			)
+			.mutation(async ({ input }) => {
+				const host = readOdinConfig().remoteHost;
+				if (!host) throw new Error("No remote host is set up.");
+				updateOdinConfig({
+					remoteHost: {
+						...host,
+						bringFiles: [...new Set(input.files)],
+						bringEnv: [...new Set(input.env)],
+					},
+				});
+				const failed: string[] = [];
+				await withAwsSignIn(host, () => {
+					failed.length = 0;
+					return Promise.all(
+						clusterHostsNow().map((each) =>
+							pushHostTokens(
+								each,
+								(each.connectors ?? []) as HostConnector[],
+							).catch((error) => {
+								// An AWS sign-in that ran out: withAwsSignIn asks for it and tries again.
+								if (isAwsSignInExpired(error)) throw error;
+								failed.push(each.name || each.instanceId);
+							}),
+						),
+					);
+				});
+				// Saved either way: the next send (every 30 minutes) tries again.
+				if (failed.length)
+					throw new Error(
+						`Saved, but ${failed.join(", ")} could not be reached. Odin tries again within 30 minutes.`,
+					);
 			}),
 		/**
 		 * A GitHub sign-in of the host's own for one account: the device flow,
@@ -1647,6 +1847,11 @@ export const createRemoteHostRouter = () =>
 				if (!id) return nameOf((await pickHost(3_000))?.host ?? main);
 				if (!/^[\w-]+$/.test(id)) return nameOf(main);
 				const cluster = clusterHostsNow();
+				// Its last launch names the host: no login to every host to ask,
+				// which held Resume back for many seconds with nothing on screen.
+				const last = lastSpec(id)?.instanceId;
+				const ranOn = cluster.find((host) => host.instanceId === last);
+				if (ranOn) return nameOf(ranOn);
 				const hosts = [...cluster, ...(readOdinConfig().pastRemoteHosts ?? [])];
 				const silent = new Set<string>();
 				const keeps = async (host: RemoteHost) => {
@@ -1769,10 +1974,16 @@ export const createRemoteHostRouter = () =>
 		/**
 		 * A `!download` block's file: copied from the session's host to this
 		 * computer's Downloads folder (a new name when one is taken), and
-		 * shown in Finder. Returns where it landed.
+		 * shown in Finder unless `reveal` is off. Returns where it landed.
 		 */
 		downloadFromHost: publicProcedure
-			.input(z.object({ host: paneHost, path: z.string().trim().min(1) }))
+			.input(
+				z.object({
+					host: paneHost,
+					path: z.string().trim().min(1),
+					reveal: z.boolean().default(true),
+				}),
+			)
 			.mutation(async ({ input }) => {
 				const host = hostNamed(input.host);
 				if (!host) throw new Error("No remote host is set up.");
@@ -1788,7 +1999,7 @@ export const createRemoteHostRouter = () =>
 					const why = error instanceof Error ? error.message : String(error);
 					throw new Error(`Couldn't download ${input.path}: ${why}`);
 				}
-				shell.showItemInFolder(local);
+				if (input.reveal) shell.showItemInFolder(local);
 				return { path: local };
 			}),
 
@@ -1832,21 +2043,14 @@ export const createRemoteHostRouter = () =>
 				// The spec goes in a file, not on the command line: Git Bash on
 				// Windows cuts a long command line short, and the prompt alone
 				// runs to several KB. One file per pane, rewritten each launch.
-				const spec = join(
-					ODIN_HOME_DIR,
-					"remote-specs",
-					`${input.pane.replace(/[^\w-]/g, "_")}.json`,
-				);
+				const spec = specFile(input.pane);
 				// The pane's last spec names the Linux user it ran as; the active
 				// profile may name another one now.
-				const last = (() => {
-					try {
-						return JSON.parse(readFileSync(spec, "utf8"));
-					} catch {
-						return null;
-					}
-				})();
+				const last = lastSpec(input.pane);
 				const host = asLastRun(named, last);
+				// A skill or setting changed here since the host's last copy goes
+				// first; a slow copy carries on behind the session, never holding it.
+				await waitAtMost(autoSyncClaudeSetup(host), AUTO_SYNC_WAIT_MS);
 				const session = await buildSessionSpec(host, input);
 				mkdirSync(join(ODIN_HOME_DIR, "remote-specs"), {
 					recursive: true,
@@ -2284,14 +2488,31 @@ export const createRemoteHostRouter = () =>
 			}),
 		/**
 		 * What the phone typed and marked Done on the host with this computer
-		 * away; with `before`, what this computer already took in is dropped.
+		 * away; with `before`, what this computer already took in is dropped
+		 * (from `only`, when given).
 		 */
 		awayInbox: publicProcedure
-			.input(z.object({ before: z.number().optional() }).optional())
+			.input(
+				z
+					.object({
+						before: z.number().optional(),
+						only: z.enum(["added", "done"]).optional(),
+					})
+					.optional(),
+			)
 			.mutation(async ({ input }) => {
 				const host = readOdinConfig().remoteHost;
 				if (!host?.on || !host.awayTasks) return { added: [], done: [] };
-				return awayInbox(host, input?.before);
+				// A Done mark keeps its session off the host's list while the
+				// board there still has its card: the board goes first.
+				if (input?.before !== undefined && input.only !== "added") {
+					const { syncPhoneBoards } = await import(
+						"main/lib/remote-host/phone-host-sync"
+					);
+					if (!(await syncPhoneBoards(clusterHostsNow())))
+						throw new Error("The remote host doesn't have the board yet.");
+				}
+				return awayInbox(host, input?.before, input?.only);
 			}),
 		/** The switch; off deletes the list and its secrets from the host. */
 		setAwayTasks: publicProcedure

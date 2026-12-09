@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
+	linkParts,
 	moveSelection,
-	prStateLabel,
+	ownPullRequests,
 	type SideRow,
 	todaySide,
 	UP_NEXT_SHOWN,
@@ -43,6 +44,28 @@ describe("todaySide", () => {
 			["late", -2],
 			["today", 0],
 			["soon", 2],
+		]);
+	});
+
+	test("a repeating meeting is listed once, at its next occurrence", () => {
+		const meeting = (start: string, due: string) =>
+			row(`meeting:standup@${start}`, { source: "Calendar", due });
+		const side = todaySide({
+			rows: [
+				meeting("2026-01-03T09:00:00.000Z", "2026-01-03"),
+				meeting("2026-01-05T09:00:00.000Z", "2026-01-05"),
+				row("meeting:other@2026-01-05T10:00:00.000Z", {
+					source: "Calendar",
+					due: "2026-01-05",
+				}),
+			],
+			queue: [],
+			waiting: {},
+			daysUntil,
+		});
+		expect(side.due.map((r) => r.key)).toEqual([
+			"meeting:standup@2026-01-03T09:00:00.000Z",
+			"meeting:other@2026-01-05T10:00:00.000Z",
 		]);
 	});
 
@@ -106,29 +129,29 @@ describe("moveSelection", () => {
 	});
 });
 
-describe("prStateLabel", () => {
-	const open = { state: "OPEN" as const };
-	test("merged and closed win over everything", () => {
-		expect(prStateLabel({ state: "MERGED", failed: ["ci"] }).label).toBe(
-			"merged",
-		);
-		expect(prStateLabel({ state: "CLOSED" }).label).toBe("closed");
+describe("ownPullRequests", () => {
+	const api = { repo: "acme/api", number: 1 };
+	const web = { repo: "acme/web", number: 2 };
+	test("keeps the session's own repo, drops the pull request it only quoted", () => {
+		expect(ownPullRequests([api, web], "web")).toEqual([web]);
 	});
-	test("an open PR: conflicts, then failing CI, then approved, draft, running", () => {
-		expect(
-			prStateLabel({ ...open, conflicting: true, failed: ["ci"] }).label,
-		).toBe("conflicts");
-		expect(
-			prStateLabel({ ...open, failed: ["ci"], approved: true }).label,
-		).toBe("CI failing");
-		expect(prStateLabel({ ...open, approved: true }).label).toBe("approved");
-		expect(prStateLabel({ ...open, isDraft: true }).label).toBe("draft");
-		expect(prStateLabel({ ...open, pending: ["build"] }).label).toBe(
-			"CI running",
-		);
-		expect(prStateLabel(open).label).toBe("open");
+	test("a session with none in its repo keeps them all", () => {
+		expect(ownPullRequests([api, web], "docs")).toEqual([api, web]);
 	});
-	test("no state yet says nothing", () => {
-		expect(prStateLabel(undefined).label).toBe("");
+});
+
+describe("linkParts", () => {
+	test("cuts a url out of the sentence, without its closing punctuation", () => {
+		expect(
+			linkParts("Merge https://github.com/acme/web/pull/2 (you only)"),
+		).toEqual(["Merge ", "https://github.com/acme/web/pull/2", " (you only)"]);
+		expect(linkParts("See (https://example.com/a).")).toEqual([
+			"See (",
+			"https://example.com/a",
+			").",
+		]);
+	});
+	test("text with no link is one part", () => {
+		expect(linkParts("Approve the plan")).toEqual(["Approve the plan"]);
 	});
 });

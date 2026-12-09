@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -17,6 +18,7 @@ import {
 } from "shared/constants";
 import { setupAgentIntegrations } from "./lib/agent-setup";
 import { bundledClaudePath } from "./lib/agent-setup/bundled-claude";
+import { startAgentTalk } from "./lib/agent-talk";
 import {
 	completeAirtableOAuth,
 	isAirtableOAuthCallback,
@@ -49,7 +51,7 @@ import { ensureProjectIconsDir, getProjectIconPath } from "./lib/project-icons";
 import { startWorktreePruner } from "./lib/prune-worktrees";
 import { runQuitCleanup } from "./lib/quit-sequence";
 import { clusterMember } from "./lib/remote-host/host-by-name";
-import { hostFileSources } from "./lib/remote-host/host-files";
+import { hostFileSources, hostImage } from "./lib/remote-host/host-files";
 import { reopenVscodeBridges } from "./lib/remote-host/vscode-bridge";
 import { offerRestartOffOldSignature } from "./lib/restart-odin";
 import { initSentry } from "./lib/sentry";
@@ -105,8 +107,17 @@ app.setAboutPanelOptions({
 // Dev mode: register with execPath + app script so macOS launches Electron with our entry point.
 // A dev run without a workspace has the installed app's bare `odin` scheme, and macOS ignores
 // execPath: it would hand `odin://` (OAuth callbacks included) to any stock Electron.app.
+// On macOS the dev bundle is patched to "Odin Dev.app" with its own bundle ID
+// (scripts/patch-dev-protocol.ts), so it can claim the scheme by bundle ID like
+// the packaged app does. Without that claim, odin:// OAuth callbacks went to
+// whichever other bundle Launch Services picked - an update parked in stale/.
 if (process.defaultApp) {
-	if (process.argv.length >= 2 && PROTOCOL_SCHEME !== "odin") {
+	if (
+		process.platform === "darwin" &&
+		process.execPath.includes("/Odin Dev.app/")
+	) {
+		app.setAsDefaultProtocolClient(PROTOCOL_SCHEME);
+	} else if (process.argv.length >= 2 && PROTOCOL_SCHEME !== "odin") {
 		app.setAsDefaultProtocolClient(PROTOCOL_SCHEME, process.execPath, [
 			path.resolve(process.argv[1]),
 		]);
@@ -466,7 +477,7 @@ if (!gotTheLock) {
 			// A copy on the remote host, as a remote session's prompt names it, is
 			// served from the file here it was copied from.
 			const resolved = path.resolve(requested);
-			const file =
+			let file =
 				url.host === "local"
 					? ((await hostFileSources())[resolved] ?? resolved)
 					: path.join(
@@ -475,6 +486,9 @@ if (!gotTheLock) {
 							"attachments",
 							path.basename(requested),
 						);
+			// Not on this computer: an image a remote session made on its host.
+			if (url.host === "local" && !existsSync(file))
+				file = (await hostImage(resolved)) ?? file;
 			return net.fetch(pathToFileURL(file).toString());
 		};
 		protocol.handle("odin-attachment", attachmentProtocolHandler);
@@ -551,6 +565,7 @@ if (!gotTheLock) {
 		startMemoryGuard();
 		startMainStallLog();
 		startPhone();
+		startAgentTalk();
 
 		try {
 			setupAgentIntegrations();

@@ -29,3 +29,14 @@ test("a batch gets one result per procedure", async () => {
 	expect(answers).toHaveLength(2);
 	expect(answers[1].result.data.json.title).toBe("Fix HDR grouping test");
 });
+
+test("Tune voice answers the rules it saved", async () => {
+	const rule = await json(
+		demoAnswer("/trpc/voice", "", '{"json":{"note":"shorter"}}'),
+	);
+	expect(rule.result.data.json).toEqual(["shorter"]);
+	const rewrite = await json(
+		demoAnswer("/trpc/voice", "", '{"json":{"draft":"Hello","rewrite":"hey"}}'),
+	);
+	expect(rewrite.result.data.json).toHaveLength(1);
+});

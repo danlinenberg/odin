@@ -1,0 +1,42 @@
+import { describe, expect, test } from "bun:test";
+import {
+	askNote,
+	parseMatches,
+	recentSessions,
+	revealNote,
+} from "./overlap-logic";
+
+describe("overlap", () => {
+	test("only pairs between ids that were sent count", () => {
+		const theirs = [{ id: "t1", summary: "fix login" }];
+		const mine = [{ id: "m1", summary: "login bug" }];
+		const out = `sure {"matches":[{"a":"t1","b":"m1"},{"a":"t9","b":"m1"},{"a":"m1","b":"t1"}]}`;
+		expect(parseMatches(out, theirs, mine)).toEqual([
+			{ theirs: "t1", mine: "m1" },
+		]);
+		expect(parseMatches("no json", theirs, mine)).toEqual([]);
+	});
+
+	test("the question names nobody; the reveal names the teammate", () => {
+		expect(askNote("abc")).toContain("match=abc");
+		expect(askNote("abc")).toContain("Odin asks the user in its window");
+		expect(revealNote("Alex", "fix login", true)).toContain("invite=Alex");
+		expect(revealNote("Alex", "fix login", false)).not.toContain("invite=");
+	});
+
+	test("past the cap, the most recently active sessions are sent, in a fixed order", () => {
+		const s = Array.from({ length: 30 }, (_, i) => ({
+			id: `pane-${1000 + i}-x`,
+		}));
+		const picked = recentSessions(s, 20).map((p) => p.id);
+		expect(picked).toHaveLength(20);
+		expect(picked).toContain("pane-1029-x");
+		expect(picked).not.toContain("pane-1000-x");
+		// An old session that just changed status is in; the order doesn't follow status.
+		s[0] = { ...s[0], odinStatusAt: 5000 } as (typeof s)[0];
+		expect(recentSessions(s, 20).map((p) => p.id)).toContain("pane-1000-x");
+		expect(recentSessions(s, 20).map((p) => p.id)).toEqual(
+			[...recentSessions(s, 20).map((p) => p.id)].sort(),
+		);
+	});
+});

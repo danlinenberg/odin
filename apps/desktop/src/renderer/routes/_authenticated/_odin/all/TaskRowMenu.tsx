@@ -18,6 +18,7 @@ import { useNightAgentIntro } from "../board/NightAgentIntro";
 import { DROP_LABEL } from "../components/DropHint";
 import { useReminders } from "../components/Reminders";
 import { seriesOf, useMeetingActionItems } from "../hooks/meeting-action-items";
+import { ProjectMenuItems } from "../projects/ProjectMenuItems";
 import type { AllItem } from "./all-items";
 import { DropRuleMenu, WAITS } from "./DropRuleMenu";
 import { useManualMerges } from "./manual-merges";
@@ -30,6 +31,8 @@ import { dayAfter, type QueuePlace, useTaskMeta } from "./task-meta";
  */
 export interface BulkActions {
 	count: number;
+	/** The ticked rows' keys, for "Add N to project". */
+	keys: string[];
 	upNext: (place: Exclude<QueuePlace, number>) => void;
 	wait: (days: number) => void;
 	/** A local `YYYY-MM-DD`, or null to drop the due dates set in Odin. */
@@ -149,10 +152,13 @@ function RowItems({
 		<>
 			{activePaneId ? (
 				<ContextMenuItem
-					onSelect={() => rows.goToPane(activePaneId)}
+					onSelect={() => {
+						rows.logLivePanes(item);
+						rows.goToPane(activePaneId);
+					}}
 					className={ITEM}
 				>
-					Go to session
+					Open on board
 				</ContextMenuItem>
 			) : (
 				<ContextMenuItem
@@ -160,7 +166,7 @@ function RowItems({
 					onSelect={() => void rows.start(item)}
 					className={ITEM}
 				>
-					Start session
+					Start task
 				</ContextMenuItem>
 			)}
 			<ContextMenuItem
@@ -244,6 +250,7 @@ function RowItems({
 				</ContextMenuSubContent>
 			</ContextMenuSub>
 			{item.source === "Calendar" && <ActionItemsToggle item={item} />}
+			<ProjectMenuItems keys={[item.key]} />
 			<ContextMenuSeparator />
 			{canPickForTonight(item) && (
 				<ContextMenuItem
@@ -337,6 +344,7 @@ function BulkItems({ bulk }: { bulk: BulkActions }) {
 					</ContextMenuItem>
 				</ContextMenuSubContent>
 			</ContextMenuSub>
+			<ProjectMenuItems keys={bulk.keys} after={bulk.clear} />
 			<ContextMenuSeparator />
 			<ContextMenuItem onSelect={bulk.clear} className={ITEM}>
 				Clear selection

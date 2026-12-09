@@ -75,7 +75,7 @@ const STEP_COPY: Record<
 	session: {
 		title: "Start a session on it",
 		body: () =>
-			"Start session hands a task to an agent. Its card lands on the Dev Board.",
+			"Start task hands a task to an agent. Its card lands on the Dev Board.",
 		action: "My Tasks",
 	},
 	automation: {
@@ -234,7 +234,7 @@ export function GettingStarted({
 								<div className="min-w-0 flex-1">
 									<div
 										className={cn(
-											"text-[12.5px] font-medium",
+											"text-[13px] font-medium",
 											isDone && "text-muted-foreground line-through",
 										)}
 									>

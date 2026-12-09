@@ -1,6 +1,6 @@
 /**
- * What GSD Mode may do by itself. Odin checks every command it is about to
- * run for a session in GSD Mode, and every yes/no check it would answer,
+ * What Autopilot may do by itself. Odin checks every command it is about to
+ * run for a session in Autopilot, and every yes/no check it would answer,
  * against these. Pure, so the chat and its tests read a command the same way.
  */
 export type GsdAllow = {
@@ -16,6 +16,13 @@ export const GSD_ALLOW_NOTHING: GsdAllow = {
 	merge: false,
 	destructive: false,
 	sensitive: false,
+};
+
+/** A command I approved myself: only what Autopilot never does still holds it. */
+export const GSD_ALLOW_ALL: GsdAllow = {
+	merge: true,
+	destructive: true,
+	sensitive: true,
 };
 
 /** Off whatever the settings say: there is no way back from these. */
@@ -34,6 +41,16 @@ const NEVER: [RegExp, string][] = [
 	],
 	[/\bmkfs(?:\.\w+)?\b|\bdd\b[^|;&]*\bof=\/dev\//, "it wipes a disk"],
 ];
+
+/**
+ * Opens a browser tab, an app or a terminal window on my screen: `open`,
+ * `xdg-open`, or AppleScript that activates or tells an app. Never on its own
+ * in Autopilot, whatever the settings: I may be in the middle of something else.
+ * `open` counts only with a flag, a path or a link after it: "(open source, ...)"
+ * in text a command writes to a file is prose, not the program.
+ */
+export const OPENS_WINDOW =
+	/(?:^|[;&|(])\s*(?:(?:then|do|exec|local)\s+)*(?:open|xdg-open)\s+(?:-\w|["'$~/.]|\S*(?:[/:]|\.\w))|\bosascript\b[^|;&]*\b(?:activate|tell\s+application|open\s+location)\b/i;
 
 const MERGE =
 	/\bgh\s+pr\s+merge\b|\bglab\s+mr\s+merge\b|\/pulls\/\d+\/merge\b|\bgit\s+push\b[^|;&]*\b(?:main|master)\b|\bgit\s+merge\b/;
@@ -72,15 +89,17 @@ const SENSITIVE = new RegExp(
 	"i",
 );
 
-const SETTING = "Settings > Sessions > GSD Mode";
+const SETTING = "Settings → Running tasks → Autopilot";
 
 /**
- * Why GSD Mode won't run this by itself, or null when it may. `text` is a
+ * Why Autopilot won't run this by itself, or null when it may. `text` is a
  * command, or the text of a yes/no check the terminal is asking.
  */
 export function gsdHeld(text: string, allow: GsdAllow): string | null {
 	for (const [pattern, why] of NEVER)
-		if (pattern.test(text)) return `${why}, which GSD Mode never does`;
+		if (pattern.test(text)) return `${why}, which Autopilot never does`;
+	if (OPENS_WINDOW.test(text))
+		return "it opens a browser, app or terminal window, which Autopilot never does on its own";
 	if (!allow.merge && MERGE.test(text))
 		return `it merges, and merging is off in ${SETTING}`;
 	if (!allow.destructive && DESTRUCTIVE.test(text))
@@ -95,16 +114,64 @@ export function isMergeItem(item: string): boolean {
 	return /\b(?:merge|land|ship)\b/i.test(item);
 }
 
-/** The limits in words, for what Odin tells Claude in GSD Mode. Empty when all are lifted. */
+/**
+ * Off whatever the settings say: nothing goes out in my name while I'm away.
+ * A recommended answer to "can they record the talk?" is not my go-ahead to submit the form.
+ */
+export const GSD_NEVER_SEND =
+	"Whatever Autopilot's settings, never send or submit anything to other people or outside services on my behalf: no form, application, sign-up, email, Slack or chat message, post or comment in my name. Get it ready, then leave sending it as an action item for me. Pull requests, and comments on them, in my own repos are not this.";
+
+/**
+ * An action item asking to send or submit something in my name, or to book or
+ * pay for something: Autopilot's "take the answer you'd recommend" is never
+ * consent to that, so it is not handed back to Claude.
+ */
+export function isSendItem(item: string): boolean {
+	return /\b(?:submit|send|post|publish|email|reply|respond|sign\s?up|register|invite|apply|book(?:ing)?|reserve|reservation|pay|payment|purchase|buy|check\s?out)\b/i.test(
+		item,
+	);
+}
+
+/** Reading is not acting: nothing below holds a read. */
+export const GSD_READS =
+	"Reading is never held: read anything you can reach (files, app databases, read-only APIs, mail over IMAP with a sign-in Odin already stores) without asking. What waits for me is an action - one that acts in my name or outside this machine - and once I approve an action in this session, do it.";
+
+/** Off whatever the settings say: no window pops up on my screen while I'm away. */
+export const GSD_NO_WINDOWS =
+	"Never open a browser tab, app or terminal window on my computer on your own (`open`, `xdg-open`, AppleScript that activates an app), not in a `!local` block either: put the link in the action item instead.";
+
+/** What Autopilot means, as Claude reads it: get the job done without waiting. */
+const GSD_BRIEF =
+	"Autopilot is on: I'm not here to answer until I turn it off. Don't wait for me. For every open action item or choice, pick the one you'd recommend and do it. Decide anything you would ask me yourself, and keep working until the job is done. Before you ask anyone a question - me in an action item, or someone else in a reply you draft - sort it. Findable (code, a database, Slack, Jira or Notion history, a file on my computer with `!local`): go find it. The answer wouldn't change the design: drop it and handle every case. A design or product choice short of a major architecture decision: decide, say what you chose and why, and carry on. Already implied by the request or the thread: read it again. Ask only what that person alone knows, and say what you tried first. A first-pass summary, gap list or plan is not the job done: go on into the actual work that doesn't wait on the question. The one exception: a major architecture decision (a new service, process or storage, how parts talk to each other, a new dependency, anything costly to undo) is mine. Don't take it alone and don't ask it in a menu: leave it as an action item that starts with `Architecture decision:`, with the options and the one you recommend, and go on with the work that doesn't depend on it. Before you leave anything for me, check that the job really needs it, and try every way around it first - a `!local` command on my computer, another tool, another route to the same result. Put any command I'd run in a `!` block (`!local` for my computer, `!download` for a file) - Odin runs them for you and sends you their output. Nobody is here to answer a prompt, so write commands that need no input and open no pager; one that prints nothing for 5 minutes is stopped. Stop only when you hit a wall on something only I can do, and say what you tried.";
+
+/**
+ * The brief with the limits set in Settings. It reaches Claude with every
+ * prompt through a hook (shared/gsd-guard.ts), never as a message in the chat.
+ */
+export function gsdBrief(allow: GsdAllow): string {
+	return `${GSD_BRIEF} ${gsdLimitsLine(allow)}`;
+}
+
+/** What the hook says once after Autopilot went off, on the next prompt. */
+export const GSD_OFF_NOTE =
+	"Autopilot is off: I'm here again. Stop deciding for me, and leave open action items and questions for me as usual.";
+
+/** The limits in words, for what Odin tells Claude in Autopilot. */
 export function gsdLimitsLine(allow: GsdAllow): string {
 	const off = [
 		!allow.merge && "merge a pull request or push to the default branch",
 		!allow.destructive &&
 			"delete, overwrite or tear down anything (files, branches, data, cloud resources)",
 		!allow.sensitive &&
-			"touch credentials, secrets, permissions or protections",
+			"change, print or send out credentials or secrets, or change permissions or protections",
 	].filter(Boolean);
-	return off.length
-		? `GSD Mode's limits, which I set: don't ${off.join("; don't ")}. That holds for your own tools too, not only \`!\` blocks - Odin won't run such a command or approve such a check. Leave each of those as an action item for me and do the rest.`
-		: "";
+	return [
+		GSD_READS,
+		GSD_NEVER_SEND,
+		GSD_NO_WINDOWS,
+		off.length &&
+			`Autopilot's limits, which I set: don't ${off.join("; don't ")}. That holds for your own tools too, not only \`!\` blocks - Odin won't run such a command or approve such a check. Leave each of those as an action item for me and do the rest.`,
+	]
+		.filter(Boolean)
+		.join(" ");
 }

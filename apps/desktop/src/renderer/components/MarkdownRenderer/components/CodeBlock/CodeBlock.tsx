@@ -19,7 +19,7 @@ import {
 } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useTheme } from "renderer/stores";
-import { messageLanguage } from "shared/message-languages";
+import { draftLanguage } from "shared/message-languages";
 import { Streamdown } from "streamdown";
 import {
 	isRtlText,
@@ -126,7 +126,7 @@ export function QuoteBlock({ children }: { children?: ReactNode }) {
 		setRtl(isRtlText(ref.current?.innerText.slice(0, 200) ?? ""));
 	});
 	const copy = async () => {
-		const text = ref.current?.innerText.trim() ?? "";
+		const text = quoteText(ref.current);
 		try {
 			const marked = markRtlLines(text);
 			if (!copyWithSlackTexty(marked, undefined))
@@ -146,10 +146,72 @@ export function QuoteBlock({ children }: { children?: ReactNode }) {
 			<blockquote ref={ref} className="italic">
 				{children}
 			</blockquote>
-			<TuneVoice draft={() => ref.current?.innerText.trim() ?? ""} />
+			<TuneVoice
+				draft={() => quoteText(ref.current)}
+				prose={() => proseOf(ref.current)}
+			/>
 			<CopyButton copied={isCopied} onClick={copy} className="end-0 top-0" />
 		</div>
 	);
+}
+
+export function listMarker(
+	ordered: boolean,
+	position: number,
+	depth: number,
+): string {
+	return `${"   ".repeat(depth)}${ordered ? `${position}.` : "-"} `;
+}
+
+function listDepth(item: HTMLElement, root: HTMLElement): number {
+	let depth = 0;
+	for (
+		let node = item.parentElement?.parentElement;
+		node && node !== root;
+		node = node.parentElement
+	)
+		if (node.tagName === "OL" || node.tagName === "UL") depth++;
+	return depth;
+}
+
+function writeListMarkers(root: HTMLElement): void {
+	for (const item of root.querySelectorAll("li")) {
+		const list = item.parentElement;
+		if (!list) continue;
+		const ordered = list instanceof HTMLOListElement;
+		const firstNumber = ordered ? list.start : 1;
+		const position = firstNumber + [...list.children].indexOf(item);
+		const lead = item.firstElementChild;
+		const target = lead?.tagName === "P" ? lead : item;
+		// innerText drops plain spaces at the start of a line, so the indent
+		// goes in as no-break spaces and quoteText turns them back.
+		target.prepend(
+			listMarker(ordered, position, listDepth(item, root)).replace(
+				/^ +/,
+				(indent) => "\u00a0".repeat(indent.length),
+			),
+		);
+	}
+}
+
+function quoteText(quote: HTMLElement | null): string {
+	if (!quote) return "";
+	const copy = quote.cloneNode(true) as HTMLElement;
+	writeListMarkers(copy);
+	copy.style.cssText = `position:fixed;left:-10000px;top:0;width:${quote.clientWidth}px`;
+	document.body.append(copy);
+	const text = copy.innerText
+		.replace(/^\u00a0+/gm, (indent) => " ".repeat(indent.length))
+		.trim();
+	copy.remove();
+	return text;
+}
+
+/** A quote's text without its code, which innerText would keep without the backticks. */
+function proseOf(quote: HTMLElement | null): string {
+	const copy = quote?.cloneNode(true) as HTMLElement | undefined;
+	for (const code of copy?.querySelectorAll("pre, code") ?? []) code.remove();
+	return copy?.textContent ?? "";
 }
 
 function CopyButton({
@@ -210,8 +272,17 @@ export function redraftMessage(draft: string, language: string): string {
  * Once saved, Regenerate asks the session for the draft again with that change.
  * `draft` reads the draft's text when the rewrite opens.
  */
-function TuneVoice({ draft }: { draft: () => string }) {
+function TuneVoice({
+	draft,
+	prose = draft,
+}: {
+	draft: () => string;
+	prose?: () => string;
+}) {
 	const send = useContext(SendToSession);
+	// Read after render: a quote's text isn't in the DOM on its first one.
+	const [own, setOwn] = useState<string>();
+	useEffect(() => setOwn(draftLanguage(prose())));
 	// Only the languages I write in on Slack, and not the one it's already in.
 	const languages = electronTrpc.voice.languages.useQuery(undefined, {
 		enabled: !!send,
@@ -301,7 +372,7 @@ function TuneVoice({ draft }: { draft: () => string }) {
 					languages &&
 					languages.length > 1 &&
 					languages
-						.filter((language) => language !== messageLanguage(draft()))
+						.filter((language) => own && language !== own)
 						.map((language) => (
 							<button
 								key={language}
@@ -456,7 +527,7 @@ export function CodeBlock({ children, className, node }: CodeBlockProps) {
 
 	const match = /language-(\w+)/.exec(className || "");
 	const language = match ? match[1] : undefined;
-	const codeString = String(children).replace(/\n$/, "");
+	const codeString = String(children ?? "").replace(/\n$/, "");
 
 	const isInline =
 		!language && node?.position?.start.line === node?.position?.end.line;

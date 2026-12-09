@@ -7,9 +7,9 @@ type GsdLimitsState = GsdAllow & {
 };
 
 /**
- * Settings → Sessions → GSD Mode: what GSD Mode may do by itself. All off by
+ * Settings → Running tasks → Autopilot: what Autopilot may do by itself. All off by
  * default. Renderer localStorage: three booleans, a fixed-size singleton, and
- * the chat that runs GSD Mode is the only reader.
+ * the chat that runs Autopilot is the only reader.
  */
 export const useGsdLimits = create<GsdLimitsState>()(
 	persist(

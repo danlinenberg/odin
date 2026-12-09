@@ -5,6 +5,21 @@ const at = (iso: string) => new Date(iso);
 const secs = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
 
 describe("nightWindow", () => {
+	test("with a time zone, the hours are that zone's", () => {
+		// 23:00-07:00 in New York (UTC-5 in December), asked at 21:00 there.
+		expect(
+			nightWindow(
+				new Date("2026-12-01T02:00:00Z"),
+				"23:00",
+				"07:00",
+				"America/New_York",
+			),
+		).toEqual({
+			from: Date.parse("2026-12-01T04:00:00Z") / 1000,
+			to: Date.parse("2026-12-01T12:00:00Z") / 1000,
+		});
+	});
+
 	test("before the window: tonight's, across midnight", () => {
 		expect(nightWindow(at("2026-10-19T18:00:00"), "23:00", "07:00")).toEqual({
 			from: secs("2026-10-19T23:00:00"),

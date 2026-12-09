@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	invalidKeyResumeKey,
 	planLimitNotice,
 	planLimitResumeKey,
 	restartedOnKey,
@@ -41,4 +42,19 @@ describe("planLimitNotice", () => {
 			"Restarted · on API key until Wed 06:00 (plan limit)",
 		);
 	});
+});
+
+it("invalidKeyResumeKey: a stale key's failed turn restarts once per pane", () => {
+	expect(
+		invalidKeyResumeKey("p1", {
+			role: "assistant",
+			text: "Invalid API key · Fix external API key",
+		}),
+	).toBe("p1:invalid-key");
+	expect(
+		invalidKeyResumeKey("p1", { role: "assistant", text: "Done, merged." }),
+	).toBeNull();
+	expect(
+		invalidKeyResumeKey("p1", { role: "user", text: "Invalid API key" }),
+	).toBeNull();
 });

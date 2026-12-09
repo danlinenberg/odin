@@ -7,6 +7,7 @@ test("a new task's picks land on Up next, its due date, status and type", () => 
 	useTaskMeta.setState({ queue: ["a", "b"], statuses: {}, types: {} });
 	useReminders.getState().setProfile("new-task-fields");
 	applyNewTaskFields("task:1", "Ship it", {
+		project: "",
 		upNext: "top",
 		due: "2026-11-09",
 		status: "in-progress",

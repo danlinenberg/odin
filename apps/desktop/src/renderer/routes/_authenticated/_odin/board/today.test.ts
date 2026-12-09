@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	askNext,
 	dueLabel,
 	itemKind,
 	plainLine,
@@ -284,10 +285,35 @@ describe("todayTitle and itemKind", () => {
 			"Finish: CSV export",
 		);
 	});
+	it("the brief's Your move titles a card with no action item", () => {
+		expect(todayTitle(task, null, "pick the unlock threshold.")).toBe(
+			"Pick the unlock threshold",
+		);
+		expect(
+			todayTitle({ ...task, group: "almost-done" }, null, "Nothing - all done"),
+		).toBe("Finish: CSV export");
+		expect(todayTitle(task, "Approve the plan", "Merge it")).toBe(
+			"Approve the plan",
+		);
+	});
 	it("a kind word per item", () => {
 		expect(itemKind("Approve the plan")).toBe("Approve");
 		expect(itemKind("Pick one [A | B]")).toBe("Answer");
 		expect(itemKind("Merge the pull request")).toBe("Merge");
 		expect(itemKind("Test it on your phone")).toBe("Do");
+	});
+});
+
+describe("askNext", () => {
+	const was = [{ key: "a", group: "Running" }];
+	const now = [{ key: "a", group: "Needs you" }];
+	it("a board that changes while Claude writes does not start the write over", () => {
+		expect(askNext(was, now, true)).toBe(was);
+	});
+	it("once it answered, the board as it is now is asked", () => {
+		expect(askNext(was, now, false)).toBe(now);
+	});
+	it("an unchanged board is not asked again", () => {
+		expect(askNext(was, [{ ...was[0] }], false)).toBe(was);
 	});
 });

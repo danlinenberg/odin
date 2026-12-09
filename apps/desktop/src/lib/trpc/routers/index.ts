@@ -1,5 +1,6 @@
 import type { BrowserWindow } from "electron";
 import { router } from "..";
+import { createAgentTalkRouter } from "./agent-talk";
 import { createAnalyticsRouter } from "./analytics";
 import { createAutoUpdateRouter } from "./auto-update";
 import { createBacklogReviewRouter } from "./backlog-review";
@@ -20,6 +21,7 @@ import { createMenuRouter } from "./menu";
 import { createMigrationRouter } from "./migration";
 import { createNotificationsRouter } from "./notifications";
 import { createNotionRouter } from "./notion";
+import { createOssToolsRouter } from "./oss-tools";
 import { createPermissionsRouter } from "./permissions";
 import { createPhoneRouter } from "./phone";
 import { createPortsRouter } from "./ports";
@@ -73,7 +75,9 @@ export const createAppRouter = (getWindow: () => BrowserWindow | null) => {
 		external: createExternalRouter(),
 		settings: createSettingsRouter(),
 		phone: createPhoneRouter(),
+		agentTalk: createAgentTalkRouter(),
 		skills: createSkillsRouter(),
+		ossTools: createOssToolsRouter(),
 		sessionFiles: createSessionFilesRouter(),
 		system: createSystemRouter(),
 		config: createConfigRouter(),

@@ -30,6 +30,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { IconType } from "react-icons";
+// biome-ignore lint/style/noRestrictedImports: the Bootstrap cloud is Odin's remote-session icon
 import { BsCloud, BsCloudSlash } from "react-icons/bs";
 import {
 	LuBellOff,
@@ -41,9 +42,11 @@ import {
 	LuChevronLeft,
 	LuChevronRight,
 	LuCircleCheck,
+	LuCircleX,
 	LuClock,
 	LuCode,
 	LuCoffee,
+	LuCornerDownRight,
 	LuEye,
 	LuEyeOff,
 	LuFileText,
@@ -55,9 +58,13 @@ import {
 	LuLayers,
 	LuLayoutGrid,
 	LuListChecks,
+	LuLoaderCircle,
+	LuMessageCircleQuestion,
 	LuMessageSquare,
 	LuMoon,
+	LuNetwork,
 	LuPause,
+	LuPencil,
 	LuPlay,
 	LuPlus,
 	LuRadioTower,
@@ -99,6 +106,7 @@ import {
 } from "renderer/stores/claude-command";
 import { useDangerMode } from "renderer/stores/danger-mode";
 import { sessionDocKey, useDoneStore } from "renderer/stores/done";
+import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useIdleClose } from "renderer/stores/idle-close";
 import { useIdleCompact } from "renderer/stores/idle-compact";
 import { useRecentlyViewed } from "renderer/stores/recently-viewed";
@@ -123,6 +131,7 @@ import { profileOf } from "shared/odin-profile";
 import {
 	agentOnScreen,
 	backgroundAgentsOnScreen,
+	backgroundShellsOnScreen,
 	escIsHandledOnScreen,
 	inputBoxEmpty,
 	missedStart,
@@ -130,6 +139,7 @@ import {
 	odinScreenWrite,
 	remoteConnectLine,
 	spacesForCursorForward,
+	waitForClaudeDrawn,
 } from "shared/odin-screen-status";
 import {
 	BOARD_TAGS,
@@ -188,18 +198,23 @@ const HOST_LINK_LABEL: Record<HostLink, string> = {
 import {
 	closeHostScreen,
 	type HostLink,
+	openHostScreen,
 	useHostView,
 } from "renderer/stores/host-view";
 import { openUrl, useInAppBrowser } from "renderer/stores/in-app-browser";
 import { rowFinishedWith } from "../all/all-items";
 import { nextSelection, visibleSelection } from "../all/selection";
+import {
+	MAX_CUSTOM_OPTIONS,
+	projectNamed,
+	useTaskMeta,
+} from "../all/task-meta";
 import { useSearchableItems } from "../all/use-all-items";
 import { paneWorksOn } from "../all/use-start-item";
 import { DropHint, useDropTask } from "../components/DropHint";
 import { useSearchHotkey } from "../components/FeedChrome";
 import {
 	cardBody,
-	OdinPromptDialog,
 	type PromptImage,
 	restartPrompt,
 	sessionTitle,
@@ -230,6 +245,7 @@ import {
 	watchConditions,
 	watchingFor,
 } from "../components/ReplyWatch";
+import { QuickAddTask } from "../components/TaskBox";
 import { TranscriptView } from "../components/TranscriptView";
 import { guardDone } from "../hooks/done-guard";
 import { autoDoneRun } from "../hooks/useAutomationRunner";
@@ -250,8 +266,11 @@ import {
 	usePendingFocus,
 } from "../hooks/usePendingFocus";
 import { PANE_STATUS } from "../pane-status";
+import { BoardProjectSection } from "../projects/BoardProjectSection";
+import { groupTaskKeys } from "../projects/project-sections";
 import { type SweptRow, sessionFor } from "../review/verdicts";
 import { AgentsView, SubagentsButton, SubagentsPill } from "./AgentsView";
+import { AgentTalkPanel } from "./AgentTalkPanel";
 import type { BriefMessage } from "./brief";
 import {
 	ciRunning,
@@ -307,6 +326,11 @@ import {
 import { DiffView } from "./DiffView";
 import { drawerEscAction, escStaysWithTarget } from "./drawer-esc";
 import { drawerViewSwitch } from "./drawer-view-switch";
+import {
+	type DrawerView,
+	loadDrawerFractions,
+	saveDrawerFractions,
+} from "./drawer-width";
 import { HostScreenView } from "./HostScreenView";
 import { deliverOnHost } from "./host-delivery";
 import { hostStartDelay } from "./host-start-gap";
@@ -323,13 +347,14 @@ import {
 import { BOARD_COLUMN_MIN_W, NextInLine, TonightCount } from "./NextInLine";
 import { NightAgentLive } from "./NightAgentLive";
 import {
+	invalidKeyResumeKey,
 	PLAN_LIMIT_OPENING,
 	planLimitEnds,
 	planLimitNotice,
 	planLimitResumeKey,
 	restartedOnKey,
 } from "./plan-limit-resume";
-import { HoverBrief, SessionBrief } from "./SessionBrief";
+import { HoverBrief, PrLine, SessionBrief } from "./SessionBrief";
 import {
 	PREFIX as REMIND_PREFIX,
 	RemindButton,
@@ -354,7 +379,7 @@ import {
 import { mergePrompt, parkable, resumable } from "./session-pick";
 import { type TodayCard, TodayOverview } from "./TodayOverview";
 import { shouldShowToday } from "./today";
-import { prStateLabel } from "./today-side";
+import { ownPullRequests } from "./today-side";
 import { TRANSIENT_RETRY, transientRetryKey } from "./transient-retry";
 import { moveToVsCode } from "./vscode-move";
 
@@ -429,7 +454,7 @@ const groupPlace = (status: PaneStatus) => GROUP_PLACE.indexOf(status);
 /** The top bar's empty slot (layout.tsx) the board fills with ViewToggle. */
 const VIEW_TOGGLE_SLOT_ID = "odin-view-toggle";
 
-/** Sessions view / Board view / Today: icon-only, in the top bar's slot. */
+/** List view / Board view / Today: icon-only, in the top bar's slot. */
 function ViewToggle({
 	sessionsOpen,
 	sessionsDisabled,
@@ -459,9 +484,9 @@ function ViewToggle({
 		<div className="flex shrink-0 overflow-hidden rounded-full border border-primary/60 bg-card shadow-sm">
 			<button
 				type="button"
-				aria-label="Sessions view"
+				aria-label="List view"
 				aria-pressed={sessionsOpen}
-				title={`Sessions view - the first session in flight, with the session list beside it (${sessionsKey})`}
+				title={`List view - the first task in flight, with the task list beside it (${sessionsKey})`}
 				disabled={sessionsDisabled}
 				onClick={onSessions}
 				className={segment(sessionsOpen)}
@@ -623,6 +648,7 @@ function HistoryView({
 	// transcripts; when the file is gone, the saved screen is all that's left.
 	const { error } = useCardTranscript(card, false);
 	const chatView = useSessionView((s) => s.chat);
+	const pane = useTabsStore((s) => s.panes[card.pane.id]) ?? card.pane;
 	if (sessionId && !live && !error && chatView) {
 		return (
 			<ChatView
@@ -642,8 +668,10 @@ function HistoryView({
 	// turn, and the daemon poll hasn't seen the PTY yet. Not one that already
 	// exited: a remote session that failed to connect stays "working" with no
 	// transcript, and showed "Starting session..." for good.
-	if (error && card.pane.status === "working" && !card.pane.odinExitCause)
-		return <StartingView label="Starting session…" />;
+	// The live pane: the drawer's card is a copy from when it opened, from
+	// before a launch that died at once (command not found) had its exit cause.
+	if (error && pane.status === "working" && !pane.odinExitCause)
+		return <StartingView label="Starting…" />;
 	if (sessionId && !live && !error) {
 		return (
 			<div className="flex min-h-0 flex-1 flex-col">
@@ -740,7 +768,7 @@ function ScrollbackView({
 			)}
 			<div
 				ref={ref}
-				className="min-h-0 flex-1 select-text cursor-text overflow-y-auto whitespace-pre-wrap break-words bg-background px-4 py-3 font-mono text-[11.5px] leading-relaxed text-soft-foreground"
+				className="min-h-0 flex-1 select-text cursor-text overflow-y-auto whitespace-pre-wrap break-words bg-background px-4 py-3 font-mono text-[12px] leading-relaxed text-soft-foreground"
 			>
 				{isLoading
 					? "loading history…"
@@ -959,7 +987,15 @@ function useCardPrs(card: BoardCard, live: boolean) {
  */
 function TodayFacts({ card }: { card: BoardCard }) {
 	const live = card.status === "working";
-	const { prs } = useCardPrs(card, live);
+	const sessionId = useCardSessionId(card);
+	const { data: working } = electronTrpc.repos.workingRepoName.useQuery(
+		{ claudeSessionId: sessionId ?? "" },
+		{ enabled: !!sessionId, retry: false, staleTime: 60_000 },
+	);
+	const prs = ownPullRequests(
+		useCardPrs(card, live).prs,
+		working?.name ?? repoName(card),
+	).slice(0, 3);
 	const urls = prs.map((pr) => pr.url);
 	const { data } = electronTrpc.terminal.pullRequestStates.useQuery(
 		{ urls },
@@ -982,22 +1018,14 @@ function TodayFacts({ card }: { card: BoardCard }) {
 				prefix="last message "
 				className={sep}
 			/>
-			{prs.slice(0, 3).map((pr, i) => {
-				const { label } = prStateLabel(data?.[pr.url]);
-				return (
-					<span key={pr.url} className={sep}>
-						<button
-							type="button"
-							title={data?.[pr.url]?.title ?? pr.url}
-							onClick={() => openUrl(pr.url)}
-							className="text-link hover:underline"
-						>
-							{prs.length > 1 ? `pull request ${i + 1}` : "pull request"}
-							{label ? `: ${label}` : ""}
-						</button>
-					</span>
-				);
-			})}
+			{prs.length > 0 && (
+				// Under the facts, one line each, as the session's brief shows them.
+				<span className="flex min-w-0 basis-full flex-col gap-0.5 pt-0.5">
+					{prs.map((pr) => (
+						<PrLine key={pr.url} pr={pr} status={data?.[pr.url]} />
+					))}
+				</span>
+			)}
 		</>
 	);
 }
@@ -1039,16 +1067,21 @@ function PrPill({ card, live }: { card: BoardCard; live: boolean }) {
 	);
 }
 
-/** The card's chip while its session is in GSD Mode; nothing when it is off. */
+/**
+ * The card's chip while its session is in Autopilot; nothing when it is off,
+ * or when Autopilot is on for every session (Settings > Sessions): a chip on
+ * every card then says nothing.
+ */
 function GsdPill({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
-	if (!on) return null;
+	const global = useGsdModeEnabled((s) => s.enabled && s.global);
+	if (!on || global) return null;
 	return (
 		<span
-			title="GSD Mode is on: Claude makes the calls itself and Odin runs this session's commands without asking"
+			title="Autopilot is on: Claude makes the calls itself and Odin runs this session's commands without asking"
 			className="font-medium text-destructive"
 		>
-			⚡ GSD Mode
+			⚡ Autopilot
 		</span>
 	);
 }
@@ -1239,7 +1272,7 @@ function ShellPlaceMenu({
 					<span className="truncate">
 						{shownName || (here ? basename(here) : "…")}
 					</span>
-					<span className="text-[9px] opacity-70">▾</span>
+					<span className="text-[10px] opacity-70">▾</span>
 				</button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-80">
@@ -1611,7 +1644,7 @@ function CardHoverContent({
 			</div>
 			{contact && <PersonChip name={contact} />}
 			{summary && (
-				<div className="whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-soft-foreground">
+				<div className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-soft-foreground">
 					{summary}
 				</div>
 			)}
@@ -1727,8 +1760,8 @@ function HostMark({
  * One line over the board when several sessions on a host can't log in: the
  * host itself is stuck (out of memory, sshd not answering), so one Reboot
  * for all of them, not R in each pane. A minute after it, every pane on the
- * host tries again by itself, stopped ones too. Reboot shows only when your
- * AWS role may reboot the host; anyone else is told to ask an administrator.
+ * host tries again by itself, stopped ones too. Reboot hides once AWS says
+ * your role may not reboot the host: that user is told to ask an administrator.
  */
 function HostDownBanner({
 	host,
@@ -1741,18 +1774,21 @@ function HostDownBanner({
 		onError: (error) => toast.error(error.message),
 	});
 	const allowed = electronTrpc.remoteHost.canRebootHost.useQuery({ host });
+	// Only a firm no hides Reboot. While AWS has not answered (slow network,
+	// the check failed) the line already says to reboot, so it keeps the button.
+	const mayReboot = allowed.data !== false;
 	return (
 		<div className="flex items-center gap-3 border-b border-border bg-danger/10 px-4 py-2 text-[12px] text-danger">
 			<span className="flex-1 select-text cursor-text">
 				{reboot.isSuccess
 					? `Rebooting ${host} - its sessions reconnect and resume once it is back.`
 					: `${host} isn't taking logins: ${sessions} sessions there can't reconnect. ${
-							allowed.data === false
-								? "Ask an administrator to reboot it."
-								: "Rebooting it ends what runs there; each session then resumes its conversation."
+							mayReboot
+								? "Rebooting it ends what runs there; each session then resumes its conversation."
+								: "Ask an administrator to reboot it."
 						}`}
 			</span>
-			{allowed.data && !reboot.isSuccess && (
+			{mayReboot && !reboot.isSuccess && (
 				<button
 					type="button"
 					disabled={reboot.isPending}
@@ -1912,7 +1948,7 @@ function PriorityMark({
 
 /**
  * A session's group as a chip in its colour, before the title on the card;
- * `short` is the drawer row's dot. The leader's chip carries a crown.
+ * `short` is the drawer row's dot. The parent's chip carries a tree icon.
  */
 function GroupMark({
 	group,
@@ -1923,7 +1959,7 @@ function GroupMark({
 }) {
 	if (!group) return null;
 	const hex = GROUP_HEX[group.color];
-	const title = `Group: ${group.name}${group.leader ? " (leader)" : ""} - right-click to change`;
+	const title = `Group: ${group.name}${group.leader ? " (parent)" : ""} - right-click to change`;
 	if (short)
 		return (
 			<>
@@ -1934,13 +1970,11 @@ function GroupMark({
 					style={{ background: hex }}
 				/>
 				{group.leader && (
-					<span
+					<LuNetwork
 						title={title}
-						className="mr-1 text-[10px]"
+						className="mr-1 inline size-2.5 align-[-1px]"
 						style={{ color: hex }}
-					>
-						♛
-					</span>
+					/>
 				)}
 			</>
 		);
@@ -1954,7 +1988,12 @@ function GroupMark({
 				background: `color-mix(in oklab, ${hex} 18%, transparent)`,
 			}}
 		>
-			{group.leader && "♛ Leader · "}
+			{group.leader && (
+				<>
+					<LuNetwork className="mr-1 inline size-2.5 align-[-1px]" />
+					Parent ·{" "}
+				</>
+			)}
 			{group.name}
 		</span>
 	);
@@ -1974,14 +2013,15 @@ function LedBy({ paneId, actions }: { paneId: string; actions: CardActions }) {
 		<button
 			type="button"
 			data-led-by={leaderId}
-			title={`Led by "${title}" - open it`}
+			title={`Child of "${title}" - open it`}
 			onClick={(event) => {
 				event.stopPropagation();
 				actions.openPane(leaderId);
 			}}
-			className="mt-0.5 block max-w-full truncate text-left text-[10.5px] font-medium text-muted-foreground hover:text-foreground hover:underline"
+			className="mt-0.5 block max-w-full truncate text-left text-[11px] font-medium text-muted-foreground hover:text-foreground hover:underline"
 		>
-			♛ Led by {title}
+			<LuCornerDownRight className="mr-1 inline size-3 align-[-2px]" />
+			Child of {title}
 		</button>
 	);
 }
@@ -2092,7 +2132,7 @@ function GroupSection({
 								))}
 							</fieldset>
 							<label
-								title="The group's leader: one session that the others follow, and that hears from each of them when its turn ends"
+								title="The group's parent: one session that the others follow, and that hears from each of them when its turn ends"
 								className="mt-1.5 flex cursor-pointer items-center gap-2 px-1.5 py-0.5 text-[12px] text-muted-foreground hover:text-foreground"
 							>
 								<input
@@ -2101,10 +2141,10 @@ function GroupSection({
 									onChange={(event) => onLeader(event.target.checked)}
 									className="size-3 accent-primary"
 								/>
-								Leader of this group
+								Parent of this group
 							</label>
 							<label
-								title="Each time the leader's turn ends, Odin types a short note into the other sessions in the group (the ones at their prompt), pointing at the leader's transcript"
+								title="Each time the parent's turn ends, Odin types a short note into the other sessions in the group (the ones at their prompt), pointing at the parent's transcript"
 								className="flex cursor-pointer items-center gap-2 px-1.5 py-0.5 text-[12px] text-muted-foreground hover:text-foreground"
 							>
 								<input
@@ -2113,7 +2153,7 @@ function GroupSection({
 									onChange={(event) => onNotify(event.target.checked)}
 									className="size-3 accent-primary"
 								/>
-								Leader notes the others
+								Parent notes the others
 							</label>
 						</>
 					)}
@@ -2199,6 +2239,8 @@ function TagMenu({
 	onLeader,
 	onGroupNotify,
 	onGroupColor,
+	onGroupProject,
+	taskKey,
 	onDone,
 	onPark,
 	onDocs,
@@ -2219,6 +2261,7 @@ function TagMenu({
 	onKeepAwake,
 	onSaveDoc,
 	onKeep,
+	onRename,
 	onToggle,
 	onAdd,
 	onForget,
@@ -2245,6 +2288,9 @@ function TagMenu({
 	onLeader: (leader: boolean) => void;
 	onGroupNotify: (notify: boolean) => void;
 	onGroupColor: (color: GroupColor) => void;
+	onGroupProject: () => void;
+	/** The All-feed key of the task this session was started on, if any. */
+	taskKey: string | undefined;
 	onDone: () => void;
 	/** Set unless it already sits in Idle. */
 	onPark?: () => void;
@@ -2280,6 +2326,7 @@ function TagMenu({
 	onSaveDoc?: () => void;
 	/** Set when the sweep suggests dropping this session. */
 	onKeep?: () => void;
+	onRename: (title: string) => void;
 	onToggle: (tag: string) => void;
 	onAdd: (tag: string) => void;
 	onForget: (tag: string) => void;
@@ -2289,21 +2336,13 @@ function TagMenu({
 	const [draft, setDraft] = useState("");
 	// "Ping me when..." opens a field for the condition in the menu itself.
 	const [condition, setCondition] = useState<string | null>(null);
+	const [nameDraft, setNameDraft] = useState<string | null>(null);
 	// Tags fold to one row: the list is long and most right-clicks are for
 	// Done or Remind.
 	const [isTagsOpen, setIsTagsOpen] = useState(false);
 	// The rarer actions fold the same way, so the open menu is the few you
 	// reach for: Done, Idle, Remind and Ping.
 	const [isMoreOpen, setIsMoreOpen] = useState(false);
-	const hasMore =
-		!!onDocs ||
-		!!onRestart ||
-		!!onRunHere ||
-		!!onVsCodeOnHost ||
-		!!onRunOnHost ||
-		remote !== undefined ||
-		!!onKeepAwake ||
-		!!onSaveDoc;
 
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
@@ -2502,7 +2541,7 @@ function TagMenu({
 								}}
 								className="w-full resize-none rounded-[5px] border border-input bg-card px-1.5 py-1 text-[12px] text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
 							/>
-							<span className="text-[10.5px] leading-snug text-muted-foreground">
+							<span className="text-[11px] leading-snug text-muted-foreground">
 								The agent checks it with its own tools until it happens.
 							</span>
 							<button
@@ -2532,19 +2571,52 @@ function TagMenu({
 					Keep
 				</button>
 			)}
-			{hasMore && (
-				<button
-					type="button"
-					aria-expanded={isMoreOpen}
-					onClick={() => setIsMoreOpen(!isMoreOpen)}
-					className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
-				>
-					<span className="w-3">{isMoreOpen ? "▾" : "▸"}</span>
-					More
-				</button>
-			)}
+			<button
+				type="button"
+				aria-expanded={isMoreOpen}
+				onClick={() => setIsMoreOpen(!isMoreOpen)}
+				className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+			>
+				<span className="w-3">{isMoreOpen ? "▾" : "▸"}</span>
+				More
+			</button>
 			{isMoreOpen && (
 				<div className="mb-1 ml-3 border-l border-border pl-1">
+					{nameDraft === null ? (
+						<button
+							type="button"
+							title="Give this session your own name - automatic renaming leaves it alone after"
+							onClick={() => setNameDraft(dueTitle)}
+							className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+						>
+							<LuPencil className="size-3" aria-hidden />
+							Rename…
+						</button>
+					) : (
+						<form
+							onSubmit={(event) => {
+								event.preventDefault();
+								onRename(nameDraft);
+								onClose();
+							}}
+							className="mt-1 flex items-center gap-1.5 rounded-md border border-border bg-background p-1.5"
+						>
+							<input
+								ref={(element) => element?.focus()}
+								value={nameDraft}
+								aria-label="Session name"
+								onChange={(event) => setNameDraft(event.target.value)}
+								className="min-w-0 flex-1 rounded-[5px] border border-input bg-card px-1.5 py-1 text-[12px] text-foreground outline-none focus:border-primary"
+							/>
+							<button
+								type="submit"
+								disabled={!nameDraft.trim()}
+								className="rounded-[5px] bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground disabled:opacity-50"
+							>
+								Save
+							</button>
+						</form>
+					)}
 					{onDocs && (
 						<button
 							type="button"
@@ -2570,7 +2642,7 @@ function TagMenu({
 							className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
 						>
 							<LuRotateCw className="size-3" aria-hidden />
-							Restart session
+							Restart
 						</button>
 					)}
 					{onRunHere && (
@@ -2672,6 +2744,12 @@ function TagMenu({
 				onLeader={onLeader}
 				onNotify={onGroupNotify}
 				onColor={onGroupColor}
+			/>
+			<BoardProjectSection
+				taskKey={taskKey}
+				groupName={group?.name}
+				onGroupProject={onGroupProject}
+				onClose={onClose}
 			/>
 			<button
 				type="button"
@@ -2853,6 +2931,19 @@ const sameCard = (a: BoardCard, b: BoardCard) =>
 	a.workspaceId === b.workspaceId &&
 	a.repoPath === b.repoPath;
 
+/** The session list's status icon; its label shows on hover. */
+const STATUS_MARK: Record<PaneStatus, { Icon: typeof LuPlay; tone: string }> = {
+	permission: { Icon: LuMessageCircleQuestion, tone: "text-attention-ink" },
+	review: { Icon: LuCircleCheck, tone: "text-success-ink" },
+	// A turning ring, not a play triangle: the triangle read as a warning.
+	working: {
+		Icon: LuLoaderCircle,
+		tone: "text-working-ink [&>svg]:animate-spin",
+	},
+	idle: { Icon: LuPause, tone: "text-muted-foreground" },
+	failed: { Icon: LuCircleX, tone: "text-danger-ink" },
+};
+
 /**
  * One row of the drawer's session list. Memoized like BoardCardTile: the list
  * re-rendered every row on each board render while you read a session.
@@ -2863,7 +2954,6 @@ const SwitchRow = memo(function SwitchRow({
 	card,
 	actions,
 	title,
-	status,
 	hostState,
 	picked,
 	showTicks,
@@ -2875,7 +2965,6 @@ const SwitchRow = memo(function SwitchRow({
 	card: BoardCard;
 	actions: CardActions;
 	title: string;
-	status: string | undefined;
 	hostState: HostState;
 	picked: boolean;
 	showTicks: boolean;
@@ -2926,7 +3015,7 @@ const SwitchRow = memo(function SwitchRow({
 				});
 			}}
 			className={cn(
-				"flex cursor-pointer items-center gap-2 py-1.5 text-left text-xs transition-[translate,opacity] duration-[450ms]",
+				"relative flex cursor-pointer items-center gap-2 py-1.5 text-left text-xs transition-[translate,opacity] duration-[450ms]",
 				min ? "justify-center" : "px-3",
 				leaving
 					? "pointer-events-none -translate-x-6 bg-success/20 text-success-ink opacity-0"
@@ -2951,6 +3040,16 @@ const SwitchRow = memo(function SwitchRow({
 					"bg-attention/10",
 			)}
 		>
+			{card.pane.odinGroup && (
+				// The group's colour runs down the row's left edge, unbroken from
+				// one member to the next, like the board's group block.
+				<span
+					aria-hidden
+					data-group-edge={card.pane.odinGroup.name}
+					className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+					style={{ background: GROUP_HEX[card.pane.odinGroup.color] }}
+				/>
+			)}
 			{min ? (
 				<span
 					className="size-2 shrink-0 rounded-full"
@@ -2959,30 +3058,20 @@ const SwitchRow = memo(function SwitchRow({
 					}}
 				/>
 			) : (
-				// The status dot's slot doubles as the tick box in select mode.
-				<span className="relative flex size-3.5 shrink-0 items-center justify-center">
-					{showTicks ? (
-						<input
-							type="checkbox"
-							aria-label={`Select ${title}`}
-							title="Select - shift-click selects a range"
-							checked={picked}
-							onChange={() => {}}
-							onClick={(event) => {
-								event.stopPropagation();
-								actions.tickRow(card.pane.id, event.shiftKey);
-							}}
-							className="size-3.5 cursor-pointer accent-primary"
-						/>
-					) : (
-						<span
-							className="size-2 rounded-full"
-							style={{
-								background: PANE_STATUS[card.status].dot,
-							}}
-						/>
-					)}
-				</span>
+				showTicks && (
+					<input
+						type="checkbox"
+						aria-label={`Select ${title}`}
+						title="Select - shift-click selects a range"
+						checked={picked}
+						onChange={() => {}}
+						onClick={(event) => {
+							event.stopPropagation();
+							actions.tickRow(card.pane.id, event.shiftKey);
+						}}
+						className="size-3.5 shrink-0 cursor-pointer accent-primary"
+					/>
+				)
 			)}
 			{!min && (
 				<span className="flex min-w-0 flex-1 flex-col">
@@ -3003,12 +3092,25 @@ const SwitchRow = memo(function SwitchRow({
 						</span>
 					</span>
 					<LedBy paneId={card.pane.id} actions={actions} />
-					<WatchRowLine paneId={card.pane.id} status={status} />
+					<WatchRowLine paneId={card.pane.id} />
 				</span>
 			)}
+			{!min && <StatusIcon status={card.status} />}
 		</div>
 	);
 });
+
+function StatusIcon({ status }: { status: PaneStatus }) {
+	const { Icon, tone } = STATUS_MARK[status];
+	return (
+		<span
+			className={cn("inline-flex shrink-0 self-start pt-0.5", tone)}
+			title={PANE_STATUS[status].label}
+		>
+			<Icon className="size-3" aria-label={PANE_STATUS[status].label} />
+		</span>
+	);
+}
 
 const BoardCardTile = memo(
 	function BoardCardTile({
@@ -3102,7 +3204,7 @@ const BoardCardTile = memo(
 							/>
 						)}
 						<div className="flex items-start gap-2">
-							<div className="min-w-0 flex-1 break-words text-[12.5px] font-semibold">
+							<div className="min-w-0 flex-1 break-words text-[13px] font-semibold">
 								<GroupMark group={card.pane.odinGroup} />
 								<PriorityMark priority={card.pane.odinPriority} />
 								<OverdueMark itemKey={`session:${card.pane.id}`} />
@@ -3169,7 +3271,7 @@ const BoardCardTile = memo(
 						{/* Facts are one grey text line; chips are left only for flags that ask
     something of you. A pill that renders nothing drops out, so the dots
     between the rest stay right. */}
-						<div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11.5px] text-muted-foreground [&>*+*]:before:inline-block [&>*+*]:before:mr-1.5 [&>*+*]:before:text-faint-foreground [&>*+*]:before:content-['·']">
+						<div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12px] text-muted-foreground [&>*+*]:before:inline-block [&>*+*]:before:mr-1.5 [&>*+*]:before:text-faint-foreground [&>*+*]:before:content-['·']">
 							<GsdPill paneId={card.pane.id} />
 							{(dropped || merged) && (
 								<span className="font-medium text-danger">
@@ -3241,7 +3343,7 @@ const BoardCardTile = memo(
 							{boardTags(card.pane.odinTags, customTags).some(
 								(tag) => !PILL_TAGS.includes(tag),
 							) && (
-								<span className="font-mono text-[10.5px] text-faint-foreground">
+								<span className="font-mono text-[11px] text-faint-foreground">
 									{boardTags(card.pane.odinTags, customTags)
 										.filter((tag) => !PILL_TAGS.includes(tag))
 										.map((tag) => `#${tag}`)
@@ -3303,7 +3405,7 @@ const BoardCardTile = memo(
 							<DueChip itemKey={`session:${card.pane.id}`} title={title} />
 						</div>
 						{card.status === "working" && (
-							<div className="mt-1.5 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+							<div className="mt-1.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
 								<span
 									className="size-[9px] animate-spin rounded-full border"
 									style={{
@@ -3320,7 +3422,7 @@ const BoardCardTile = memo(
 							</div>
 						)}
 						{card.status === "idle" && !isAgent && resuming && (
-							<div className="mt-1.5 flex items-center gap-1.5 text-[11.5px] text-working">
+							<div className="mt-1.5 flex items-center gap-1.5 text-[12px] text-working">
 								<span className="size-[9px] animate-spin rounded-full border border-working border-t-transparent" />
 								{card.pane.odinQueued || starting ? "starting…" : "resuming…"}
 							</div>
@@ -3329,7 +3431,7 @@ const BoardCardTile = memo(
 					    on you. Says what for, and lets you overrule it. */}
 						{card.pane.odinQueued && !resuming && (
 							<div className="mt-1.5 flex items-center gap-2">
-								<span className="text-[11.5px] text-attention">
+								<span className="text-[12px] text-attention">
 									⏳ {card.pane.odinQueued.reason}
 								</span>
 								{/* The host's gate is never overruled - too many sessions there
@@ -3365,19 +3467,19 @@ const BoardCardTile = memo(
 							!resuming && (
 								<div className="mt-1.5 flex items-center gap-2">
 									{card.pane.status === "failed" && (
-										<span className="text-[11.5px] text-danger">✗ failed</span>
+										<span className="text-[12px] text-danger">✗ failed</span>
 									)}
 									{/* Resume does more here than on the other
 							    cards - it puts the agent back to work
 							    instead of handing you a prompt. */}
 									{card.pane.status === "working" && (
-										<span className="text-[11.5px] text-attention">
+										<span className="text-[12px] text-attention">
 											⏸ died mid-turn
 										</span>
 									)}
 									{card.pane.status !== "working" &&
 										card.pane.odinExitCause && (
-											<span className="select-text cursor-text truncate text-[11.5px] text-danger">
+											<span className="select-text cursor-text truncate text-[12px] text-danger">
 												✗ {card.pane.odinExitCause}
 											</span>
 										)}
@@ -3444,10 +3546,9 @@ function DevBoardPage() {
 	const tabs = useTabsStore((state) => state.tabs);
 	const panes = useTabsStore((state) => state.panes);
 	// No workspace picker - one workspace in practice, and it listed confusing
-	// duplicate "default" entries. ensureWorkspace still provisions/resolves the
-	// workspace sessions launch into, and `workspaces` labels cards with their
+	// duplicate "default" entries. `workspaces` labels cards with their
 	// workspace name.
-	const { workspaces, ensureWorkspace } = useOdinWorkspace();
+	const { workspaces } = useOdinWorkspace();
 	// Sessions belong to the profile they were started under; the others stay
 	// alive in their panes, they just aren't this board's business.
 	const { activeId: activeProfileId, isLoading: isProfileLoading } =
@@ -3505,9 +3606,6 @@ function DevBoardPage() {
 
 	const [isComposerOpen, setIsComposerOpen] = useState(false);
 	const [composerRepo, setComposerRepo] = useState("");
-	// A card whose conversation Claude no longer has. Resume stops and puts this
-	// here; the dialog it opens asks whether to start over from the card's brief.
-	const [lostCard, setLostCard] = useState<BoardCard | null>(null);
 	const [drawerCard, setDrawerCard] = useState<BoardCard | null>(null);
 	// Switching profile closes an open session that belongs to the old one, so
 	// the new profile's board shows instead of the other profile's session.
@@ -3558,6 +3656,9 @@ function DevBoardPage() {
 	);
 	const isViewOpen =
 		useHostView((state) => state.open) === drawerCard?.pane.id && !!hostScreen;
+	const hostInWindow = useHostView((state) =>
+		drawerCard ? !!state.inWindow[drawerCard.pane.id] : false,
+	);
 	// drawerCard is a snapshot taken when the drawer opened, so the star reads
 	// the live pane - otherwise a click saves but the button never changes.
 	const drawerStarred = !!(
@@ -3566,8 +3667,21 @@ function DevBoardPage() {
 	// Open wide by default - a session needs room to read the terminal. Held as
 	// a fraction of the width beside the icon rail, not px: a px width measured
 	// once went stale when the window was minimized/resized, and the drawer
-	// stopped short of the rail or overran it.
-	const [drawerFraction, setDrawerFraction] = useState(1);
+	// stopped short of the rail or overran it. One width over the list, another
+	// beside Today, each saved: a preview beside Today must not
+	// leave the list's drawer at half width.
+	const [drawerFractions, setDrawerFractions] = useState(() =>
+		loadDrawerFractions(localStorage),
+	);
+	// Set below, once todayOpen is known; read by the resize handlers.
+	const drawerViewRef = useRef<DrawerView>("list");
+	const setDrawerFraction = (update: (fraction: number) => number) =>
+		setDrawerFractions((fractions) => {
+			const view = drawerViewRef.current;
+			const next = { ...fractions, [view]: update(fractions[view]) };
+			saveDrawerFractions(localStorage, next);
+			return next;
+		});
 	// The brief panel: open by default, because "what did I walk into?" is the
 	// question you have every single time you open a session.
 	const [isBriefOpen, setIsBriefOpen] = useState(true);
@@ -3606,7 +3720,7 @@ function DevBoardPage() {
 		const onMove = (move: PointerEvent) => {
 			const available = window.innerWidth - RAIL_W;
 			const width = window.innerWidth - move.clientX;
-			setDrawerFraction(Math.min(Math.max(width / available, 0), 1));
+			setDrawerFraction(() => Math.min(Math.max(width / available, 0), 1));
 		};
 		const onUp = () => {
 			window.removeEventListener("pointermove", onMove);
@@ -4314,7 +4428,7 @@ function DevBoardPage() {
 			!!createdAt && Date.now() - Date.parse(createdAt) > RECENT_RESTART_MS
 		);
 	};
-	// Close local sessions that have sat idle past Settings → Sessions' idle timeout: an open Claude holds
+	// Close local sessions that have sat idle past Settings → Running tasks' idle timeout: an open Claude holds
 	// memory and a checkout for a conversation Resume can reopen any time. The
 	// card stays in its column (odinClosedIn) - closing it answered nothing.
 	// A session whose shell is still running something (a dev server) is in use.
@@ -4387,7 +4501,7 @@ function DevBoardPage() {
 			}));
 			console.warn(`[board] closing idle session ${pane.id} (${column})`);
 			await utils.client.terminal.kill
-				.mutate({ paneId: pane.id })
+				.mutate({ paneId: pane.id, source: "board:closeIdle" })
 				.catch(() => {});
 		}
 	};
@@ -4693,7 +4807,8 @@ function DevBoardPage() {
 						const status = odinScreenWrite(
 							read,
 							current,
-							backgroundAgentsOnScreen(screen),
+							backgroundAgentsOnScreen(screen) ||
+								backgroundShellsOnScreen(screen),
 						);
 						// An unreadable screen, or one that can't improve on what the
 						// hooks already said, leaves the status alone.
@@ -4898,7 +5013,7 @@ function DevBoardPage() {
 				},
 			}));
 			await utils.client.terminal.kill
-				.mutate({ paneId: card.pane.id })
+				.mutate({ paneId: card.pane.id, source: "board:openInVsCode" })
 				.catch(() => {});
 		};
 		const result = await moveToVsCode({
@@ -5147,7 +5262,7 @@ function DevBoardPage() {
 				const alive = agentPaneIds.has(pane.id);
 				const dead = daemonSessions !== undefined && !alive;
 				// Legacy: panes the removed Kill button marked completed. They stay
-				// off the board (Session History is where you resume them) until the
+				// off the board (Task History is where you resume them) until the
 				// persisted state ages out. Nothing sets `completed` any more.
 				if (dead && pane.completed) {
 					completed.push(card);
@@ -5376,20 +5491,32 @@ function DevBoardPage() {
 				(card) => sortViewedAt[card.pane.id] ?? 0,
 			),
 		);
-	// A group in flight brings its Idle members along, so it stays together.
+	// Ungrouped, a group in flight brings its Idle members along, so it stays
+	// together. Grouped by status, Idle members stay in the folded Idle list.
 	const inFlightGroups = new Set(
-		sortedSwitchCards.flatMap((card) => card.pane.odinGroup?.name ?? []),
+		isSwitchGrouped
+			? []
+			: sortedSwitchCards.flatMap((card) => card.pane.odinGroup?.name ?? []),
 	);
 	const isWithGroup = (card: BoardCard) =>
 		inFlightGroups.has(card.pane.odinGroup?.name ?? "");
-	// Each group together, leader first, under its most urgent member's status.
-	const switchCards = keepGroupsTogether(
-		[
-			...sortedSwitchCards,
-			...(cardsByStatus.get("idle") ?? []).filter(isWithGroup),
-		],
-		groupPlace,
-	);
+	// Grouped by status, each row sits under its own status (a "Final Review"
+	// row under Needs you read as a contradiction), its group's rows together
+	// within that status, leader first. Ungrouped, each group stays together.
+	const switchCards = isSwitchGrouped
+		? (["permission", "review", "working"] as const).flatMap((status) =>
+				keepGroupsTogether(
+					sortedSwitchCards.filter((card) => card.status === status),
+					groupPlace,
+				),
+			)
+		: keepGroupsTogether(
+				[
+					...sortedSwitchCards,
+					...(cardsByStatus.get("idle") ?? []).filter(isWithGroup),
+				],
+				groupPlace,
+			);
 	// Idle sits under the list, folded until opened; remembered per machine.
 	// Not in switchCards: the next/prev keys reach it only while it's open.
 	const idleSwitchCards = (cardsByStatus.get("idle") ?? [])
@@ -5529,19 +5656,9 @@ function DevBoardPage() {
 	// straight away rather than starting a 15s model call while you wait. The
 	// main process queues them one at a time and skips anything still cached, so
 	// re-firing this is cheap.
-	// Each brief's STATUS line by session id - the drawer's session list shows
-	// it under the title. Comes back with every warm, so no call of its own.
+	// Each brief's STATUS line by session id. Comes back with every warm, so
+	// no call of its own.
 	const [briefStatus, setBriefStatus] = useState<Record<string, string>>({});
-	const switchStatus = (card: BoardCard) => {
-		// A row in line says what it waits on: a bulk Resume parks rows here,
-		// and without this they read as if nothing had happened.
-		const queued = panes[card.pane.id]?.odinQueued;
-		if (queued) return `⏳ ${queued.reason}`;
-		const id =
-			card.pane.claudeSessionId ??
-			usePaneMeta.getState().sessionIdByPane[card.pane.id];
-		return id ? briefStatus[id] : undefined;
-	};
 	const { data: autoRename } =
 		electronTrpc.settings.getOdinAutoRenameSessions.useQuery();
 	useReadableSlackTitles();
@@ -5675,6 +5792,11 @@ function DevBoardPage() {
 	// were when it began, not after you moved on to another session.
 	const shownPaneRef = useRef<string | null>(null);
 	shownPaneRef.current = drawerCard?.pane.id ?? null;
+	// Sessions asking Odin to change screen or profile check this first.
+	useEffect(() => {
+		usePendingFocus.getState().setShown(drawerCard?.pane.id ?? null);
+		return () => usePendingFocus.getState().setShown(null);
+	}, [drawerCard?.pane.id]);
 
 	// A reload (⌘R, a renderer full reload) lands you back in the session you
 	// had open, not on the board. sessionStorage: this window only, and gone
@@ -5696,7 +5818,7 @@ function DevBoardPage() {
 		const cards = [...cardsByStatus.values()].flat();
 		if (cards.length === 0) return;
 		restoredDrawerRef.current = true;
-		// Go to session (or a launch) sent you here for a session: that one
+		// Open on board (or a launch) sent you here for a session: that one
 		// opens, not the one you had open last. Its effect above runs first in
 		// the same commit and would otherwise lose to this one.
 		if (pendingPaneId) return;
@@ -5874,13 +5996,18 @@ function DevBoardPage() {
 	 * on an ended session reopens it already working on that item. `restart`
 	 * respawns a live session too, so Claude picks up a new login or API key.
 	 * `auto` is the board's own Resume (a session that died working, a remote
-	 * reconnect): no drawer, no dialog. "bulk" is a Resume over ticked rows:
-	 * no dialog either, but someone pressed it, so a conversation that is gone
-	 * starts over from its brief - what the dialog would have offered.
-	 * "phone" is a reply from the phone: nobody is at this Mac to answer a
-	 * dialog, so a conversation that is gone starts over from its brief with
-	 * the reply under it, instead of leaving both screens waiting on the Mac.
+	 * reconnect): no drawer, and a conversation that is gone stays as it is.
+	 * Any Resume someone pressed starts a gone conversation over from its
+	 * brief. "bulk" is a Resume over ticked rows and "phone" a reply from the
+	 * phone (the reply goes under the brief): both leave you where you are.
 	 */
+	/**
+	 * Panes Run here just moved from the remote host: their resume runs here,
+	 * whatever the transcript lookup says. A copy of the host's mirror read in
+	 * its place sent the moved session back to the host, where its shell sat in
+	 * the old worktree while its note said it ran on this computer.
+	 */
+	const movedHomeRef = useRef(new Set<string>());
 	const resumeCard = async (
 		card: BoardCard,
 		auto: boolean | "bulk" | "phone" = false,
@@ -5967,6 +6094,20 @@ function DevBoardPage() {
 				return;
 			}
 			try {
+				// A host pane shows its tmux bar while the run script still sets
+				// up: typed now, the text lands there (a git question), not in
+				// Claude. Wait for Claude's own screen (when the pane's screen can
+				// be read at all: the run script keeps git off the terminal too).
+				if (
+					card.pane.odinRemote &&
+					screen !== "" &&
+					!(await waitForClaudeDrawn(() => visibleScreen(card.pane.id)))
+				) {
+					toast.error(
+						`Claude has not started on ${card.pane.odinRemote} yet - look at the session's terminal`,
+					);
+					return;
+				}
 				await sendContinue(card.pane.id, prompt);
 			} catch (error) {
 				toast.error(error instanceof Error ? error.message : String(error));
@@ -6030,9 +6171,11 @@ function DevBoardPage() {
 				// A cluster host that did not answer may keep its folder: the
 				// main host would resume it in a fresh checkout without its files.
 				let unanswered: string | null = null;
+				const justMoved = movedHomeRef.current.delete(card.pane.id);
 				const hostName =
 					transcript.local === false &&
 					!card.pane.odinRemote &&
+					!justMoved &&
 					!(here && movedHere(transcript.path, here, transcript.cwd, sessionId))
 						? ((await utils.client.remoteHost.hostFor
 								.query({ sessionId })
@@ -6070,15 +6213,19 @@ function DevBoardPage() {
 				// A session moved here (Run here) whose card still names the host
 				// folder it started in: `claude --resume` there finds no folder on
 				// this computer and exits 1. Resume where its copy is filed.
+				// The folder it is filed under is not always the first one here:
+				// one that also ran in the home folder resumed there, got "No
+				// conversation found" and left a dead pane.
+				const filed = transcript.filedCwd ?? transcript.cwd;
 				if (
 					!hostName &&
 					!card.pane.odinRemote &&
 					transcript.local &&
-					transcript.cwd &&
+					filed &&
 					!filedUnder(transcript.path, cwd, sessionId) &&
-					filedUnder(transcript.path, transcript.cwd, sessionId)
+					filedUnder(transcript.path, filed, sessionId)
 				) {
-					cwd = transcript.cwd;
+					cwd = filed;
 					const pane = { ...card.pane, cwd, odinCwd: cwd };
 					useTabsStore.setState((state) => ({
 						panes: {
@@ -6118,19 +6265,17 @@ function DevBoardPage() {
 							ids.filter((id) => id !== card.pane.id),
 						);
 						if (onHost === null) return;
-						// The board's own Resume asks nobody - don't pop a dialog at
-						// them; the card keeps its Resume button for when they do. A
-						// bulk Resume was pressed, and the only way back for a lost
-						// conversation is a new session from its brief - the dialog's
-						// offer, taken for each row rather than asked a dozen times.
-						if (auto === "bulk" || auto === "phone")
+						// The board's own Resume asks nobody - the card keeps its Resume
+						// button for when they do. A Resume someone pressed has one way
+						// back from a lost conversation: a new session from its brief.
+						// Start it rather than ask.
+						if (auto !== true)
 							await startOverFromLost(
 								card,
 								[lostCardPrompt(card), prompt].filter(Boolean).join("\n\n"),
 								[],
-								true,
+								!!auto,
 							);
-						else if (!auto) setLostCard(card);
 						return;
 					}
 				}
@@ -6245,15 +6390,14 @@ function DevBoardPage() {
 					.get(host)
 					?.names?.includes(tmuxSession(sessionId));
 			const startIn = host && !reattach ? hostStartDelay(host) : 0;
-			if (startIn > 0) {
-				toast.info(
-					`Starting on ${card.pane.odinRemote} in ${Math.ceil(startIn / 1000)}s - one session at a time`,
-				);
+			// No toast for the wait: the card already shows it is resuming.
+			if (startIn > 0)
 				await new Promise((resolve) => setTimeout(resolve, startIn));
-			}
 			// Free the pane (dead or a live cold-restored shell) so the respawn
 			// re-runs the command. Ignore errors - pane may already be dead.
-			await terminalKill.mutateAsync({ paneId: card.pane.id }).catch(() => {});
+			await terminalKill
+				.mutateAsync({ paneId: card.pane.id, source: "board:resumeCard" })
+				.catch(() => {});
 			// Same purge as openDrawer: a Resume from the open drawer never passes
 			// through it, so the respawned PTY mounted the dead one's cached xterm -
 			// a blank drawer stuck on Working until closed and reopened. Not while a
@@ -6398,6 +6542,7 @@ function DevBoardPage() {
 					"The host did not answer, so the conversation moved without its code. The session may still run on the host.",
 				);
 			held = endMove(card.pane.id);
+			movedHomeRef.current.add(card.pane.id);
 			await resumeCard(
 				{ ...card, pane },
 				false,
@@ -6626,7 +6771,7 @@ function DevBoardPage() {
 		const id = setInterval(() => void ciWakeRef.current(), 30_000);
 		return () => clearInterval(id);
 	}, []);
-	// A group leader's turn ended: with "Leader notes the others" on, each
+	// A group leader's turn ended: with "Parent notes the others" on, each
 	// other member gets a short note typed at its prompt, pointing at the
 	// leader's transcript (shared/session-group.ts). A member that is closed,
 	// asking you something, or has text in its input box is skipped.
@@ -6706,6 +6851,8 @@ function DevBoardPage() {
 						)?.messages ?? [])
 					: [];
 				if (answeredLeaderNote(messages)) return;
+				// Parked while this note waited its turn in the chain.
+				if (useTabsStore.getState().panes[leaderId]?.odinParked) return;
 				const note = memberNote({
 					group: group.name,
 					memberTitle,
@@ -6753,10 +6900,15 @@ function DevBoardPage() {
 			const previous = seen.get(paneId);
 			seen.set(paneId, pane.status);
 			if (!turnEnded(previous, pane.status)) continue;
-			const targets = leaderNoteTargets(panes, paneId);
+			// A card you dragged to Idle gets no note: typing one starts a turn
+			// that takes it out of Idle, as the CI and conflict wakes already know.
+			const targets = leaderNoteTargets(panes, paneId).filter(
+				(id) => !panes[id]?.odinParked,
+			);
 			if (targets.length > 0) noteGroupRef.current(paneId, targets);
 			const leaderId = memberNoteTarget(panes, paneId);
-			if (leaderId) noteLeaderRef.current(paneId, leaderId);
+			if (leaderId && !panes[leaderId]?.odinParked)
+				noteLeaderRef.current(paneId, leaderId);
 		}
 	}, [panes]);
 	// A reply from the phone to a session Claude has exited resumes it, as
@@ -6949,7 +7101,6 @@ function DevBoardPage() {
 			.filter(
 				(c) =>
 					c.pane.status === "failed" &&
-					!c.pane.odinRemote &&
 					!c.pane.odinQueued &&
 					agentPaneIds.has(c.pane.id) &&
 					!planLimitCheckingRef.current.has(c.pane.id),
@@ -6964,19 +7115,40 @@ function DevBoardPage() {
 				try {
 					// claude-auto's hook and Odin's run side by side on the same
 					// StopFailure: give it a moment to write the limit.
-					await new Promise((done) => setTimeout(done, 3000));
+					// A host session's transcript reaches this Mac through its
+					// mirror: give that longer.
+					const remote = !!card.pane.odinRemote;
+					await new Promise((done) => setTimeout(done, remote ? 10_000 : 3000));
 					const [until, transcript] = await Promise.all([
 						electronTrpcClient.remoteHost.planLimitedUntil.query(),
 						electronTrpcClient.terminal.readClaudeTranscript.query({
 							sessionId,
 						}),
 					]);
-					const key = planLimitResumeKey(
-						card.pane.id,
-						transcript.messages.at(-1),
-						until,
-						Date.now() / 1000,
-					);
+					// The host has its own plan-limit switch: only the stale key
+					// is handled here for its sessions. The restart there runs
+					// the host's launch again, with its 401 check on the key.
+					const key = remote
+						? null
+						: planLimitResumeKey(
+								card.pane.id,
+								transcript.messages.at(-1),
+								until,
+								Date.now() / 1000,
+							);
+					// A stale key: restart, and the launch drops it for the plan.
+					const badKey = key
+						? null
+						: invalidKeyResumeKey(card.pane.id, transcript.messages.at(-1));
+					if (badKey && !planLimitResumedRef.current.has(badKey)) {
+						planLimitResumedRef.current.add(badKey);
+						toast.info("Invalid API key - continuing on your plan", {
+							description: taskName(card),
+						});
+						await resumeCardRef.current(card, true, PLAN_LIMIT_OPENING, true);
+						return;
+					}
+					if (remote) return;
 					// Not the plan's limit but an API error that passes on its
 					// own (a Cloudflare challenge, a 5xx, overloaded): wait a bit
 					// and send the turn again, a few times at most.
@@ -7122,67 +7294,7 @@ function DevBoardPage() {
 		return () => window.removeEventListener(CLAUDE_SIGNED_IN_EVENT, onSignedIn);
 	}, []);
 
-	const { add: addTask, setPane: setTaskPane } = useMyTasks();
-	const handleNewSession = async (
-		rawPrompt: string,
-		images: PromptImage[],
-		repoPath: string,
-		onHost?: boolean,
-	) => {
-		const prompt = rawPrompt.trim();
-		if (!prompt && images.length === 0) return;
-		if (useClaudeCommand.getState().toBacklog) {
-			if (images.length > 0)
-				return void toast.error(
-					"Backlog tasks can't keep images or videos yet. Remove them or start the session now.",
-				);
-			if (!prompt) return;
-			addTask(prompt, undefined, repoPath);
-			if (repoPath) useClaudeCommand.getState().addRecentRepo(repoPath);
-			setIsComposerOpen(false);
-			toast.success("Added to My Tasks");
-			return;
-		}
-		const ensured = await ensureWorkspace();
-		if (!ensured.ok) {
-			toast.error(ensured.error);
-			return;
-		}
-		// First line names the session; the full prompt (multi-line) rides in the
-		// task file as the description.
-		const title = sessionTitle(prompt, "New session");
-		const result = await launch({
-			workspaceId: ensured.workspace.id,
-			title,
-			description: prompt && prompt !== title ? prompt : null,
-			images,
-			repoPath,
-			onHost,
-			// The card is up: close the dialog now, not when the worktree,
-			// prompt file and PTY are done seconds later.
-			onCreated: ({ paneId }) => {
-				setIsComposerOpen(false);
-				if (repoPath) useClaudeCommand.getState().addRecentRepo(repoPath);
-				// Started from the drawer's session list: land in the new session.
-				if (drawerCard) usePendingFocus.getState().focus(paneId);
-			},
-		});
-		setIsComposerOpen(false);
-		if (result.ok) {
-			usePaneMeta.getState().setBrief(result.paneId, prompt || title);
-			usePaneMeta.getState().setTitle(result.paneId, title);
-			usePaneMeta.getState().setSessionId(result.paneId, result.sessionId);
-			// Every session you start has a task: the same one Backlog would have
-			// added, linked as Start on a task links it, so Tasks shows it Working.
-			const taskId = addTask(prompt || title, undefined, repoPath);
-			if (taskId) setTaskPane(taskId, result.paneId);
-			toast.success(
-				`Session started in ${(repoPath || projectById.get(ensured.workspace.projectId)?.mainRepoPath || "").split("/").pop() || "your repo"}`,
-			);
-		} else {
-			toast.error(result.error);
-		}
-	};
+	const { setPane: setTaskPane } = useMyTasks();
 
 	/**
 	 * What the replacement session should start from: the ask the dead card was
@@ -7205,8 +7317,7 @@ function DevBoardPage() {
 	 * The dead card is left alone - its scrollback is the only record of what
 	 * happened, and Done'ing it for you would throw that away.
 	 *
-	 * `bulk`: one of many from a bulk Resume - you stay where you are, and the
-	 * toast says why this one started over.
+	 * `bulk`: one of many from a bulk Resume - you stay where you are.
 	 */
 	const startOverFromLost = async (
 		card: BoardCard,
@@ -7228,10 +7339,7 @@ function DevBoardPage() {
 			source: card.pane.odinSource,
 			tags: card.pane.odinTags,
 			brief: prompt,
-			// The new card is up: the dialog has nothing more to wait for.
-			onCreated: () => setLostCard(null),
 		});
-		setLostCard(null);
 		if (!result.ok) {
 			toast.error(result.error);
 			return;
@@ -7251,9 +7359,7 @@ function DevBoardPage() {
 		// toast that long covers the cards under it.
 		const shown = title.length > 60 ? `${title.slice(0, 59)}…` : title;
 		toast.success(
-			bulk
-				? `Started over on "${shown}" - Claude kept no transcript to resume`
-				: `Started over on "${shown}"`,
+			`Started over on "${shown}" - Claude kept no transcript to resume`,
 		);
 	};
 
@@ -7403,7 +7509,8 @@ function DevBoardPage() {
 	 */
 	const markDone = (card: BoardCard, put: PutAway = toDone) => {
 		const undo = put.end(card);
-		setDrawerCard(null);
+		// Another row ending leaves the session on screen where it is.
+		setDrawerCard((open) => (open?.pane.id === card.pane.id ? null : open));
 		toast.success(put.message, undoAction(undo));
 	};
 
@@ -7415,7 +7522,6 @@ function DevBoardPage() {
 			card={card}
 			actions={cardActions}
 			title={cardTitle(card)}
-			status={switchStatus(card)}
 			hostState={hostStateOf(card.pane.id)}
 			picked={pickedIds.has(card.pane.id)}
 			showTicks={showTicks}
@@ -7440,7 +7546,7 @@ function DevBoardPage() {
 
 	/**
 	 * Done, undoable: the PTY dies with the pane, so undo resumes the same
-	 * conversation (`claude --resume`) into a fresh pane, like Session History.
+	 * conversation (`claude --resume`) into a fresh pane, like Task History.
 	 */
 	// Every row, not just All's queue: a started Slack row has left the queue,
 	// and missing it here left it un-Done - back as new after a Slack reconnect.
@@ -7605,8 +7711,11 @@ function DevBoardPage() {
 	// Opens by itself once a day, the first time the board has work on it.
 	// Experimental, off by default (Settings > Advanced > Today).
 	const todayExperiment = useTodayOverview((s) => s.experiment);
-	const [todayShown, setTodayOpen] = useState(false);
-	const todayOpen = todayExperiment && todayShown;
+	const [todayShown, setTodayShown] = useState<"today" | null>(null);
+	const todayOpen = todayExperiment && todayShown === "today";
+	drawerViewRef.current = todayOpen ? "today" : "list";
+	const drawerFraction = drawerFractions[drawerViewRef.current];
+	const drawerWidth = `max(${MIN_DRAWER_W}px, calc((100vw - ${RAIL_W}px) * ${drawerFraction}))`;
 	// The drawer's list of the other sessions, with 2 or more in flight. Not
 	// beside Today: the page is the list there.
 	const showSwitchList =
@@ -7655,7 +7764,7 @@ function DevBoardPage() {
 		)
 			return;
 		useTodayOverview.getState().markShown(today);
-		setTodayOpen(true);
+		setTodayShown((shown) => shown ?? "today");
 	}, [todayExperiment, todayEnabled, todayLastShown, todayCount]);
 	const cardById = (paneId: string) =>
 		[...cardsByStatus.values()].flat().find((card) => card.pane.id === paneId);
@@ -7675,6 +7784,7 @@ function DevBoardPage() {
 	const { text: openSessionsKey } = useHotkey(
 		"ODIN_OPEN_SESSIONS",
 		() => {
+			setTodayShown(null);
 			if (!drawerCard) openSessions();
 		},
 		{ enableOnFormTags: false, enableOnContentEditable: false },
@@ -7685,6 +7795,35 @@ function DevBoardPage() {
 	const { text: nextSessionKey } = useHotkey("NEXT_SESSION", () =>
 		stepSession(1),
 	);
+	const toggleBrief = () => setIsBriefOpen((open) => !open);
+	const { text: toggleBriefKey } = useHotkey("TOGGLE_BRIEF", () => {
+		if (drawerCard) toggleBrief();
+	});
+	const toggleAgents = () => {
+		setIsShellOpen(false);
+		setIsDiffOpen(false);
+		closeHostScreen();
+		setIsAgentsOpen((open) => !open);
+	};
+	const toggleDiff = () => {
+		setIsShellOpen(false);
+		setIsAgentsOpen(false);
+		closeHostScreen();
+		setIsDiffOpen((open) => !open);
+	};
+	const toggleShell = (card: BoardCard) =>
+		isShellOpen ? setIsShellOpen(false) : openShell(card);
+	const sessionInDrawer =
+		drawerCard?.pane.type === "terminal" ? drawerCard : null;
+	useHotkey("TOGGLE_AGENTS", () => {
+		if (sessionInDrawer) toggleAgents();
+	});
+	useHotkey("TOGGLE_DIFF", () => {
+		if (sessionInDrawer) toggleDiff();
+	});
+	useHotkey("TOGGLE_SHELL", () => {
+		if (sessionInDrawer) toggleShell(sessionInDrawer);
+	});
 
 	// Done as you press it: a session with unticked My notes to-dos asks first.
 	const guardCards = (cards: BoardCard[], proceed: () => void) =>
@@ -7756,7 +7895,7 @@ function DevBoardPage() {
 		// leaves queued cards alone, which made a bulk Resume over them do
 		// nothing while its toast said otherwise. So did a row whose
 		// conversation is gone: "bulk" has resumeCard start it over from its
-		// brief instead of waiting for a dialog nobody sees.
+		// brief.
 		resumablePicked.forEach((card, i) => {
 			setTimeout(() => {
 				void (card.pane.odinQueued
@@ -7926,7 +8065,7 @@ function DevBoardPage() {
 		toggleStar,
 		markDone: (card) => guardCards([card], () => markDone(card)),
 		endCard: (card) => {
-			setDrawerCard(null);
+			setDrawerCard((open) => (open?.pane.id === card.pane.id ? null : open));
 			return endCard(card);
 		},
 		remindMe,
@@ -8005,7 +8144,8 @@ function DevBoardPage() {
 						title={drawerLink.url}
 						onClick={() => openUrl(drawerLink.url)}
 						className={cn(
-							"shrink-0 rounded-[5px] px-[7px] text-[11px] font-medium hover:underline",
+							// Shrinks with the title: a long link must not push the toggles off the row.
+							"min-w-0 truncate rounded-[5px] px-[7px] text-[11px] font-medium hover:underline",
 							PILL.brand,
 						)}
 					>
@@ -8058,7 +8198,7 @@ function DevBoardPage() {
 							setIsShellOpen(false);
 							setIsDiffOpen(false);
 							setIsAgentsOpen(false);
-							useHostView.setState({ open: drawerCard.pane.id });
+							openHostScreen(drawerCard.pane.id);
 						}}
 						className={cn(
 							"shrink-0 rounded-md px-2 py-1 text-xs font-semibold",
@@ -8086,24 +8226,14 @@ function DevBoardPage() {
 						card={drawerCard}
 						alive={agentPaneIds.has(drawerCard.pane.id)}
 						open={isAgentsOpen}
-						onClick={() => {
-							setIsShellOpen(false);
-							setIsDiffOpen(false);
-							closeHostScreen();
-							setIsAgentsOpen((open) => !open);
-						}}
+						onClick={toggleAgents}
 					/>
 				)}
 				{drawerCard.pane.type === "terminal" && (
 					<button
 						type="button"
 						title="Show what this session changed (git diff)"
-						onClick={() => {
-							setIsShellOpen(false);
-							setIsAgentsOpen(false);
-							closeHostScreen();
-							setIsDiffOpen((open) => !open);
-						}}
+						onClick={toggleDiff}
 						className={cn(
 							"shrink-0 rounded-md px-2 py-1 text-xs font-semibold",
 							isDiffOpen
@@ -8126,9 +8256,7 @@ function DevBoardPage() {
 										? "This session's shell is disconnected - open it to start a new one"
 										: "Open a shell in this session's checkout"
 							}
-							onClick={() =>
-								isShellOpen ? setIsShellOpen(false) : openShell(drawerCard)
-							}
+							onClick={() => toggleShell(drawerCard)}
 							className={cn(
 								"flex items-center gap-1.5 px-2 py-1 text-xs font-semibold",
 								isShellOpen && drawerShell ? "rounded-l-md" : "rounded-md",
@@ -8165,8 +8293,8 @@ function DevBoardPage() {
 				)}
 				<button
 					type="button"
-					title="Toggle the session brief"
-					onClick={() => setIsBriefOpen((open) => !open)}
+					title={`Toggle the session brief (${toggleBriefKey})`}
+					onClick={toggleBrief}
 					className={cn(
 						"shrink-0 rounded-md px-2 py-1 text-xs font-semibold",
 						isBriefOpen
@@ -8198,16 +8326,24 @@ function DevBoardPage() {
 			{/* One header row: title, launcher, filter dropdown. */}
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-[18px] pb-2 pt-2.5">
 				<h1 className="text-[15px] font-semibold">Dev Board</h1>
+				{/* Every card here is a started task; Tasks holds the backlog. */}
+				<span
+					className="text-xs text-muted-foreground"
+					title="Tasks with a session on them. The ones not started yet are on Tasks, under Backlog."
+				>
+					{[...cardsByStatus.values()].reduce((n, c) => n + c.length, 0)} in
+					progress
+				</span>
 				<button
 					type="button"
-					title="Describe a task and start an agent session"
+					title="Describe a task and start it"
 					onClick={openComposerOnCurrentRepo}
 					className={cn(
 						"rounded-lg px-2.5 py-1 text-[12px] font-semibold transition-colors",
 						BUTTON.primary,
 					)}
 				>
-					+ New Session
+					+ New Task
 				</button>
 				{isLaunching && (
 					<span className="text-xs text-muted-foreground">starting…</span>
@@ -8223,7 +8359,7 @@ function DevBoardPage() {
 						setSearch("");
 						e.currentTarget.blur();
 					}}
-					placeholder={`Search sessions${searchHint}`}
+					placeholder={`Search tasks${searchHint}`}
 					className={cn(
 						"w-[220px] rounded-full border bg-card px-2.5 py-1 text-[12px] text-foreground outline-none placeholder:text-faint-foreground focus:border-primary",
 						search ? "border-primary" : "border-border",
@@ -8240,9 +8376,9 @@ function DevBoardPage() {
 					<select
 						value={boardFilter}
 						onChange={(e) => setBoardFilter(e.target.value)}
-						title="Show only starred or recently viewed sessions, or those in this group or with this tag, repo or person"
+						title="Show only starred or recently viewed tasks, or those in this group or with this tag, repo or person"
 						className={cn(
-							"max-w-[220px] cursor-pointer rounded-full border px-2.5 py-1 text-[12px] font-medium outline-none",
+							"max-w-[220px] cursor-pointer rounded-full border px-2.5 py-1 text-[12px] font-medium outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
 							boardFilter
 								? "border-primary bg-primary/15 text-foreground"
 								: "border-border bg-card text-muted-foreground hover:text-foreground",
@@ -8306,22 +8442,25 @@ function DevBoardPage() {
 				{viewToggleSlot &&
 					createPortal(
 						<ViewToggle
-							sessionsOpen={!!drawerCard}
+							// A session previewed beside Today is not Sessions view: Today
+							// keeps its segment, and Sessions switches over to the list.
+							sessionsOpen={!!drawerCard && !todayOpen}
 							sessionsDisabled={switchCards.length === 0}
 							sessionsKey={openSessionsKey}
 							todayOpen={todayOpen}
 							onSessions={() => {
+								setTodayShown(null);
 								if (!drawerCard) openSessions();
 							}}
 							onBoard={() => {
 								setDrawerCard(null);
-								setTodayOpen(false);
+								setTodayShown(null);
 							}}
 							onToday={
 								todayExperiment
 									? () => {
 											setDrawerCard(null);
-											setTodayOpen(true);
+											setTodayShown("today");
 										}
 									: undefined
 							}
@@ -8407,6 +8546,29 @@ function DevBoardPage() {
 						if (name)
 							updatePanes((current) => withGroupColor(current, name, color));
 					}}
+					taskKey={
+						tagMenuCard &&
+						allTasks.find((item) => paneWorksOn(tagMenuCard.pane, item))?.key
+					}
+					onGroupProject={() => {
+						const name = panes[tagMenu.paneId]?.odinGroup?.name;
+						if (!name) return;
+						const project = projectNamed(name);
+						if (!project)
+							return toast.error(
+								`No room for a new project (${MAX_CUSTOM_OPTIONS} at most)`,
+							);
+						const keys = groupTaskKeys(
+							useOdinTasks.getState().tasks,
+							panes,
+							name,
+						);
+						for (const key of keys)
+							useTaskMeta.getState().setProject(key, project);
+						toast.success(
+							`${keys.length} ${keys.length === 1 ? "task" : "tasks"} filed under project "${name}"`,
+						);
+					}}
 					onDone={() =>
 						tagMenuCard &&
 						guardCards([tagMenuCard], () => doneAnywhere(tagMenuCard))
@@ -8455,6 +8617,7 @@ function DevBoardPage() {
 					}
 					dueKey={`session:${tagMenu.paneId}`}
 					dueTitle={tagMenuCard ? cardTitle(tagMenuCard) : "Session"}
+					onRename={(title) => renamePane(tagMenu.paneId, title)}
 					onRemind={(day) => tagMenuCard && remindMe(tagMenuCard, day)}
 					// Ping me's own watches: a "Ping me when..." isn't Ping me being on.
 					watching={Object.entries(watches).some(
@@ -8540,14 +8703,18 @@ function DevBoardPage() {
 					onOpen={(paneId) => {
 						const card = cardById(paneId);
 						if (!card) return;
-						// Beside the list, not over it: Today stays in view and a click
-						// on another row switches the session shown.
-						setDrawerFraction((fraction) => Math.min(fraction, 0.6));
+						// Beside the list, not over it (Today's own drawer width): Today
+						// stays in view and a click on another row switches the session.
 						openDrawer(card);
 					}}
-					onDone={(paneId) => {
+					onClose={() => setDrawerCard(null)}
+					onDone={(paneId, then) => {
 						const card = cardById(paneId);
-						if (card) guardCards([card], () => markDone(card));
+						if (card)
+							guardCards([card], () => {
+								markDone(card);
+								then?.();
+							});
 					}}
 					onSnooze={(paneId, day) => {
 						const card = cardById(paneId);
@@ -8746,7 +8913,7 @@ function DevBoardPage() {
 				{isNextOpen && <NextInLine />}
 			</div>
 
-			{/* No Completed strip and no link to one: the Session History pane in the
+			{/* No Completed strip and no link to one: the Task History pane in the
 			    sidebar already searches and resumes finished sessions. */}
 
 			{/* session drawer */}
@@ -8773,7 +8940,7 @@ function DevBoardPage() {
 							"right-0 top-0 h-full max-w-full border-l border-border",
 						)}
 						style={{
-							width: `max(${MIN_DRAWER_W}px, calc((100vw - ${RAIL_W}px) * ${drawerFraction}))`,
+							width: drawerWidth,
 						}}
 					>
 						{/* drag handle - resize the drawer from its left edge */}
@@ -8814,24 +8981,24 @@ function DevBoardPage() {
 												<button
 													type="button"
 													onClick={openComposerOnCurrentRepo}
-													title="New session - describe a task and start an agent session, then open it here"
+													title="New task - describe it and start it, then open it here"
 													className="ml-3 flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
 												>
 													<LuPlus className="size-3" />
-													New session
+													New task
 												</button>
 											)}
 											<button
 												type="button"
 												title={
 													isSwitchListMin
-														? "Show session list"
-														: "Minimize session list"
+														? "Show task list"
+														: "Minimize task list"
 												}
 												aria-label={
 													isSwitchListMin
-														? "Show session list"
-														: "Minimize session list"
+														? "Show task list"
+														: "Minimize task list"
 												}
 												onClick={toggleSwitchList}
 												className={cn(
@@ -8855,9 +9022,9 @@ function DevBoardPage() {
 													onChange={(e) =>
 														pickSwitchSort(e.target.value as SwitchSort)
 													}
-													aria-label="Sort sessions"
-													title="Sort sessions"
-													className="shrink-0 cursor-pointer rounded border border-border bg-card px-1 py-0.5 outline-none hover:text-foreground"
+													aria-label="Sort tasks"
+													title="Sort tasks"
+													className="shrink-0 cursor-pointer rounded border border-border bg-card px-1 py-0.5 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring hover:text-foreground"
 												>
 													{Object.entries(
 														switchControls === "tight"
@@ -9000,22 +9167,55 @@ function DevBoardPage() {
 												</button>
 											</div>
 										)}
-										{switchCards.map((card, index) => (
-											<Fragment key={card.pane.id}>
-												{isSwitchGrouped &&
-													card.place !== switchCards[index - 1]?.place &&
-													(isSwitchListMin ? (
-														index > 0 && (
-															<div className="mx-2 my-1 border-t border-border" />
-														)
-													) : (
-														<div className="mt-2 mb-0.5 px-3 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
-															{PANE_STATUS[card.place].label}
+										{switchCards.map((card, index) => {
+											const prev = switchCards[index - 1];
+											const group = card.pane.odinGroup;
+											// A group's run of rows opens under its name in its
+											// colour, as on the board.
+											const groupStarts =
+												!!group &&
+												!isSwitchListMin &&
+												(group.name !== prev?.pane.odinGroup?.name ||
+													(isSwitchGrouped && card.place !== prev?.place));
+											return (
+												<Fragment key={card.pane.id}>
+													{isSwitchGrouped &&
+														card.place !== prev?.place &&
+														(isSwitchListMin ? (
+															index > 0 && (
+																<div className="mx-2 my-1 border-t border-border" />
+															)
+														) : (
+															<div className="mt-2 mb-0.5 px-3 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
+																{PANE_STATUS[card.place].label}
+															</div>
+														))}
+													{groupStarts && (
+														<div
+															data-group-head={group.name}
+															className="mt-1 flex items-center gap-1.5 border-l-[3px] pt-1 pr-3 pl-[9px] text-[10px] font-semibold uppercase tracking-[.5px]"
+															style={{
+																color: GROUP_HEX[group.color],
+																borderColor: GROUP_HEX[group.color],
+															}}
+														>
+															<span className="truncate">{group.name}</span>
+															<span className="opacity-70">
+																{
+																	switchCards.filter(
+																		(c) =>
+																			c.pane.odinGroup?.name === group.name &&
+																			(!isSwitchGrouped ||
+																				c.place === card.place),
+																	).length
+																}
+															</span>
 														</div>
-													))}
-												{switchRow(card)}
-											</Fragment>
-										))}
+													)}
+													{switchRow(card)}
+												</Fragment>
+											);
+										})}
 										{idleSwitchCards.length > 0 &&
 											(isSwitchListMin ? (
 												isIdleSwitchOpen && (
@@ -9061,6 +9261,7 @@ function DevBoardPage() {
 							)}
 							<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 								{drawerHeader}
+								<AgentTalkPanel paneId={drawerCard.pane.id} />
 								<HostFrozenNotice
 									paneId={drawerCard.pane.id}
 									onMoveHere={
@@ -9081,13 +9282,16 @@ function DevBoardPage() {
 										}
 									/>
 								)}
-								{isViewOpen && hostScreen ? (
+								{hostScreen && !hostInWindow && (
 									<HostScreenView
 										key={drawerCard.pane.id}
 										paneId={drawerCard.pane.id}
 										screen={hostScreen}
+										hidden={!isViewOpen}
 									/>
-								) : isShellOpen && drawerShell ? (
+								)}
+								{isViewOpen && hostScreen ? null : isShellOpen &&
+									drawerShell ? (
 									// A shell in the same checkout, mounted like any other pane -
 									// it spawns on first mount with the session's cwd.
 									<div className="flex min-h-0 flex-1 flex-col bg-background">
@@ -9137,6 +9341,7 @@ function DevBoardPage() {
 										cwd={sessionCwd(drawerCard.pane) ?? null}
 										claudeSessionId={drawerCard.pane.claudeSessionId ?? null}
 										workspaceId={drawerCard.workspaceId}
+										host={drawerCard.pane.odinRemote ?? null}
 									/>
 								) : isAgentsOpen && drawerCard.pane.type === "terminal" ? (
 									<AgentsView
@@ -9151,7 +9356,7 @@ function DevBoardPage() {
 										alive={agentPaneIds.has(drawerCard.pane.id)}
 									/>
 								) : drawerCard.pane.type !== "terminal" ? (
-									<div className="flex-1 select-text cursor-text overflow-y-auto px-4 py-3 text-[12.5px] text-muted-foreground">
+									<div className="flex-1 select-text cursor-text overflow-y-auto px-4 py-3 text-[13px] text-muted-foreground">
 										{drawerCard.pane.cwd && (
 											<div>cwd: {drawerCard.pane.cwd}</div>
 										)}
@@ -9192,8 +9397,17 @@ function DevBoardPage() {
 												setIsShellOpen(false);
 										}}
 										onStop={() => void interruptPane(drawerCard.pane.id)}
+										// The lost-message auto-restart fires seconds after the
+										// send, often once you moved to another session: reopen
+										// this one only if it is still the one on screen.
 										onRestart={(prompt) =>
-											void resumeCard(drawerCard, false, prompt, true)
+											void resumeCard(
+												drawerCard,
+												false,
+												prompt,
+												true,
+												drawerCard.pane.id,
+											)
 										}
 										onMoveToHost={
 											drawerCard.pane.odinQueued
@@ -9221,7 +9435,7 @@ function DevBoardPage() {
 								) : startingPaneIds.includes(drawerCard.pane.id) ? (
 									// Its launch is still doing the slow part: no history
 									// and no PTY yet, nothing to resume.
-									<StartingView label="Starting session…" />
+									<StartingView label="Starting…" />
 								) : resumingPaneIds.includes(drawerCard.pane.id) &&
 									!panes[drawerCard.pane.id]?.odinQueued &&
 									chatView ? (
@@ -9237,7 +9451,7 @@ function DevBoardPage() {
 										label={
 											resumingPaneIds.includes(drawerCard.pane.id)
 												? panes[drawerCard.pane.id]?.odinQueued
-													? "Starting session…"
+													? "Starting…"
 													: "Resuming session…"
 												: `Waiting to start - ${panes[drawerCard.pane.id]?.odinQueued?.reason}`
 										}
@@ -9270,6 +9484,7 @@ function DevBoardPage() {
 									marker={cardTitle(drawerCard)}
 									live={alivePaneIds.has(drawerCard.pane.id)}
 									launch={drawerCard.pane.odinBrief}
+									onClose={toggleBrief}
 									starting={
 										!!panes[drawerCard.pane.id]?.odinQueued ||
 										resumingPaneIds.includes(drawerCard.pane.id) ||
@@ -9423,7 +9638,7 @@ function DevBoardPage() {
 									BUTTON.secondary,
 								)}
 							>
-								Minimize Session
+								Minimize
 							</button>
 							<button
 								type="button"
@@ -9450,31 +9665,10 @@ function DevBoardPage() {
 				</>
 			)}
 
-			{lostCard && (
-				<OdinPromptDialog
-					heading="That conversation is gone"
-					note={`Claude kept no transcript for "${cardTitle(lostCard)}", so there is nothing to resume. Start a new session from its brief instead?`}
-					defaultPrompt={lostCardPrompt(lostCard)}
-					placeholder="What should the new session pick up?"
-					onCancel={() => setLostCard(null)}
-					onSubmit={(prompt, images) =>
-						startOverFromLost(lostCard, prompt, images)
-					}
-				/>
-			)}
-
 			{isComposerOpen && (
-				<OdinPromptDialog
-					heading="New Session"
-					placeholder="What should the agent do? (it picks the repo)"
-					draftKey="new-session"
-					repoPicker
+				<QuickAddTask
 					defaultRepo={composerRepo}
-					modelPicker
-					backlogToggle
-					wherePicker
-					onCancel={() => setIsComposerOpen(false)}
-					onSubmit={handleNewSession}
+					onClose={() => setIsComposerOpen(false)}
 				/>
 			)}
 		</div>

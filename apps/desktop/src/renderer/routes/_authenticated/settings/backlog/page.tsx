@@ -167,6 +167,27 @@ export function NightAgentRows() {
 				/>
 			</SettingRow>
 			<SettingRow
+				label="Time zone"
+				htmlFor="night-agent-zone"
+				description="The zone the hours are in. Pick the one you are in when this computer's clock is on another, such as a Mac left at home while you travel."
+			>
+				<select
+					id="night-agent-zone"
+					value={offHours.timeZone ?? ""}
+					onChange={(e) => setOffHours({ timeZone: e.target.value })}
+					className="h-9 max-w-64 rounded-md border border-input bg-transparent px-2 text-sm"
+				>
+					<option value="">
+						This computer's ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+					</option>
+					{Intl.supportedValuesOf("timeZone").map((zone) => (
+						<option key={zone} value={zone}>
+							{zone.replaceAll("_", " ")}
+						</option>
+					))}
+				</select>
+			</SettingRow>
+			<SettingRow
 				label="At most"
 				htmlFor="night-agent-max"
 				description="Sessions it starts in one night."

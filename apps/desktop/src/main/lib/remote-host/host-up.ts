@@ -18,10 +18,21 @@ export async function markHostUp(instanceId: string): Promise<void> {
 	await writeFile(file, String(Date.now())).catch(() => {});
 }
 
-/** Whether a pane got into the host (or the board rebooted it) after `since`. */
-export function hostUpSince(instanceId: string, since: number): boolean {
+/**
+ * Whether a pane got into the host (or the board rebooted it) after `since`,
+ * at least `delayMs` ago. Each pane waits its own delay, so a dozen of them
+ * don't all log in the same second: AWS throttled those key pushes ("Server is
+ * busy"), and every pane failed again.
+ */
+export function hostUpSince(
+	instanceId: string,
+	since: number,
+	delayMs = 0,
+	now = Date.now(),
+): boolean {
 	try {
-		return statSync(upFile(instanceId)).mtimeMs > since;
+		const up = statSync(upFile(instanceId)).mtimeMs;
+		return up > since && now >= up + delayMs;
 	} catch {
 		return false;
 	}

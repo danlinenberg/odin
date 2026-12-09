@@ -122,6 +122,7 @@ export const useOdinTasks = create<{
 	setCron: (id: string, cron: string | null) => void;
 	setPaused: (id: string, paused: boolean) => void;
 	setHere: (id: string, here: boolean) => void;
+	setOnHost: (id: string, onHost: boolean | undefined) => void;
 	setKeep: (id: string, keep: boolean) => void;
 	/** The board tags an automation watches; empty clears them. */
 	setTags: (id: string, tags: string[]) => void;
@@ -231,6 +232,10 @@ export const useOdinTasks = create<{
 					tasks: s.tasks.map((t) =>
 						t.id === id ? { ...t, here: here || undefined } : t,
 					),
+				})),
+			setOnHost: (id, onHost) =>
+				set((s) => ({
+					tasks: s.tasks.map((t) => (t.id === id ? { ...t, onHost } : t)),
 				})),
 			setKeep: (id, keep) =>
 				set((s) => ({

@@ -4,13 +4,19 @@
  *
  * - `action=service` (Slack, Notion, ClickUp, Jira, GitHub API calls) is
  *   answered here, with the tokens the user chose to keep on the host. So
- *   connector calls work with the laptop closed.
+ *   connector calls work with the laptop closed. Gmail is the exception:
+ *   its app password stays on the laptop, so service=gmail goes there.
  * - `POST /tokens`, `POST /github-pair?login=`, `POST /jira-pair` and `POST /notion-pair` are how the user's own
  *   Odin sends them: over that user's login, never root's, so a host user
  *   needs no sudo. Answered to the owning Linux user alone; the service
  *   writes the files itself, mode 0600.
+ * - `POST /team` is Agent to agent's teammates on this host: the user's own
+ *   Odin sends its team link (or null, turned off) and gets the links of every
+ *   other host user whose Odin sent one. An administrator made each of their
+ *   Linux users, so sharing a host is what makes them teammates.
  * - `GET /token?service=github` is the GitHub token a session's git and gh
- *   sign in with, read at each use (session.ts), so it never goes stale: the
+ *   sign in with, for the repo they name (an org's repo gets the account
+ *   GitHub shows it to), read at each use (session.ts), so it never goes stale: the
  *   host's own sign-in for the account, refreshed here before it expires or
  *   when GitHub refuses it, else the laptop's latest copy.
  * - Everything else (board actions, hooks, file reads) goes on to Odin on the
@@ -92,6 +98,8 @@ OWNER = pwd.getpwnam(sys.argv[1]).pw_uid
 TOKENS = sys.argv[2]
 PORT = int(sys.argv[3])
 TUNNEL = "http://127.0.0.1:" + str(PORT + 1)
+# How long a call may take on the laptop: a PR upload of several videos runs past two minutes.
+TUNNEL_TIMEOUT = float(os.environ.get("ODIN_TUNNEL_TIMEOUT") or 600)
 # The host's own GitHub sign-ins: one file per login, beside the tokens file,
 # holding the access token, the refresh token and the expiry. This service is
 # their only user, so the rotating refresh token never races another holder.
@@ -105,6 +113,11 @@ GITHUB_USER_URL = os.environ.get("ODIN_GITHUB_USER_URL") or "https://api.github.
 CHECK_EVERY = 5 * 60
 checked = {}
 LOGIN = re.compile(r"[A-Za-z0-9-]{1,39}")
+# An org's repo has no account of its own on the host: which account GitHub shows it to, asked once an hour.
+GITHUB_REPOS_URL = os.environ.get("ODIN_GITHUB_REPOS_URL") or "https://api.github.com/repos/"
+REPO = re.compile(r"[A-Za-z0-9._-]{1,100}")
+REPO_EVERY = 60 * 60
+repo_accounts = {}
 github_lock = threading.Lock()
 # The host's own Jira sign-in (Atlassian 3LO), beside the tokens file: the access token, the rotating
 # refresh token, the expiry, the OAuth app and the site. Refreshed here, so Jira works with the laptop shut.
@@ -118,6 +131,11 @@ NOTION_FILE = os.path.join(os.path.dirname(TOKENS), "notion.json")
 NOTION_TOKEN_URL = os.environ.get("ODIN_NOTION_TOKEN_URL") or "https://api.notion.com/v1/oauth/token"
 NOTION_API = os.environ.get("ODIN_NOTION_API") or "https://api.notion.com/v1/"
 notion_lock = threading.Lock()
+# Agent to agent: one file per host user who turned it on, holding their team link. Every user's
+# service runs as odin, so each reads all of them; a service writes only its own user's.
+USER = sys.argv[1]
+TEAM_DIR = os.environ.get("ODIN_TEAM_DIR") or os.path.join(os.path.dirname(os.path.dirname(TOKENS)), "team")
+TEAM_LINK = re.compile(r"odin-team:[A-Za-z0-9_-]{1,1000}")
 
 
 def peer_uid(peer_port):
@@ -257,6 +275,39 @@ def github_token(login, rejected=None):
     if not login or login == (t.get("githubLogin") or "").lower():
         return t.get("github")
     return None
+
+
+def sees_repo(token, owner, repo):
+    """True when GitHub shows owner/repo to the token, False when it answers 404 or 403, None when it can't be asked."""
+    req = urllib.request.Request(GITHUB_REPOS_URL + owner + "/" + repo, headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10):
+            return True
+    except urllib.error.HTTPError as e:
+        return False if e.code in (401, 403, 404) else None
+    except Exception:
+        return None
+
+
+def account_for(login, owner, repo):
+    """The account a request gets. A repo whose owner is not an account the host holds (an org) gets the
+    first account GitHub shows the repo to, the session's own first: a session pins one account, and git
+    in another repo on the host got "Repository not found" with it. Remembered an hour per repo."""
+    first = pick_login(login, owner)
+    have, default = github_logins()
+    accounts = (have | {default}) - {""}
+    if not repo or owner.lower() in have or len(accounts) < 2:
+        return first
+    key = owner.lower() + "/" + repo.lower()
+    seen = repo_accounts.get(key)
+    if seen and time.time() - seen[0] < REPO_EVERY and seen[1] in accounts:
+        return seen[1]
+    for candidate in [first] + sorted(accounts - {first}):
+        token = github_token(candidate)
+        if token and sees_repo(token, owner, repo):
+            repo_accounts[key] = (time.time(), candidate)
+            return candidate
+    return first
 
 
 def github_refuses(token):
@@ -485,26 +536,29 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def token(self, query, raw, uid):
-        """GET /token?service=github[&login=][&owner=]: the current token for the session user's account,
+        """GET /token?service=github[&login=][&owner=][&repo=]: the current token for the session user's account,
         answered to that user alone. A POST carries the token GitHub just refused."""
         if uid != OWNER and not (uid is None and sys.platform != "linux"):
             return self.reply(403, "This is another user's Odin.\\n")
         q = {k: v[-1] for k, v in urllib.parse.parse_qs(query).items()}
         if q.get("service") != "github":
             return self.reply(404, "Only service=github has a token here.\\n")
-        login, owner = q.get("login", ""), q.get("owner", "")
+        login, owner, repo = q.get("login", ""), q.get("owner", ""), q.get("repo", "")
         if (login and not LOGIN.fullmatch(login)) or (owner and not LOGIN.fullmatch(owner)):
             return self.reply(400, "Not a GitHub login.\\n")
+        if repo and not REPO.fullmatch(repo):
+            return self.reply(400, "Not a GitHub repo name.\\n")
         rejected = raw.decode("utf-8", "replace").strip() if self.command == "POST" else ""
         fresh_from_laptop()
-        token = github_token(pick_login(login, owner), rejected or None)
+        account = account_for(login, owner, repo if owner else "")
+        token = github_token(account, rejected or None)
         if token and (token == rejected or github_refuses(token)):
             # Dead: the laptop's current copy (it checks its own and falls back to gh's), and the host's
             # own sign-in refreshed once more.
             fresh_from_laptop(force=True)
-            token = github_token(pick_login(login, owner), token) or token
+            token = github_token(account, token) or token
         if not token:
-            return self.reply(404, "No GitHub token for this account on the host. Odin: Settings > Sessions > Remote host > GitHub accounts on the host.\\n")
+            return self.reply(404, "No GitHub token for this account on the host. Odin: Settings → Remote → GitHub accounts on the host.\\n")
         return self.reply(200, token)
 
     def owner_only(self, uid):
@@ -572,6 +626,36 @@ class Handler(BaseHTTPRequestHandler):
             write_json(path, pair)
         return self.reply(200, "ok\\n")
 
+    def put_team(self, raw, uid):
+        """POST /team: {"link": my team link, or null to leave}. Answers the other host users' links."""
+        if not self.owner_only(uid):
+            return self.reply(403, "This is another user's Odin.\\n")
+        try:
+            link = json.loads(raw.decode("utf-8")).get("link")
+        except Exception:
+            return self.reply(400, "Expected {\\"link\\": ...}.\\n")
+        mine = os.path.join(TEAM_DIR, USER + ".json")
+        if link is None:
+            try:
+                os.remove(mine)
+            except OSError:
+                pass
+        elif isinstance(link, str) and TEAM_LINK.fullmatch(link):
+            os.makedirs(TEAM_DIR, 0o700, exist_ok=True)
+            write_json(mine, {"link": link})
+        else:
+            return self.reply(400, "Not an Odin team link.\\n")
+        links = []
+        try:
+            names = sorted(os.listdir(TEAM_DIR))
+        except OSError:
+            names = []
+        for name in names:
+            entry = read_json(os.path.join(TEAM_DIR, name)) if name.endswith(".json") and name != USER + ".json" else None
+            if isinstance(entry, dict) and isinstance(entry.get("link"), str):
+                links.append(entry["link"])
+        return self.reply(200, json.dumps(links), "application/json")
+
     def handle_any(self):
         if self.headers.get("Origin"):
             return self.reply(403, "Not from a browser.\\n")
@@ -587,6 +671,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.token(query, raw, uid)
         if path == "/tokens" and self.command == "POST":
             return self.put_tokens(raw, uid)
+        if path == "/team" and self.command == "POST":
+            return self.put_team(raw, uid)
         if path == "/github-pair" and self.command == "POST":
             return self.put_github_pair(query, raw, uid)
         if path == "/jira-pair" and self.command == "POST":
@@ -595,7 +681,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.put_own_pair(raw, uid, NOTION_FILE, notion_lock, ("access_token", "refresh_token"))
         if self.command == "POST" and path == "/odin":
             form = {k: v[-1] for k, v in urllib.parse.parse_qs(raw.decode("utf-8", "replace")).items()}
-            if form.get("action") == "service":
+            # Gmail's app password never leaves the laptop: its calls go through the tunnel.
+            if form.get("action") == "service" and form.get("service") != "gmail":
                 return self.reply(*call_service(form))
         if self.command == "GET" and path == "/read":
             # A Slack link reads on the host while the laptop sleeps, rather than hanging on the tunnel.
@@ -607,11 +694,14 @@ class Handler(BaseHTTPRequestHandler):
         headers["X-Odin-Tunnel"] = tokens().get("tunnel") or ""
         req = urllib.request.Request(TUNNEL + self.path, data=raw or None, method=self.command, headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=120) as res:
+            with urllib.request.urlopen(req, timeout=TUNNEL_TIMEOUT) as res:
                 return self.reply(res.status, res.read(), res.headers.get("Content-Type", "text/plain"))
         except urllib.error.HTTPError as e:
             return self.reply(e.code, e.read(), e.headers.get("Content-Type", "text/plain"))
-        except Exception:
+        except Exception as e:
+            # A slow call on a laptop that is up is not the laptop being asleep: say which.
+            if laptop_up():
+                return self.reply(504, "Odin on the laptop is up but this call failed or took over %d seconds there (%s). Retry it, or split it into smaller calls.\\n" % (TUNNEL_TIMEOUT, type(e).__name__))
             return self.reply(503, "Odin on the laptop can't be reached now - it is asleep, closed or offline. Connector calls (action=service) still work on this host.\\n")
 
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = handle_any
@@ -644,6 +734,24 @@ done
 `;
 
 /**
+ * A host session lives in tmux, but its Claude and everything it starts in
+ * the background (a dev server, an app, a viewer) run in a memory scope of
+ * the host user's own systemd (session.ts MEMORY_LIMIT_SCRIPT). Without
+ * linger, systemd stops that user's systemd, and every scope in it, 10 s
+ * after the user's last login ends. A tmux server started outside a login (a
+ * Night Agent run, an SSM start) holds none, so a dropped connection ended
+ * the last one: every session there was killed with all it ran, and the
+ * reconnect started Claude over. Linger keeps the user's systemd up between
+ * logins, so only Done or Restart ends a session.
+ */
+export const lingerScript = (user: string) =>
+	`command -v loginctl >/dev/null && loginctl enable-linger ${user} >/dev/null 2>&1`;
+
+/** Whether the user's systemd outlives their logins (lingerScript), read as the user. */
+export const lingerCurrent = (user: string) =>
+	`{ ! command -v loginctl >/dev/null || [ -e /var/lib/systemd/linger/${user} ]; }`;
+
+/**
  * Root's part of setup, for one host user: the `odin` user, the service and
  * its systemd unit. Skipped without systemd; sessions then reach the laptop
  * directly. Replaces the one service all users shared before.
@@ -666,6 +774,7 @@ export function hostServiceInstallScript(user: string): string {
 		`  printf %s '${Buffer.from(HOST_MEMORY_WATCH_SH).toString("base64")}' | base64 -d > /usr/local/lib/odin/memory-watch.sh`,
 		"  printf '%s\\n' '[Unit]' 'Description=Odin: stops the biggest session process when all sessions run out of memory' '[Service]' 'ExecStart=/bin/bash /usr/local/lib/odin/memory-watch.sh' 'Restart=always' 'RestartSec=5' '[Install]' 'WantedBy=multi-user.target' > /etc/systemd/system/odin-memory-watch.service",
 		"  systemctl daemon-reload && systemctl enable odin-memory-watch >/dev/null 2>&1 && systemctl restart odin-memory-watch",
+		`  ${lingerScript(user)}`,
 		"fi",
 	].join("\n");
 }

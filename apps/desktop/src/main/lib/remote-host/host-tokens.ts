@@ -7,6 +7,7 @@ import {
 	resolveSlackToken,
 	updateOdinConfig,
 } from "lib/trpc/routers/odin-config";
+import { getShellEnvironment } from "lib/trpc/routers/workspaces/utils/shell-env";
 import type { Client } from "ssh2";
 import type { HostJiraPair } from "../jira-oauth";
 import { jiraRequestContext } from "../jira-token";
@@ -27,7 +28,9 @@ import {
 	type HostTokensFile,
 	hostGithubLoginFile,
 	hostServiceInstallScript,
+	lingerCurrent,
 } from "./host-service";
+import { credentialsPayload, WRITE_CREDENTIALS_PY } from "./local-credentials";
 import {
 	hostMcpSignIns,
 	localClaudeCredentials,
@@ -158,14 +161,37 @@ export function gitIdentityScript(identity: {
 
 /**
  * Prints "current" when this user's service is installed and runs this Odin's
- * script, and the host's memory watch runs this Odin's; read as the user.
+ * script, the host's memory watch runs this Odin's, and the user's systemd
+ * lingers (lingerScript); read as the user. A host set up before linger gets
+ * it at the next update.
  */
 export const SERVICE_CURRENT_SCRIPT = (user: string) =>
-	`[ -f /etc/systemd/system/odin-host-${user}.service ] && cmp -s /usr/local/lib/odin/host-service.py - && [ "$(md5sum < /usr/local/lib/odin/memory-watch.sh 2>/dev/null | cut -c1-32)" = ${createHash("md5").update(HOST_MEMORY_WATCH_SH).digest("hex")} ] && echo current; true`;
+	`[ -f /etc/systemd/system/odin-host-${user}.service ] && cmp -s /usr/local/lib/odin/host-service.py - && [ "$(md5sum < /usr/local/lib/odin/memory-watch.sh 2>/dev/null | cut -c1-32)" = ${createHash("md5").update(HOST_MEMORY_WATCH_SH).digest("hex")} ] && ${lingerCurrent(user)} && echo current; true`;
 
 /** Sends `body` to the user's own host service at `path`, from stdin: no sudo, and no token on a command line. */
 export const postToServiceScript = (path: string) =>
 	`curl -sf -m 30 --data-binary @- "http://127.0.0.1:${HOST_PORT_SH}${path}" >/dev/null`;
+
+/**
+ * Agent to agent's teammates on this host: sends my team link while it is on
+ * (null takes it away) and merges the other host users' links into my team.
+ * A service from before /team answers 404, and nothing changes.
+ */
+export async function syncHostTeam(
+	host: HostLogin,
+	client: Client,
+): Promise<void> {
+	const { mergeHostMates, myLink, talkOn } = await import(
+		"../agent-talk/peers"
+	);
+	const on = talkOn();
+	const out = await runOnHost(
+		client,
+		`curl -sf -m 30 --data-binary @- "http://127.0.0.1:${HOST_PORT_SH}/team"`,
+		JSON.stringify({ link: on ? await myLink() : null }),
+	);
+	mergeHostMates(host.instanceId, on ? JSON.parse(out || "[]") : []);
+}
 
 /**
  * The service, installed or brought up to date, for this host user. Root's
@@ -186,6 +212,12 @@ async function ensureHostService(
 	if (state === "current") return;
 	await updateHostService(host).catch((error: unknown) => {
 		if (required) throw error;
+		// Not fatal here, but an old service on the host breaks things later
+		// (a stale tunnel timeout, say), so say why it stayed old.
+		console.warn(
+			`[remote-host] couldn't update the host service on ${host.name ?? host.instanceId} as ${adminLogin(host).user}:`,
+			error,
+		);
 	});
 }
 
@@ -212,6 +244,8 @@ const adminHint = (host: HostLogin) =>
 export async function pushHostTokens(
 	host: HostLogin & {
 		awsProfiles?: string[];
+		bringFiles?: string[];
+		bringEnv?: string[];
 		name?: string;
 		jiraHostSignIn?: boolean;
 		notionHostSignIn?: boolean;
@@ -271,9 +305,23 @@ export async function pushHostTokens(
 			"bash",
 			`${HELPERS_AS_USER}${awsConfig}\n${identity}\n${prune}\ntrue\n`,
 		);
+		// A file that can't be written there must not stop the tokens.
+		await bringCredentials(host, client).catch((error: unknown) =>
+			console.warn(
+				`[remote-host] files and env vars for ${host.name ?? "the host"}:`,
+				error instanceof Error ? error.message : String(error),
+			),
+		);
 		// The phone server there, for the phone with this computer asleep.
 		const { syncPhoneHost } = await import("./phone-host-sync");
 		await syncPhoneHost(host, client);
+		// Agent to agent: the other Odin users here are my teammates.
+		await syncHostTeam(host, client).catch((error: unknown) =>
+			console.warn(
+				`[agent-talk] teammates on ${host.name ?? host.instanceId}:`,
+				error instanceof Error ? error.message : String(error),
+			),
+		);
 	} catch (error) {
 		throw new Error(
 			`Couldn't send the tokens to the host: ${error instanceof Error ? error.message : String(error)}. ${adminHint(host)}`,
@@ -282,6 +330,36 @@ export async function pushHostTokens(
 		client.end();
 	}
 	return keptConnectors(tokens);
+}
+
+/**
+ * The files and env vars the user listed in Settings (local-credentials),
+ * copied into the host user's own home, mode 0600. Nothing when none were
+ * ever listed; an emptied env list removes the env file there. Names what is
+ * missing here in the log, never a value.
+ */
+export async function bringCredentials(
+	host: { bringFiles?: string[]; bringEnv?: string[]; name?: string },
+	client: Client,
+): Promise<void> {
+	if (!host.bringFiles && !host.bringEnv) return;
+	const env = host.bringEnv?.length
+		? { ...process.env, ...(await getShellEnvironment().catch(() => ({}))) }
+		: {};
+	const { payload, missing } = await credentialsPayload(
+		host.bringFiles ?? [],
+		host.bringEnv ?? [],
+		env,
+	);
+	if (missing.length)
+		console.warn(
+			`[remote-host] not on this computer, so not sent to ${host.name ?? "the host"}: ${missing.join(", ")}`,
+		);
+	await runOnHost(
+		client,
+		`python3 -c ${sh(WRITE_CREDENTIALS_PY)}`,
+		JSON.stringify(payload),
+	);
 }
 
 /**
