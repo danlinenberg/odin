@@ -30,8 +30,8 @@ const HEADER_BUTTON =
 	"flex items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-xs font-semibold";
 
 /**
- * One project: its open tasks in All's table, the finished ones folded under
- * them, a box that writes a new task straight into it, and Add existing tasks
+ * One project: its open tasks in All's table, the finished ones listed under
+ * them (Hide N done folds them away), a box that writes a new task straight into it, and Add existing tasks
  * to pick from what is already on your list. Suggested lists the open tasks
  * that look like they belong here, each with its own Add. Rename and Delete sit in the
  * header; deleting leaves the tasks on your list.
@@ -46,7 +46,7 @@ function ProjectPage() {
 	const rows = useTaskRows();
 	const now = Date.now();
 	const [isAdding, setIsAdding] = useState(false);
-	const [isDoneShown, setIsDoneShown] = useState(false);
+	const [isDoneShown, setIsDoneShown] = useState(true);
 	const [draftName, setDraftName] = useState<string | null>(null);
 	const items = useMemo(
 		() => open.filter((item) => projectOf[item.key] === projectId),
