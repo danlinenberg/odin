@@ -34,6 +34,13 @@ export const useChatDrafts = create<{
 	),
 );
 
+/**
+ * Text typed since a box's last save. The box that replaces it (a session
+ * coming back from a resume swaps its reply box) is drawn before the old one
+ * saves on its way out, and read the store a few letters short.
+ */
+const unsaved = new Map<string, string>();
+
 export const draftFor = (paneId: string) =>
 	useChatDrafts.getState().drafts.find(([id]) => id === paneId)?.[1] ?? "";
 
@@ -45,19 +52,21 @@ export const draftFor = (paneId: string) =>
  * a flush from a box that unmounts still showing it.
  */
 export function draftKeeper(key: string) {
-	let latest = draftFor(key);
+	let latest = unsaved.get(key) ?? draftFor(key);
 	let sentText: string | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const flush = () => {
 		clearTimeout(timer);
 		timer = undefined;
 		if (latest !== sentText) useChatDrafts.getState().save(key, latest);
+		unsaved.delete(key);
 	};
 	return {
 		initial: latest,
 		type(text: string) {
 			if (text === latest) return;
 			latest = text;
+			unsaved.set(key, text);
 			if (text !== sentText) sentText = null;
 			clearTimeout(timer);
 			timer = setTimeout(flush, SAVE_AFTER_MS);
@@ -67,6 +76,7 @@ export function draftKeeper(key: string) {
 			clearTimeout(timer);
 			timer = undefined;
 			sentText = latest;
+			unsaved.delete(key);
 			useChatDrafts.getState().save(key, "");
 		},
 	};

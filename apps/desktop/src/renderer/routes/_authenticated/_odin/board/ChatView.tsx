@@ -3836,7 +3836,7 @@ export function ChatView({
 	placeholder?: string;
 	/** Follows a `#session=<paneId>` link in a reply (the raven writes them). */
 	onOpenSession?: (paneId: string) => void;
-	/** Ended session on its way back: the footer says so in place of the composer. */
+	/** Ended session on its way back: the reply box says so and holds what you type. */
 	resuming?: boolean;
 	/** Every reply folds on its TL;DR, with no Needs you / FYI mark - the raven's panel. */
 	tldrOnly?: boolean;
@@ -5504,15 +5504,21 @@ export function ChatView({
 							/>
 						)}
 					</>
-				) : onResumeWith ? (
-					// Ended session: the first message resumes it.
+				) : onResumeWith || resuming ? (
+					// Ended session: the first message resumes it. The box stays
+					// while it resumes: taken away, the keys of the next message
+					// fell on the page and ran single-key shortcuts.
 					<Composer
 						paneId={paneId}
 						working={false}
 						onSent={onSent}
 						noTerminal={noTerminal}
-						onResume={onResumeWith}
-						placeholder="Reply to resume the session"
+						onResume={onResumeWith ?? HOLD_REPLY}
+						placeholder={
+							resuming
+								? "Resuming session… keep typing, Enter sends once it is back"
+								: "Reply to resume the session"
+						}
 						dropRef={dropRef}
 						dragging={dragging}
 						filesCwd={startCwd ?? cwd}
@@ -5520,7 +5526,7 @@ export function ChatView({
 					/>
 				) : (
 					<div className="border-t border-border px-5 py-2 text-center text-[12px] text-muted-foreground">
-						{resuming ? "Resuming session…" : "Session ended - Resume to reply"}
+						Session ended - Resume to reply
 					</div>
 				)}
 			</div>
@@ -5855,6 +5861,9 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 	);
 }
 
+/** The reply box of a session on its way back: Enter waits for it. */
+const HOLD_REPLY = () => {};
+
 function Composer({
 	paneId,
 	working,
@@ -6033,6 +6042,8 @@ function Composer({
 		const body = command ?? draft.trim();
 		const sending = bash || command ? [] : attached;
 		if (!body && sending.length === 0) return;
+		// The draft stays: the live session's box picks it up.
+		if (onResume === HOLD_REPLY) return;
 		// Not in bash mode: the note would run as part of the command.
 		const text = command
 			? command
