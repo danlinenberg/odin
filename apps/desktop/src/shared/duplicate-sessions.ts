@@ -2,7 +2,7 @@ import { sentryRefs } from "./sentry-refs";
 import type { Pane } from "./tabs-types";
 
 /** Ticket keys - BUGT-4008, CRR-870 - the same ask reaching you twice. */
-const TICKET = /\b[A-Z][A-Z0-9]+-\d+\b/g;
+export const TICKET = /\b[A-Z][A-Z0-9]+-\d+\b/g;
 
 /** Words two unrelated titles share all the time. */
 const FILLER = new Set(
@@ -11,7 +11,7 @@ const FILLER = new Set(
 	),
 );
 
-function titleWords(title: string): Set<string> {
+export function titleWords(title: string): Set<string> {
 	return new Set(
 		(
 			title
