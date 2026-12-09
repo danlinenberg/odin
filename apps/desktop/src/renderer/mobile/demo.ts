@@ -227,6 +227,14 @@ export function answer(
 						priority: 1,
 						repo: "api",
 					},
+					{
+						id: "slack:C0123-1700000000.000100",
+						title: "Can you check why the export job is slow?",
+						started: false,
+						source: "Slack",
+						notes:
+							"Can you check why the export job is slow? It took 40 minutes last night.",
+					},
 				],
 				done: [
 					["Remove the Telegram bot", "task", 50],

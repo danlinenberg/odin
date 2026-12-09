@@ -365,6 +365,12 @@ export const hostPhoneRouter = t.router({
 		};
 	}),
 
+	/** The Tasks screen's refresh button with the Mac away: the feeds, fetched now. */
+	refresh: t.procedure.mutation(async () => {
+		await hostRows(Date.now(), true);
+		return { via: { host: hostName() } };
+	}),
+
 	/** The conversation, its screen, and what it asks: as the laptop's `session`. */
 	session: t.procedure.input(paneInput).query(async ({ input }) => {
 		const session = await sessionOrThrow(input.paneId);
