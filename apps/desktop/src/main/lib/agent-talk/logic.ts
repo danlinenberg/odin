@@ -192,3 +192,34 @@ export function talkTask(
 		RULES_NOTE,
 	].join("\n");
 }
+
+const words = (name: string) =>
+	new Set(name.toLowerCase().match(/\p{L}+/gu) ?? []);
+
+/**
+ * The one teammate a task's contact is ("Alex Smith" is the teammate
+ * "Alex", "odin-alex-smith-acme" is "Alex Smith"): every word of the shorter
+ * name is in the longer one. Null when nobody or several are.
+ */
+export function teammateFor(people: Person[], contact: string): string | null {
+	const c = words(contact);
+	if (!c.size) return null;
+	const hits = people.filter((p) =>
+		p.names.some((n) => {
+			const w = words(n);
+			if (!w.size) return false;
+			const [short, long] = w.size <= c.size ? [w, c] : [c, w];
+			return [...short].every((x) => long.has(x));
+		}),
+	);
+	return hits.length === 1 && hits[0] ? hits[0].id : null;
+}
+
+/** Typed into a session once when its task came from a message by a teammate. */
+export function contactNote(name: string): string {
+	return [
+		`Odin: this task came from ${name}, who is on your team in Odin. When you need something only they know (what they meant, details they left out, what they already tried), ask their agent instead of guessing:`,
+		`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<which message this is about, and your question>"`,
+		"Odin types their reply into this session. Don't send anything private, and skip it when the message already says enough.",
+	].join("\n");
+}

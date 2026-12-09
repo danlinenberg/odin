@@ -20,7 +20,7 @@ import { useTaskMeta } from "./task-meta";
 
 /** Hover text on Start / Start task, in the panel and on a row. */
 export const START_SESSION_TIP =
-	"Start a Claude session on this task: pick where it runs, then it opens on the Dev Board with the task (and your notes) as its brief. The session stays linked to the task, so this button turns into Open on board while it runs.";
+	"Start a Claude session on this task: pick where it runs, then it starts on the Dev Board with the task (and your notes) as its brief. The session stays linked to the task, so this button turns into Open on board while it runs.";
 
 /** Hover text on Start another session, on a row or in the panel. */
 export const START_ANOTHER_TIP =
@@ -36,7 +36,8 @@ export type StartResult =
 /**
  * Start a session on an All row, from wherever the row is shown - the All
  * feed, or the board's Next in line. `onSlackStarted` refetches whatever
- * list the Slack row should now leave.
+ * list the Slack row should now leave. With `stayOnList` (a task list's own
+ * Start) you stay where you are, and the toast has Open on board.
  */
 /**
  * Your notes on a Slack, Jira or other row, for its session; your own tasks'
@@ -57,8 +58,20 @@ function myNotes(item: AllItem): string | null {
 		: null;
 }
 
-export function useStartAllItem(onSlackStarted?: () => void) {
+export function useStartAllItem(
+	onSlackStarted?: () => void,
+	stayOnList = false,
+) {
 	const navigate = useNavigate();
+	const openOnBoard = (paneId: string) => ({
+		action: {
+			label: "Open on board",
+			onClick: () => {
+				usePendingFocus.getState().focus(paneId);
+				navigate({ to: "/board" });
+			},
+		},
+	});
 	const { ensureWorkspace } = useOdinWorkspace();
 	const { launch, planForHost, isLaunching, launchingKey } =
 		useLaunchTaskSession();
@@ -173,8 +186,13 @@ export function useStartAllItem(onSlackStarted?: () => void) {
 		};
 		if (offHours || picked) return started;
 		// You went on typing in another session: this one stays in the background.
-		if (focusStarted(result.paneId, asked)) navigate({ to: "/board" });
-		else toast.success("Started in the background");
+		if (focusStarted(result.paneId, asked, stayOnList))
+			navigate({ to: "/board" });
+		else
+			toast.success(
+				"Started in the background",
+				stayOnList ? openOnBoard(result.paneId) : undefined,
+			);
 		return started;
 	};
 
@@ -215,8 +233,9 @@ export function useStartAllItem(onSlackStarted?: () => void) {
 			]
 				.filter(Boolean)
 				.join(" - "),
+			first && stayOnList ? openOnBoard(first) : undefined,
 		);
-		if (first) {
+		if (first && !stayOnList) {
 			usePendingFocus.getState().focus(first);
 			navigate({ to: "/board" });
 		}

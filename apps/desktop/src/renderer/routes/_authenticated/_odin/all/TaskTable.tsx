@@ -241,9 +241,10 @@ function RowStatus({
  * What every row on a page shares - the launcher, Done, Read later, Up next,
  * Odin's statuses - read once per page rather than once per row.
  */
-export function useTaskRows(onSlackStarted?: () => void) {
+export function useTaskRows(onSlackStarted?: () => void, onBoard = false) {
 	const navigate = useNavigate();
-	const start = useStartAllItem(onSlackStarted);
+	// Start on a task list keeps you on it, to start the next row.
+	const start = useStartAllItem(onSlackStarted, !onBoard);
 	const { markDone, markReading, undo, reading } = useDone();
 	const dropByHand = useDropByHand();
 	const { statuses, types, queue, enqueue, dequeue, waiting, unwait } =

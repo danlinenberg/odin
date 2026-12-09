@@ -3,6 +3,7 @@ import {
 	type AllItem,
 	allItems,
 	bandOf,
+	briefPaneOn,
 	livePanesOn,
 	matchesStatus,
 	paneMatchRule,
@@ -558,4 +559,47 @@ test("two Slack messages with the same text: each row only gets its own session"
 	expect(
 		paneWorksOn({ ...pane, odinPageId: "n1", odinSource: "notion" }, b),
 	).toBe(true);
+});
+
+test("briefPaneOn: this meeting's own session, not last week's on the same title", () => {
+	const meeting = (id: string, day: number) => ({
+		id,
+		title: "Weekly sync",
+		start: iso(day),
+		end: iso(day),
+		organizer: null,
+		attendees: [],
+		location: null,
+		joinUrl: null,
+		description: null,
+		recurring: true,
+	});
+	const [last, next] = allItems({
+		tasks: [],
+		slack: [],
+		jira: [],
+		pulls: [],
+		notion: [],
+		meetings: [meeting("m@1", 1), meeting("m@8", 8)],
+	}).sort((a, b) => a.at - b.at);
+	if (!last || !next) throw new Error("no rows");
+	const panes = [
+		{
+			id: "pane-1000-a",
+			odinTaskTitle: "Weekly sync",
+			odinBrief: last.launch.brief,
+		},
+		{
+			id: "pane-2000-b",
+			odinTaskTitle: "Weekly sync",
+			odinBrief: next.launch.brief,
+		},
+		{
+			id: "pane-3000-c",
+			odinTaskTitle: "Weekly sync",
+			odinBrief: next.launch.brief,
+		},
+	];
+	expect(briefPaneOn(panes, next)?.id).toBe("pane-3000-c");
+	expect(briefPaneOn(panes.slice(0, 1), next)).toBeUndefined();
 });

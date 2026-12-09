@@ -99,6 +99,25 @@ describe("TaskBox", () => {
 		expect(html).toContain('title="/dev/odin"');
 	});
 
+	it("shows a repo the picker doesn't list instead of crashing", () => {
+		// A session's own checkout, preset from its drawer, can be one the scan
+		// never saw (cloned after launch) or one that shares its short name.
+		for (const repos of [["/dev/acme"], ["/old/dev/odin", "/dev/odin"]]) {
+			const html = renderToStaticMarkup(
+				<TaskBox
+					value="Ship the fix"
+					repos={repos}
+					repo="/dev/odin"
+					onRepoChange={() => {}}
+					onChange={() => {}}
+					onSubmit={() => {}}
+				/>,
+			);
+			expect(html).toContain('value="dev/odin"');
+			expect(html).toContain('title="/dev/odin"');
+		}
+	});
+
 	it("shows recent repos as one-click picks, the picked one pressed", () => {
 		const html = renderToStaticMarkup(
 			<TaskBox

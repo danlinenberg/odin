@@ -181,6 +181,8 @@ export interface Pane {
 	odinStarred?: boolean;
 	/** "Keep awake" from the card's right-click menu: idle close never closes it. */
 	odinKeepAwake?: boolean;
+	/** "Let this session send Slack messages" from the card's right-click menu, while Settings keeps sending off. */
+	odinSlackSend?: boolean;
 	/** High, Medium or Low from the card's right-click menu: sorts the card inside its section. */
 	odinPriority?: SessionPriority;
 	/** The session group it sits in, from the card's right-click menu: a named, coloured set of sessions, optionally with a leader. */
