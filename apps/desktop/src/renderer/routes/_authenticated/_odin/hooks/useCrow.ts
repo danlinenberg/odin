@@ -65,6 +65,7 @@ import { type PromptImage, sessionTitle } from "../components/OdinPromptDialog";
 import { useReminders } from "../components/Reminders";
 import { unreadPing, useReplyWatch } from "../components/ReplyWatch";
 import { phoneNights } from "../night-agent/night-log";
+import { sessionProject } from "../projects/project-sections";
 import { addSchedule } from "./crow-schedule";
 import { confirmInWindow, readSettings, writeSetting } from "./crow-settings";
 import { readState, runAction, writeState } from "./crow-state";
@@ -888,14 +889,22 @@ function runOdinAction(
 		const due = parseDueDay(args.due);
 		if (due === null) return "due must be a day as YYYY-MM-DD.";
 		// Before the task is added: a project that can't be made adds nothing.
-		// No project named: a session of a group that was made a project files
-		// what it starts in that project.
+		// No project named: what a session adds goes in its own task's project,
+		// and a session of a group that was made a project files what it starts
+		// in that project.
 		const project = args.project?.trim()
 			? projectNamed(args.project)
-			: args.start === "true" && args.from
-				? existingProject(
-						useTabsStore.getState().panes[args.from]?.odinGroup?.name,
-					)
+			: args.from
+				? (sessionProject(
+						args.from,
+						useOdinTasks.getState().tasks,
+						useTaskMeta.getState().projects,
+					) ??
+					(args.start === "true"
+						? existingProject(
+								useTabsStore.getState().panes[args.from]?.odinGroup?.name,
+							)
+						: undefined))
 				: undefined;
 		if (project === null)
 			return `No room for a new project (${MAX_CUSTOM_OPTIONS} at most). Use one that exists, or remove one on the Projects page.`;

@@ -1,8 +1,10 @@
 import { toast } from "@odin/ui/sonner";
+import { useTabsStore } from "renderer/stores/tabs/store";
 import { profileOf } from "shared/odin-profile";
 import { create } from "zustand";
 import { useTaskMeta } from "../all/task-meta";
 import { useOdinTasks } from "../hooks/useOdinTasks";
+import { childTaskKeys } from "./project-sections";
 
 /**
  * The New project dialog, mounted once in the shell. `keys` are the rows the
@@ -22,11 +24,22 @@ export const useNewProject = create<{
 const tasks = (n: number) => `${n} ${n === 1 ? "task" : "tasks"}`;
 
 /**
- * File the rows `keys` under the project `id`, or take them out of theirs
- * with null, and say so with an Undo that puts each row back where it was.
+ * File the rows `rows` under the project `id`, with their child tasks (the
+ * ones their sessions started), or take them out of theirs with null, and say so with an Undo that puts each row back where it was.
  */
-export function fileUnder(keys: readonly string[], id: string | null): void {
+export function fileUnder(rows: readonly string[], id: string | null): void {
 	const { projects, customProjects, setProject } = useTaskMeta.getState();
+	// A task brings its child tasks along, unless they have a project already.
+	const keys = id
+		? [
+				...rows,
+				...childTaskKeys(
+					rows,
+					useOdinTasks.getState().tasks,
+					useTabsStore.getState().panes,
+				).filter((key) => !(key in projects)),
+			]
+		: rows;
 	const before = keys.map((key) => [key, projects[key] ?? null] as const);
 	for (const key of keys) setProject(key, id);
 	const name = customProjects.find((p) => p.id === id)?.label;

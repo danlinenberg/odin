@@ -48,6 +48,53 @@ export function groupTaskKeys(
 		.map((task) => `task:${task.id}`);
 }
 
+type TaskSessions = { id: string; paneId?: string; paneIds?: string[] };
+const sessionsOf = (task: TaskSessions) =>
+	[task.paneId, ...(task.paneIds ?? [])].filter((id) => id != null);
+
+/**
+ * The All-feed keys of the child tasks of the tasks `keys`: the ones whose
+ * sessions sit in a group that a session of one of `keys` leads, so every
+ * task that work started, however deep.
+ * Not found: a task added without a session, and one started from a Slack or
+ * Jira row, are not found; that takes a parent stored on the task itself.
+ */
+export function childTaskKeys(
+	keys: readonly string[],
+	tasks: readonly TaskSessions[],
+	panes: Record<
+		string,
+		{ odinGroup?: { name: string; leader?: boolean } } | undefined
+	>,
+): string[] {
+	const parents = new Set(keys);
+	const led = new Set(
+		tasks
+			.filter((task) => parents.has(`task:${task.id}`))
+			.flatMap(sessionsOf)
+			.flatMap((id) => {
+				const group = panes[id]?.odinGroup;
+				return group?.leader ? [group.name] : [];
+			}),
+	);
+	return [...led]
+		.flatMap((group) => groupTaskKeys(tasks, panes, group))
+		.filter((key, at, all) => !parents.has(key) && all.indexOf(key) === at);
+}
+
+/**
+ * The project of the task session `paneId` works on: a task that session
+ * adds is its child, and goes in the same project.
+ */
+export function sessionProject(
+	paneId: string,
+	tasks: readonly TaskSessions[],
+	projectOf: Record<string, string>,
+): string | undefined {
+	const task = tasks.find((t) => sessionsOf(t).includes(paneId));
+	return task && projectOf[`task:${task.id}`];
+}
+
 /**
  * The rows a project can hold: All's open rows, plus the rows All leaves out
  * that are still yours to file - one a session on the board is working on (a

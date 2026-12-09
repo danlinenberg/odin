@@ -1,11 +1,13 @@
 import { expect, it } from "bun:test";
 import { addableTasks } from "./AddTasksDialog";
 import {
+	childTaskKeys,
 	groupTaskKeys,
 	looseSessions,
 	projectNote,
 	projectRows,
 	projectSections,
+	sessionProject,
 } from "./project-sections";
 
 it("files open rows under their project and counts the finished ones", () => {
@@ -120,4 +122,36 @@ it("finds the board sessions that were not started from a task", () => {
 it("tells a session its task's project, and how to file tasks under it", () => {
 	expect(projectNote(undefined)).toBeNull();
 	expect(projectNote("Cloud Cost")).toContain('project=Cloud Cost"');
+});
+
+it("a task's child tasks are the ones in the group its session leads", () => {
+	const tasks = [
+		{ id: "parent", paneId: "lead" },
+		{ id: "child", paneId: "c1" },
+		{ id: "grandchild", paneId: "old", paneIds: ["c2"] },
+		{ id: "other", paneId: "o1" },
+		{ id: "loose" },
+	];
+	const panes = {
+		lead: { odinGroup: { name: "Review", leader: true } },
+		c1: { odinGroup: { name: "Review" } },
+		c2: { odinGroup: { name: "Review" } },
+		o1: { odinGroup: { name: "Else", leader: true } },
+	};
+	expect(childTaskKeys(["task:parent"], tasks, panes)).toEqual([
+		"task:child",
+		"task:grandchild",
+	]);
+	// A member of the group leads nobody, and a picked child is not listed twice.
+	expect(childTaskKeys(["task:child"], tasks, panes)).toEqual([]);
+	expect(childTaskKeys(["task:parent", "task:child"], tasks, panes)).toEqual([
+		"task:grandchild",
+	]);
+});
+
+it("a session's project is the project of the task it works on", () => {
+	const tasks = [{ id: "a", paneId: "p0", paneIds: ["p1"] }, { id: "b" }];
+	const projectOf = { "task:a": "custom:billing" };
+	expect(sessionProject("p1", tasks, projectOf)).toBe("custom:billing");
+	expect(sessionProject("nope", tasks, projectOf)).toBeUndefined();
 });
