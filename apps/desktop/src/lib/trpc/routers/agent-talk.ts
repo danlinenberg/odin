@@ -22,7 +22,6 @@ export const createAgentTalkRouter = () =>
 				}));
 			return {
 				on: readOdinConfig().agentTalk?.on === true,
-				overlap: readOdinConfig().agentTalk?.overlap === true,
 				name: myName(),
 				link: await myLink(),
 				teammates: list(state.peers),
@@ -33,7 +32,6 @@ export const createAgentTalkRouter = () =>
 			.input(
 				z.object({
 					on: z.boolean(),
-					overlap: z.boolean(),
 					name: z.string().max(60).optional(),
 				}),
 			)
@@ -49,7 +47,6 @@ export const createAgentTalkRouter = () =>
 						input.on || name
 							? {
 									on: input.on || undefined,
-									overlap: (input.on && input.overlap) || undefined,
 									name: name || undefined,
 								}
 							: undefined,

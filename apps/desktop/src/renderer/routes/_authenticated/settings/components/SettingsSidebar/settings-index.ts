@@ -221,12 +221,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 			"agent to agent teammates sessions talk conversations experimental beta",
 	},
 	{
-		label: "Find teammates working on the same thing",
-		to: "/settings/advanced",
-		section: "Agent to agent",
-		keywords: "overlap same work teammates match relay encrypted agent",
-	},
-	{
 		label: "Your team link",
 		to: "/settings/advanced",
 		section: "Agent to agent",

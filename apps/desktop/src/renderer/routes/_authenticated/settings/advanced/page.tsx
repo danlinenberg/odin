@@ -198,7 +198,7 @@ function AgentTalkRow() {
 				checked={enabled}
 				onCheckedChange={(next) => {
 					setEnabled(next);
-					if (!next) setAgentTalk.mutate({ on: false, overlap: false });
+					if (!next) setAgentTalk.mutate({ on: false });
 				}}
 			/>
 		</SettingRow>
@@ -229,7 +229,6 @@ function AgentToAgentSection() {
 	const [name, setName] = useState<string | null>(null);
 	if (!experiment) return null;
 	const on = data?.on ?? false;
-	const overlap = data?.overlap ?? false;
 	return (
 		<SettingsSection
 			title="Agent to agent"
@@ -238,13 +237,13 @@ function AgentToAgentSection() {
 			<SettingRow
 				label="Agent conversations"
 				htmlFor="agent-talk"
-				description="Let my sessions talk with my teammates' sessions. Each turn goes on its own; watch and pause a conversation in the session's drawer."
+				description="Let my sessions talk with my teammates' sessions. Each turn goes on its own; watch and pause a conversation in the session's drawer. It also finds teammates working on the same thing: a few lines about each open session go to their Odins, encrypted, and on a match you're both asked first."
 			>
 				<Switch
 					id="agent-talk"
 					checked={on}
 					disabled={!data || set.isPending}
-					onCheckedChange={(next) => set.mutate({ on: next, overlap })}
+					onCheckedChange={(next) => set.mutate({ on: next })}
 				/>
 			</SettingRow>
 			<SettingRow
@@ -259,7 +258,7 @@ function AgentToAgentSection() {
 					onChange={(e) => setName(e.target.value)}
 					onBlur={() => {
 						if (name === null || name.trim() === data?.name) return;
-						set.mutate({ on, overlap, name });
+						set.mutate({ on, name });
 						setName(null);
 					}}
 				/>
@@ -354,18 +353,6 @@ function AgentToAgentSection() {
 					)}
 				</SettingRow>
 			))}
-			<SettingRow
-				label="Find teammates working on the same thing"
-				htmlFor="agent-talk-overlap"
-				description="Sends a few lines about each open session to teammates' Odins, encrypted. Their Odin checks for the same work on their computer. On a match you're both asked first; names and what each of you works on show only once you both say yes."
-			>
-				<Switch
-					id="agent-talk-overlap"
-					checked={overlap}
-					disabled={!data || !on || set.isPending}
-					onCheckedChange={(next) => set.mutate({ on, overlap: next })}
-				/>
-			</SettingRow>
 		</SettingsSection>
 	);
 }
