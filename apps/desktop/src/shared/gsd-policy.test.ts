@@ -73,6 +73,11 @@ test("the limits are told in words, and nothing when all are lifted", () => {
 	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain("never send or submit");
 	expect(isMergeItem("Merge PR #12")).toBe(true);
 	expect(isMergeItem("Tell me the export format [CSV | page]")).toBe(false);
+	expect(isMergeItem("Approve pushing the v1.2.3 release tag")).toBe(true);
+	expect(isMergeItem("Push the tag v1.2.3")).toBe(true);
+	expect(isMergeItem("Tell me the release notes format [short | long]")).toBe(
+		false,
+	);
 });
 
 test("an action item asking to send or submit is not Autopilot's to answer", () => {
@@ -80,6 +85,12 @@ test("an action item asking to send or submit is not Autopilot's to answer", () 
 	expect(isSendItem("Send the draft reply to the customer")).toBe(true);
 	expect(isSendItem("Book the apartment, 14-18 Mar, 6 adults")).toBe(true);
 	expect(isSendItem("Pay the invoice before Friday")).toBe(true);
+	expect(
+		isSendItem("Add the check-mark reactions in Slack under my name"),
+	).toBe(true);
+	expect(isSendItem("React to the thread with a thumbs up")).toBe(true);
+	expect(isSendItem("Sign the form on my behalf")).toBe(true);
+	expect(isSendItem("Pick the React state library [A | B]")).toBe(false);
 	expect(isSendItem("Pick the export format [CSV | page]")).toBe(false);
 });
 

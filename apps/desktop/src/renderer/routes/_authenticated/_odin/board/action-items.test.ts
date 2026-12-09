@@ -384,6 +384,15 @@ test("Autopilot hands an open item back once, and never a booking", () => {
 	expect(gsdPush(reply, undefined, () => true)).toBeNull();
 });
 
+test("Autopilot hands nothing back when every open item only waits for you", () => {
+	const reply =
+		"Drafted.\n\nACTION ITEMS\n1. Approve pushing the v1.2.3 release tag\n2. Add the check-mark reactions in Slack under my name (you only)";
+	expect(gsdPush(reply)).toBeNull();
+	expect(gsdPush(`${reply}\n3. Pick the title [A | B]`)).not.toContain(
+		"release tag",
+	);
+});
+
 test("Autopilot leaves a merge to you unless its settings allow merging", () => {
 	const reply =
 		"ACTION ITEMS\n1. Merge PR #12\n2. Tell me the format [CSV | page]";

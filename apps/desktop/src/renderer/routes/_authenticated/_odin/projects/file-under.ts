@@ -1,6 +1,8 @@
 import { toast } from "@odin/ui/sonner";
+import { profileOf } from "shared/odin-profile";
 import { create } from "zustand";
 import { useTaskMeta } from "../all/task-meta";
+import { useOdinTasks } from "../hooks/useOdinTasks";
 
 /**
  * The New project dialog, mounted once in the shell. `keys` are the rows the
@@ -41,4 +43,33 @@ export function fileUnder(keys: readonly string[], id: string | null): void {
 			},
 		},
 	);
+}
+
+/** The name a session's card shows on the board. */
+export const sessionTitle = (pane: {
+	odinTaskTitle?: string;
+	userTitle?: string;
+	name?: string;
+}): string => pane.odinTaskTitle ?? pane.userTitle ?? pane.name ?? "";
+
+/**
+ * A session started on the board has no task to file. This writes one named
+ * after its card, on the session's own profile, linked to the session like a
+ * task it was started from, and returns the new row's key. Undefined when the
+ * card has no name to give it.
+ */
+export function taskForSession(pane: {
+	id: string;
+	odinTaskTitle?: string;
+	userTitle?: string;
+	name?: string;
+	odinProfile?: string;
+}): string | undefined {
+	// A leading "!" or "/" would read as a priority or a skill, not as the name.
+	const title = sessionTitle(pane).replace(/^[!/\s]+/, "");
+	const { add, setPane } = useOdinTasks.getState();
+	const id = add(title, profileOf(pane.odinProfile));
+	if (!id) return undefined;
+	setPane(id, pane.id);
+	return `task:${id}`;
 }
