@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -644,6 +645,21 @@ describe("repoOfDir", () => {
 		});
 		expect(repoOfDir(dev)).toBeNull();
 		expect(repoOfDir(join(dev, "acme", "web-server"))).toBe("web-server");
+	});
+
+	test("folders of another machine share one lookup of the missing home", () => {
+		const home = mkdtempSync(join(tmpdir(), "repo-of-dir-"));
+		const host = join(home, "host-user");
+		let lookups = 0;
+		const exists = (path: string) => {
+			if (path.startsWith(host)) lookups++;
+			return existsSync(path);
+		};
+		for (let n = 0; n < 50; n++)
+			expect(
+				repoOfDir(join(host, "repos", "app", ".worktrees", `w${n}`), exists),
+			).toBeNull();
+		expect(lookups).toBe(1);
 	});
 });
 

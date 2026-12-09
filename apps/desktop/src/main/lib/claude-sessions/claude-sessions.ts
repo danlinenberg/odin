@@ -2128,16 +2128,48 @@ export async function sessionLoop(
 	return loop;
 }
 
+/**
+ * Folders found missing, each with the checkout its parent sits in. A remote
+ * session's folders are the host's: on a Mac every lookup under `/home` goes
+ * through the automounter, about 50ms each, and Insights asks about thousands
+ * of them - it sat on its spinner for a minute and a half. One lookup finds
+ * the host's home missing, and every folder under it shares that answer.
+ */
+const missingDirs = new Map<string, { at: number; root: string | null }>();
+/** Short, so a worktree made a moment ago is found on the next look. */
+const MISSING_MS = 60_000;
+
 /** The checkout containing `dir`, or null outside a repo. */
-function repoRootOf(dir: string): string | null {
-	let current = dir;
-	while (true) {
-		// A worktree's `.git` is a file, a clone's is a directory - either is a root.
-		if (existsSync(join(current, ".git"))) return current;
-		const parent = dirname(current);
-		if (parent === current) return null;
-		current = parent;
+function repoRootOf(
+	dir: string,
+	exists: (path: string) => boolean = existsSync,
+	now = Date.now(),
+): string | null {
+	const walkUp = (from: string) => {
+		let current = from;
+		while (true) {
+			// A worktree's `.git` is a file, a clone's is a directory - either is a root.
+			if (exists(join(current, ".git"))) return current;
+			const parent = dirname(current);
+			if (parent === current) return null;
+			current = parent;
+		}
+	};
+	const chain = [dir];
+	while (dirname(chain[0] as string) !== chain[0])
+		chain.unshift(dirname(chain[0] as string));
+	for (const ancestor of chain) {
+		const hit = missingDirs.get(ancestor);
+		if (hit && now - hit.at < MISSING_MS) return hit.root;
+		if (!exists(ancestor)) {
+			// Nothing below a missing folder is there either, so the walk
+			// starts above it. A deleted worktree still lands on its clone.
+			const root = walkUp(dirname(ancestor));
+			missingDirs.set(ancestor, { at: now, root });
+			return root;
+		}
 	}
+	return walkUp(dir);
 }
 
 /**
@@ -2175,8 +2207,11 @@ export function ownerRepoOf(checkout: string): string {
  * or a scratchpad would otherwise pass for one. A deleted worktree still
  * resolves, since its path walks up into the clone that held it.
  */
-export function repoOfDir(dir: string): string | null {
-	const root = repoRootOf(dir);
+export function repoOfDir(
+	dir: string,
+	exists?: (path: string) => boolean,
+): string | null {
+	const root = repoRootOf(dir, exists);
 	return root && !holdsClones(root) ? repoNameOf(root) : null;
 }
 
