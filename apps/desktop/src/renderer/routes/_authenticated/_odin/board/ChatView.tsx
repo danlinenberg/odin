@@ -2,6 +2,7 @@ import { ODIN_REPLY_TLDR_DEFAULT } from "@odin/shared/constants";
 import { toast } from "@odin/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
+import { useNavigate } from "@tanstack/react-router";
 import {
 	createContext,
 	type Dispatch,
@@ -28,6 +29,7 @@ import {
 	LuDownload,
 	LuFile,
 	LuLaptop,
+	LuLink,
 	LuLoaderCircle,
 	LuMic,
 	LuMonitor,
@@ -70,7 +72,11 @@ import {
 	useHostView,
 } from "renderer/stores/host-view";
 import { openUrl } from "renderer/stores/in-app-browser";
-import { useReplyJump } from "renderer/stores/reply-jump";
+import {
+	copyReplyLink,
+	paneOfSession,
+	useReplyJump,
+} from "renderer/stores/reply-jump";
 import { useSessionView } from "renderer/stores/session-view";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { runInSessionShell } from "renderer/stores/tabs/useAgentHookListener";
@@ -115,6 +121,7 @@ import {
 import { attachmentPaths } from "../components/TaskBox";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { replyTodoText, usePaneMeta } from "../hooks/usePaneMeta";
+import { usePendingFocus } from "../hooks/usePendingFocus";
 import {
 	actionItemEntries,
 	actionItemList,
@@ -159,7 +166,13 @@ import {
 	ScreenDialogCard,
 	ScreenMenuCard,
 } from "./ChatPrompts";
-import { linkify, refPairs, withSchemes } from "./chat-links";
+import {
+	linkify,
+	refPairs,
+	replyTarget,
+	withReplyLinks,
+	withSchemes,
+} from "./chat-links";
 import { replyBoxOwnsEsc } from "./drawer-esc";
 import {
 	deliverOnHost,
@@ -1723,7 +1736,7 @@ function YourBubble({
 			<div className={cn(long && !open && "line-clamp-3")}>
 				{/* Typed line breaks stay: markdown would fold them into spaces. */}
 				<MarkdownRenderer
-					content={shown}
+					content={withReplyLinks(shown)}
 					style="default"
 					allowHtml={false}
 					className={cn(
@@ -3462,7 +3475,7 @@ const ItemView = memo(function ItemView({
 	const fold = foldSetting ?? ODIN_REPLY_TLDR_DEFAULT;
 	const { body, actions } =
 		item.kind === "text"
-			? splitActionItems(linkify(item.text, refs))
+			? splitActionItems(withReplyLinks(linkify(item.text, refs)))
 			: { body: "", actions: null };
 	// "ACTION ITEMS: none" still marks the card Done, but shows no empty card.
 	const cardActions = actions && !noActionItems(actions) ? actions : null;
@@ -3531,7 +3544,18 @@ const ItemView = memo(function ItemView({
 				<div className="mt-0.5 flex items-center gap-2">
 					<MessageTime at={item.at} />
 					{paneId && body && (
-						<SaveReplyButton paneId={paneId} id={item.id} text={body} />
+						<>
+							<SaveReplyButton paneId={paneId} id={item.id} text={body} />
+							<button
+								type="button"
+								title="Copy link to reply"
+								aria-label="Copy link to reply"
+								onClick={() => copyReplyLink(paneId, item.id)}
+								className="flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+							>
+								<LuLink className="size-3.5" />
+							</button>
+						</>
 					)}
 				</div>
 				{placement === "card" && shown && (
@@ -3668,6 +3692,7 @@ export function ChatView({
 	/** Draws nothing: only runs Autopilot for a session whose chat isn't on screen. */
 	headless?: boolean;
 }) {
+	const navigate = useNavigate();
 	const { data: home } = electronTrpc.window.getHomeDir.useQuery();
 	// Claude files the conversation under the directory it STARTED in - the
 	// transcript's first cwd. The pane's cwd has often moved on since (a feed
@@ -4632,7 +4657,8 @@ export function ChatView({
 		const el = scrollRef.current;
 		if (!jumpTo || !el) return;
 		const row = el.querySelector<HTMLElement>(
-			`[data-reply-id="${CSS.escape(jumpTo)}"]`,
+			// A reply link names the transcript line; the row's id adds ":<block>".
+			`[data-reply-id="${CSS.escape(jumpTo)}"], [data-reply-id^="${CSS.escape(jumpTo)}:"]`,
 		);
 		if (row) {
 			useReplyJump.getState().clear(paneId);
@@ -4774,7 +4800,25 @@ export function ChatView({
 						const session = anchor
 							?.getAttribute("href")
 							?.match(/^#session=(.+)$/)?.[1];
-						if (session && onOpenSession) {
+						const reply = replyTarget(anchor?.getAttribute("href"));
+						if (reply) {
+							event.preventDefault();
+							const target =
+								reply.sessionId === sessionId
+									? paneId
+									: paneOfSession(reply.sessionId);
+							// Off the board it has ended: Done shows its conversation.
+							if (!target)
+								return void navigate({
+									to: "/sessions",
+									search: { open: reply.sessionId },
+								});
+							useReplyJump.getState().jump(target, reply.replyId);
+							if (target !== paneId) {
+								usePendingFocus.getState().focus(target);
+								navigate({ to: "/board" });
+							}
+						} else if (session && onOpenSession) {
 							event.preventDefault();
 							onOpenSession(decodeURIComponent(session));
 						} else if (anchor?.href.startsWith("http")) {
