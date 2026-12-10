@@ -63,3 +63,7 @@ export function withSlackRules(
 		allow: [...new Set([...list(permissions.allow), ...SLACK_ALLOW_RULES])],
 	};
 }
+
+/** Odin's own Slack connection (action=service) refusing a send, here and on a remote host. */
+export const SLACK_SEND_OFF =
+	"Sending Slack messages is off for this session. Write a draft for the user to send. To let only this session send, the user right-clicks its card in Odin > More > Let this session send Slack messages; then call again with --data-urlencode pane=$ODIN_PANE_ID. Settings > Personalization > Let sessions send Slack messages lets every session.";
