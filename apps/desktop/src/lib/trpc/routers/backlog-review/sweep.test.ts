@@ -123,6 +123,7 @@ describe("verdicts", () => {
 			approverOf([r("alice", "APPROVED"), r("alice", "DISMISSED")], "me"),
 		).toBeNull();
 		expect(approverOf([r("Me", "APPROVED")], "me")).toBeNull();
+		expect(approverOf([r("cursor[bot]", "APPROVED")], "me")).toBeNull();
 	});
 
 	test("a Done ticket drops, and says which status it read", async () => {

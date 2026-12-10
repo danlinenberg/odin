@@ -569,13 +569,15 @@ export interface Review {
 /**
  * Someone other than `me` whose standing review is an approval. A reviewer's
  * latest approve/request-changes stands; comments don't change it and a
- * dismissal takes it back.
+ * dismissal takes it back. Bots don't count: a bot approval (cursor[bot]) is
+ * not the human review the request still waits on.
  */
 export function approverOf(reviews: Review[], me: string): string | null {
 	const latest = new Map<string, string>();
 	for (const review of reviews) {
 		const login = review.user?.login;
-		if (!login || login.toLowerCase() === me) continue;
+		if (!login || login.toLowerCase() === me || login.endsWith("[bot]"))
+			continue;
 		if (review.state === "APPROVED" || review.state === "CHANGES_REQUESTED")
 			latest.set(login, review.state);
 		else if (review.state === "DISMISSED") latest.delete(login);
