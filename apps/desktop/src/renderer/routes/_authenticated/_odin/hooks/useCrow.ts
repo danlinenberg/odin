@@ -75,7 +75,13 @@ import { phoneSourceRow, phoneSourceTasks } from "./phone-tasks";
 import { endSession, useDone } from "./useDone";
 import { useOdinFeeds } from "./useOdinFeeds";
 import { useOdinProfile } from "./useOdinProfile";
-import { taskPrompt, useMyTasks, useOdinTasks } from "./useOdinTasks";
+import {
+	type OdinTask,
+	parseTask,
+	taskPrompt,
+	useMyTasks,
+	useOdinTasks,
+} from "./useOdinTasks";
 import { useOdinWorkspace } from "./useOdinWorkspace";
 import { usePaneMeta } from "./usePaneMeta";
 import { blockedMove } from "./usePendingFocus";
@@ -784,6 +790,30 @@ export function awayProfile(
 	return own === activeId ? undefined : own;
 }
 
+/** How long an add counts as a retry of the same one, not a second task. */
+const RETRY_WINDOW_MS = 30 * 60_000;
+
+/**
+ * The task a retried `add` already made: same title and notes, added in the
+ * last half hour and not a schedule. A call that timed out on the session's
+ * side (a slow tunnel, a busy window) often still lands, so the retry would
+ * otherwise add, and start, the same task twice.
+ */
+export function retriedAdd(
+	tasks: OdinTask[],
+	text: string,
+	now = Date.now(),
+): OdinTask | undefined {
+	const { title, notes } = parseTask(text);
+	return tasks.find(
+		(task) =>
+			!task.cron &&
+			task.title === title &&
+			task.notes === notes &&
+			now - task.createdAt < RETRY_WINDOW_MS,
+	);
+}
+
 /** Sessions asked for from another profile: each starts once Odin is on its profile. */
 const heldStarts: { taskId: string; profileId: string; from: string }[] = [];
 
@@ -908,6 +938,20 @@ function runOdinAction(
 				: undefined;
 		if (project === null)
 			return `No room for a new project (${MAX_CUSTOM_OPTIONS} at most). Use one that exists, or remove one on the Projects page.`;
+		const twin = retriedAdd(useOdinTasks.getState().tasks, args.text);
+		if (twin) {
+			const running = started(twin.paneId) || !!queued(twin.paneId);
+			// Asked to start, added but never started: start it now, once.
+			if (
+				args.start === "true" &&
+				!twin.paneId &&
+				!awayProfile(args.from, deps.activeId)
+			) {
+				void launchTask(twin, deps, undefined, undefined, undefined, args.from);
+				return `"${twin.title}" was already added a moment ago, so it wasn't added again. Started it on the board.`;
+			}
+			return `"${twin.title}" was already added a moment ago${running ? " and its session is on the board" : ""}, so it wasn't added${args.start === "true" ? " or started" : ""} again.`;
+		}
 		const before = useOdinTasks.getState().tasks[0];
 		// Asked by a session of another profile: the task goes on that
 		// profile's list, not the one on screen.
