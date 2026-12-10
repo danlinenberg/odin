@@ -64,6 +64,7 @@ import {
 import { useRemoteAutoStart } from "./hooks/useRemoteAutoStart";
 import { useSlackAutoLaunch } from "./hooks/useStartReaction";
 import { NewProjectDialog } from "./projects/NewProjectDialog";
+import { useReviewRows } from "./review/use-review-rows";
 
 /**
  * Odin's shell - minimal chrome for the Dev Board, My Tasks, Slack, Session
@@ -504,6 +505,12 @@ function OdinShell() {
 	const [isSearchAllOpen, setIsSearchAllOpen] = useState(false);
 	useHotkey("ODIN_SEARCH_ALL", () => setIsSearchAllOpen(true));
 
+	// What Review's Drop list holds, on its rail icon.
+	const { pending: reviewPending } = useReviewRows();
+	const dropCount = reviewPending.filter(
+		(row) => row.verdict === "DROP" && !row.stale,
+	).length;
+
 	const renderRailItem = ({
 		to,
 		label,
@@ -515,7 +522,8 @@ function OdinShell() {
 		const isFeeds = to === "/all";
 		const isActive = isFeeds ? isFeedRoute : !!matchRoute({ to, fuzzy: true });
 		const keys = hotkey ? railHotkeys[hotkey].text : "";
-		const hint = keys ? `${label} (${keys})` : label;
+		const badge = to === "/review" ? dropCount : 0;
+		const hint = `${label}${badge ? ` - ${badge} to drop` : ""}${keys ? ` (${keys})` : ""}`;
 		return (
 			<Tooltip key={to} delayDuration={300}>
 				<TooltipTrigger asChild>
@@ -525,13 +533,18 @@ function OdinShell() {
 						aria-current={isActive ? "page" : undefined}
 						onClick={() => navigate({ to })}
 						className={cn(
-							"flex size-9 items-center justify-center rounded-[9px] transition-colors",
+							"relative flex size-9 items-center justify-center rounded-[9px] transition-colors",
 							isActive
 								? BUTTON.selected
 								: "text-muted-foreground hover:text-foreground",
 						)}
 					>
 						<Icon className="size-[17px]" />
+						{badge > 0 && (
+							<span className="absolute right-0.5 bottom-0.5 min-w-[15px] rounded-full bg-secondary px-1 text-center text-[10px] font-semibold leading-[15px] text-foreground tabular-nums">
+								{badge > 99 ? "99+" : badge}
+							</span>
+						)}
 					</button>
 				</TooltipTrigger>
 				<TooltipContent side="right">{hint}</TooltipContent>
