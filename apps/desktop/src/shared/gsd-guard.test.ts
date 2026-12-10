@@ -142,4 +142,14 @@ test("a held call is put in words for the Allow question", () => {
 			tool_input: { command: "mail a@b.c" },
 		}),
 	).toEqual({ what: "mail a@b.c" });
+	expect(
+		gsdCallSummary({
+			tool_name: "Bash",
+			tool_input: {
+				command:
+					"curl -s http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=service",
+				description: "Post the ECR repo ask to #devops on Slack",
+			},
+		}),
+	).toEqual({ what: "Post the ECR repo ask to #devops on Slack" });
 });

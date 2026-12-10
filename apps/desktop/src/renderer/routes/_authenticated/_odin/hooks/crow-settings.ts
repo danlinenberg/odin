@@ -360,7 +360,8 @@ export function confirmInWindow(
 	{
 		note = "Nothing changes unless you allow it.",
 		waitMs = 25_000,
-	}: { note?: string; waitMs?: number } = {},
+		stacked = false,
+	}: { note?: string; waitMs?: number; stacked?: boolean } = {},
 ): Promise<boolean> {
 	return new Promise((resolve) => {
 		let answered = false;
@@ -376,6 +377,15 @@ export function confirmInWindow(
 			cancel: { label: "Don't allow", onClick: () => answer(false) },
 			onDismiss: () => answer(false),
 			onAutoClose: () => answer(false),
+			// A longer note reads in full width, with the buttons on their own row below it.
+			classNames: stacked
+				? {
+						toast: "flex-wrap! items-start! gap-y-3!",
+						content: "basis-full",
+						description: "whitespace-pre-line leading-snug",
+						cancelButton: "ml-auto!",
+					}
+				: undefined,
 		});
 		setTimeout(() => answer(false), waitMs + 1_000);
 	});
