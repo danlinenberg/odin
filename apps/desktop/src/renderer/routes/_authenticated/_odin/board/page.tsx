@@ -1114,7 +1114,7 @@ function GsdPill({ paneId }: { paneId: string }) {
 	if (!on || global) return null;
 	return (
 		<span
-			title="Autopilot is on: Claude makes the calls itself and Odin runs this session's commands without asking"
+			title="Autopilot is on: Odin makes the calls itself and runs this session's commands without asking"
 			className="font-medium text-destructive"
 		>
 			⚡ Autopilot
@@ -2715,7 +2715,7 @@ function TagMenu({
 					{onRestart && (
 						<button
 							type="button"
-							title="Quit Claude and reopen this conversation - picks up a new login or API key"
+							title="Restart the session and reopen this conversation - picks up a new login or API key"
 							onClick={() => {
 								onRestart();
 								onClose();
@@ -5162,7 +5162,7 @@ function DevBoardPage() {
 		if (working) {
 			return toast.info("Opened the folder in VS Code", {
 				description:
-					"Claude is still working here, so the conversation stays in Odin. Open it again once the turn ends to move it.",
+					"The session is still working here, so the conversation stays in Odin. Open it again once the turn ends to move it.",
 			});
 		}
 		if (!sessionId || inPanel) {
@@ -6240,7 +6240,7 @@ function DevBoardPage() {
 					!(await waitForClaudeDrawn(() => visibleScreen(card.pane.id)))
 				) {
 					toast.error(
-						`Claude has not started on ${card.pane.odinRemote} yet - look at the session's terminal`,
+						`The session has not started on ${card.pane.odinRemote} yet - look at the session's terminal`,
 					);
 					return;
 				}
@@ -7548,7 +7548,7 @@ function DevBoardPage() {
 		// toast that long covers the cards under it.
 		const shown = title.length > 60 ? `${title.slice(0, 59)}…` : title;
 		toast.success(
-			`Started over on "${shown}" - Claude kept no transcript to resume`,
+			`Started over on "${shown}" - no transcript was kept to resume`,
 		);
 	};
 

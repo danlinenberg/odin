@@ -816,7 +816,7 @@ export const phoneRouter = t.router({
 			if (!runnableCommands(tail).includes(input.command))
 				throw new TRPCError({
 					code: "BAD_REQUEST",
-					message: "That command isn't in Claude's latest reply.",
+					message: "That command isn't in Odin's latest reply.",
 				});
 			const local = localCommand(input.command);
 			if (local) {

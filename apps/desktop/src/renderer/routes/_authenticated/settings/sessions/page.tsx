@@ -108,7 +108,7 @@ function SessionsSettingsPage() {
 					<GsdLimitRow
 						kind="merge"
 						label="Merge pull requests"
-						description="Off: a merge, or a push to main or master, waits for you, and an action item asking for a merge is not handed back to Claude."
+						description="Off: a merge, or a push to main or master, waits for you, and an action item asking for a merge is not handed back to the session."
 					/>
 					<GsdLimitRow
 						kind="destructive"

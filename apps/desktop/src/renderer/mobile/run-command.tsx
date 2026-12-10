@@ -84,8 +84,8 @@ export function RunCommand({
 					)}
 					<p className="mt-1.5 opacity-80">
 						{local
-							? "Runs in this session's Shell on your Mac, where you can watch and stop it. When it ends, its output goes back to Claude."
-							: "Runs in this session; its output goes back to Claude."}
+							? "Runs in this session's Shell on your Mac, where you can watch and stop it. When it ends, its output goes back to Odin."
+							: "Runs in this session; its output goes back to Odin."}
 					</p>
 				</div>
 			)}

@@ -869,7 +869,7 @@ async function main(): Promise<void> {
 					),
 				);
 				process.stderr.write(
-					`  Press Enter to try again${mayReboot ? "," : " or"} F to start Claude over on the host (it resumes this conversation)${mayReboot ? ", or R to reboot the host" : ""}.\r\n`,
+					`  Press Enter to try again${mayReboot ? "," : " or"} F to start the session over on the host (it resumes this conversation)${mayReboot ? ", or R to reboot the host" : ""}.\r\n`,
 				);
 				waitingSince = Date.now();
 				return stuckChoice(retryInMs, back, mayReboot);

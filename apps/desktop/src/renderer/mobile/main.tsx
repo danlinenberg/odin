@@ -1686,7 +1686,7 @@ function Session({ paneId }: { paneId: string }) {
 								{item.deliveredBy
 									? `Delivered on ${item.deliveredBy}`
 									: item.typed
-										? "Delivered · Claude reads it after its current step"
+										? "Delivered · Odin reads it after its current step"
 										: "Sending..."}
 							</div>
 						</div>

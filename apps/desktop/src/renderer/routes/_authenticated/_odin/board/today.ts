@@ -34,7 +34,7 @@ export const TODAY_GROUPS: {
 		label: "Almost done",
 		hint: "only a merge, a look or a test is left",
 	},
-	{ id: "running", label: "Running", hint: "Claude is working on it" },
+	{ id: "running", label: "Running", hint: "Odin is working on it" },
 	{
 		id: "waiting",
 		label: "Waiting on someone",

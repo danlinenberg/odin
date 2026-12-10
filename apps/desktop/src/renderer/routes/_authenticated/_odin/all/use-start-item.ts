@@ -21,7 +21,7 @@ import { useTaskMeta } from "./task-meta";
 
 /** Hover text on Start / Start task, in the panel and on a row. */
 export const START_SESSION_TIP =
-	"Start a Claude session on this task: pick where it runs, then it starts on the Dev Board with the task (and your notes) as its brief. The session stays linked to the task, so this button turns into Open on board while it runs.";
+	"Start an Odin session on this task: pick where it runs, then it starts on the Dev Board with the task (and your notes) as its brief. The session stays linked to the task, so this button turns into Open on board while it runs.";
 
 /** Hover text on Start another session, on a row or in the panel. */
 export const START_ANOTHER_TIP =

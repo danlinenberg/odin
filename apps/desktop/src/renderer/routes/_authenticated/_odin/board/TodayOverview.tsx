@@ -1286,7 +1286,7 @@ function TodayTaskPanel({
 				<TaskItems task={task} onOpen={actions.onOpen} onSent={onActed} />
 				{parts.length === 0 && (
 					<p className="text-[13px] text-muted-foreground">
-						Claude hasn't written about this task yet.
+						Odin hasn't written about this task yet.
 					</p>
 				)}
 				{parts.map(([label, text]) => (

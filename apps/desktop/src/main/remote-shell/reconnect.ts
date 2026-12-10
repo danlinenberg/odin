@@ -181,7 +181,7 @@ export async function keepAttached<C>(
 			else
 				io.say(
 					fresh
-						? `connecting to ${host} to start Claude over...`
+						? `connecting to ${host} to start the session over...`
 						: `connecting to ${host}...`,
 				);
 			return;

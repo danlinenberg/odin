@@ -203,7 +203,7 @@ export const HOTKEYS_REGISTRY = {
 		key: { mac: "ctrl+enter", windows: "ctrl+enter", linux: "ctrl+enter" },
 		label: "Send now",
 		category: "Navigation",
-		description: "Send a reply into Claude's running turn, in Chat or Terminal",
+		description: "Send a reply into Odin's running turn, in Chat or Terminal",
 	},
 	// Esc as inside Claude itself. Unassigned, Esc on the session screen only
 	// goes back to the board, as it did before.
@@ -211,7 +211,7 @@ export const HOTKEYS_REGISTRY = {
 		key: { mac: "escape", windows: "escape", linux: "escape" },
 		label: "Stop the turn",
 		category: "Terminal",
-		description: "Stop Claude's running turn on the session screen",
+		description: "Stop Odin's running turn on the session screen",
 	},
 	ODIN_SEARCH_ROW_MENU: {
 		key: {

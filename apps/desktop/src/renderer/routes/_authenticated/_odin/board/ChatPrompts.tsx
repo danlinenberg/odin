@@ -78,7 +78,7 @@ export function QuestionCard({
 	return (
 		<div className="rounded-xl border border-attention/35 bg-attention/[0.07] px-4 py-3">
 			<div className="mb-2 text-[11px] font-semibold uppercase tracking-[.08em] text-attention">
-				Claude is asking
+				Odin is asking
 			</div>
 			<div className="space-y-4">
 				{questions.map((question, qi) => (
@@ -196,7 +196,7 @@ export function PlanCard({
 	return (
 		<div className="rounded-xl border border-attention/35 bg-attention/[0.07] px-4 py-3">
 			<div className="mb-2 text-[11px] font-semibold uppercase tracking-[.08em] text-attention">
-				Claude's plan - ready to start?
+				Odin's plan - ready to start?
 			</div>
 			{plan && (
 				<div className="mb-3 max-h-[360px] overflow-y-auto rounded-lg border border-border bg-background/60 px-3 py-2">
@@ -227,7 +227,7 @@ export function PlanCard({
 					value={feedback}
 					disabled={sent}
 					onChange={(event) => setFeedback(event.target.value)}
-					placeholder="Or tell Claude what to change"
+					placeholder="Or tell Odin what to change"
 					className="min-w-[240px] flex-1 rounded-[7px] border border-border bg-background px-2.5 py-1.5 text-[13px] text-foreground outline-none focus:border-primary/60"
 				/>
 				<button

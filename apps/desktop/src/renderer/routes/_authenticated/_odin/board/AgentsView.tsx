@@ -203,8 +203,8 @@ export function AgentsView({
 					<Empty>This session has no conversation to read yet.</Empty>
 				) : agents.length === 0 && data ? (
 					<Empty>
-						This session hasn't launched a subagent. When Claude hands work to
-						one (the Agent tool), it shows here as it runs.
+						This session hasn't launched a subagent. When Odin hands work to one
+						(the Agent tool), it shows here as it runs.
 					</Empty>
 				) : (
 					agents.map((agent) => (

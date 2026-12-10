@@ -471,7 +471,7 @@ describe("remote session connecting", () => {
 			"Odin: could not attach: exit 1 - trying again in 5s",
 			"",
 			"Odin: Stopped reconnecting to i-0abc123 after 6 tries: could not attach: exit 1.",
-			"  Press Enter to try again, F to start Claude over on the host (it resumes this conversation), or R to reboot the host.",
+			"  Press Enter to try again, F to start the session over on the host (it resumes this conversation), or R to reboot the host.",
 			"",
 		].join("\n");
 		const line = remoteConnectLine(screen);
