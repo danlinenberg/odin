@@ -1451,6 +1451,30 @@ test("commands go under the item that runs them, not one that shares loose words
 		expect(commandItem(command, items)).toBe(0);
 });
 
+test("a command goes under the item that points at its block, not one that shouts a word it has", () => {
+	const command =
+		"!local echo no | avdmanager create avd -n scan_test; adb shell input tap $XY # Scan QR code";
+	const items = [
+		"Press Run on the block above and paste back what it prints. It doesn't need you at the screen. [ran it]",
+		'Pairing still needs you at the Mac: press Run on the pairing block from earlier (the one that starts with `screencapture`). If it still says "NO QR CODE", grant Screen Recording.',
+	];
+	expect(commandItem(command, items)).toBe(0);
+	// With no item pointing at it, an item from earlier still doesn't take it.
+	expect(
+		commandItem(command, ["Watch CI on the PR.", items[1] as string]),
+	).toBe(-1);
+});
+
+test("a Run label reads the sentence that points at the block over a first sentence of commentary", () => {
+	expect(
+		commandLabel(
+			"That doesn't fully prove the fix, though. My tap had already started the download. To test the case that broke, the step below runs the app on a fresh emulator. It deletes it afterwards.",
+		),
+	).toBe(
+		"To test the case that broke, the step below runs the app on a fresh emulator",
+	);
+});
+
 test("a Run label keeps the underscores inside a word", () => {
 	expect(
 		commandLabel("Delete the old venv, node_modules and _build_ folders:"),
