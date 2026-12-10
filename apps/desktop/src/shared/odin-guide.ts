@@ -87,6 +87,7 @@ Google Drive files shared with you in the last 14 days, newest share first: the 
 ## Review (rail)
 "Sweep now" checks every backlog item (your tasks plus Slack, Jira, GitHub and Notion rows) against its source. It also sweeps on its own, every hour by default ("Sweep the backlog every" in Settings → Backlog; 0 turns it off).
 - Verdicts: DROP, KEEP or UNKNOWN. DROP needs evidence: a merged or closed PR, a Jira ticket in a done status, the :eyes: removed in Slack, a thread someone else answered, or 21 days without activity. What it couldn't reach is UNKNOWN.
+- The Review icon on the rail shows a small number: how many rows are waiting under Drop (hover says "N to drop"); no number when there are none.
 - Pills: Drop, Keep & unknown, Dropped. Keep and Drop per row, "Drop all N" for the rows on screen.
 - Drop marks the row Done; on a task it also deletes the task, on a Slack row it marks the message done. Drop is off while a session still works on the row.
 - Dropped lists what was dropped here and by hand from any row (evidence "You dropped this") - a by-hand Drop marks a task Done rather than deleting it, so Undo brings it back.
