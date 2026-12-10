@@ -491,7 +491,11 @@ export function commandLabel(note: string): string {
 		// Emphasis underscores only: node_modules keeps its own.
 		.replace(/(?<!\w)_+|_+(?!\w)/g, "")
 		.trim();
-	return (plain.split(/(?<=[.!?])\s/)[0] ?? plain).replace(/[.:]+$/, "").trim();
+	const sentences = plain.split(/(?<=[.!?])\s/);
+	// The sentence that points at the block ("the step below runs ...") over a
+	// first sentence of commentary ("That doesn't fully prove the fix").
+	const pointer = sentences.find((sentence) => /\bbelow\b/i.test(sentence));
+	return (pointer ?? sentences[0] ?? plain).replace(/[.:]+$/, "").trim();
 }
 
 const shortPath = (path: string) =>
@@ -708,12 +712,13 @@ export function commandScore(command: string, item: string): number {
 	const acronyms = new Set(
 		[...item.matchAll(/\b[A-Z]{2,3}\b/g)]
 			.map(([word]) => word.toLowerCase())
-			.filter((word) => commandWords.has(word)),
+			// A shouted word ("NO QR CODE") isn't an acronym: `echo no` had it.
+			.filter((word) => commandWords.has(word) && !SHOUTED.has(word)),
 	);
 	const quoted = [...item.matchAll(/`([^`\n]+)`/g)].filter(([, code]) =>
 		command.includes((code ?? "").trim()),
 	);
-	const runs = /^(optional:\s*)?(run|execute|install)\b/i.test(item.trim());
+	const runs = RUN_ITEM.test(item.trim());
 	// Loose shared words count only for an item that tells you to run
 	// something: "Free about 17 GB more [Claude app data]" shared "app" and
 	// "data" with a delete under `/System/Volumes/Data` and took the buttons
@@ -721,6 +726,25 @@ export function commandScore(command: string, item: string): number {
 	const score = (runs ? shared.size : 0) + acronyms.size + 2 * quoted.length;
 	return score > 0 && runs ? score + 1 : score;
 }
+
+/** An item that tells you to run something: "Run ...", "Press Run on ...". */
+const RUN_ITEM =
+	/^(optional:\s*)?((press|click|tap|hit)\s+(run|do it)\b|run|execute|install)\b/i;
+
+/** Two- and three-letter words written in capitals that are words, not acronyms. */
+const SHOUTED = new Set(
+	"no ok on in to it is or an as at be by do go if me my of so up us we and the not now yes all new".split(
+		" ",
+	),
+);
+
+/** "Press Run on the block above": the reply's own command, whatever it says. */
+const POINTS_AT_BLOCK =
+	/\b(the|this)\s+(\w+\s+)?(block|command|step)\s+(above|below)\b|\b(above|below)\s+(block|command)\b/i;
+
+/** "the pairing block from earlier": a command from an earlier reply, not this one. */
+const POINTS_BACK =
+	/\b(from|in)\s+(earlier|before|my\s+(earlier|last|previous)\s+(message|reply))\b/i;
 
 /**
  * The item a reply's `!` command goes under, -1 for the card's foot: the item
@@ -735,10 +759,13 @@ export function commandItem(
 ): number {
 	const own = under.findIndex((commands) => commands.includes(command));
 	if (own >= 0) return own;
+	const pointing = items.filter((item) => POINTS_AT_BLOCK.test(item));
+	if (pointing.length === 1) return items.indexOf(pointing[0] as string);
 	let best = -1;
 	let bestScore = 0;
 	items.forEach((item, index) => {
-		const score = commandScore(command, item);
+		// An item sending you to an earlier reply's block doesn't take this one's.
+		const score = POINTS_BACK.test(item) ? 0 : commandScore(command, item);
 		if (score > bestScore) {
 			best = index;
 			bestScore = score;
@@ -748,11 +775,14 @@ export function commandItem(
 	// An item that tells you to run something ("Run the reset command...")
 	// before one that only mentions it: "comment `terrateam apply`" on an
 	// approve item took the button from the run item below it.
-	const opens = items.findIndex((item) =>
-		/^(optional:\s*)?(run|execute|install)\b/i.test(item.trim()),
+	const opens = items.findIndex(
+		(item) => RUN_ITEM.test(item.trim()) && !POINTS_BACK.test(item),
 	);
 	if (opens >= 0) return opens;
-	return items.findIndex((item) => /\b(run|execute|install)\b/i.test(item));
+	return items.findIndex(
+		(item) =>
+			/\b(run|execute|install)\b/i.test(item) && !POINTS_BACK.test(item),
+	);
 }
 
 /**
