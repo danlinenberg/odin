@@ -1,5 +1,8 @@
 package com.danlinenberg.odin;
 
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -24,27 +27,32 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning;
  * The scanner is a Google Play services module that a phone downloads the
  * first time an app asks for it; scanning before that fails with "Waiting for
  * the Barcode UI module to be downloaded". So each scan asks for the module
- * first and opens the camera once it is on the phone (at once if it already is).
+ * first, and once Play services says it's there, opens the camera, trying
+ * again for a while if the scanner still says it's waiting (on a fresh phone
+ * it did, right after the install reported done).
  */
 @CapacitorPlugin(name = "OdinScan")
 public class OdinScanPlugin extends Plugin {
+    private static final String TAG = "OdinScan";
     private static final String NO_MODULE =
         "Couldn't download Google's QR code scanner. Check the phone is online and tap Scan QR code again.";
+    /** How long a scan keeps trying while the scanner says it's still downloading. */
+    private static final int TRIES = 20;
+    private static final long TRY_EVERY_MS = 3000;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
 
     @PluginMethod
     public void scan(PluginCall call) {
-        GmsBarcodeScannerOptions options = new GmsBarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-            .build();
-        GmsBarcodeScanner scanner = GmsBarcodeScanning.getClient(getActivity(), options);
         ModuleInstallClient installer = ModuleInstall.getClient(getContext());
         InstallStatusListener listener = new InstallStatusListener() {
             @Override
             public void onInstallStatusUpdated(ModuleInstallStatusUpdate update) {
                 int state = update.getInstallState();
+                Log.i(TAG, "scanner module install state " + state);
                 if (state == ModuleInstallStatusUpdate.InstallState.STATE_COMPLETED) {
                     installer.unregisterListener(this);
-                    start(scanner, call);
+                    start(call, TRIES);
                 } else if (
                     state == ModuleInstallStatusUpdate.InstallState.STATE_FAILED ||
                     state == ModuleInstallStatusUpdate.InstallState.STATE_CANCELED
@@ -55,21 +63,31 @@ public class OdinScanPlugin extends Plugin {
             }
         };
         installer
-            .installModules(ModuleInstallRequest.newBuilder().addApi(scanner).setListener(listener).build())
+            .installModules(ModuleInstallRequest.newBuilder().addApi(scanner()).setListener(listener).build())
             .addOnSuccessListener(response -> {
+                Log.i(TAG, "scanner module already installed: " + response.areModulesAlreadyInstalled());
                 if (response.areModulesAlreadyInstalled()) {
                     installer.unregisterListener(listener);
-                    start(scanner, call);
+                    start(call, TRIES);
                 }
             })
             .addOnFailureListener(e -> {
+                Log.w(TAG, "scanner module install failed", e);
                 installer.unregisterListener(listener);
                 call.reject(NO_MODULE);
             });
     }
 
-    private void start(GmsBarcodeScanner scanner, PluginCall call) {
-        scanner
+    /** A new client each time: one made before the module arrived kept saying it was waiting. */
+    private GmsBarcodeScanner scanner() {
+        GmsBarcodeScannerOptions options = new GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .build();
+        return GmsBarcodeScanning.getClient(getActivity(), options);
+    }
+
+    private void start(PluginCall call, int triesLeft) {
+        scanner()
             .startScan()
             .addOnSuccessListener(barcode -> {
                 JSObject answer = new JSObject();
@@ -77,6 +95,15 @@ public class OdinScanPlugin extends Plugin {
                 call.resolve(answer);
             })
             .addOnCanceledListener(() -> call.resolve(new JSObject()))
-            .addOnFailureListener(e -> call.reject("Couldn't scan: " + e.getMessage()));
+            .addOnFailureListener(e -> {
+                String message = String.valueOf(e.getMessage());
+                boolean downloading = message.toLowerCase().contains("download");
+                Log.i(TAG, "scan failed (" + triesLeft + " tries left): " + message);
+                if (downloading && triesLeft > 1) {
+                    main.postDelayed(() -> start(call, triesLeft - 1), TRY_EVERY_MS);
+                } else {
+                    call.reject(downloading ? NO_MODULE : "Couldn't scan: " + message);
+                }
+            });
     }
 }
