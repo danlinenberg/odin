@@ -61,6 +61,7 @@ export function AddTasksDialog({
 	open,
 	onBoard,
 	sessions,
+	inProject,
 	onClose,
 }: {
 	project: MetaOption;
@@ -71,6 +72,8 @@ export function AddTasksDialog({
 	onBoard: ReadonlyMap<string, string>;
 	/** Open sessions on the board with no task yet. */
 	sessions: readonly Parameters<typeof taskForSession>[0][];
+	/** The project's own rows, open and done: a search finds them too, so a task you look for here is not just missing. */
+	inProject: readonly { key: string; title: string; done?: boolean }[];
 	onClose: () => void;
 }) {
 	const [search, setSearch] = useState("");
@@ -98,6 +101,10 @@ export function AddTasksDialog({
 			board,
 		};
 	}, [open, sessions, projectOf, project.id, search, onBoard]);
+	const needle = search.trim().toLowerCase();
+	const here = needle
+		? inProject.filter((row) => row.title.toLowerCase().includes(needle))
+		: [];
 	const toggle = (key: string) => {
 		const next = new Set(picked);
 		if (!next.delete(key)) next.add(key);
@@ -124,7 +131,8 @@ export function AddTasksDialog({
 					<DialogTitle>Add tasks to {project.label}</DialogTitle>
 					<DialogDescription>
 						Your open tasks, from every feed, and the sessions on the board,
-						which come first. Tick the ones that belong to this project.
+						which come first. Tick the ones that belong to this project. A
+						search also lists the tasks already in it, greyed out.
 					</DialogDescription>
 				</DialogHeader>
 				<input
@@ -136,7 +144,7 @@ export function AddTasksDialog({
 					className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground outline-none focus-visible:border-primary"
 				/>
 				<div className="-mx-1 flex min-h-[160px] flex-1 flex-col overflow-y-auto">
-					{matches.length === 0 && (
+					{matches.length === 0 && here.length === 0 && (
 						<div className="px-2 py-8 text-center text-xs text-muted-foreground">
 							{search.trim()
 								? "No open task matches that"
@@ -191,6 +199,18 @@ export function AddTasksDialog({
 							{matches.length - SHOWN} more - search to narrow them down
 						</div>
 					)}
+					{here.slice(0, SHOWN).map((row) => (
+						<div
+							key={row.key}
+							data-in-project={row.title}
+							className="flex items-center gap-2.5 px-2 py-1.5 text-[13px] text-muted-foreground"
+						>
+							<span className="min-w-0 flex-1 truncate">{row.title}</span>
+							<span className="shrink-0 text-[11px]">
+								{row.done ? "Done, in this project" : "In this project"}
+							</span>
+						</div>
+					))}
 				</div>
 				<DialogFooter>
 					<button
