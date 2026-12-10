@@ -50,6 +50,7 @@ import {
 import { isHotkey, useBinding, useHotkeyDisplay } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
+import { ScrollToBottomPill } from "renderer/screens/main/components/WorkspaceView/ContentView/TabsContent/Terminal/ScrollToBottomButton";
 import { usePersistedDraft } from "renderer/stores/chat-drafts";
 import {
 	CLAUDE_MODELS,
@@ -182,6 +183,13 @@ import {
 	withReplyLinks,
 	withSchemes,
 } from "./chat-links";
+import {
+	type ChatRow,
+	chatAnchorAt,
+	chatAnchorTop,
+	saveChatScroll,
+	savedChatScroll,
+} from "./chat-scroll-position";
 import { replyBoxOwnsEsc } from "./drawer-esc";
 import {
 	deliverOnHost,
@@ -821,6 +829,19 @@ export function shrankBelow(
 ): boolean {
 	const size = Number(revision?.split(":")[1]);
 	return Number.isFinite(size) && size < offset;
+}
+
+/** The chat's reply rows, measured from the top of the scrolled content. */
+function chatRows(el: HTMLElement): ChatRow[] {
+	const base = el.getBoundingClientRect().top - el.scrollTop;
+	return [...el.querySelectorAll<HTMLElement>("[data-row-id]")].map((row) => {
+		const rect = row.getBoundingClientRect();
+		return {
+			id: row.dataset.rowId ?? "",
+			top: rect.top - base,
+			bottom: rect.bottom - base,
+		};
+	});
 }
 
 /**
@@ -4832,8 +4853,15 @@ export function ChatView({
 	const earlierText = earlierCommandsText(items, actionsId);
 	const shownItems = useMemo(() => withoutDraftCopies(items), [items]);
 	const scrollRef = useRef<HTMLDivElement>(null);
-	const pinnedRef = useRef(true);
+	// Where you had scrolled up to in this session before you left it, until
+	// the view is back there. Left at the bottom, there is none.
+	const restoreRef = useRef(savedChatScroll(paneId));
+	const restoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const pinnedRef = useRef(!restoreRef.current);
 	const lastScrollTopRef = useRef(0);
+	// Scrolled away from the latest message: the Scroll to bottom button shows.
+	const [away, setAway] = useState(!!restoreRef.current);
+	const toBottomKeys = useHotkeyDisplay("CHAT_TO_BOTTOM").text;
 	// What was already there when the drawer opened shows still; only rows
 	// that arrive after it animate in.
 	const firstIdsRef = useRef<Set<string> | null>(null);
@@ -4898,6 +4926,36 @@ export function ChatView({
 		fromBottomRef.current = null;
 		for (const item of items) firstIdsRef.current?.add(item.id);
 	}, [earlierLoads]);
+	// Back on a session you had scrolled up in: the row you were reading goes
+	// where it was, whatever arrived below it meanwhile. A row from before the
+	// loaded turns is loaded first; one that is gone opens the chat at its
+	// bottom, as a new one does.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: items is the trigger - the row may arrive with an earlier load
+	useLayoutEffect(() => {
+		const el = scrollRef.current;
+		const anchor = restoreRef.current;
+		if (!el || !anchor || items.length === 0) return;
+		// A link to a reply brought you here: that reply wins.
+		if (jumpTo) {
+			restoreRef.current = null;
+			return;
+		}
+		const top = chatAnchorTop(chatRows(el), anchor);
+		if (top !== null) {
+			el.scrollTop = top;
+			// Rows keep growing for a moment after they mount (markdown, code
+			// blocks): the resize observer below holds the place through that.
+			restoreTimerRef.current ??= setTimeout(() => {
+				restoreRef.current = null;
+			}, 1000);
+		} else if (hasEarlier) fetchEarlier();
+		else {
+			restoreRef.current = null;
+			pinnedRef.current = true;
+			setAway(false);
+			el.scrollTop = el.scrollHeight;
+		}
+	}, [items, hasEarlier]);
 	// Rows also grow after they mount (code blocks, images, markdown), so a
 	// switched-to session would stop short of the bottom; follow that too.
 	const contentRef = useRef<HTMLDivElement>(null);
@@ -4909,6 +4967,7 @@ export function ChatView({
 		trigger: items,
 		onReveal: () => {
 			pinnedRef.current = false;
+			restoreRef.current = null;
 		},
 	});
 	useEffect(() => {
@@ -4916,7 +4975,10 @@ export function ChatView({
 		const content = contentRef.current;
 		if (!el || !content) return;
 		const observer = new ResizeObserver(() => {
+			const anchor = restoreRef.current;
+			const top = anchor && chatAnchorTop(chatRows(el), anchor);
 			if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+			else if (typeof top === "number") el.scrollTop = top;
 		});
 		observer.observe(content);
 		return () => observer.disconnect();
@@ -4983,6 +5045,7 @@ export function ChatView({
 					if (!el || (!top && !isHotkey("CHAT_TO_BOTTOM", event.nativeEvent)))
 						return;
 					event.preventDefault();
+					restoreRef.current = null;
 					el.scrollTop = top ? 0 : el.scrollHeight;
 				}}
 			>
@@ -4990,6 +5053,13 @@ export function ChatView({
 				<div
 					ref={scrollRef}
 					data-chat-scroll
+					// Scrolling yourself while the view is still being put back: you win.
+					onWheel={() => {
+						restoreRef.current = null;
+					}}
+					onPointerDown={() => {
+						restoreRef.current = null;
+					}}
 					onScroll={(event) => {
 						const el = event.currentTarget;
 						// Only scrolling up lets go of the bottom. Rows that grow, shrink
@@ -5000,6 +5070,16 @@ export function ChatView({
 						const atBottom =
 							el.scrollHeight - el.scrollTop - el.clientHeight < 80;
 						if (atBottom || up) pinnedRef.current = atBottom;
+						setAway(!atBottom);
+						// Where you are reading, for when you come back to this
+						// session. Not while the view is still being put back.
+						if (!restoreRef.current)
+							saveChatScroll(
+								paneId,
+								pinnedRef.current
+									? null
+									: chatAnchorAt(chatRows(el), el.scrollTop),
+							);
 						if (el.scrollTop < el.clientHeight) fetchEarlier();
 					}}
 					// Links open in Odin's browser, like everywhere else on the board.
@@ -5163,6 +5243,7 @@ export function ChatView({
 								return (
 									<div
 										key={key}
+										data-row-id={key}
 										className={cn(
 											"flex min-w-0 gap-3",
 											key && !firstIdsRef.current?.has(key) && ENTER,
@@ -5531,6 +5612,20 @@ export function ChatView({
 								</>
 							)}
 					</div>
+				</div>
+				{/* No height of its own: the button floats over the end of the list, clear of the reply box. */}
+				<div className="relative">
+					<ScrollToBottomPill
+						visible={away}
+						shortcut={toBottomKeys}
+						onClick={() => {
+							const el = scrollRef.current;
+							if (!el) return;
+							restoreRef.current = null;
+							pinnedRef.current = true;
+							el.scrollTop = el.scrollHeight;
+						}}
+					/>
 				</div>
 				<GroupUpdateItem paneId={paneId} className="mx-4 mb-2" />
 				{onShowTerminal ? (
