@@ -261,6 +261,9 @@ jobs:
   # name has to stay exactly that. Signed with ODIN_ANDROID_KEYSTORE (a base64
   # PKCS12 file, alias "odin") and ODIN_ANDROID_KEYSTORE_PASSWORD: every
   # release needs that same key, or Android won't install it over the last one.
+  # Odin.aab, the same app for Google Play, signed with the same key (Play's
+  # upload key, docs/play-store.md). With ODIN_PLAY_SERVICE_ACCOUNT_JSON set it
+  # also goes to Play's internal testing track.
   android:
     needs: macos
     if: github.repository == 'danlinenberg/odin' && needs.macos.result == 'success' && !inputs.private
@@ -298,10 +301,29 @@ jobs:
           export ODIN_VERSION_CODE=$(awk -F. '{print $1*10000 + $2*100 + $3}' <<<"${V%%-*}")
           bun run build
           bunx cap sync android
-          (cd android && ./gradlew assembleRelease)
+          (cd android && ./gradlew assembleRelease bundleRelease)
           mv android/app/build/outputs/apk/release/app-release.apk Odin.apk
+          mv android/app/build/outputs/bundle/release/app-release.aab Odin.aab
 
       - if: hashFiles('apps/mobile/Odin.apk') != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" apps/mobile/Odin.apk
+        run: gh release upload "$TAG" apps/mobile/Odin.apk apps/mobile/Odin.aab
+
+      # Play's API can't add an app's first build: that one is uploaded by
+      # hand in Play Console (docs/play-store.md). Every release after it
+      # lands here, on the internal testing track.
+      - id: play
+        env:
+          PLAY_JSON: ${{ secrets.ODIN_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: echo "ready=$([[ -n "$PLAY_JSON" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - if: steps.play.outputs.ready == 'true' && hashFiles('apps/mobile/Odin.aab') != ''
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.ODIN_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.danlinenberg.odin
+          releaseFiles: apps/mobile/Odin.aab
+          releaseName: ${{ needs.macos.outputs.tag }}
+          track: internal
+          status: completed
