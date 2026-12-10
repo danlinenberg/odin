@@ -1459,7 +1459,7 @@ export function SessionBrief({
 					<div className="text-[12px] text-muted-foreground">
 						{isSearching
 							? "looking for the transcript…"
-							: "This session has no Claude conversation id - nothing to read."}
+							: "This session has no conversation id - nothing to read."}
 					</div>
 				) : (
 					<>

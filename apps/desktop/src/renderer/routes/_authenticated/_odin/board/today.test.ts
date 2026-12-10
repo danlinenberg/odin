@@ -226,7 +226,7 @@ describe("yourAction", () => {
 		expect(yourAction("you : merge it")).toBe("Merge it");
 	});
 	it("is null when someone else acts", () => {
-		expect(yourAction("Claude: is writing the test")).toBeNull();
+		expect(yourAction("Odin: is writing the test")).toBeNull();
 		expect(yourAction("Riley: confirm the rows")).toBeNull();
 		expect(yourAction(null)).toBeNull();
 	});

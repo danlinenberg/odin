@@ -1626,7 +1626,7 @@ function WaitingShell({ command }: { command: string }) {
 		<div className="opacity-60">
 			<ShellCard shell={{ command, stdout: "", stderr: "" }} />
 			<div className="mt-1 text-[12px] text-muted-foreground">
-				Waiting to run - Claude runs it when its current turn ends
+				Waiting to run - Odin runs it when its current turn ends
 			</div>
 		</div>
 	);
@@ -1700,7 +1700,7 @@ function GsdRow({ text }: { text: string }) {
 						open && "rotate-90",
 					)}
 				/>
-				<span className="shrink-0">Autopilot told Claude to carry on</span>
+				<span className="shrink-0">Autopilot told Odin to carry on</span>
 				<span className="h-px flex-1 bg-border" />
 			</button>
 			{open && (
@@ -1833,14 +1833,14 @@ function YourBubble({
 				<div className="mt-1.5 flex items-center justify-end gap-1.5 text-[12px] text-muted-foreground">
 					<BsCloud className="size-3 shrink-0" />
 					{movingHere
-						? "Goes to Claude once the session is on this computer"
-						: `Waiting for ${waitingFor} - goes to Claude once it is back`}
+						? "Goes to Odin once the session is on this computer"
+						: `Waiting for ${waitingFor} - goes to Odin once it is back`}
 				</div>
 			)}
 			{lost && (
 				<div className="mt-1.5 flex flex-wrap gap-x-3 text-[12px]">
 					<span className="text-danger">
-						Not delivered - Claude never took it
+						Not delivered - Odin never took it
 					</span>
 					{onResend && (
 						<button
@@ -2281,7 +2281,7 @@ function ReconnectStoppedActions({
 			</button>
 			<button
 				type="button"
-				title="End the session's terminal on the host and start Claude there again, resuming this conversation"
+				title="End the session's terminal on the host and start the session there again, resuming this conversation"
 				disabled={pressed !== null}
 				onClick={() => {
 					setPressed("fresh");
@@ -2547,14 +2547,14 @@ function ActionItemRow({
 						move
 							? "Copy this conversation and its code from the remote host and continue it on this computer"
 							: approve
-								? "Tell Claude you approve and to go ahead"
+								? "Tell Odin you approve and to go ahead"
 								: asks && answer.trim()
-									? "Send your answer to Claude"
+									? "Send your answer to Odin"
 									: done
-										? "Tell Claude this is done"
+										? "Tell Odin this is done"
 										: runs
 											? "Run this item's command in the session"
-											: "Ask Claude to do this for you"
+											: "Ask Odin to do this for you"
 					}
 					disabled={sent}
 					onClick={() => {
@@ -2627,7 +2627,7 @@ function ActionItemRow({
 							<button
 								key={option}
 								type="button"
-								title="Send this choice to Claude"
+								title="Send this choice to Odin"
 								onClick={() => send(option)}
 								className={cn(ACTION_BUTTON, "max-w-full text-left")}
 							>
@@ -2652,7 +2652,7 @@ function ActionItemRow({
 			{onDismiss ? (
 				<button
 					type="button"
-					title="Remove this item - Claude stops listing it"
+					title="Remove this item - Odin stops listing it"
 					aria-label="Remove this item"
 					data-dismiss
 					onClick={onDismiss}
@@ -3161,10 +3161,10 @@ function RunCommand({
 						: port
 							? "Opens a tunnel from this computer to this port on the remote host, then the page at the local address. The tunnel closes when the session is Done."
 							: local
-								? "Runs in this session's Shell on this computer, where you can watch and stop it. When it ends, its output goes back to Claude."
+								? "Runs in this session's Shell on this computer, where you can watch and stop it. When it ends, its output goes back to Odin."
 								: state === "sent"
-									? "Sent to this session; its output went back to Claude."
-									: "Runs in this session; its output goes back to Claude."}
+									? "Sent to this session; its output went back to Odin."
+									: "Runs in this session; its output goes back to Odin."}
 				</p>
 			</TooltipContent>
 		</Tooltip>
@@ -3393,11 +3393,11 @@ function AwsSsoLogin({
 			type="button"
 			disabled={login.isPending || login.isSuccess}
 			onClick={() => login.mutate()}
-			title="Sign in to AWS - approve it in the browser tab that opens - then Claude retries"
+			title="Sign in to AWS - approve it in the browser tab that opens - then Odin retries"
 			className={cn(ACTION_BUTTON, "mt-2")}
 		>
 			{login.isSuccess
-				? "Signed in - Claude is retrying"
+				? "Signed in - Odin is retrying"
 				: login.isPending
 					? "Approve in your browser…"
 					: "Sign in to AWS and retry"}
@@ -4191,7 +4191,9 @@ export function ChatView({
 		// and a bubble waiting on an echo would read "Not delivered".
 		if (/^\/btw\s/.test(text)) return NO_HANDLE;
 		if (opensTerminalScreen(text)) {
-			toast.info(`${text.trim()} opens in Claude's terminal - finish it there`);
+			toast.info(
+				`${text.trim()} opens in the session's terminal - finish it there`,
+			);
 			return NO_HANDLE;
 		}
 		const seen = new Set(
@@ -4238,7 +4240,7 @@ export function ChatView({
 			// a session you moved off is not news on the one you are reading.
 			if (shownRef.current)
 				toast.info(
-					"Claude never took your message - restarting the session to resend it",
+					"The session never took your message - restarting the session to resend it",
 				);
 			restart(text);
 			return true;
@@ -4570,7 +4572,7 @@ export function ChatView({
 			}
 			if (push)
 				setDangerStep({
-					text: `Claude stopped on the same things ${GSD_PUSH_MAX} times in a row, so Odin stopped handing them back. Tell it what's next.`,
+					text: `The session stopped on the same things ${GSD_PUSH_MAX} times in a row, so Odin stopped handing them back. Tell it what's next.`,
 					since: Date.now(),
 					stopped: true,
 				});
@@ -4732,7 +4734,7 @@ export function ChatView({
 			const pushes = gsdPushes.get(paneId) ?? 0;
 			if (pushes >= GSD_PUSH_MAX) {
 				setDangerStep({
-					text: `Claude stopped without a reply ${GSD_PUSH_MAX} times in a row, so Odin stopped telling it to carry on. Tell it what's next.`,
+					text: `The session stopped without a reply ${GSD_PUSH_MAX} times in a row, so Odin stopped telling it to carry on. Tell it what's next.`,
 					since: Date.now(),
 					stopped: true,
 				});
@@ -4805,8 +4807,8 @@ export function ChatView({
 			);
 			toast.info(
 				plan
-					? "Autopilot approved Claude's plan"
-					: "Autopilot answered Claude's question with its first option",
+					? "Autopilot approved Odin's plan"
+					: "Autopilot answered Odin's question with its first option",
 			);
 		} else if (
 			screenMenu &&
@@ -5563,7 +5565,7 @@ export function ChatView({
 													title={
 														showSteps
 															? "Hide the steps"
-															: "Show what Claude did this turn"
+															: "Show what Odin did this turn"
 													}
 													disabled={!hasSteps}
 													onClick={() =>
@@ -5581,7 +5583,7 @@ export function ChatView({
 													)}
 													{turn.tokens > 0 && (
 														<span
-															title="Tokens Claude has written this turn"
+															title="Tokens Odin has written this turn"
 															className="shrink-0 tabular-nums text-muted-foreground"
 														>
 															↓ {tokenLabel(turn.tokens)} tokens
@@ -5996,8 +5998,8 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 			aria-pressed={on}
 			title={
 				on
-					? "Autopilot is on: Claude makes the calls itself and Odin runs every command this session writes, without asking. Click to turn it off and stop Claude."
-					: "Autopilot: Claude stops waiting for you - Odin hands its open action items back to it, answers its questions and yes/no checks, and approves its plans - and Odin runs every command this session writes (Run, Run on my computer, Download) without asking, until you turn it off or the session ends. Only runs this session's commands on your computer, so use it on a session you trust."
+					? "Autopilot is on: Odin makes the calls itself and runs every command this session writes, without asking. Click to turn it off and stop it."
+					: "Autopilot: Odin stops waiting for you - it hands its open action items back to it, answers its questions and yes/no checks, and approves its plans - and Odin runs every command this session writes (Run, Run on my computer, Download) without asking, until you turn it off or the session ends. Only runs this session's commands on your computer, so use it on a session you trust."
 			}
 			onClick={() => useDangerMode.getState().toggle(paneId, !on)}
 			className={cn(
@@ -6022,7 +6024,7 @@ function Composer({
 	onSent,
 	onStop,
 	noTerminal,
-	placeholder = "Reply to Claude",
+	placeholder = "Reply to Odin",
 	onResume,
 	onSend,
 	dropRef,
@@ -6541,7 +6543,7 @@ function Composer({
 					{working ? (
 						<button
 							type="button"
-							title={stopKeys ? `Stop Claude (${stopKeys})` : "Stop Claude"}
+							title={stopKeys ? `Stop Odin (${stopKeys})` : "Stop Odin"}
 							onClick={() =>
 								onStop
 									? onStop()
@@ -6613,7 +6615,7 @@ function DangerStatus({
 	else if (working)
 		text =
 			still >= 2
-				? `Autopilot: Claude's screen has not changed for ${still} minutes. It may be waiting on something - look in Terminal View.`
+				? `Autopilot: the session's screen has not changed for ${still} minutes. It may be waiting on something - look in Terminal View.`
 				: null;
 	else if (step?.stopped) text = `Autopilot: ${step.text}`;
 	else text = null;

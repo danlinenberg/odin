@@ -3,6 +3,7 @@ import {
 	deliverOnHost,
 	type HostDeps,
 	type HostMessage,
+	idleStopped,
 	menuAnswerKeys,
 	promptLine,
 } from "./host-delivery";
@@ -13,7 +14,7 @@ const CONNECTING = "\nOdin: connecting to i-0abc123...\n";
 const DROPPED = `${CLAUDE}\nOdin: connection lost - reconnecting to i-0abc123...\n`;
 const BACK = `${DROPPED}${CLAUDE}`;
 const IDLE =
-	"\nOdin stopped Claude here after 2 hours with no output, to free memory on this host.\nType a message to pick the conversation up with it, or press Enter.\n\n> ";
+	"\nOdin stopped the session here after 2 hours with no output, to free memory on this host.\nType a message to pick the conversation up with it, or press Enter.\n\n> ";
 
 /** A pane on a fake clock: `screens` maps a start time (ms) to what it shows from then. */
 function pane(
@@ -338,4 +339,9 @@ describe("menuAnswerKeys - a question card on a Claude stopped for being idle", 
 	test("stopped with nothing to say: Enter resumes it", () => {
 		expect(menuAnswerKeys(IDLE, ["4"])).toEqual(["\r"]);
 	});
+});
+
+test("a host started before the rename still reads as stopped for being idle", () => {
+	expect(idleStopped(IDLE)).toBe(true);
+	expect(idleStopped(IDLE.replace("the session", "Claude"))).toBe(true);
 });

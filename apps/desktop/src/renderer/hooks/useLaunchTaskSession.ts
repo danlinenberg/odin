@@ -490,7 +490,7 @@ export function useLaunchTaskSession() {
 						return {
 							ok: false,
 							error:
-								"Claude never saved this conversation, so there is nothing to resume. Start the task again.",
+								"This conversation was never saved, so there is nothing to resume. Start the task again.",
 						};
 				}
 			}

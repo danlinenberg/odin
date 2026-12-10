@@ -422,7 +422,7 @@ export function useCrow() {
 		const pane = paneId ? store.panes[paneId] : undefined;
 		const place = followUp ? openAt : await placeOf(pane);
 		if (!pane || !place) {
-			toast.error("Couldn't start a Claude session for the raven");
+			toast.error("Couldn't start a session for the raven");
 			return false;
 		}
 		const { workspaceId } = place;
@@ -485,7 +485,7 @@ export function useCrow() {
 		void (async () => {
 			if (!(await waitForPrompt(pane, workspaceId))) {
 				useTabsStore.getState().setPaneStatus(pane.id, "permission");
-				toast.error("Claude didn't reach its prompt - type it in");
+				toast.error("The session didn't reach its prompt - type it in");
 				return;
 			}
 			await utils.client.terminal.write.mutate({
