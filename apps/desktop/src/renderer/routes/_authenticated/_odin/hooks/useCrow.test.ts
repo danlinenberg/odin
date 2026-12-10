@@ -3,7 +3,7 @@ import { useClaudeCommand } from "renderer/stores/claude-command";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import type { Pane } from "renderer/stores/tabs/types";
 import { DEFAULT_PROFILE_ID } from "shared/odin-profile";
-import { awayProfile, crowCli, crowScreenRepair } from "./useCrow";
+import { awayProfile, crowCli, crowScreenRepair, retriedAdd } from "./useCrow";
 
 test("crowCli: the raven runs on the picked model, Opus by default", () => {
 	useClaudeCommand.setState({ commands: [], active: "" });
@@ -59,4 +59,23 @@ test("awayProfile: a session of another profile than the one on screen keeps its
 	expect(awayProfile(undefined, "work")).toBeUndefined();
 	expect(awayProfile("gone", "work")).toBeUndefined();
 	useTabsStore.setState({ panes: {} });
+});
+
+test("retriedAdd: the same add again within half an hour is the task it made", () => {
+	const now = 1_000_000_000;
+	const task = {
+		id: "a",
+		title: "Fix the export",
+		notes: "Empty reports lose their header",
+		priority: 2,
+		createdAt: now - 5 * 60_000,
+	};
+	const text = "Fix the export\nEmpty reports lose their header";
+	expect(retriedAdd([task], text, now)?.id).toBe("a");
+	// Other notes, an old task or a schedule: a new add.
+	expect(retriedAdd([task], "Fix the export\nOther", now)).toBeUndefined();
+	expect(retriedAdd([task], text, now + 60 * 60_000)).toBeUndefined();
+	expect(
+		retriedAdd([{ ...task, cron: "0 9 * * *" }], text, now),
+	).toBeUndefined();
 });
