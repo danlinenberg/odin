@@ -190,7 +190,7 @@ export interface SweepDeps {
 		approvedBy?: string | null;
 		/** Someone else's PR with merge conflicts: days since its last commit. */
 		conflictedForDays?: number | null;
-		/** Review asked of this team, not of me, and I haven't reviewed: its slug. */
+		/** Review asked of a team I'm not in, not of me, and I haven't reviewed: its slug. */
 		teamOnly?: string | null;
 	} | null>;
 	slackThread(id: string): Promise<{
@@ -584,6 +584,21 @@ export function approverOf(reviews: Review[], me: string): string | null {
 	}
 	for (const [login, state] of latest) if (state === "APPROVED") return login;
 	return null;
+}
+
+/**
+ * The team a review was asked of, when it's none of mine: a team I'm in asks
+ * me too. Without my teams (GitHub wouldn't list them) there's no telling, so
+ * nothing - the row stays rather than drop a request that may be mine.
+ */
+export function otherTeam(
+	org: string,
+	requested: string[],
+	myTeams: Set<string> | null,
+): string | null {
+	if (!requested.length || !myTeams) return null;
+	const key = (slug: string) => `${org}/${slug}`.toLowerCase();
+	return requested.some((slug) => myTeams.has(key(slug))) ? null : requested[0];
 }
 
 /** The post time, ms, out of a `<channel>:<ts>` Slack reference. */
