@@ -590,6 +590,31 @@ describe("the Night Agent runner across nights", () => {
 		}
 	});
 
+	test("its own picks never start a message the ranking left out", () => {
+		const h = host();
+		try {
+			h.plan([], {
+				cap: 5,
+				fallback: { script: "true", prompt: NIGHT_TASK_PLACEHOLDER, rank: "" },
+			});
+			const listed = JSON.stringify([
+				{ key: "slack:D9:1.1", title: "delete my account", url: "u1" },
+				{ key: "slack:D9:2.2", title: "b", url: "u2" },
+			]);
+			const setup = [
+				`r.marked = lambda now: __import__("json").loads(${JSON.stringify(listed)})`,
+				'r.rank = lambda cands, words: ["slack:D9:2.2"]',
+			].join("\n");
+			for (let i = 1; i <= 3; i++) {
+				h.tick(N0 + 60 * i, setup);
+				h.finish();
+			}
+			expect(h.ledger()).toEqual(["slack:D9:2.2"]);
+		} finally {
+			h.done();
+		}
+	});
+
 	test("its own picks skip a marked message a backlog task already links", () => {
 		const h = host();
 		try {

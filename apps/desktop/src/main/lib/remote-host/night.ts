@@ -327,8 +327,10 @@ def picked_tasks(plan, skip, now):
     by_key = {c["key"]: c for c in cands}
     order = list(by_key)
     try:
-        ranked = [k for k in (rank(cands, fb.get("rank") or "") or []) if k in by_key]
-        order = list(dict.fromkeys(ranked)) + [k for k in order if k not in ranked]
+        ranked = rank(cands, fb.get("rank") or "")
+        # Only what the ranking kept: a key it left out is one the instructions rule out.
+        if ranked is not None:
+            order = list(dict.fromkeys(k for k in ranked if k in by_key))
     except Exception as e:
         print("ranking failed, so the list's own order: %s" % e)
     tasks = []
