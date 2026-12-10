@@ -8,21 +8,21 @@ import { ODIN_HOME_DIR } from "../app-environment";
 import type { HostLogin } from "./ssh";
 
 /**
- * A host reached straight over SSH (a machine on the user's network, no AWS):
+ * A host reached over SSH (any machine with an SSH server, no AWS):
  * the user's own login. The ssh-agent's keys are offered first, then the first
  * of ~/.ssh/id_ed25519, id_ecdsa and id_rsa that needs no passphrase. The
  * host's key is pinned the first time it is seen (a new host's fingerprint is
  * trusted once, like ssh's accept-new) and a changed key is refused.
  */
 
-/** True for a host reached by address instead of through AWS. */
-export const isLanHost = (host: { address?: string | null }): boolean =>
+/** True for a host reached over SSH instead of through AWS. */
+export const isSshHost = (host: { address?: string | null }): boolean =>
 	Boolean(host.address);
 
 const KEY_FILES = ["id_ed25519", "id_ecdsa", "id_rsa"];
 const WINDOWS_AGENT_PIPE = "\\\\.\\pipe\\openssh-ssh-agent";
 
-const knownHostsFile = () => path.join(ODIN_HOME_DIR, "lan-known-hosts.json");
+const knownHostsFile = () => path.join(ODIN_HOME_DIR, "ssh-known-hosts.json");
 
 function readKnown(): Record<string, string> {
 	try {
@@ -92,7 +92,7 @@ export function parseSshG(output: string): SshSettings {
 
 /**
  * What the user's own ssh would use for this name: a Host alias from
- * ~/.ssh/config (`ssh newserver`) gives its HostName, User, Port and
+ * ~/.ssh/config (`ssh build-box`) gives its HostName, User, Port and
  * IdentityFile. A machine ssh can't be run for gives no settings.
  */
 export async function sshSettings(name: string): Promise<SshSettings | null> {
@@ -114,8 +114,8 @@ function agentSocket(): string | undefined {
 		: undefined;
 }
 
-/** What ssh2's `connect` takes to log in to a direct host. */
-export async function lanConnectConfig(
+/** What ssh2's `connect` takes to log in to an SSH host. */
+export async function sshConnectConfig(
 	host: HostLogin,
 ): Promise<ConnectConfig> {
 	const alias = host.address ? await sshSettings(host.address) : null;
@@ -140,6 +140,6 @@ export async function lanConnectConfig(
 	};
 }
 
-/** Said when a direct host refuses every key Odin could offer. */
-export const LAN_LOGIN_HELP =
+/** Said when an SSH host refuses every key Odin could offer. */
+export const SSH_LOGIN_HELP =
 	"Odin offers your ssh-agent's keys and an unprotected ~/.ssh/id_ed25519, id_ecdsa or id_rsa. Add the key to the host's authorized_keys, or load it into your ssh-agent.";

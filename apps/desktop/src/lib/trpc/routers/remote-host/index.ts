@@ -130,7 +130,6 @@ import {
 	syncHostTeam,
 } from "main/lib/remote-host/host-tokens";
 import { markHostUp } from "main/lib/remote-host/host-up";
-import { sshSettings } from "main/lib/remote-host/lan-login";
 import { bringProblem } from "main/lib/remote-host/local-credentials";
 import {
 	mcpDisplayName,
@@ -182,6 +181,7 @@ import {
 	copyFilesToHost,
 	runOnHost,
 } from "main/lib/remote-host/ssh";
+import { sshSettings } from "main/lib/remote-host/ssh-login";
 import { awsClientConfig } from "main/lib/remote-host/ssm";
 import {
 	closeForwards,
@@ -562,7 +562,7 @@ function hostFeeds(): HostFeeds {
 
 /**
  * What a session on the host starts with, as KEY='value' lines. A host
- * reached by address keeps the Claude sign-in it already has: none of this
+ * reached over SSH keeps the Claude sign-in it already has: none of this
  * computer's goes there.
  */
 async function sessionSecrets(host: {
@@ -857,7 +857,7 @@ function syncAutoCluster(): Promise<void> {
 	if (clusterSyncing) return clusterSyncing;
 	clusterSyncing = (async () => {
 		const host = readOdinConfig().remoteHost;
-		// A host reached by address has no AWS cluster to follow.
+		// A host reached over SSH has no AWS cluster to follow.
 		if (!host || host.address) return;
 		const target = {
 			...(host.profile ? { profile: host.profile } : {}),
@@ -1253,10 +1253,10 @@ export const createRemoteHostRouter = () =>
 					on: z.boolean(),
 					instanceId: z.string().min(1),
 					name: z.string(),
-					/** Empty for a machine reached by address: its ssh config's User, else the login name. */
+					/** Empty for a machine reached over SSH: its ssh config's User, else the login name. */
 					user: z.string(),
 					reposRoot: z.string().min(1),
-					/** A machine reached straight over SSH: its address and port (lan-login). */
+					/** A machine reached over SSH: its address and port (ssh-login). */
 					address: z.string().min(1).optional(),
 					port: z.number().int().min(1).max(65535).optional(),
 				}),
@@ -1278,7 +1278,7 @@ export const createRemoteHostRouter = () =>
 				);
 				// `user` from the picker is the instance's login; sessions run as this user's own.
 				// A host picked before gets back the settings it had there.
-				// A machine reached by address runs sessions as the login itself and has no admin login.
+				// A machine reached over SSH runs sessions as the login itself and has no admin login.
 				const { host, restored } = pickedHost(
 					input.address
 						? { ...input, adminUser: undefined }
@@ -1304,7 +1304,7 @@ export const createRemoteHostRouter = () =>
 				/** Picked before: Settings leaves its connectors and setup as they were. */
 				return { restored };
 			}),
-		/** Where a machine reached by address keeps its clones. */
+		/** Where a machine reached over SSH keeps its clones. */
 		setReposRoot: publicProcedure
 			.input(z.string().trim().min(1))
 			.mutation(({ input }) => {
@@ -1313,7 +1313,7 @@ export const createRemoteHostRouter = () =>
 				updateOdinConfig({ remoteHost: { ...host, reposRoot: input } });
 			}),
 		/**
-		 * Takes a machine reached by address out of Settings. Like a host
+		 * Takes a machine reached over SSH out of Settings. Like a host
 		 * replaced by another pick, it stays a past host: its running sessions
 		 * still find it by name, and picking it again brings its settings back.
 		 */

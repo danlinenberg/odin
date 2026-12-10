@@ -103,7 +103,7 @@ export function RemoteHostSection() {
 	const use = electronTrpc.remoteHost.set.useMutation({
 		onSuccess: ({ restored }, sent) => {
 			// A host Odin used before is back as it was: nothing to set up again.
-			// A machine reached by address gets no sign-ins or copies: it has its own.
+			// A machine reached over SSH gets no sign-ins or copies: it has its own.
 			if (restored || sent.address) return refresh();
 			// A new host gets everything: every connector and the whole Claude
 			// setup, so its sessions work as they do here. Choose narrows it.
@@ -595,14 +595,14 @@ export function RemoteHostSection() {
 			info={<SetUpYourOwnHost />}
 		>
 			<SettingRow
-				label="A machine on your network"
+				label="A machine over SSH"
 				stacked
-				description="Run new sessions on any Linux machine you can SSH to, with no AWS. Type its address, or the name you give `ssh` (a Host in ~/.ssh/config: its HostName, User, Port and IdentityFile are used; ProxyJump is not). It needs tmux and Claude Code installed. Odin logs in with your ssh-agent's keys or an unprotected ~/.ssh/id_ed25519, id_ecdsa or id_rsa, and trusts the machine's key the first time it sees it."
+				description="Run new sessions on any Linux machine Odin can reach over SSH, with no AWS: a server, a workstation, a VM. Type its address, or the name you give `ssh` (a Host in ~/.ssh/config: its HostName, User, Port and IdentityFile are used; ProxyJump is not). It needs tmux and Claude Code installed and signed in. Odin logs in with your ssh-agent's keys or an unprotected ~/.ssh/id_ed25519, id_ecdsa or id_rsa, and trusts the machine's key the first time it sees it."
 			>
 				<span className="flex flex-wrap items-center gap-2">
 					<Input
 						className="w-56"
-						placeholder="Address or ssh name, e.g. newserver"
+						placeholder="Address or ssh name, e.g. build-box"
 						value={ssh.address}
 						onChange={(e) => setSsh({ ...ssh, address: e.target.value })}
 					/>

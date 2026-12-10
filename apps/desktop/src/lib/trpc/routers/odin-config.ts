@@ -84,7 +84,7 @@ export interface OdinFileConfig {
 		name: string;
 		profile?: string;
 		region?: string;
-		/** Set for a machine reached straight over SSH, no AWS (main/lib/remote-host/lan-login). */
+		/** Set for a machine reached over SSH, no AWS (main/lib/remote-host/ssh-login). */
 		address?: string;
 		/** That machine's SSH port; 22 when unset. */
 		port?: number;

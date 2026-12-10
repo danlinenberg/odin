@@ -252,7 +252,7 @@ export async function pushHostTokens(
 	},
 	connectors: readonly HostConnector[],
 ): Promise<string[]> {
-	// A host reached by address has no Odin service to hold tokens.
+	// A host reached over SSH has no Odin service to hold tokens.
 	if (host.address) return [];
 	const tokens = await hostTokens(connectors);
 	// The AWS profiles picked for the host, on its role, with this computer's region for each.

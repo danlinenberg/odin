@@ -127,10 +127,10 @@ export async function checkHostHealth(
 		};
 	};
 
-	// A host reached by address has no AWS, SSM, Linux user setup or Odin
+	// A host reached over SSH has no AWS, SSM, Linux user setup or Odin
 	// service, and keeps the Claude sign-in it already has.
-	const direct = Boolean(host.address);
-	if (!direct)
+	const overSsh = Boolean(host.address);
+	if (!overSsh)
 		set(
 			"claude",
 			hasClaudeToken ? "ok" : "fail",
@@ -141,7 +141,7 @@ export async function checkHostHealth(
 		);
 
 	const profile = awsProfileFor(host.profile) ?? "default";
-	if (!direct) {
+	if (!overSsh) {
 		if (!(await probe.awsSignedIn().catch(() => false))) {
 			set(
 				"aws",
@@ -170,7 +170,7 @@ export async function checkHostHealth(
 	}
 	// Asked only when a check wants a reboot: most checks never do.
 	const reboot = async () =>
-		!direct && (await probe.canReboot().catch(() => false))
+		!overSsh && (await probe.canReboot().catch(() => false))
 			? { how: "reboot it", fix: "reboot" as const }
 			: { how: "ask an administrator to reboot it", fix: undefined };
 
@@ -178,7 +178,7 @@ export async function checkHostHealth(
 	try {
 		session = await probe.login();
 	} catch (err) {
-		if (direct) {
+		if (overSsh) {
 			set("login", "fail", `Could not log in over SSH: ${firstLine(err)}`);
 		} else if (userMissing(err)) {
 			set(
@@ -214,11 +214,11 @@ export async function checkHostHealth(
 		}
 		return done();
 	}
-	if (!direct) set("user", "ok", `${host.user} exists.`);
+	if (!overSsh) set("user", "ok", `${host.user} exists.`);
 	set(
 		"login",
 		"ok",
-		direct ? "Logged in over SSH." : "Logged in over SSM with a one-time key.",
+		overSsh ? "Logged in over SSH." : "Logged in over SSM with a one-time key.",
 	);
 
 	try {
@@ -231,8 +231,8 @@ export async function checkHostHealth(
 			set(
 				"tools",
 				"fail",
-				`Missing for ${host.user}: ${missing.join(", ")}. ${direct ? "Install them on the machine." : ADMIN_FIX}`,
-				direct ? undefined : "setup",
+				`Missing for ${host.user}: ${missing.join(", ")}. ${overSsh ? "Install them on the machine." : ADMIN_FIX}`,
+				overSsh ? undefined : "setup",
 			);
 		else if (noGh)
 			set(
@@ -242,7 +242,7 @@ export async function checkHostHealth(
 			);
 		else set("tools", "ok", "All installed.");
 
-		if (!direct) {
+		if (!overSsh) {
 			const isCurrent = () =>
 				session
 					.run(SERVICE_CURRENT_SCRIPT(host.user), HOST_SERVICE_PY)

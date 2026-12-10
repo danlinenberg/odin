@@ -1,15 +1,15 @@
 import { expect, test } from "bun:test";
-import { isLanHost, parseSshG } from "./lan-login";
+import { isSshHost, parseSshG } from "./ssh-login";
 
-test("a host with an address is a direct host", () => {
-	expect(isLanHost({ address: "192.168.1.20" })).toBe(true);
-	expect(isLanHost({ address: null })).toBe(false);
-	expect(isLanHost({})).toBe(false);
+test("a host with an address is an SSH host", () => {
+	expect(isSshHost({ address: "192.168.1.20" })).toBe(true);
+	expect(isSshHost({ address: null })).toBe(false);
+	expect(isSshHost({})).toBe(false);
 });
 
 test("ssh -G output gives the alias's name, user, port and keys", () => {
 	const output = [
-		"host newserver",
+		"host build-box",
 		"user riley",
 		"hostname 192.168.1.20",
 		"port 2222",

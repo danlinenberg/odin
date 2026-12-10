@@ -141,7 +141,7 @@ export const MIN_HOST_FREE_MEMORY_SHARE = 0.25;
  * why not. Sessions there share one machine: too many ran it out of memory,
  * every session died with it, and SSM stopped answering. A missing or stale
  * reading lets the launch through, as a failed read of this Mac does. A
- * machine reached by address (`direct`) is shared with other work, and its
+ * machine reached over SSH (`overSsh`) is shared with other work, and its
  * load average counts tasks waiting on disk: it is held by its measured CPU
  * share, as this Mac is, not by load against cores.
  */
@@ -149,12 +149,12 @@ export function remoteLaunchBlocker(
 	reading: HostLoadReading | null | undefined,
 	name: string,
 	now: number,
-	direct = false,
+	overSsh = false,
 ): string | null {
 	if (!reading || now - reading.at > HOST_LOAD_FRESH_MS) return null;
 	if (reading.memAvailableMb < reading.memTotalMb * MIN_HOST_FREE_MEMORY_SHARE)
 		return `${name} has ${(reading.memAvailableMb / 1024).toFixed(1)} GB free`;
-	if (direct) {
+	if (overSsh) {
 		if (
 			reading.cpuPercent != null &&
 			reading.cpuPercent >= BUSY_HOST_CPU_PERCENT

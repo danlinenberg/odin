@@ -207,9 +207,9 @@ test("an out-of-date service is updated during the check, and warns only when th
 	expect(states(denied).service).toBe("warn");
 });
 
-test("a host reached by address needs no Claude sign-in, AWS, SSM or service", async () => {
+test("a host reached over SSH needs no Claude sign-in, AWS, SSM or service", async () => {
 	const health = await checkHostHealth(
-		{ ...host, address: "newserver" },
+		{ ...host, address: "build-box" },
 		false,
 		probe({
 			awsSignedIn: async () => false,

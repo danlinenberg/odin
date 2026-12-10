@@ -1,5 +1,5 @@
 import { Client, utils } from "ssh2";
-import { isLanHost, LAN_LOGIN_HELP, lanConnectConfig } from "./lan-login";
+import { isSshHost, SSH_LOGIN_HELP, sshConnectConfig } from "./ssh-login";
 import { keyRefused, openSsmStream, pushOneTimeKey } from "./ssm";
 
 /**
@@ -26,7 +26,7 @@ export interface HostLogin {
 	name?: string | null;
 	profile?: string | null;
 	region?: string | null;
-	/** Set for a host reached straight over SSH instead of through AWS (lan-login). */
+	/** Set for a host reached over SSH instead of through AWS (ssh-login). */
 	address?: string | null;
 	/** That host's SSH port; 22 when unset. */
 	port?: number | null;
@@ -47,7 +47,7 @@ export const adminLogin = (host: HostLogin): HostLogin => ({
  * to finish the handshake in time gets two more tries, 10s apart.
  */
 export async function connectHost(host: HostLogin): Promise<Client> {
-	if (isLanHost(host)) return connectLan(host);
+	if (isSshHost(host)) return connectSsh(host);
 	for (let attempt = 1; ; attempt++) {
 		try {
 			return await connectOnce(host);
@@ -62,14 +62,14 @@ export async function connectHost(host: HostLogin): Promise<Client> {
 }
 
 /** An SSH connection straight to a host on the user's network. */
-export async function connectLan(host: HostLogin): Promise<Client> {
+export async function connectSsh(host: HostLogin): Promise<Client> {
 	const client = new Client();
-	const config = await lanConnectConfig(host);
+	const config = await sshConnectConfig(host);
 	await new Promise<void>((resolve, reject) => {
 		client.once("ready", resolve).on("error", (err) => {
 			reject(
 				keyRefused(err)
-					? new Error(`${host.address} refused the login. ${LAN_LOGIN_HELP}`)
+					? new Error(`${host.address} refused the login. ${SSH_LOGIN_HELP}`)
 					: err,
 			);
 		});

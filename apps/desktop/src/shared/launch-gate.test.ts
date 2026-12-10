@@ -247,7 +247,7 @@ describe("remoteLaunchBlocker", () => {
 		expect(remoteLaunchBlocker(null, "odin-remote", 0)).toBeNull();
 	});
 
-	it("holds a machine reached by address by its CPU share, not its load", () => {
+	it("holds a machine reached over SSH by its CPU share, not its load", () => {
 		expect(
 			remoteLaunchBlocker(
 				{ ...reading(20_000, 99), cpuPercent: 13 },
