@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	appendFileSync,
 	copyFileSync,
 	mkdirSync,
 	mkdtempSync,
@@ -806,6 +807,40 @@ describe("parseTranscript / readTranscript", () => {
 				text: "Found https://acme.slack.com/archives/C0456/p2",
 				at: null,
 			},
+		]);
+	});
+
+	test("a push reaches the links, though its turn quoted no link and arrived in a later read", async () => {
+		const root = mkdtempSync(join(tmpdir(), "claude-sessions-"));
+		const project = join(root, "-Users-me-dev-app");
+		mkdirSync(project, { recursive: true });
+		const file = join(project, "ffff1111-2222-3333-4444-555566667777.jsonl");
+		const push = JSON.stringify({
+			type: "assistant",
+			message: {
+				content: [
+					{
+						type: "tool_use",
+						id: "t1",
+						name: "Bash",
+						input: {
+							command: "git push origin HEAD:fix/teammate 2>&1 | tail -1",
+						},
+					},
+				],
+			},
+		});
+		writeFileSync(
+			file,
+			`${task("fix the PR")}\n${assistant("Fixing the tests now.")}\n`,
+		);
+		const sessionId = "ffff1111-2222-3333-4444-555566667777";
+		await readTranscript({ sessionId, root });
+		appendFileSync(file, `${push}\n`);
+		const { links } = await readTranscript({ sessionId, root });
+		expect(links.flatMap((m) => m.pushed ?? [])).toEqual(["fix/teammate"]);
+		expect(transcriptLinks(readFileSync(file, "utf8"))).toEqual([
+			expect.objectContaining({ text: "", pushed: ["fix/teammate"] }),
 		]);
 	});
 

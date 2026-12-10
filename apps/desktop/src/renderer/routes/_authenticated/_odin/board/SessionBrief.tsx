@@ -34,6 +34,7 @@ import {
 	usePaneMeta,
 } from "../hooks/usePaneMeta";
 import {
+	actionItemPullRequests,
 	actionItems,
 	artifactLinks,
 	askedPullRequests,
@@ -1079,6 +1080,7 @@ export function SessionBrief({
 			...(launchPr ? [launchPr.url] : []),
 			...launchListed,
 			...asked,
+			...actionItemPullRequests(transcript?.messages ?? []),
 			...addedUrls,
 		]),
 	);

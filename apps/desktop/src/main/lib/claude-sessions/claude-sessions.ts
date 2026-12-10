@@ -987,7 +987,35 @@ function linkOf(message: TranscriptMessage): TranscriptMessage | null {
 			line.length > 600 ? (line.match(ANY_URL) ?? []) : [line],
 		)
 		.filter((line) => line.includes("https://"));
-	return lines.length ? { ...message, text: lines.join("\n") } : null;
+	if (lines.length) return { ...message, text: lines.join("\n") };
+	// A push claims its PR for the brief even when the turn quoted no link.
+	return message.pushed?.length ? { ...message, text: "" } : null;
+}
+
+/**
+ * Every branch the session pushed to, across the whole file. A push is kept
+ * on the message before it, but the links reader hands its messages off
+ * chunk by chunk: a push read after its message left was dropped.
+ */
+function pushesReader(): LineReader & { branches: Set<string> } {
+	const branches = new Set<string>();
+	return {
+		branches,
+		line(line, parse) {
+			if (!line.includes('"tool_use"') || !line.includes("push")) return;
+			const entry = parse() as Record<string, unknown> | undefined;
+			if (!entry || entry.type !== "assistant" || entry.isSidechain) return;
+			const content = (entry.message as { content?: unknown } | undefined)
+				?.content;
+			if (!Array.isArray(content)) return;
+			for (const block of content)
+				if (block?.type === "tool_use" && block.name === "Bash")
+					for (const branch of pushedBranches(
+						String(block.input?.command ?? ""),
+					))
+						branches.add(branch);
+		},
+	};
 }
 
 /** Reject anything that isn't a bare directory / file name from the renderer. */
@@ -1169,6 +1197,7 @@ type TranscriptState = {
 	digest: ReturnType<typeof digestReader>;
 	tailIn: ReturnType<typeof messagesReader>;
 	linksIn: ReturnType<typeof messagesReader>;
+	pushes: ReturnType<typeof pushesReader>;
 	loop: ReturnType<typeof loopReader>;
 	rules: ReturnType<typeof ruleFiringsReader>;
 	usage: ReturnType<typeof usageReader>;
@@ -1207,6 +1236,7 @@ function freshState(
 		tailIn: messagesReader(MESSAGE_CHARS, withImages, false),
 		// Unclipped and without images, as transcriptLinks reads them.
 		linksIn: messagesReader(Number.POSITIVE_INFINITY, false, false),
+		pushes: pushesReader(),
 		loop: loopReader(),
 		rules: ruleFiringsReader(),
 		usage: usageReader(),
@@ -1236,6 +1266,7 @@ function freshState(
 		state.digest,
 		state.tailIn,
 		state.linksIn,
+		state.pushes,
 		lastRan,
 		state.loop,
 		state.rules,
@@ -1351,7 +1382,17 @@ function resultOf(
 	return {
 		path: state.path,
 		messages: state.messages.slice(-TAIL_MESSAGES),
-		links: state.links.slice(),
+		links: state.pushes.branches.size
+			? [
+					...state.links,
+					{
+						role: "assistant",
+						text: "",
+						at: null,
+						pushed: [...state.pushes.branches],
+					},
+				]
+			: state.links.slice(),
 		cwd,
 		title: aiTitle,
 		prompt,
