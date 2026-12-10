@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
 	linkParts,
 	moveSelection,
-	ownPullRequests,
 	prepGuidelines,
 	type SideRow,
 	todaySide,
@@ -127,17 +126,6 @@ describe("moveSelection", () => {
 	});
 	test("an empty page picks nothing", () => {
 		expect(moveSelection(1, -1, 0)).toBeNull();
-	});
-});
-
-describe("ownPullRequests", () => {
-	const api = { repo: "acme/api", number: 1 };
-	const web = { repo: "acme/web", number: 2 };
-	test("keeps the session's own repo, drops the pull request it only quoted", () => {
-		expect(ownPullRequests([api, web], "web")).toEqual([web]);
-	});
-	test("a session with none in its repo keeps them all", () => {
-		expect(ownPullRequests([api, web], "docs")).toEqual([api, web]);
 	});
 });
 

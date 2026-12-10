@@ -5,6 +5,7 @@ import {
 	askedPullRequests,
 	type BriefMessage,
 	blockerItem,
+	briefPullRequests,
 	byRepo,
 	ciRunning,
 	claimOpened,
@@ -1304,4 +1305,31 @@ it("pullRequests sees a message whose text changed after a first read", () => {
 	expect(pullRequests([message]).map((pr) => pr.number)).toEqual([1]);
 	message.text = "opened https://github.com/acme/app/pull/2";
 	expect(pullRequests([message]).map((pr) => pr.number)).toEqual([2]);
+});
+
+describe("briefPullRequests", () => {
+	const mine = { url: "https://github.com/acme/api/pull/1" };
+	const theirs = { url: "https://github.com/acme/api/pull/2" };
+	const unknown = { url: "https://github.com/acme/web/pull/3" };
+	const states = {
+		[mine.url]: { state: "OPEN", mine: true },
+		[theirs.url]: { state: "OPEN", mine: false },
+	};
+	it("drops someone else's PR the session only linked", () => {
+		expect(
+			briefPullRequests([mine, theirs, unknown], states, new Set()),
+		).toEqual([mine, unknown]);
+	});
+	it("keeps someone else's PR the session is about", () => {
+		expect(
+			briefPullRequests([mine, theirs], states, new Set([theirs.url])),
+		).toEqual([mine, theirs]);
+	});
+	it("drops one you hid", () => {
+		expect(
+			briefPullRequests([mine, theirs], states, new Set([theirs.url]), [
+				mine.url,
+			]),
+		).toEqual([theirs]);
+	});
 });

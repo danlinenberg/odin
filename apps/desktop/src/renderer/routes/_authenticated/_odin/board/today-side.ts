@@ -123,19 +123,6 @@ export function prepGuidelines(
 		.join("\n\n");
 }
 
-/**
- * The pull requests a Today session line shows: the ones in the session's own
- * repo. Two sessions on one piece of work quote each other's pull request, so
- * each line listed both. A session with none in its repo keeps what it has.
- */
-export function ownPullRequests<T extends { repo: string }>(
-	prs: T[],
-	repo: string,
-): T[] {
-	const own = prs.filter((pr) => pr.repo.split("/").pop() === repo);
-	return own.length > 0 ? own : prs;
-}
-
 /** Text cut at its links, so each one can be shown by name: odd parts are urls. */
 export function linkParts(text: string): string[] {
 	return text.split(/(https?:\/\/[^\s)\]]*[^\s)\].,;:!?])/);
