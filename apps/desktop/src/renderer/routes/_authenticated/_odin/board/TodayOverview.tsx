@@ -1361,11 +1361,7 @@ function ComingUp({
 									: "Have a session check something before this meeting, in the background"
 							}
 							onClick={() => (prepId ? onOpen(prepId) : setPreparing(meeting))}
-							className={cn(
-								LINK,
-								"text-[13px]",
-								prepId && "text-success-ink",
-							)}
+							className={cn(LINK, "text-[13px]", prepId && "text-success-ink")}
 						>
 							{prepId ? "See prep" : "Prepare"}
 						</button>
