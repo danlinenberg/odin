@@ -52,6 +52,7 @@ import {
 	askNext,
 	dueLabel,
 	itemKind,
+	lowHangingFirst,
 	mayAsk,
 	rankToday,
 	type TodayEntry,
@@ -295,7 +296,7 @@ export function TodayOverview({
 			placeholderData: (previous) => previous,
 		},
 	);
-	const lanes = useMemo(
+	const ranked = useMemo(
 		() =>
 			todayLanes(
 				todayTasks(
@@ -309,6 +310,43 @@ export function TodayOverview({
 			),
 		[data, items, goals, today],
 	);
+	// Waiting on you, low-hanging fruit first: each task's action items say
+	// how much it asks of you. Its sessions' transcripts are the ones the
+	// task's own rows read, so one answer serves both.
+	const yourSessions = ranked.yours.map((task) =>
+		task.items.flatMap((item) => (item.sessionId ? [item.sessionId] : [])),
+	);
+	const reads = electronTrpc.useQueries((t) =>
+		yourSessions
+			.flat()
+			.map((sessionId) =>
+				t.terminal.readClaudeTranscript(
+					{ sessionId },
+					{ retry: false, staleTime: 60_000 },
+				),
+			),
+	);
+	const readsKey = reads.map((read) => read.dataUpdatedAt).join(" ");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: readsKey stands for the transcripts
+	const lanes = useMemo(() => {
+		const todo = new Map<string, string[] | undefined>();
+		let at = 0;
+		ranked.yours.forEach((task, i) => {
+			const mine = reads.slice(at, at + yourSessions[i].length);
+			at += yourSessions[i].length;
+			const read = mine.every((r) => r.data);
+			todo.set(
+				task.id,
+				read
+					? mine.flatMap((r) => actionItems(r.data?.messages ?? []))
+					: undefined,
+			);
+		});
+		return {
+			yours: lowHangingFirst(ranked.yours, (id) => todo.get(id), today),
+			moving: ranked.moving,
+		};
+	}, [ranked, readsKey, today]);
 	// Arrow keys walk the page top to bottom: your lane, then the other.
 	const tasks = useMemo(() => [...lanes.yours, ...lanes.moving], [lanes]);
 	const side = useTodaySide();
