@@ -8,7 +8,6 @@ import { useState } from "react";
 import { ClaudeCommandPicker } from "renderer/components/ClaudeCommandPicker";
 import { DEFAULT_SESSION_INSTRUCTIONS } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
-import { useAgentTalkEnabled } from "renderer/stores/agent-talk-enabled";
 import { useClaudeCommand } from "renderer/stores/claude-command";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useSessionInstructions } from "renderer/stores/session-instructions";
@@ -179,42 +178,41 @@ function GsdModeRow() {
 }
 
 /**
- * Agent conversations: off by default, no Agent to agent section below
- * until it is on. Off again turns the feature itself off, so nothing keeps
- * posting with no switch left to stop it.
+ * Agent conversations: the one switch for the feature (agentTalk.on in the
+ * main process), off by default. On, the Agent to agent section shows below;
+ * off stops every conversation and hides it again.
  */
 function AgentTalkRow() {
-	const enabled = useAgentTalkEnabled((s) => s.enabled);
-	const setEnabled = useAgentTalkEnabled((s) => s.setEnabled);
-	const setAgentTalk = electronTrpc.agentTalk.set.useMutation();
+	const utils = electronTrpc.useUtils();
+	const { data } = electronTrpc.agentTalk.settings.useQuery();
+	const set = electronTrpc.agentTalk.set.useMutation({
+		onSuccess: () => void utils.agentTalk.settings.invalidate(),
+		onError: (error: { message: string }) => toast.error(error.message),
+	});
 	return (
 		<SettingRow
 			label="Agent conversations"
-			htmlFor="agent-talk-experiment"
-			description="Adds the Agent to agent section below: your sessions talk with teammates' Odin sessions, end to end encrypted. Turning it off stops them."
+			htmlFor="agent-talk"
+			description="Let my sessions talk with my teammates' sessions, end to end encrypted. Each turn goes on its own; watch and pause a conversation in the session's drawer. It also finds teammates working on the same thing: a few lines about each open session go to their Odins, encrypted, and on a match you're both asked first."
 		>
 			<Switch
-				id="agent-talk-experiment"
-				checked={enabled}
-				onCheckedChange={(next) => {
-					setEnabled(next);
-					if (!next) setAgentTalk.mutate({ on: false });
-				}}
+				id="agent-talk"
+				checked={data?.on ?? false}
+				disabled={!data || set.isPending}
+				onCheckedChange={(next) => set.mutate({ on: next })}
 			/>
 		</SettingRow>
 	);
 }
 
 /**
- * Agent to agent (main/lib/agent-talk), shown once the experiment is on:
+ * Agent to agent (main/lib/agent-talk), shown once Agent conversations is on:
  * the team (my link, teammates added by theirs, requests to accept), and
  * finding teammates working on the same thing.
  */
 function AgentToAgentSection() {
-	const experiment = useAgentTalkEnabled((s) => s.enabled);
 	const utils = electronTrpc.useUtils();
 	const { data } = electronTrpc.agentTalk.settings.useQuery(undefined, {
-		enabled: experiment,
 		refetchInterval: 30_000,
 	});
 	const done = {
@@ -227,25 +225,12 @@ function AgentToAgentSection() {
 	const remove = electronTrpc.agentTalk.removeTeammate.useMutation(done);
 	const [link, setLink] = useState("");
 	const [name, setName] = useState<string | null>(null);
-	if (!experiment) return null;
-	const on = data?.on ?? false;
+	if (!data?.on) return null;
 	return (
 		<SettingsSection
 			title="Agent to agent"
 			description="Your sessions and your teammates' sessions, end to end encrypted through the relay. Nothing goes through Slack. Everyone on the remote hosts you use who turned this on is your teammate already: no link needed."
 		>
-			<SettingRow
-				label="Agent conversations"
-				htmlFor="agent-talk"
-				description="Let my sessions talk with my teammates' sessions. Each turn goes on its own; watch and pause a conversation in the session's drawer. It also finds teammates working on the same thing: a few lines about each open session go to their Odins, encrypted, and on a match you're both asked first."
-			>
-				<Switch
-					id="agent-talk"
-					checked={on}
-					disabled={!data || set.isPending}
-					onCheckedChange={(next) => set.mutate({ on: next })}
-				/>
-			</SettingRow>
 			<SettingRow
 				label="Your name"
 				htmlFor="agent-talk-name"
@@ -258,7 +243,7 @@ function AgentToAgentSection() {
 					onChange={(e) => setName(e.target.value)}
 					onBlur={() => {
 						if (name === null || name.trim() === data?.name) return;
-						set.mutate({ on, name });
+						set.mutate({ on: true, name });
 						setName(null);
 					}}
 				/>

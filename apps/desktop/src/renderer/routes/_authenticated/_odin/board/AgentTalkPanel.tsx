@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
-import { useAgentTalkEnabled } from "renderer/stores/agent-talk-enabled";
 
 /**
  * The drawer's Agent to agent view (main/lib/agent-talk): this session's
@@ -8,7 +7,8 @@ import { useAgentTalkEnabled } from "renderer/stores/agent-talk-enabled";
  * with Pause. Nothing shows for a session that never talked with one.
  */
 export function AgentTalkPanel({ paneId }: { paneId: string }) {
-	const experiment = useAgentTalkEnabled((s) => s.enabled);
+	const experiment =
+		electronTrpc.agentTalk.settings.useQuery().data?.on === true;
 	const [open, setOpen] = useState(false);
 	const utils = electronTrpc.useUtils();
 	const { data } = electronTrpc.agentTalk.conversations.useQuery(
