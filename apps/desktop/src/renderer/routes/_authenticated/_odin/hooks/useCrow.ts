@@ -1204,10 +1204,11 @@ function runOdinAction(
 		// A question of its own (a teammate match) is asked with or without Autopilot.
 		return confirmInWindow(
 			args.question
-				? `"${title}" ${args.question}`
-				: `"${title}" wants to ${args.app ? `use ${args.app}` : "run a command"}. Allow it?`,
+				? `${title} ${args.question}`
+				: `${title} wants to ${args.app ? `use ${args.app}` : "run a command"}`,
 			{
-				note: `${args.question ? "" : `Autopilot stopped it: ${args.why ?? "it may act in your name"}.\n\n`}${args.what ?? ""}\n\nNo answer in 90 seconds means no: ${args.noAnswer ?? "Claude leaves it for you as an action item."}`,
+				lead: args.what,
+				note: `${args.question ? "" : `Autopilot paused it: ${args.why ?? "it may act in your name"}.\n`}No answer in 90 seconds means no${args.noAnswer ? `: ${args.noAnswer}` : "."}`,
 				waitMs: 90_000,
 			},
 		).then((yes) => (yes ? "allow" : "deny"));

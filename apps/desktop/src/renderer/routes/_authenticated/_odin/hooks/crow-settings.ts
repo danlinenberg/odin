@@ -3,6 +3,7 @@ import {
 	ODIN_REPLY_TLDR_DEFAULT,
 } from "@odin/shared/constants";
 import { toast } from "@odin/ui/sonner";
+import { createElement } from "react";
 import type { electronTrpc } from "renderer/lib/electron-trpc";
 import { useGsdLimits } from "renderer/stores/gsd-limits";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
@@ -360,7 +361,8 @@ export function confirmInWindow(
 	{
 		note = "Nothing changes unless you allow it.",
 		waitMs = 25_000,
-	}: { note?: string; waitMs?: number } = {},
+		lead,
+	}: { note?: string; waitMs?: number; lead?: string } = {},
 ): Promise<boolean> {
 	return new Promise((resolve) => {
 		let answered = false;
@@ -370,12 +372,34 @@ export function confirmInWindow(
 			resolve(yes);
 		};
 		toast(question, {
-			description: note,
+			// With a lead (what is asked for, in words): it reads first, the note under it in small print.
+			description: lead
+				? createElement(
+						"div",
+						null,
+						createElement("p", { className: "text-sm text-foreground" }, lead),
+						createElement(
+							"p",
+							{ className: "mt-2 text-xs whitespace-pre-line opacity-70" },
+							note,
+						),
+					)
+				: note,
 			duration: waitMs,
 			action: { label: "Allow", onClick: () => answer(true) },
 			cancel: { label: "Don't allow", onClick: () => answer(false) },
 			onDismiss: () => answer(false),
 			onAutoClose: () => answer(false),
+			// A lead reads in full width, with the buttons on their own row below it.
+			classNames: lead
+				? {
+						toast: "flex-wrap! items-start! gap-y-3!",
+						content: "basis-full",
+						title: "font-semibold!",
+						cancelButton: "ml-auto!",
+						actionButton: "ml-2!",
+					}
+				: undefined,
 		});
 		setTimeout(() => answer(false), waitMs + 1_000);
 	});

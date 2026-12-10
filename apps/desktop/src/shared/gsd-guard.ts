@@ -83,8 +83,14 @@ export function gsdCallSummary({ tool_name, tool_input }: GsdToolCall): {
 	what: string;
 } {
 	const input = (tool_input ?? {}) as Record<string, unknown>;
+	// A shell command in Claude's own words ("Post the ask to #devops"), not the raw curl.
 	if (typeof input.command === "string" && !tool_name.startsWith("mcp__"))
-		return { what: short(input.command, 600) };
+		return {
+			what:
+				typeof input.description === "string" && input.description.trim()
+					? input.description.trim()
+					: short(input.command.replace(/\s+/g, " ").trim(), 160),
+		};
 	const [, server, ...rest] = tool_name.split("__");
 	const words = (name: string) => name.replace(/_/g, " ").trim();
 	const app = words((server ?? "").replace(/^claude_ai_/, ""));
