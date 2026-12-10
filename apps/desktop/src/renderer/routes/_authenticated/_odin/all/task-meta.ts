@@ -302,6 +302,8 @@ function drop<T>(map: Record<string, T>, key: string): Record<string, T> {
  * theirs on the task. The values you add to Status and Type are capped at
  * MAX_CUSTOM_OPTIONS each, and removing one clears it off its rows.
  */
+export type ProjectFold = "suggested" | "done";
+
 export const useTaskMeta = create<{
 	statuses: Record<string, TaskStatus>;
 	types: Record<string, TaskType>;
@@ -320,6 +322,9 @@ export const useTaskMeta = create<{
 	hiddenSuggested: string[];
 	/** Hide a suggestion on its project's page, or bring it back. */
 	hideSuggested: (entry: string, hidden?: boolean) => void;
+	/** Sections folded away on every project's page; stays until unfolded. */
+	projectFolds: ProjectFold[];
+	toggleProjectFold: (fold: ProjectFold) => void;
 	setStatus: (key: string, status: TaskStatus | null) => void;
 	setType: (key: string, type: TaskType | null) => void;
 	setProject: (key: string, project: TaskProject | null) => void;
@@ -373,6 +378,13 @@ export const useTaskMeta = create<{
 						hiddenSuggested: hidden ? [...rest, entry].slice(-KEEP) : rest,
 					};
 				}),
+			projectFolds: [],
+			toggleProjectFold: (fold) =>
+				set((s) => ({
+					projectFolds: s.projectFolds.includes(fold)
+						? s.projectFolds.filter((f) => f !== fold)
+						: [...s.projectFolds, fold],
+				})),
 			customStatuses: [],
 			customTypes: [],
 			customProjects: [],

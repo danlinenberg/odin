@@ -46,7 +46,11 @@ function ProjectPage() {
 	const rows = useTaskRows();
 	const now = Date.now();
 	const [isAdding, setIsAdding] = useState(false);
-	const [isDoneShown, setIsDoneShown] = useState(true);
+	// Folding Suggested or the done list holds on every project, across restarts.
+	const folds = useTaskMeta((s) => s.projectFolds);
+	const toggleFold = useTaskMeta((s) => s.toggleProjectFold);
+	const isDoneShown = !folds.includes("done");
+	const isSuggestedShown = !folds.includes("suggested");
 	const [draftName, setDraftName] = useState<string | null>(null);
 	const items = useMemo(
 		() => open.filter((item) => projectOf[item.key] === projectId),
@@ -230,59 +234,68 @@ function ProjectPage() {
 				>
 					<h2
 						title="Open tasks in no project that look like part of this project, by what they are about or by a shared word or ticket"
-						className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+						className="mb-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
 					>
 						Suggested
+						<button
+							type="button"
+							aria-expanded={isSuggestedShown}
+							onClick={() => toggleFold("suggested")}
+							className="font-semibold normal-case tracking-normal hover:text-foreground"
+						>
+							{isSuggestedShown ? "Hide" : `Show ${suggested.length}`}
+						</button>
 					</h2>
-					{suggested.map((item) => {
-						const Icon = SOURCE_ICON[item.to];
-						return (
-							<div
-								key={item.key}
-								data-suggested-task={item.title}
-								className="flex items-center gap-2.5 rounded-md px-2 py-1 hover:bg-accent/60"
-							>
-								{Icon && (
-									<Icon
-										className="size-3.5 shrink-0 text-muted-foreground"
-										aria-label={item.source}
-									/>
-								)}
-								<span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
-									{item.title}
-								</span>
-								<button
-									type="button"
-									aria-label={`Add "${item.title}" to ${project.label}`}
-									onClick={() => fileUnder([item.key], project.id)}
-									className={`shrink-0 rounded-[7px] px-2.5 py-0.5 text-[11px] font-semibold ${BUTTON.secondary}`}
+					{isSuggestedShown &&
+						suggested.map((item) => {
+							const Icon = SOURCE_ICON[item.to];
+							return (
+								<div
+									key={item.key}
+									data-suggested-task={item.title}
+									className="flex items-center gap-2.5 rounded-md px-2 py-1 hover:bg-accent/60"
 								>
-									Add
-								</button>
-								<button
-									type="button"
-									aria-label={`Hide "${item.title}" from ${project.label}'s suggestions`}
-									onClick={() => {
-										const entry = `${project.id} ${item.key}`;
-										const { hideSuggested } = useTaskMeta.getState();
-										hideSuggested(entry);
-										toast.success(
-											`Hidden from "${project.label}" suggestions`,
-											{
-												action: {
-													label: "Undo",
-													onClick: () => hideSuggested(entry, false),
+									{Icon && (
+										<Icon
+											className="size-3.5 shrink-0 text-muted-foreground"
+											aria-label={item.source}
+										/>
+									)}
+									<span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
+										{item.title}
+									</span>
+									<button
+										type="button"
+										aria-label={`Add "${item.title}" to ${project.label}`}
+										onClick={() => fileUnder([item.key], project.id)}
+										className={`shrink-0 rounded-[7px] px-2.5 py-0.5 text-[11px] font-semibold ${BUTTON.secondary}`}
+									>
+										Add
+									</button>
+									<button
+										type="button"
+										aria-label={`Hide "${item.title}" from ${project.label}'s suggestions`}
+										onClick={() => {
+											const entry = `${project.id} ${item.key}`;
+											const { hideSuggested } = useTaskMeta.getState();
+											hideSuggested(entry);
+											toast.success(
+												`Hidden from "${project.label}" suggestions`,
+												{
+													action: {
+														label: "Undo",
+														onClick: () => hideSuggested(entry, false),
+													},
 												},
-											},
-										);
-									}}
-									className="shrink-0 rounded-[7px] px-2 py-0.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
-								>
-									Hide
-								</button>
-							</div>
-						);
-					})}
+											);
+										}}
+										className="shrink-0 rounded-[7px] px-2 py-0.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+									>
+										Hide
+									</button>
+								</div>
+							);
+						})}
 				</section>
 			)}
 
@@ -315,7 +328,7 @@ function ProjectPage() {
 					<button
 						type="button"
 						aria-expanded={isDoneShown}
-						onClick={() => setIsDoneShown(!isDoneShown)}
+						onClick={() => toggleFold("done")}
 						className={`${ROW_LINK_BUTTON} mt-2 self-start px-3.5`}
 					>
 						{isDoneShown ? "Hide" : "Show"} {done.length} done
