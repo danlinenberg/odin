@@ -335,6 +335,7 @@ function ProjectPage() {
 					open={open}
 					onBoard={onBoard}
 					sessions={sessions}
+					inProject={[...items, ...done]}
 					onClose={() => setIsAdding(false)}
 				/>
 			)}
