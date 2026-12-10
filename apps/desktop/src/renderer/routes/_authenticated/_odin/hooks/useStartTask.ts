@@ -4,12 +4,8 @@ import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
 import type { SessionContext } from "../components/SessionContextDialog";
 import { type OdinTask, taskPrompt, useMyTasks } from "./useOdinTasks";
 import { useOdinWorkspace } from "./useOdinWorkspace";
-import { focusStarted } from "./usePendingFocus";
+import { usePendingFocus } from "./usePendingFocus";
 
-/**
- * Start a My Tasks row as a session and jump to it on the board. Shared by the
- * row's Start button and the New task box's "Start now".
- */
 /**
  * What a launch that threw tells the user. Most often it's a machine without
  * Git: a fresh Windows, or a Mac without the Command Line Tools, where
@@ -25,6 +21,10 @@ export function launchErrorMessage(error: unknown): string {
 			: `Couldn't start the session: ${message}`;
 }
 
+/**
+ * Start a new task's session for the New task box's "Start now". It starts in
+ * the background: you stay where you were, and the toast has Open on board.
+ */
 export function useStartTask() {
 	const { setPane } = useMyTasks();
 	const { ensureWorkspace } = useOdinWorkspace();
@@ -40,7 +40,6 @@ export function useStartTask() {
 	};
 
 	const start = async (task: OdinTask, context?: SessionContext) => {
-		const asked = Date.now();
 		const ensured = await ensureWorkspace();
 		if (!ensured.ok) return toast.error(ensured.error);
 		const result = await launch({
@@ -57,11 +56,15 @@ export function useStartTask() {
 		// The task keeps its row and gains a way into the session - starting one
 		// isn't finishing it, so it's still yours to ✕ when it's actually done.
 		setPane(task.id, result.paneId);
-		// When you went on typing in another session, that session stays: the
-		// new one starts in the background.
-		if (!focusStarted(result.paneId, asked))
-			return toast.success("Started in the background");
-		navigate({ to: "/board" });
+		toast.success("Started in the background", {
+			action: {
+				label: "Open on board",
+				onClick: () => {
+					usePendingFocus.getState().focus(result.paneId);
+					navigate({ to: "/board" });
+				},
+			},
+		});
 	};
 
 	return { startTask, isLaunching, launchingKey };

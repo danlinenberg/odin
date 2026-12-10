@@ -1608,7 +1608,7 @@ await step("right-click → Done takes the session off the board", async () => {
 });
 
 await step(
-	"New session in the drawer's session list opens the new session there",
+	"New session in the drawer's session list starts in the background, and the toast opens it",
 	async () => {
 		const stamp = Date.now();
 		const start = async (prompt: string) => {
@@ -1652,6 +1652,19 @@ await step(
 			page<string>(
 				`document.querySelector('button[title$="Click to rename this session"]')?.textContent ?? ""`,
 			);
+		// Starting it doesn't take you off the session you were on.
+		await sleep(2000);
+		if ((await drawerTitle()) === third)
+			throw new Error("the new session took the drawer");
+		// The toast comes once the launch is done. Sonner puts the newest first.
+		for (const end = Date.now() + 30_000; ; await sleep(250)) {
+			try {
+				await click("[data-sonner-toast] button", "Open on board");
+				break;
+			} catch (error) {
+				if (Date.now() > end) throw error;
+			}
+		}
 		for (
 			const end = Date.now() + 30_000;
 			(await drawerTitle()) !== third;
