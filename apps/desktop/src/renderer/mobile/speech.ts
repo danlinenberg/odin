@@ -206,6 +206,9 @@ export function useActionButton(onPress: () => void) {
 	const latest = useRef(onPress);
 	latest.current = onPress;
 	useEffect(() => {
+		// Android has no OdinSpeech: its bridge calls the listener back with
+		// "unable to find plugin", which would start dictation and show that error.
+		if (!speechAvailable) return;
 		const listener = capacitor?.addListener?.("OdinSpeech", "action", () =>
 			latest.current(),
 		);
