@@ -364,8 +364,12 @@ function digestReader(
 			// and it's identical in every session, so it can't tell them apart.
 			if (role === "user" && !command && !isTypedByUser(entry, text)) return;
 			if (turnsToo) {
-				turns.push({ role, text });
-				idsInText(text, ids);
+				// A launch prompt is searched for the request you typed only: the
+				// rules and voice samples Odin adds after it are in every session,
+				// and their quoted messages showed up as another session's snippet.
+				const own = role === "user" ? (launchRequest(text) ?? text) : text;
+				turns.push({ role, text: own });
+				idsInText(own, ids);
 			}
 			if (role === "user" && !prompt) {
 				// Before cleanPrompt, which strips the marker off the stored prompt.

@@ -319,6 +319,20 @@ describe("summarizeTranscript", () => {
 		});
 		expect(summary.snippets[2]?.text).toBe("just datadog here");
 	});
+
+	test("the voice samples Odin adds to a launch prompt are not searched", () => {
+		const opening = [
+			"Task: check the deploy",
+			"Work in the current workspace. Investigate, make the changes.",
+			"My real messages:\n- [dm] the secret plan for payroll",
+		].join("\n\n");
+		const summary = summarizeTranscript(user(opening), ["payroll"]);
+		expect(summary.matches).toBe(0);
+		expect(summary.snippets).toEqual([]);
+		expect(
+			summarizeTranscript(user(opening), ["deploy"]).snippets[0]?.text,
+		).toBe("Task: check the deploy");
+	});
 });
 
 describe("searchSessions", () => {
