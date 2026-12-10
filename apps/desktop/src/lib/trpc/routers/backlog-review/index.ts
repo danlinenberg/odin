@@ -12,6 +12,7 @@ import {
 	jiraMovedAt,
 	jiraOwnership,
 	mapLimit,
+	otherTeam,
 	type Reference,
 	type Review,
 	type SweepDeps,
@@ -48,6 +49,8 @@ async function lookups(): Promise<SweepDeps> {
 	const jira = await jiraRequestContext();
 	const github = resolveGithubToken();
 	const me = readOdinConfig().githubLogin?.toLowerCase();
+	// The teams I'm in, once per sweep: a review asked of one is asked of me.
+	const myTeams = github ? await teamsOf(github) : null;
 	// Who I am to Jira, once per sweep: whose ticket it is turns on it.
 	const myAccountId = jira
 		? await fetch(`${jira.base}/rest/api/3/myself`, {
@@ -131,7 +134,11 @@ async function lookups(): Promise<SweepDeps> {
 				const askedOfMe = (body.requested_reviewers ?? []).some(
 					(user) => user.login?.toLowerCase() === me,
 				);
-				const team = body.requested_teams?.[0]?.slug ?? null;
+				const team = otherTeam(
+					ref.owner,
+					(body.requested_teams ?? []).flatMap((t) => (t.slug ? [t.slug] : [])),
+					myTeams,
+				);
 				return {
 					approvedBy: reviews && me ? approverOf(reviews, me) : null,
 					teamOnly:
@@ -151,6 +158,30 @@ async function lookups(): Promise<SweepDeps> {
 		},
 		slackThread: slackThreadReplies,
 	};
+}
+
+/**
+ * My teams as `org/slug`, lowercase, or null when GitHub won't say (the
+ * token lacks read:org).
+ */
+async function teamsOf(token: string): Promise<Set<string> | null> {
+	try {
+		const res = await githubApiFetch(
+			"https://api.github.com/user/teams?per_page=100",
+			{ headers: { Accept: "application/vnd.github+json" } },
+			token,
+		);
+		if (!res.ok) return null;
+		const teams = (await res.json()) as {
+			slug?: string;
+			organization?: { login?: string };
+		}[];
+		return new Set(
+			teams.map((t) => `${t.organization?.login}/${t.slug}`.toLowerCase()),
+		);
+	} catch {
+		return null;
+	}
 }
 
 /**

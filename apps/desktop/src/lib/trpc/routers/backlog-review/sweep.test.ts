@@ -7,6 +7,7 @@ import {
 	jiraOwnership,
 	jiraRef,
 	mapLimit,
+	otherTeam,
 	type SweepDeps,
 	type SweepItem,
 	sweepItem,
@@ -681,6 +682,24 @@ describe("someone else's to finish", () => {
 		expect(
 			(await sweepItem(item({ key: "slack:D1:1.2", url }), d)).verdict,
 		).toBe("KEEP");
+	});
+
+	test("a review asked of a team I'm in is asked of me", () => {
+		const mine = new Set(["imagenai/backend-code-reviewers-payments"]);
+		expect(
+			otherTeam(
+				"imagenai",
+				["devops", "Backend-Code-Reviewers-Payments"],
+				mine,
+			),
+		).toBeNull();
+		expect(otherTeam("imagenai", ["devops"], mine)).toBe("devops");
+		// Same slug in another org isn't my team.
+		expect(otherTeam("acme", ["backend-code-reviewers-payments"], mine)).toBe(
+			"backend-code-reviewers-payments",
+		);
+		// GitHub wouldn't list my teams: keep the row.
+		expect(otherTeam("imagenai", ["devops"], null)).toBeNull();
 	});
 });
 
