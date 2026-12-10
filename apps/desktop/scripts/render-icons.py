@@ -12,6 +12,7 @@ Edit the master, then run `python3 apps/desktop/scripts/render-icons.py`
   apps/mobile/.../AppIcon-512@2x.png      iOS app icon (opaque, full bleed)
   apps/mobile/.../splash-2732x2732*.png   iOS launch screen
   apps/mobile/android/.../mipmap-*, splash Android launcher icon and launch screen
+  apps/mobile/store/play/*.png            Google Play icon (512) and feature graphic
   site/icon.png, site/favicon.png         website brand mark and favicon
 """
 
@@ -147,6 +148,23 @@ def android(src: Image.Image) -> None:
     splash.save(ANDROID_RES / "drawable/splash.png")
 
 
+PLAY = DESKTOP.parents[1] / "apps/mobile/store/play"
+
+
+def play(src: Image.Image) -> None:
+    """Google Play's listing: a 512x512 icon (Play rounds the corners itself,
+    so full bleed like iOS) and a 1024x500 feature graphic, both without alpha."""
+    PLAY.mkdir(parents=True, exist_ok=True)
+    square = src.crop((40, 40, 984, 984)).resize((512, 512), Image.LANCZOS)
+    icon = Image.new("RGB", square.size, src.getpixel((140, 512))[:3])
+    icon.paste(square, mask=square)
+    icon.save(PLAY / "icon-512.png")
+    banner = Image.new("RGB", (1024, 500), IOS_BACKGROUND)
+    mark = src.resize((300, 300), Image.LANCZOS)
+    banner.paste(mark, (362, 100), mask=mark)
+    banner.save(PLAY / "feature-graphic.png")
+
+
 def main() -> None:
     src = Image.open(MASTER).convert("RGBA")
     icns(src)
@@ -156,6 +174,7 @@ def main() -> None:
     src.resize((128, 128), Image.LANCZOS).save(PRESET)
     ios(src)
     android(src)
+    play(src)
     src.resize((256, 256), Image.LANCZOS).save(SITE / "icon.png")
     src.resize((64, 64), Image.LANCZOS).save(SITE / "favicon.png")
 
