@@ -541,7 +541,7 @@ function OdinShell() {
 					>
 						<Icon className="size-[17px]" />
 						{badge > 0 && (
-							<span className="absolute right-0.5 bottom-0.5 min-w-[14px] rounded-full bg-secondary px-1 text-center text-[9px] font-semibold leading-[14px] text-foreground tabular-nums">
+							<span className="absolute right-0.5 bottom-0.5 min-w-[15px] rounded-full bg-secondary px-1 text-center text-[10px] font-semibold leading-[15px] text-foreground tabular-nums">
 								{badge > 99 ? "99+" : badge}
 							</span>
 						)}
