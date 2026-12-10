@@ -941,6 +941,27 @@ export type PrStates = Record<
 >;
 
 /**
+ * The PRs a session's brief lists, out of every one it quoted: none you hid,
+ * and none someone else wrote that it only linked to - unless it is the
+ * session's subject (`subject`: the PR it launched on, one its launch message
+ * lists, one you asked about or added). Someone else's PR stays listed until
+ * GitHub names its author, so the list doesn't flash empty. The session
+ * brief and the Today card both list these, so they never disagree.
+ */
+export function briefPullRequests<T extends { url: string }>(
+	prs: T[],
+	states: PrStates | undefined,
+	subject: Set<string>,
+	hidden: string[] = [],
+): T[] {
+	return prs.filter(
+		(pr) =>
+			!hidden.includes(pr.url) &&
+			(subject.has(pr.url) || states?.[pr.url]?.mine !== false),
+	);
+}
+
+/**
  * A PR this session opened or pushed to is yours, whoever GitHub says wrote
  * it: an agent that opens it with a bot's token (a shared GitHub key) makes
  * the author the bot, and a PR another session opened, or one from an account

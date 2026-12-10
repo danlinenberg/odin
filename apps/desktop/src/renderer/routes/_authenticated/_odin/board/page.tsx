@@ -287,12 +287,16 @@ import { AgentsView, SubagentsButton, SubagentsPill } from "./AgentsView";
 import { AgentTalkPanel } from "./AgentTalkPanel";
 import type { BriefMessage } from "./brief";
 import {
+	askedPullRequests,
+	briefPullRequests,
 	ciRunning,
 	claimOpened,
 	droppedReason,
 	elapsedLabel,
 	lastMessageAt,
 	launchPullRequest,
+	launchSlackLink,
+	listedPullRequests,
 	mergeCheckUrls,
 	mergeConflicts,
 	mergeReady,
@@ -303,6 +307,7 @@ import {
 	onlyLookLeft,
 	onlyMergeLeft,
 	type PrBlocker,
+	postedMessage,
 	prBlockers,
 	prsDropped,
 	pullRequests,
@@ -396,7 +401,6 @@ import {
 import { mergePrompt, parkable, resumable } from "./session-pick";
 import { type TodayCard, TodayOverview, TodayWarm } from "./TodayOverview";
 import { shouldShowToday } from "./today";
-import { ownPullRequests } from "./today-side";
 import { TRANSIENT_RETRY, transientRetryKey } from "./transient-retry";
 import { moveToVsCode } from "./vscode-move";
 
@@ -1001,20 +1005,38 @@ function useCardPrs(card: BoardCard, live: boolean) {
  */
 function TodayFacts({ card }: { card: BoardCard }) {
 	const live = card.status === "working";
-	const sessionId = useCardSessionId(card);
-	const { data: working } = electronTrpc.repos.workingRepoName.useQuery(
-		{ claudeSessionId: sessionId ?? "" },
-		{ enabled: !!sessionId, retry: false, staleTime: 60_000 },
+	// The same PRs the session's brief lists, by the same rule, so the two
+	// never disagree: every one it quoted across the session, less the ones
+	// you hid and others' PRs it only linked.
+	const { data: transcript } = useCardTranscript(card, live);
+	const added = usePaneMeta((s) => s.linksByPane[card.pane.id]);
+	const hidden = usePaneMeta((s) => s.hiddenByPane[card.pane.id]);
+	const quoted = watchedPullRequests(
+		card.pane.odinBrief,
+		transcript,
+		added ?? [],
 	);
-	const prs = ownPullRequests(
-		useCardPrs(card, live).prs,
-		working?.name ?? repoName(card),
-	).slice(0, 3);
-	const urls = prs.map((pr) => pr.url);
+	const urls = quoted.map((pr) => pr.url);
 	const { data } = electronTrpc.terminal.pullRequestStates.useQuery(
 		{ urls },
 		{ enabled: urls.length > 0, retry: false, staleTime: 60_000 },
 	);
+	const launchThread = launchSlackLink(card.pane.odinBrief);
+	const prs = briefPullRequests(
+		quoted,
+		data,
+		new Set([
+			...(launchPullRequest(card.pane.odinBrief)?.url ?? []),
+			...listedPullRequests(
+				launchThread && postedMessage(transcript?.messages ?? [], launchThread),
+			),
+			...askedPullRequests(transcript?.links ?? transcript?.messages ?? []),
+			...(added ?? []).map((link) =>
+				typeof link === "string" ? link : link.url,
+			),
+		]),
+		hidden ?? [],
+	).slice(0, 3);
 	const host = card.pane.odinRemote;
 	// A dot before every fact but the first: one that has nothing to say
 	// (no age yet, no pull request) leaves no stray dot.

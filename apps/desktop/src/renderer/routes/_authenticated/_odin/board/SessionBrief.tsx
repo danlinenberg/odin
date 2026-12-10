@@ -38,6 +38,7 @@ import {
 	artifactLinks,
 	askedPullRequests,
 	type BriefMessage,
+	briefPullRequests,
 	byRepo,
 	claimOpened,
 	credentialFacts,
@@ -1071,13 +1072,15 @@ export function SessionBrief({
 				postedMessage(transcript?.messages ?? [], launchThread)),
 	);
 	const asked = askedPullRequests(linkSource ?? []);
-	const ownPrs = prs.filter(
-		(pr) =>
-			pr.url === launchPr?.url ||
-			launchListed.has(pr.url) ||
-			asked.has(pr.url) ||
-			addedUrls.has(pr.url) ||
-			prStates?.[pr.url]?.mine !== false,
+	const ownPrs = briefPullRequests(
+		prs,
+		prStates ?? undefined,
+		new Set([
+			...(launchPr ? [launchPr.url] : []),
+			...launchListed,
+			...asked,
+			...addedUrls,
+		]),
 	);
 
 	// A PR that conflicts with its base can't merge until the session resolves
