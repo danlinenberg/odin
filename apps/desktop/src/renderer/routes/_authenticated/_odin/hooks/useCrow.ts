@@ -1163,17 +1163,9 @@ function runOdinAction(
 				? `${title} ${args.question}`
 				: `${title} wants to ${args.app ? `use ${args.app}` : "run a command"}`,
 			{
-				note: [
-					args.what,
-					args.question
-						? undefined
-						: `Autopilot paused it: ${args.why ?? "it may act in your name"}.`,
-					`No answer in 90 seconds means no${args.noAnswer ? `: ${args.noAnswer}` : "."}`,
-				]
-					.filter(Boolean)
-					.join("\n\n"),
+				lead: args.what,
+				note: `${args.question ? "" : `Autopilot paused it: ${args.why ?? "it may act in your name"}.\n`}No answer in 90 seconds means no${args.noAnswer ? `: ${args.noAnswer}` : "."}`,
 				waitMs: 90_000,
-				stacked: true,
 			},
 		).then((yes) => (yes ? "allow" : "deny"));
 	}
