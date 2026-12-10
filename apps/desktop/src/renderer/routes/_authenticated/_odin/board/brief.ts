@@ -518,6 +518,23 @@ export function askedPullRequests(messages: BriefMessage[]): Set<string> {
 }
 
 /**
+ * The PR urls Claude's ACTION ITEMS name. A teammate's PR the session hands
+ * you to merge or approve is part of its work, though it never opened or
+ * pushed to it: the brief dropped it as one it only linked.
+ */
+export function actionItemPullRequests(messages: BriefMessage[]): Set<string> {
+	return listedPullRequests(
+		messages
+			.filter((m) => m.role === "assistant")
+			.map((m) => {
+				const at = m.text.toUpperCase().lastIndexOf("ACTION ITEMS");
+				return at < 0 ? "" : m.text.slice(at);
+			})
+			.join("\n"),
+	);
+}
+
+/**
  * The PRs "Ping me" waits on for approval: every PR the session's brief
  * lists. That is the one it launched on, every one it printed across the
  * whole session (`links`; `messages` is only the tail), and the ones you

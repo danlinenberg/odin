@@ -287,6 +287,7 @@ import { AgentsView, SubagentsButton, SubagentsPill } from "./AgentsView";
 import { AgentTalkPanel } from "./AgentTalkPanel";
 import type { BriefMessage } from "./brief";
 import {
+	actionItemPullRequests,
 	askedPullRequests,
 	briefPullRequests,
 	ciRunning,
@@ -1031,6 +1032,7 @@ function TodayFacts({ card }: { card: BoardCard }) {
 				launchThread && postedMessage(transcript?.messages ?? [], launchThread),
 			),
 			...askedPullRequests(transcript?.links ?? transcript?.messages ?? []),
+			...actionItemPullRequests(transcript?.messages ?? []),
 			...(added ?? []).map((link) =>
 				typeof link === "string" ? link : link.url,
 			),

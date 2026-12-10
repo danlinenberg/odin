@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	actionItemPullRequests,
 	actionItems,
 	artifactLinks,
 	askedPullRequests,
@@ -398,6 +399,27 @@ describe("askedPullRequests", () => {
 		expect([...askedPullRequests(messages)].sort()).toEqual([
 			"https://github.com/acme/api/pull/12",
 			"https://github.com/acme/web/pull/7",
+		]);
+	});
+});
+
+describe("actionItemPullRequests", () => {
+	it("is every PR an ACTION ITEMS list names, not one only mentioned above it", () => {
+		const messages: BriefMessage[] = [
+			{
+				role: "assistant",
+				text: "Looked at https://github.com/acme/api/pull/3\n\nACTION ITEMS\n1. Approve https://github.com/acme/api/pull/12",
+				at: null,
+			},
+			{ role: "assistant", text: "Updated the brief.", at: null },
+			{
+				role: "user",
+				text: "ACTION ITEMS\n1. https://github.com/acme/api/pull/40",
+				at: null,
+			},
+		];
+		expect([...actionItemPullRequests(messages)]).toEqual([
+			"https://github.com/acme/api/pull/12",
 		]);
 	});
 });
