@@ -157,7 +157,7 @@ export function remoteLaunchBlocker(
 	if (direct) {
 		if (
 			reading.cpuPercent != null &&
-			reading.cpuPercent > BUSY_HOST_CPU_PERCENT
+			reading.cpuPercent >= BUSY_HOST_CPU_PERCENT
 		)
 			return `${name} is busy (CPU ${reading.cpuPercent}%)`;
 		return null;

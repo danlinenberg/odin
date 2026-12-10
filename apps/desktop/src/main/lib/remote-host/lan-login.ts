@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { type ConnectConfig, utils } from "ssh2";
 import { ODIN_HOME_DIR } from "../app-environment";
+import type { HostLogin } from "./ssh";
 
 /**
  * A host reached straight over SSH (a machine on the user's network, no AWS):
@@ -14,13 +14,6 @@ import { ODIN_HOME_DIR } from "../app-environment";
  * host's key is pinned the first time it is seen (a new host's fingerprint is
  * trusted once, like ssh's accept-new) and a changed key is refused.
  */
-
-/** The login settings that make a host a direct one: its address (and SSH port). */
-export interface LanTarget {
-	address?: string | null;
-	port?: number | null;
-	user: string;
-}
 
 /** True for a host reached by address instead of through AWS. */
 export const isLanHost = (host: { address?: string | null }): boolean =>
@@ -123,7 +116,7 @@ function agentSocket(): string | undefined {
 
 /** What ssh2's `connect` takes to log in to a direct host. */
 export async function lanConnectConfig(
-	host: LanTarget,
+	host: HostLogin,
 ): Promise<ConnectConfig> {
 	const alias = host.address ? await sshSettings(host.address) : null;
 	if (alias?.proxied)
@@ -146,13 +139,6 @@ export async function lanConnectConfig(
 		hostVerifier: (hash: string) => trustHostKey(id, hash),
 	};
 }
-
-/** A stable id for a direct host: Odin keys its settings, load and tokens by host id. */
-export const lanHostId = (address: string, port?: number | null): string =>
-	`ssh-${createHash("sha1")
-		.update(`${address}:${port || 22}`)
-		.digest("hex")
-		.slice(0, 10)}`;
 
 /** Said when a direct host refuses every key Odin could offer. */
 export const LAN_LOGIN_HELP =
