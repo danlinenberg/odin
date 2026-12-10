@@ -43,7 +43,7 @@ export const SCREENS = [
 	{
 		to: "/settings/remote",
 		label: "Remote",
-		hint: "EC2 host, auto-start, iPhone app, Remote Control",
+		hint: "EC2 host, auto-start, phone app, Remote Control",
 		icon: BsCloud,
 	},
 	{
@@ -360,7 +360,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		label: "Phone access",
 		to: "/settings/remote",
 		section: "Phone",
-		keywords: "iphone ios app pair qr code mobile relay",
+		keywords: "iphone ios android apk app pair qr code mobile relay",
 	},
 	{
 		label: "Remote Control",
