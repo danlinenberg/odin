@@ -7,6 +7,7 @@ import {
 } from "../../lib/trpc/routers/odin-config";
 import { clearSlackCaches } from "../../lib/trpc/routers/slack";
 import { type BrowserOpener, openInBrowser } from "./browser-opener";
+import { anySessionMaySendSlack } from "./slack-send-panes";
 
 /**
  * "Connect Slack" as two clicks: open the consent screen, get a user token.
@@ -53,14 +54,15 @@ const NICE_TO_HAVE_SCOPES = ["emoji:read"];
 
 /**
  * Posting as me, asked for only while Settings > Personalization "Let
- * sessions send Slack messages" is on. Off, Odin's token stays read-only, so
- * nothing holding it can post. Turning it on makes the connection ask for a
+ * sessions send Slack messages" is on or some session's card says "Let this
+ * session send Slack messages". Otherwise Odin's token stays read-only, so
+ * nothing holding it can post. Either makes the connection ask for a
  * Reconnect, which adds it.
  */
 const SEND_SCOPES = ["chat:write"];
 
 function slackSendAllowed(): boolean {
-	return readOdinConfig().slackSendAllowed === true;
+	return readOdinConfig().slackSendAllowed === true || anySessionMaySendSlack();
 }
 
 /** Every scope Odin needs right now, given the send setting. */

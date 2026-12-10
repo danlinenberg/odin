@@ -35,6 +35,8 @@
  * host needs nothing installed.
  */
 
+import { SLACK_SEND_OFF } from "../agent-setup/slack-tools";
+
 /**
  * Each host user's ports, from their uid: the service's, and the one the
  * session helper's tunnel to Odin on the laptop binds. Uids are unique, so
@@ -417,14 +419,26 @@ def send(url, headers, body, method):
         return e.code, e.read().decode("utf-8", "replace")
 
 
+def session_may_send(pane):
+    """Odin on the laptop holds the session ticks: no answer (asleep) is a no."""
+    if not pane:
+        return False
+    req = urllib.request.Request(TUNNEL + "/slack/send-allowed?pane=" + urllib.parse.quote(pane), headers={"X-Odin-Tunnel": tokens().get("tunnel") or ""})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as res:
+            return res.read().decode().strip() == "yes"
+    except Exception:
+        return False
+
+
 def call_service(form):
     fresh_from_laptop()
     name = form.get("service", "")
     base, headers = service_base(name, tokens())
     if not base:
         return 200, name + " isn't on this host. Turn it on in Odin: Settings > Remote > Connectors on the host.\\n"
-    if name == "slack" and not tokens().get("slackSend") and re.match(r"^/*chat[.](postMessage|postEphemeral|scheduleMessage|meMessage|update|delete|deleteScheduledMessage)\\b", form.get("path", ""), re.I):
-        return 200, "Sending Slack messages is off. Turn on Settings > Personalization > Let sessions send Slack messages, or write a draft for the user to send.\\n"
+    if name == "slack" and not tokens().get("slackSend") and re.match(r"^/*chat[.](postMessage|postEphemeral|scheduleMessage|meMessage|update|delete|deleteScheduledMessage)\\b", form.get("path", ""), re.I) and not session_may_send(form.get("pane", "")):
+        return 200, ${JSON.stringify(SLACK_SEND_OFF)} + "\\n"
     url = urllib.parse.urljoin(base, form.get("path", "").lstrip("/"))
     if urllib.parse.urlsplit(url).netloc != urllib.parse.urlsplit(base).netloc:
         return 200, "path must be relative to " + base + "\\n"
