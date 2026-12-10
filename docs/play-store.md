@@ -46,6 +46,11 @@ is in `ODIN_ANDROID_KEYSTORE`, alias `odin`. Then the same key is both the app
 signing key and the upload key, so `Odin.aab` from `release.yml` uploads as it
 is. This choice can't be undone after the first release.
 
+It also covers Android's developer verification: certified Android devices
+will only install apps registered by a verified developer, sideloaded ones
+included. An app whose signing key is in Play Console is registered by
+itself, so `Odin.apk` from GitHub keeps installing too.
+
 ## Store listing
 
 | Field | Value | Limit |
