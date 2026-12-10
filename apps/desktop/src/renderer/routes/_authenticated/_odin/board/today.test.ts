@@ -2,7 +2,9 @@ import { describe, expect, it } from "bun:test";
 import {
 	askNext,
 	dueLabel,
+	itemEffort,
 	itemKind,
+	lowHangingFirst,
 	mayAsk,
 	plainLine,
 	rankToday,
@@ -330,5 +332,45 @@ describe("mayAsk", () => {
 	});
 	it("the first change after mount goes through", () => {
 		expect(mayAsk(false, 0, Date.now())).toBe(true);
+	});
+});
+
+describe("lowHangingFirst", () => {
+	const task = (id: string, group: TodayGroup, due?: string) => ({
+		id,
+		group,
+		items: [{ due }],
+	});
+	it("a click costs less than a typed answer, and that less than work", () => {
+		expect(itemEffort("Approve the merge of #12")).toBe(1);
+		expect(itemEffort("Pick the format [CSV | page]")).toBe(1);
+		expect(itemEffort("Tell me the export format")).toBe(2);
+		expect(itemEffort("Run the migration (you only)")).toBe(3);
+	});
+	it("puts the task that asks the least first, ties in Today's order", () => {
+		const todo: Record<string, string[]> = {
+			work: ["Run the migration (you only)"],
+			two: ["Approve #1", "Approve #2"],
+			click: ["Approve the merge of #12"],
+		};
+		const order = lowHangingFirst(
+			[
+				task("work", "needs-you"),
+				task("unread", "needs-you"),
+				task("two", "needs-you"),
+				task("click", "needs-you"),
+				task("look", "almost-done"),
+			],
+			(id) => todo[id],
+		).map((t) => t.id);
+		expect(order).toEqual(["look", "click", "unread", "two", "work"]);
+	});
+	it("keeps what is due today on top", () => {
+		const order = lowHangingFirst(
+			[task("easy", "almost-done"), task("due", "needs-you", "2026-01-02")],
+			() => undefined,
+			"2026-01-02",
+		).map((t) => t.id);
+		expect(order).toEqual(["due", "easy"]);
 	});
 });
