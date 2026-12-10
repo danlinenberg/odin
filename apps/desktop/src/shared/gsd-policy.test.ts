@@ -106,6 +106,10 @@ test("an action item asking to send or submit is not Autopilot's to answer", () 
 	).toBe(true);
 	expect(isSendItem("React to the thread with a thumbs up")).toBe(true);
 	expect(isSendItem("Sign the form on my behalf")).toBe(true);
+	expect(isSendItem("Share the brief with Alex")).toBe(true);
+	expect(isSendItem("Paste the draft into the #team thread")).toBe(true);
+	expect(isSendItem("Approve the Slack message to Riley")).toBe(true);
+	expect(isSendItem("DM Riley the link")).toBe(true);
 	expect(isSendItem("Pick the React state library [A | B]")).toBe(false);
 	expect(isSendItem("Pick the export format [CSV | page]")).toBe(false);
 });

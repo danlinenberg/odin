@@ -126,16 +126,16 @@ export function isMergeItem(item: string): boolean {
  * A recommended answer to "can they record the talk?" is not my go-ahead to submit the form.
  */
 export const GSD_NEVER_SEND =
-	"Whatever Autopilot's settings, never send or submit anything to other people or outside services on my behalf: no form, application, sign-up, email, Slack or chat message, post or comment in my name. Get it ready, then leave sending it as an action item for me. Pull requests, and comments on them, in my own repos are not this.";
+	"Whatever Autopilot's settings, never send or submit anything to other people or outside services on my behalf: no form, application, sign-up, email, Slack or chat message, post or comment in my name, and no sharing my work with someone (an artifact, a doc, a file). Get it ready, then leave sending it as an action item for me. Pull requests, and comments on them, in my own repos are not this.";
 
 /**
- * An action item asking to send or submit something in my name (a reaction
+ * An action item asking to send, share or submit something in my name (a reaction
  * counts, and so does anything "in my name" or "on my behalf"), or to book or
  * pay for something: Autopilot's "take the answer you'd recommend" is never
  * consent to that, so it is not handed back to Claude.
  */
 export function isSendItem(item: string): boolean {
-	return /\b(?:submit|send|post|publish|email|reply|respond|sign\s?up|register|invite|apply|book(?:ing)?|reserve|reservation|pay|payment|purchase|buy|check\s?out|reactions?|react\s+(?:to|with|in|on)|(?:in|under)\s+my\s+name|on\s+my\s+behalf)\b/i.test(
+	return /\b(?:submit|send|post|publish|email|reply|respond|share|forward|dm|notify|messages?|paste\s+(?:\S+\s+){0,4}?(?:in|into)\b|sign\s?up|register|invite|apply|book(?:ing)?|reserve|reservation|pay|payment|purchase|buy|check\s?out|reactions?|react\s+(?:to|with|in|on)|(?:in|under)\s+my\s+name|on\s+my\s+behalf)\b/i.test(
 		item,
 	);
 }
