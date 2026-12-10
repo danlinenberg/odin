@@ -315,18 +315,18 @@ export async function pushHostTokens(
 		// The phone server there, for the phone with this computer asleep.
 		const { syncPhoneHost } = await import("./phone-host-sync");
 		await syncPhoneHost(host, client);
-		// Agent to agent: the other Odin users here are my teammates.
+	} catch (error) {
+		throw new Error(
+			`Couldn't send the tokens to the host: ${error instanceof Error ? error.message : String(error)}. ${adminHint(host)}`,
+		);
+	} finally {
+		// Agent to agent: the other Odin users here are my teammates - even when a step above failed.
 		await syncHostTeam(host, client).catch((error: unknown) =>
 			console.warn(
 				`[agent-talk] teammates on ${host.name ?? host.instanceId}:`,
 				error instanceof Error ? error.message : String(error),
 			),
 		);
-	} catch (error) {
-		throw new Error(
-			`Couldn't send the tokens to the host: ${error instanceof Error ? error.message : String(error)}. ${adminHint(host)}`,
-		);
-	} finally {
 		client.end();
 	}
 	return keptConnectors(tokens);
