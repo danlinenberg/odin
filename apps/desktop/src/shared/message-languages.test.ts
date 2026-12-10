@@ -43,4 +43,14 @@ describe("draftLanguage", () => {
 			draftLanguage("Workaround for now - restart the app, it reads שלום fine"),
 		).toBe("English");
 	});
+
+	test("a Hebrew draft with unquoted code and identifiers is Hebrew", () => {
+		const draft = [
+			"בסדר, אין שם בעיה בrequirements.txt",
+			"יש בעיה בguard שהוספת בdocs.md - בגרסה 5.x אין acme.connector.VERSION אז הוא נופל על AttributeError (בדקתי על 5.3.0),",
+			"התלות מביאה 5.3.0, אז מי שישדרג יישבר עם pip install -U",
+			"תחליף ל from acme.connector.version import VERSION, זה עובד גם ב4.x וגם ב5.x, ואז אפשר למרג׳",
+		].join("\n");
+		expect(draftLanguage(draft)).toBe("Hebrew");
+	});
 });
