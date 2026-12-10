@@ -27,9 +27,9 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning;
  * The scanner is a Google Play services module that a phone downloads the
  * first time an app asks for it; scanning before that fails with "Waiting for
  * the Barcode UI module to be downloaded". So each scan asks for the module
- * first, and once Play services says it's there, opens the camera, trying
- * again for a while if the scanner still says it's waiting (on a fresh phone
- * it did, right after the install reported done).
+ * first, then opens the camera, trying again for a minute while the scanner
+ * still says it's downloading (on a fresh emulator the install reported
+ * failure while the scanner itself kept waiting for its module).
  */
 @CapacitorPlugin(name = "OdinScan")
 public class OdinScanPlugin extends Plugin {
@@ -49,16 +49,16 @@ public class OdinScanPlugin extends Plugin {
             @Override
             public void onInstallStatusUpdated(ModuleInstallStatusUpdate update) {
                 int state = update.getInstallState();
-                Log.i(TAG, "scanner module install state " + state);
-                if (state == ModuleInstallStatusUpdate.InstallState.STATE_COMPLETED) {
-                    installer.unregisterListener(this);
-                    start(call, TRIES);
-                } else if (
+                Log.i(TAG, "scanner module install state " + state + ", error " + update.getErrorCode());
+                // Failed or not, go on to the scanner: on a fresh emulator the install
+                // failed, and the scanner's own download is the other way in.
+                if (
+                    state == ModuleInstallStatusUpdate.InstallState.STATE_COMPLETED ||
                     state == ModuleInstallStatusUpdate.InstallState.STATE_FAILED ||
                     state == ModuleInstallStatusUpdate.InstallState.STATE_CANCELED
                 ) {
                     installer.unregisterListener(this);
-                    call.reject(NO_MODULE);
+                    start(call, TRIES);
                 }
             }
         };
@@ -72,9 +72,9 @@ public class OdinScanPlugin extends Plugin {
                 }
             })
             .addOnFailureListener(e -> {
-                Log.w(TAG, "scanner module install failed", e);
+                Log.w(TAG, "scanner module install request failed", e);
                 installer.unregisterListener(listener);
-                call.reject(NO_MODULE);
+                start(call, TRIES);
             });
     }
 
