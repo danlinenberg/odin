@@ -202,6 +202,20 @@ function useTodayWrite(items: TodayItem[], open: boolean) {
 	useEffect(() => {
 		if (data && !isPlaceholderData) useTodayOverview.getState().setLines(data);
 	}, [data, isPlaceholderData]);
+	// A write this page stopped waiting for (Today closed mid-write) still
+	// lands in main; while the next one is out, show the last that finished.
+	const { data: landed } = electronTrpc.terminal.todayLatestLines.useQuery(
+		undefined,
+		{
+			enabled: isFetching && !data,
+			refetchInterval: 5_000,
+			retry: false,
+			refetchOnWindowFocus: false,
+		},
+	);
+	useEffect(() => {
+		if (landed) useTodayOverview.getState().setLines(landed);
+	}, [landed]);
 	return {
 		data: data ?? last,
 		isFetching,

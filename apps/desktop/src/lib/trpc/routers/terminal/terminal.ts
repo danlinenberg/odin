@@ -682,6 +682,12 @@ export const createTerminalRouter = () => {
 				return writeTodayLines(input.items, { fresh: !!input.refresh });
 			}),
 
+		/** The last Today write-up that finished, for a page whose own ask is still out. */
+		todayLatestLines: publicProcedure.query(async () => {
+			const { latestTodayLines } = await import("main/lib/today-overview");
+			return latestTodayLines();
+		}),
+
 		/** Each session's goal from its cached brief - Today's line on what a task is about. */
 		todaySessionGoals: publicProcedure
 			.input(z.object({ sessionIds: z.array(z.string()).max(200) }))
