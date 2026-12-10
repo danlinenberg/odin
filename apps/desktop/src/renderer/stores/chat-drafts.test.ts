@@ -54,3 +54,12 @@ test("sending clears the draft, and the sent text is never written back", async 
 	box.flush();
 	expect(draftFor("pane-1")).toBe("And the docs");
 });
+
+test("a box that replaces another mid-word starts with every letter typed", () => {
+	const old = draftKeeper("pane-2");
+	old.type("And then the te");
+	// The new box is drawn before the old one saves on its way out.
+	expect(draftKeeper("pane-2").initial).toBe("And then the te");
+	old.flush();
+	expect(draftFor("pane-2")).toBe("And then the te");
+});
