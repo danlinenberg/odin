@@ -1,7 +1,10 @@
-// The App Store screenshots, from headless Chrome over the DevTools protocol:
-// the phone screens at the 6.9-inch iPhone size (440x956 points at 3x), against
-// fake-odin. screenshots.sh starts what it needs. Usage: bun screenshots.ts <out> <pair link>
-const [out, link] = process.argv.slice(2);
+// The store screenshots, from headless Chrome over the DevTools protocol: the
+// phone screens at the 6.9-inch iPhone size (440x956 points at 3x), or with
+// "android" a 1080x2160 phone for Google Play (its sides can't differ by more
+// than 2:1), against fake-odin. screenshots.sh starts what it needs.
+// Usage: bun screenshots.ts <out> <pair link> [android]
+const [out, link, platform] = process.argv.slice(2);
+const android = platform === "android";
 const targets = await (await fetch("http://localhost:9333/json/list")).json();
 const page = targets.find((t: { type: string }) => t.type === "page");
 const ws = new WebSocket(page.webSocketDebuggerUrl);
@@ -45,18 +48,18 @@ const shot = async (name: string, wait = 2500) => {
 await send("Page.enable");
 await send("Runtime.enable");
 await send("Emulation.setDeviceMetricsOverride", {
-	width: 440,
-	height: 956,
+	width: android ? 360 : 440,
+	height: android ? 720 : 956,
 	deviceScaleFactor: 3,
 	mobile: true,
 });
 // Room for the status bar and the home indicator, as on the phone.
 await send("Emulation.setSafeAreaInsetsOverride", {
 	insets: {
-		top: 62,
-		topMax: 62,
-		bottom: 34,
-		bottomMax: 34,
+		top: android ? 24 : 62,
+		topMax: android ? 24 : 62,
+		bottom: android ? 16 : 34,
+		bottomMax: android ? 16 : 34,
 		left: 0,
 		leftMax: 0,
 		right: 0,
@@ -68,14 +71,22 @@ await send("Emulation.setTouchEmulationEnabled", {
 	maxTouchPoints: 5,
 });
 await send("Emulation.setUserAgentOverride", {
-	userAgent:
-		"Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+	userAgent: android
+		? "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+		: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
 });
 
 // The Pair screen shows only inside the native app: a stub Capacitor for that one shot.
 const stub = await send("Page.addScriptToEvaluateOnNewDocument", {
 	source: `if (!localStorage.getItem("odin-phone-pairing")) window.Capacitor = { Plugins: { App: { addListener() { return { remove() {} }; }, getLaunchUrl: async () => ({}) } } };`,
 });
+// Android: the screens show what the Android app has (no dictation, its own
+// pair steps), which they tell from Capacitor's platform. Added after the stub
+// so it adds to it.
+if (android)
+	await send("Page.addScriptToEvaluateOnNewDocument", {
+		source: `window.Capacitor = { ...window.Capacitor, getPlatform: () => "android" };`,
+	});
 await send("Page.navigate", { url: "http://localhost:5175/" });
 await shot("05-pair", 4000);
 await send("Page.removeScriptToEvaluateOnNewDocument", {
