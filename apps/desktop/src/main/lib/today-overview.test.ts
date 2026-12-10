@@ -1,8 +1,14 @@
 import { describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openingAsk, parseTodayLines, todayLine } from "./today-overview";
+import {
+	latestTodayLines,
+	openingAsk,
+	parseTodayLines,
+	todayLine,
+	writeTodayLines,
+} from "./today-overview";
 
 describe("parseTodayLines", () => {
 	it("reads the summary and the sessions grouped into tasks", () => {
@@ -124,5 +130,28 @@ describe("openingAsk", () => {
 		);
 		expect(await openingAsk("s1", root)).toContain("download monthly numbers");
 		expect(await openingAsk("missing", root)).toBeNull();
+	});
+});
+
+describe("latestTodayLines", () => {
+	it("keeps the last finished write for a page that stopped waiting for it", async () => {
+		const bin = join(mkdtempSync(join(tmpdir(), "today-bin-")), "claude");
+		writeFileSync(
+			bin,
+			"#!/bin/sh\nprintf 'SUMMARY: Start with the export.\\nTASK 1: CSV export | a | b | c | d | You: merge it\\n'\n",
+		);
+		chmodSync(bin, 0o755);
+		const item = {
+			key: "p1",
+			sessionId: null,
+			title: "Export",
+			group: "Needs you",
+			due: null,
+			priority: null,
+			waitingOn: null,
+		};
+		const written = await writeTodayLines([item], { claudeBin: bin });
+		expect(written.tasks[0]?.name).toBe("CSV export");
+		expect(latestTodayLines()).toEqual(written);
 	});
 });

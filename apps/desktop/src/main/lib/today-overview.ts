@@ -206,6 +206,15 @@ export async function todayGoals(
 
 const cache = new Map<string, TodayLines>();
 const inFlight = new Map<string, Promise<TodayLines>>();
+/**
+ * The last write that finished, whatever board it was asked about. The page
+ * that asked may have stopped waiting (Today closed, or reopened on a board
+ * that changed since), and with running sessions the next ask never matches
+ * it, so the page reads this one meanwhile instead of a spinner.
+ */
+let latest: TodayLines | null = null;
+
+export const latestTodayLines = (): TodayLines | null => latest;
 
 export async function writeTodayLines(
 	items: TodayItem[],
@@ -270,6 +279,7 @@ export async function writeTodayLines(
 			const written = parseTodayLines(stdout, keys);
 			if (cache.size >= 20) cache.clear();
 			cache.set(body, written);
+			latest = written;
 			return written;
 		} catch (error) {
 			throw briefError(error, "writing the Today overview");
