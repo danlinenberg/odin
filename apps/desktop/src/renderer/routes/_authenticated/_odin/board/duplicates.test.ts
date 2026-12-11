@@ -5,6 +5,7 @@ import {
 	duplicateOf,
 	type LedgerRow,
 	liveRows,
+	ownTaskRows,
 	threadKeys,
 } from "./duplicates";
 
@@ -202,5 +203,47 @@ describe("duplicateOf", () => {
 			"ACME-12: CS request: Delete button for notes",
 		);
 		expect(duplicateOf(jira, [live])).toBe(live);
+	});
+});
+
+describe("duplicateOf: my own task typed twice", () => {
+	const first = {
+		id: "t1",
+		title: "When switching from list view / today view, dont split screen.",
+		createdAt: 100,
+	};
+	const second = {
+		id: "t2",
+		title: "switching to list/kanban view from today should not split screen",
+		createdAt: 200,
+	};
+	const rows = ownTaskRows([first, second]);
+	const asItem = (task: typeof first) =>
+		item("Tasks", `task:${task.id}`, task.title, {
+			createdAt: task.createdAt,
+			launch: {
+				key: task.id,
+				title: task.title,
+				description: null,
+				contact: null,
+				brief: "",
+			},
+		});
+
+	it("marks the later one, reworded, as a duplicate of the first", () => {
+		expect(duplicateOf(asItem(second), rows)?.externalId).toBe("t1");
+	});
+
+	it("leaves the first one alone", () => {
+		expect(duplicateOf(asItem(first), rows)).toBeNull();
+	});
+
+	it("doesn't match two tasks that only share a few words", () => {
+		const other = {
+			id: "t3",
+			title: "switching profiles should keep the list view filter",
+			createdAt: 300,
+		};
+		expect(duplicateOf(asItem(other), rows)).toBeNull();
 	});
 });
