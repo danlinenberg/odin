@@ -11,6 +11,8 @@ export type LedgerRow = Pick<
 	source: SelectWorkLog["source"] | "tasks";
 	/** The whole ask, for its refs: a live session's brief. The ledger keeps none. */
 	text?: string;
+	/** One of my own open tasks, not a session: `startedAt` is when it was added. */
+	added?: boolean;
 };
 
 /** A Jira key or a PR link - what names one piece of work in every feed. */
@@ -27,6 +29,14 @@ const SLACK_ID = /^([CDG][A-Z0-9]+):(\d+\.\d+)$/;
 const KEY_PREFIX = /^[A-Z][A-Z0-9]+-\d+:\s*/;
 // Shorter than this and unrelated asks share a title ("report issue").
 const MIN_TITLE_WORDS = 4;
+// Words that carry no topic: two wordings of one ask differ mostly in these.
+const FILLER = new Set(
+	"a an the to from in on of for and or but is are be it its this that with when then so should shouldnt not no dont don t do does please can we i me my our you your there here".split(
+		" ",
+	),
+);
+// Share this much of their topic words and two titles are one ask reworded.
+const SAME_ASK = 0.75;
 
 export function refs(...texts: (string | null | undefined)[]): string[] {
 	return [
@@ -71,6 +81,26 @@ export function titleKey(title: string): string {
 	return words.length >= MIN_TITLE_WORDS ? words.join(" ") : "";
 }
 
+/** A title's topic words, or none if too few to trust. */
+export function topicWords(title: string): Set<string> {
+	const words = new Set(
+		title
+			.replace(KEY_PREFIX, "")
+			.toLowerCase()
+			.split(/[^\p{L}\p{N}]+/u)
+			.filter((word) => word && !FILLER.has(word)),
+	);
+	return words.size >= MIN_TITLE_WORDS ? words : new Set();
+}
+
+/** Two titles for one ask in other words: most of their topic words shared. */
+export function sameAsk(a: Set<string>, b: Set<string>): boolean {
+	if (a.size === 0 || b.size === 0) return false;
+	let shared = 0;
+	for (const word of a) if (b.has(word)) shared++;
+	return shared / (a.size + b.size - shared) >= SAME_ASK;
+}
+
 /**
  * The ledger row this item probably repeats: the same ask reaching Next in
  * line through a second feed - a Slack ping about a Jira ticket - after a
@@ -99,13 +129,17 @@ export function duplicateOf(
 		).concat(item.source === "Tasks" ? threadKeys(item.body) : []),
 	);
 	const title = titleKey(item.launch.title);
+	const words = topicWords(item.launch.title);
 	return (
 		ledger.find((row) => {
 			if (row.externalId === item.launch.key) return false;
+			// Of two open tasks for one ask, only the later one repeats.
+			if (row.added && row.startedAt >= item.createdAt) return false;
 			const keys = rowKeys(row);
 			return (
 				keys.refs.some((ref) => mine.has(ref)) ||
-				(title !== "" && keys.title === title)
+				(title !== "" && keys.title === title) ||
+				sameAsk(words, keys.words)
 			);
 		}) ?? null
 	);
@@ -113,13 +147,17 @@ export function duplicateOf(
 
 // Every Next in line row is checked against up to 1000 ledger rows on each
 // render, so each row's regexes run once, not once per row per render.
-const keyCache = new WeakMap<LedgerRow, { refs: string[]; title: string }>();
+const keyCache = new WeakMap<
+	LedgerRow,
+	{ refs: string[]; title: string; words: Set<string> }
+>();
 function rowKeys(row: LedgerRow) {
 	let keys = keyCache.get(row);
 	if (!keys) {
 		keys = {
 			refs: refs(row.title, row.externalId, row.text),
 			title: titleKey(row.title),
+			words: topicWords(row.title),
 		};
 		keyCache.set(row, keys);
 	}
@@ -153,4 +191,20 @@ export function liveRows(panes: Pane[], now: number): LedgerRow[] {
 				]
 			: [],
 	);
+}
+
+/**
+ * My own open tasks, as rows a newer task can repeat: the same ask typed
+ * twice, in other words, days apart, never reaches the ledger or a session.
+ */
+export function ownTaskRows(
+	tasks: { id: string; title: string; createdAt: number }[],
+): LedgerRow[] {
+	return tasks.map((task) => ({
+		source: "tasks",
+		externalId: task.id,
+		title: task.title,
+		startedAt: task.createdAt,
+		added: true,
+	}));
 }

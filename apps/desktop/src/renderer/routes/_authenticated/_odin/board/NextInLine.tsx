@@ -67,7 +67,12 @@ import { useDone } from "../hooks/useDone";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useMyTasks } from "../hooks/useOdinTasks";
 import type { SweptRow } from "../review/verdicts";
-import { duplicateOf, type LedgerRow, liveRows } from "./duplicates";
+import {
+	duplicateOf,
+	type LedgerRow,
+	liveRows,
+	ownTaskRows,
+} from "./duplicates";
 import { applyManualOrder, movedOrder } from "./manual-order";
 import { useNightAgentIntro } from "./NightAgentIntro";
 
@@ -358,8 +363,14 @@ export function useNextInLineQueue(showHidden = false) {
 	// marked, for you to start or tick off - the Night Agent won't.
 	const panes = useTabsStore((s) => s.panes);
 	const known = useMemo(
-		() => [...liveRows(Object.values(panes), Date.now()), ...(ledger ?? [])],
-		[panes, ledger],
+		() => [
+			...liveRows(Object.values(panes), Date.now()),
+			...(ledger ?? []),
+			...ownTaskRows(
+				todos.filter((task) => !isDone({ key: `task:${task.id}` })),
+			),
+		],
+		[panes, ledger, todos, isDone],
 	);
 	const duplicateFor = (item: AllItem) => duplicateOf(item, known);
 	// Rows not waiting (a session on them, now or ever, or Done) and waiting
@@ -813,7 +824,8 @@ export function NextInLine() {
 									className={`mt-1 line-clamp-2 w-full rounded-[5px] px-[7px] py-px text-[11px] font-medium ${PILL.attention}`}
 								>
 									Suspected duplicate of: {cleanTitle(duplicate.title)} ·{" "}
-									{LEDGER_FEED[duplicate.source]} · started{" "}
+									{LEDGER_FEED[duplicate.source]} ·{" "}
+									{duplicate.added ? "added" : "started"}{" "}
 									{new Date(duplicate.startedAt).toLocaleDateString(undefined, {
 										month: "short",
 										day: "numeric",
