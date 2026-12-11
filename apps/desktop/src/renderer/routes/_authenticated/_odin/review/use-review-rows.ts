@@ -1,15 +1,24 @@
 import { useMemo } from "react";
 import { useDoneStore } from "renderer/stores/done";
+import { useTabsStore } from "renderer/stores/tabs/store";
 import { useBacklog } from "../hooks/builtin-automations";
 import { useReview } from "../hooks/useBacklogReview";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useOdinProfile } from "../hooks/useOdinProfile";
-import { foldRepeats, reviewRows } from "./verdicts";
+import { useMyTasks } from "../hooks/useOdinTasks";
+import {
+	foldRepeats,
+	type ReviewRow,
+	reviewRows,
+	sessionFor,
+} from "./verdicts";
 
 /**
  * Review's rows for the active profile: `pending` is what is still to decide,
- * the ones you kept left out, and `allDropped` is what went. Review
- * draws them and the rail counts the drops off the same rows, so the two agree.
+ * the ones you kept left out, and `allDropped` is what went. `dropCount` is
+ * the DROP rows a click can clear - not stale, no session still on them.
+ * Review draws them and the rail counts the drops off the same rows, so the
+ * two agree.
  */
 export function useReviewRows() {
 	const backlog = useBacklog();
@@ -60,5 +69,27 @@ export function useReviewRows() {
 	// A kept row stays off the list, reload or not. Dropped ones already are.
 	const keptKeys = useMemo(() => new Set(kept), [kept]);
 	const pending = rows.filter((row) => !keptKeys.has(row.key));
-	return { pending, allDropped };
+
+	const { todos } = useMyTasks();
+	const panes = useTabsStore((state) => state.panes);
+	// Every card on the board, PTY alive or not - the test Start task uses.
+	// A restart leaves cards dead but resumable, and a row one is on can't be
+	// dropped from here: closing the card is what ends it.
+	const livePanes = useMemo(
+		() => Object.values(panes).filter((pane) => !pane.completed),
+		[panes],
+	);
+	const taskPanes = useMemo(
+		() =>
+			new Map(
+				todos.flatMap((t) => (t.paneId ? [[t.id, t.paneId] as const] : [])),
+			),
+		[todos],
+	);
+	const hasSession = (row: ReviewRow) =>
+		Boolean(sessionFor(row, livePanes, taskPanes));
+	const droppable = (row: ReviewRow) =>
+		row.verdict === "DROP" && !row.stale && !hasSession(row);
+	const dropCount = pending.filter(droppable).length;
+	return { pending, allDropped, hasSession, droppable, dropCount };
 }
