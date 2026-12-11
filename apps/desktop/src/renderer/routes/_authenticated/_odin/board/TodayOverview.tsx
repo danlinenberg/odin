@@ -267,7 +267,7 @@ const dueTone = (left: number) =>
 	left < 0 ? "text-danger-ink" : left <= 1 ? "text-attention-ink" : "";
 
 /**
- * Today: your open work as one page of plain text. A sentence over all of
+ * Today: your open work as one page of plain text. A paragraph over all of
  * it, then two lanes of the board's sessions, grouped by Claude into the
  * work they serve. Waiting on you: numbered, each titled by what you do
  * next, with an Explanation of the task and Where it stands. Moving without
