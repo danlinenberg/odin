@@ -4,7 +4,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { LuOctagonX } from "react-icons/lu";
 import { useDoneStore } from "renderer/stores/done";
-import { useTabsStore } from "renderer/stores/tabs/store";
 import { DropRuleMenu } from "../all/DropRuleMenu";
 import { useSearchableItems } from "../all/use-all-items";
 import {
@@ -33,7 +32,6 @@ import {
 	type ReviewRow,
 	reviewSections,
 	type SweptRow,
-	sessionFor,
 } from "./verdicts";
 
 /**
@@ -139,31 +137,15 @@ function ReviewPage() {
 	const unnoteDropped = (key: string) => store.unnoteDropped(activeId, key);
 	const keep = (key: string) => store.keep(activeId, key);
 	const sweepBacklog = useSweepBacklog();
-	const { remove, todos } = useMyTasks();
-	const panes = useTabsStore((state) => state.panes);
-	// Every card on the board, PTY alive or not - the test Start task uses.
-	// A restart leaves cards dead but resumable, and a row one is on can't be
-	// dropped from here: closing the card is what ends it.
-	const livePanes = useMemo(
-		() => Object.values(panes).filter((pane) => !pane.completed),
-		[panes],
-	);
-	const taskPanes = useMemo(
-		() =>
-			new Map(
-				todos.flatMap((t) => (t.paneId ? [[t.id, t.paneId] as const] : [])),
-			),
-		[todos],
-	);
-	const hasSession = (row: ReviewRow) =>
-		Boolean(sessionFor(row, livePanes, taskPanes));
+	const { remove } = useMyTasks();
 	const setSlackDone = useSetSlackDone();
 	const setDone = useDoneStore((s) => s.setDone);
 	const [view, setView] = useState<"drop" | "rest" | "dropped">("drop");
 	const [search, setSearch] = useState("");
 	const searchHotkey = useSearchHotkey();
 
-	const { pending, allDropped } = useReviewRows();
+	const { pending, allDropped, hasSession, droppable, dropCount } =
+		useReviewRows();
 	// What's listed: a row you kept is on neither list, so it isn't counted.
 	const counts = countByVerdict(pending);
 	// Who a row is from lives on the live backlog, not the swept snapshot - a
@@ -214,9 +196,6 @@ function ReviewPage() {
 		: view === "rest"
 			? pending
 			: pending.filter((row) => row.verdict === "DROP");
-
-	const droppable = (row: ReviewRow) =>
-		row.verdict === "DROP" && !row.stale && !hasSession(row);
 
 	/**
 	 * Clear one item at its source: a task is deleted, a Slack row gets the
@@ -320,7 +299,7 @@ function ReviewPage() {
 						/>
 						<FilterPill
 							active={!needle && view === "drop"}
-							count={counts.drop}
+							count={dropCount}
 							onClick={() => {
 								setView("drop");
 								setSearch("");

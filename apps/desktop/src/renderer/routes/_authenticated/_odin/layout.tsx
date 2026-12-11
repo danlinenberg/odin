@@ -506,10 +506,7 @@ function OdinShell() {
 	useHotkey("ODIN_SEARCH_ALL", () => setIsSearchAllOpen(true));
 
 	// What Review's Drop list holds, on its rail icon.
-	const { pending: reviewPending } = useReviewRows();
-	const dropCount = reviewPending.filter(
-		(row) => row.verdict === "DROP" && !row.stale,
-	).length;
+	const { dropCount } = useReviewRows();
 
 	const renderRailItem = ({
 		to,
