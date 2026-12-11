@@ -652,7 +652,7 @@ export const createTerminalRouter = () => {
 
 		/**
 		 * The Today overview's plain words: the open sessions grouped into tasks,
-		 * each with what it is and where it stands, and one sentence over all
+		 * each with what it is and where it stands, and a paragraph over all
 		 * of it, written from the cached briefs by `claude -p`.
 		 */
 		todayOverviewLines: publicProcedure
