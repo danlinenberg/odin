@@ -24,8 +24,9 @@ import { ask, handle, peerName, team } from "./peers";
  * agent): Odins on one team swap a few lines about each open session over
  * the encrypted line (./peers.ts). The Odin that gets them asks Claude
  * whether one of its own sessions works on the same thing, and answers with
- * an opaque match id only. Both people are asked; names and summaries are
- * shown only after both say yes. A "no" is never sent.
+ * an opaque match id only. Both people are asked, in Huginn's bubble and the
+ * session's bar, and the question stays until they answer; names and
+ * summaries are shown only after both say yes. A "no" is never sent.
  */
 
 const RESEND_MS = 6 * 3600_000;
@@ -73,8 +74,11 @@ function load(): OverlapState {
 
 function save(state: OverlapState) {
 	const now = Date.now();
+	const panes = appState.data.tabsState.panes ?? {};
+	// A question waits for its answer: only a settled match, or one whose session is gone, ages out.
 	for (const [id, m] of Object.entries(state.matches))
-		if (m.at < now - KEEP_MS) delete state.matches[id];
+		if ((m.told || !panes[m.paneId]) && m.at < now - KEEP_MS)
+			delete state.matches[id];
 	for (const [k, at] of Object.entries(state.pairs))
 		if (at < now - KEEP_MS) delete state.pairs[k];
 	mkdirSync(ODIN_HOME_DIR, { recursive: true });
@@ -94,6 +98,12 @@ function mySessions(): (Summary & { paneId: string })[] {
 		summary: summaryOf(p.odinTaskTitle ?? "", p.odinBrief ?? ""),
 	}));
 }
+
+/** This session already has an open question about that teammate. */
+const asked = (state: OverlapState, peer: string, paneId: string) =>
+	Object.values(state.matches).some(
+		(m) => m.peer === peer && m.paneId === paneId && !m.told,
+	);
 
 const deliver = async (paneId: string, text: string) =>
 	(await import("./index")).deliver(paneId, text);
@@ -196,13 +206,18 @@ handle("/sessions", async (key, body) => {
 	const { talksWith } = await import("./index");
 	for (const pair of await compare(theirs, mySessions())) {
 		const pairKey = `${key} ${pair.mine} ${pair.theirs}`;
-		if (state.pairs[pairKey] || talksWith(pair.mine, key)) continue;
+		if (
+			state.pairs[pairKey] ||
+			talksWith(pair.mine, key) ||
+			asked(state, key, pair.mine)
+		)
+			continue;
 		state.pairs[pairKey] = Date.now();
 		const id = randomBytes(12).toString("hex");
 		state.matches[id] = { peer: key, paneId: pair.mine, at: Date.now() };
 		// `mine` is opaque: it only keeps them from asking about this pair again.
 		found.push({ id, session: pair.theirs, mine: pair.mine });
-		await deliver(pair.mine, askNote(id));
+		await deliver(pair.mine, askNote());
 	}
 	save(state);
 	return { matches: found };
@@ -222,46 +237,43 @@ handle("/yes", async (key, body) => {
 	return reply;
 });
 
-/** A session's answer to askNote (action=overlap). */
-export async function overlapAnswer(
-	args: Record<string, unknown>,
-): Promise<string> {
-	const id = String(args.match ?? "");
-	const paneId = String(args.paneId ?? "");
-	const yes = String(args.answer ?? "") === "yes";
+/** Questions waiting for the user: Huginn's bubble and the session's bar show each until it's answered. */
+export function pendingMatches(): { id: string; paneId: string }[] {
+	const panes = appState.data.tabsState.panes ?? {};
+	return Object.entries(load().matches)
+		.filter(([, m]) => !m.myYes && panes[m.paneId])
+		.map(([id, m]) => ({ id, paneId: m.paneId }));
+}
+
+/** The user's Connect or No, from Huginn's bubble or the session's bar. */
+export async function answerMatch(id: string, yes: boolean): Promise<void> {
 	const state = load();
 	const m = state.matches[id];
-	if (!m || m.paneId !== paneId) return "No such match for this session.";
-	// Only the user decides, so Odin asks them in its window whatever the session says.
-	const { GSD_ASK_MS } = await import("main/lib/gsd-guard");
-	const { askRenderer } = await import("main/lib/notifications/server");
-	const answer = await askRenderer(
-		"gsd-approve",
-		{
-			paneId,
-			question: yes
-				? "may be working on the same thing as someone on your team. Connect with them?"
-				: "wants to turn down a teammate who may be working on the same thing. Allow it?",
-			what: yes
-				? "Odin doesn't know who yet: names and what each of you works on are shown once you both say yes."
-				: "Nothing is sent: they are never told.",
-		},
-		GSD_ASK_MS,
-	).catch(() => "");
-	if (answer !== "allow")
-		return "Not answered: the user didn't allow it in Odin's window. Leave it as an action item starting with `Connect with a teammate?`.";
+	if (!m || m.myYes) return;
 	if (!yes) {
+		// Nothing is sent: they are never told.
 		delete state.matches[id];
 		save(state);
-		return "Done: nothing was sent, and the other person is never told.";
+		return;
 	}
 	m.myYes = true;
 	save(state);
+	await deliver(
+		m.paneId,
+		"Odin: the user said yes to connecting with the teammate who may be working on the same thing. If they say yes too, Odin tells this session who it is. Until then nobody learns anything.",
+	);
 	await sendYes(id).catch(() => {});
 	save(state);
-	return m.told
-		? "Both said yes: the note above says who it is."
-		: "Saved. If they say yes too, Odin tells this session who it is. Until then nobody learns anything.";
+}
+
+/** A session asking to answer (action=overlap): only the user answers, in Odin. */
+export async function overlapAnswer(
+	args: Record<string, unknown>,
+): Promise<string> {
+	const m = load().matches[String(args.match ?? "")];
+	if (!m || m.paneId !== String(args.paneId ?? ""))
+		return "No such match for this session.";
+	return "Only the user answers this: Odin asks them in Huginn's bubble and this session's bar until they say Connect or No. Leave no action item for it.";
 }
 
 async function sendYes(id: string) {
@@ -304,10 +316,15 @@ export async function overlapTick(): Promise<void> {
 				)
 					continue;
 				const pairKey = `${key} ${paneId} ${String(found.mine ?? "")}`;
-				if (state.pairs[pairKey] || talksWith(paneId, key)) continue;
+				if (
+					state.pairs[pairKey] ||
+					talksWith(paneId, key) ||
+					asked(state, key, paneId)
+				)
+					continue;
 				state.pairs[pairKey] = Date.now();
 				state.matches[id] = { peer: key, paneId, at: Date.now() };
-				await deliver(paneId, askNote(id));
+				await deliver(paneId, askNote());
 			}
 		} catch {
 			// Their Odin is closed, asleep or has this off: try again next minute.

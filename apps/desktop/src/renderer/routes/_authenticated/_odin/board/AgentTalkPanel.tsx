@@ -4,7 +4,8 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 /**
  * The drawer's Agent to agent view (main/lib/agent-talk): this session's
  * conversations with teammates' agents, folded to one line until opened,
- * with Pause. Nothing shows for a session that never talked with one.
+ * with Pause, and a teammate match waiting for Connect or No. Nothing shows
+ * for a session that never talked with one and has no match waiting.
  */
 export function AgentTalkPanel({ paneId }: { paneId: string }) {
 	const experiment =
@@ -18,10 +19,43 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 	const pause = electronTrpc.agentTalk.pause.useMutation({
 		onSuccess: () => void utils.agentTalk.conversations.invalidate(),
 	});
-	if (!experiment || !data?.length) return null;
+	// A teammate match waiting for Connect or No: asked here until answered.
+	const matches = electronTrpc.agentTalk.matches
+		.useQuery(undefined, { enabled: experiment, refetchInterval: 15_000 })
+		.data?.filter((m) => m.paneId === paneId);
+	const answer = electronTrpc.agentTalk.answerMatch.useMutation({
+		onSettled: () => void utils.agentTalk.matches.invalidate(),
+	});
+	if (!experiment || (!data?.length && !matches?.length)) return null;
 	return (
 		<div className="border-b border-primary/40 bg-primary/10 px-4 py-2 text-sm">
-			{data.map((c) => (
+			{matches?.map((m) => (
+				<div key={m.id} className="flex items-center gap-2">
+					<span className="mr-auto min-w-0 text-foreground">
+						<span className="font-semibold text-primary">
+							🤝 Someone on your team may be working on the same thing.
+						</span>{" "}
+						Connect with them? Names show once you both say yes.
+					</span>
+					<button
+						type="button"
+						disabled={answer.isPending}
+						onClick={() => answer.mutate({ id: m.id, yes: true })}
+						className="shrink-0 rounded-md bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground hover:opacity-80"
+					>
+						Connect
+					</button>
+					<button
+						type="button"
+						disabled={answer.isPending}
+						onClick={() => answer.mutate({ id: m.id, yes: false })}
+						className="shrink-0 rounded-md bg-secondary px-2 py-0.5 text-xs font-semibold text-foreground hover:opacity-80"
+					>
+						No
+					</button>
+				</div>
+			))}
+			{data?.map((c) => (
 				<div key={c.id}>
 					<div className="flex items-center gap-2">
 						<button
