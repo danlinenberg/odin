@@ -142,13 +142,12 @@ export const scheduledRunKey = (schedule: string, slot: number) =>
 export async function claimScheduledRun(
 	host: HostLogin,
 	key: string,
+	/** The night timer's own copy for a Slack message: Away tasks may be off. */
+	runner = "~/.odin/night/runner.py",
 ): Promise<boolean> {
 	const client = await connectHost(host);
 	try {
-		const out = await runOnHost(
-			client,
-			`python3 ~/.odin/night/runner.py claim ${sh(key)}`,
-		);
+		const out = await runOnHost(client, `python3 ${runner} claim ${sh(key)}`);
 		return out.trim().split("\n").pop() !== "already";
 	} finally {
 		client.end();

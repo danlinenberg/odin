@@ -2521,6 +2521,22 @@ export const createRemoteHostRouter = () =>
 				return { taken: await claimScheduledRun(host, input.key) };
 			}),
 		/**
+		 * A session started on a Slack message, written to the host's ledger so
+		 * the Night Agent's own :eyes: picks skip it even when the last plan
+		 * (and its exclude list) went out before this start.
+		 */
+		claimSlackStart: publicProcedure
+			.input(z.object({ key: z.string().min(1).max(500) }))
+			.mutation(async ({ input }) => {
+				const host = readOdinConfig().remoteHost;
+				if (!host?.on) return;
+				await claimScheduledRun(
+					host,
+					input.key,
+					"/usr/local/lib/odin/night-runner.py",
+				).catch(() => {});
+			}),
+		/**
 		 * What the phone typed and marked Done on the host with this computer
 		 * away; with `before`, what this computer already took in is dropped
 		 * (from `only`, when given).

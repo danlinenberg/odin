@@ -255,6 +255,7 @@ export function useLaunchTaskSession() {
 	// already hands `launch` the two things a row needs (`source` and `key`),
 	// so one call site covers Slack, Jira, PRs and Notion at once.
 	const recordWork = electronTrpc.workLog.record.useMutation();
+	const claimSlackStart = electronTrpc.remoteHost.claimSlackStart.useMutation();
 	const [isLaunching, setIsLaunching] = useState(false);
 	// Which row is launching, so the button that was clicked is the one that
 	// says "Starting…" - a launch takes a second or two (git + PTY + agent
@@ -856,6 +857,10 @@ export function useLaunchTaskSession() {
 					cwd: sessionCwd,
 					sessionId,
 				});
+			// The host's Night Agent picks :eyes: messages itself; a plan sent
+			// before this start doesn't list it, so tell the host directly.
+			if ((card.source === "slack" || card.source === "reactions") && card.key)
+				claimSlackStart.mutate({ key: `slack:${card.key}` });
 			// cwd goes back to the caller so the work ledger can record where the
 			// agent ran - branch and PR are derived from it later.
 			return {

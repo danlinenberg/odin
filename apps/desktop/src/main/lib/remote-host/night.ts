@@ -365,7 +365,10 @@ def main():
         last = started[-1]["sessionId"]
         if alive(last) and not os.path.exists(HOME + "/stopped/" + last):
             return
-    skip = {r.get("key") for r in ledger()} | set(plan.get("exclude") or []) | {s["key"] for s in started}
+    # The schedule ledger too: the laptop claims there each Slack message it starts a session on,
+    # so a message auto-started here after the plan was sent is not picked again tonight.
+    skip = ({r.get("key") for r in ledger()} | {r.get("key") for r in jsonl(SCHEDULED)}
+            | set(plan.get("exclude") or []) | {s["key"] for s in started})
     task = next((t for t in plan["tasks"] if t["key"] not in skip), None)
     if not task:
         if "picked" not in tonight:
@@ -470,7 +473,10 @@ def run_schedules(now=None):
 
 
 def claim(key, now=None):
-    """The laptop's run of an automation: prints taken, or already when the host started it."""
+    """The laptop's run of an automation, or its session on a Slack message: prints taken, or already when the host started it."""
+    if any(r.get("key") == key for r in ledger()):
+        print("already")
+        return 0
     print("taken" if take({"key": key, "at": now or time.time(), "claimed": True}) else "already")
     return 0
 
