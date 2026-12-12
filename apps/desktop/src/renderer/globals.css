@@ -617,6 +617,15 @@
 	}
 }
 
+/* While the window is hidden (minimized, behind another app) nobody sees the
+   spinners and pulses, but each still cost the renderer a tick per frame. index.tsx sets the attribute. Unlayered, so it beats
+   every layered utility. */
+html[data-hidden] *,
+html[data-hidden] *::before,
+html[data-hidden] *::after {
+	animation-play-state: paused;
+}
+
 /* An empty Notes box (TaskDescription) shows its placeholder on the first line. */
 [data-notes-placeholder]
 	.ProseMirror

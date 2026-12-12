@@ -34,6 +34,10 @@ pruneExpiredTerminalState();
 // Keys from removed features otherwise live on user profiles forever.
 sweepDeadPersistedKeys();
 startFreezeReporter();
+// Pauses CSS animations while the window is hidden (globals.css).
+document.addEventListener("visibilitychange", () =>
+	document.documentElement.toggleAttribute("data-hidden", document.hidden),
+);
 
 const router = createRouter({
 	routeTree,

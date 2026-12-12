@@ -161,16 +161,6 @@ export function RemindButton({
 	label?: string;
 }) {
 	const [open, setOpen] = useState(false);
-	const min = dayOf(Date.now() + 86_400_000);
-	const [view, setView] = useState(() => {
-		const d = new Date(`${min}T00:00`);
-		return { year: d.getFullYear(), month: d.getMonth() };
-	});
-	const shift = (by: number) =>
-		setView(({ year, month }) => {
-			const d = new Date(year, month + by, 1);
-			return { year: d.getFullYear(), month: d.getMonth() };
-		});
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
@@ -194,60 +184,85 @@ export function RemindButton({
 				onClick={(e) => e.stopPropagation()}
 				onMouseDown={(e) => e.stopPropagation()}
 			>
-				<div className="mb-2 flex items-center justify-between text-[13px] font-semibold">
-					<button
-						type="button"
-						aria-label="Previous month"
-						onClick={() => shift(-1)}
-						className="rounded px-2 hover:bg-accent"
-					>
-						‹
-					</button>
-					{new Date(view.year, view.month).toLocaleDateString(undefined, {
-						month: "long",
-						year: "numeric",
-					})}
-					<button
-						type="button"
-						aria-label="Next month"
-						onClick={() => shift(1)}
-						className="rounded px-2 hover:bg-accent"
-					>
-						›
-					</button>
-				</div>
-				<div className="grid grid-cols-7 gap-0.5 text-center text-[12px]">
-					{["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
-						<span
-							// biome-ignore lint/suspicious/noArrayIndexKey: fixed weekday row
-							key={i}
-							className="py-1 font-semibold text-muted-foreground"
-						>
-							{d}
-						</span>
-					))}
-					{monthDays(view.year, view.month).map((day, i) =>
-						day ? (
-							<button
-								key={day}
-								type="button"
-								disabled={day < min}
-								onClick={() => {
-									setOpen(false);
-									onPick(day);
-								}}
-								className="size-7 rounded hover:bg-attention/20 disabled:pointer-events-none disabled:opacity-35"
-							>
-								{Number(day.slice(8))}
-							</button>
-						) : (
-							// biome-ignore lint/suspicious/noArrayIndexKey: leading blanks
-							<span key={i} />
-						),
-					)}
-				</div>
+				<RemindCalendar
+					onPick={(day) => {
+						setOpen(false);
+						onPick(day);
+					}}
+				/>
 			</PopoverContent>
 		</Popover>
+	);
+}
+
+/**
+ * The month grid, its own component so it only renders while the popover is
+ * open: every board card has a Remind button, and building the grid (dates,
+ * a locale-formatted month name) on each card's every render added up.
+ */
+function RemindCalendar({ onPick }: { onPick: (day: string) => void }) {
+	const min = dayOf(Date.now() + 86_400_000);
+	const [view, setView] = useState(() => {
+		const d = new Date(`${min}T00:00`);
+		return { year: d.getFullYear(), month: d.getMonth() };
+	});
+	const shift = (by: number) =>
+		setView(({ year, month }) => {
+			const d = new Date(year, month + by, 1);
+			return { year: d.getFullYear(), month: d.getMonth() };
+		});
+	return (
+		<>
+			<div className="mb-2 flex items-center justify-between text-[13px] font-semibold">
+				<button
+					type="button"
+					aria-label="Previous month"
+					onClick={() => shift(-1)}
+					className="rounded px-2 hover:bg-accent"
+				>
+					‹
+				</button>
+				{new Date(view.year, view.month).toLocaleDateString(undefined, {
+					month: "long",
+					year: "numeric",
+				})}
+				<button
+					type="button"
+					aria-label="Next month"
+					onClick={() => shift(1)}
+					className="rounded px-2 hover:bg-accent"
+				>
+					›
+				</button>
+			</div>
+			<div className="grid grid-cols-7 gap-0.5 text-center text-[12px]">
+				{["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
+					<span
+						// biome-ignore lint/suspicious/noArrayIndexKey: fixed weekday row
+						key={i}
+						className="py-1 font-semibold text-muted-foreground"
+					>
+						{d}
+					</span>
+				))}
+				{monthDays(view.year, view.month).map((day, i) =>
+					day ? (
+						<button
+							key={day}
+							type="button"
+							disabled={day < min}
+							onClick={() => onPick(day)}
+							className="size-7 rounded hover:bg-attention/20 disabled:pointer-events-none disabled:opacity-35"
+						>
+							{Number(day.slice(8))}
+						</button>
+					) : (
+						// biome-ignore lint/suspicious/noArrayIndexKey: leading blanks
+						<span key={i} />
+					),
+				)}
+			</div>
+		</>
 	);
 }
 

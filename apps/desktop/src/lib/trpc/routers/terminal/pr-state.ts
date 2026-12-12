@@ -228,6 +228,14 @@ function statusOf(pr: PrJson): PullRequestStatus | null {
 }
 
 /**
+ * The token that last read each owner's repos, by gh runner. Without it every
+ * poll of a PR the active account can't see spawned a failing `gh` first, and
+ * a spawn from Odin's main process can hold it for a second on a busy Mac.
+ */
+const tokenByOwner = new WeakMap<GhExec, Map<string, string>>();
+const OWNER = /github\.com\/([\w.-]+)\/|(?:^|\s)repos\/([\w.-]+)\//;
+
+/**
  * `gh` talks to github.com as its *active* account, so a repo only a second
  * logged-in account can see 404s - a work org while the personal account is
  * active, or the reverse. The owner in the url doesn't name the account that
@@ -248,6 +256,22 @@ export async function ghAsAnyAccount<T>(
 	/** Each account's failure as it happens, for a caller that reports why. */
 	onError?: (error: unknown) => void,
 ): Promise<T | null> {
+	const owner = args.join(" ").match(OWNER)?.slice(1).find(Boolean);
+	const remembered = tokenByOwner.get(exec) ?? new Map<string, string>();
+	tokenByOwner.set(exec, remembered);
+	const known = owner ? remembered.get(owner) : undefined;
+	if (known) {
+		try {
+			return parse((await exec(args, { GH_TOKEN: known })).stdout);
+		} catch (error) {
+			// Revoked or rotated: look again from the top.
+			if (owner) remembered.delete(owner);
+			onError?.(error);
+		}
+	}
+	const found = (token: string) => {
+		if (owner) remembered.set(owner, token);
+	};
 	try {
 		return parse((await exec(args)).stdout);
 	} catch (error) {
@@ -255,8 +279,11 @@ export async function ghAsAnyAccount<T>(
 		onError?.(error);
 	}
 	for (const token of await connections().catch(() => [])) {
+		if (token === known) continue;
 		try {
-			return parse((await exec(args, { GH_TOKEN: token })).stdout);
+			const out = parse((await exec(args, { GH_TOKEN: token })).stdout);
+			found(token);
+			return out;
 		} catch (error) {
 			// Not this connection's repo either.
 			onError?.(error);
@@ -276,7 +303,9 @@ export async function ghAsAnyAccount<T>(
 				"--user",
 				account,
 			]);
-			return parse((await exec(args, { GH_TOKEN: token.trim() })).stdout);
+			const out = parse((await exec(args, { GH_TOKEN: token.trim() })).stdout);
+			found(token.trim());
+			return out;
 		} catch (error) {
 			// Not this account's repo either.
 			onError?.(error);
