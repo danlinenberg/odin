@@ -108,9 +108,57 @@ export function secretIn(text: string): boolean {
 	return SECRET.test(text);
 }
 
+/** A turn on its way: to `to` (teammate keys), or the one peer when unset. */
+export type OutgoingTurn = {
+	pending?: boolean;
+	to?: string[];
+	mine: boolean;
+	text: string;
+	from?: string;
+};
+
+/**
+ * Sends waiting turns oldest first, each to everyone it still has to reach.
+ * A teammate whose Odin doesn't answer gets nothing newer until the older
+ * turn reaches them, so nobody reads turns out of order. `send` answers true
+ * when that teammate paused the conversation: sending stops there.
+ */
+export async function sendTurns<T extends OutgoingTurn>(
+	turns: T[],
+	peer: string,
+	send: (key: string, turn: T) => Promise<boolean>,
+): Promise<{ paused: boolean }> {
+	const stuck = new Set<string>();
+	for (const turn of turns) {
+		if (!turn.pending) continue;
+		const left: string[] = [];
+		let paused = false;
+		for (const key of turn.to ?? [peer]) {
+			if (stuck.has(key)) {
+				left.push(key);
+				continue;
+			}
+			try {
+				paused = (await send(key, turn)) || paused;
+			} catch {
+				stuck.add(key);
+				left.push(key);
+			}
+		}
+		turn.to = left;
+		turn.pending = left.length > 0;
+		if (paused) return { paused: true };
+	}
+	return { paused: false };
+}
+
+/** Turns a conversation may take: 10 more for each teammate beyond the first. */
+export const turnLimit = (conversation: { members?: unknown[] }) =>
+	MAX_TURNS + 10 * (conversation.members?.length ?? 0);
+
 /** Why this turn may not go, or null when it may. */
 export function turnRefusal(
-	conversation: { paused?: boolean; messages: unknown[] },
+	conversation: { paused?: boolean; messages: unknown[]; members?: unknown[] },
 	text: string,
 ): string | null {
 	if (!text.trim()) return "Need text.";
@@ -118,8 +166,8 @@ export function turnRefusal(
 		return "Not sent: it looks like it holds a key, token or password. Take it out and try again.";
 	if (conversation.paused)
 		return "Paused: the user or the other person paused this conversation in Odin. Tell the user, and wait for them.";
-	if (conversation.messages.length >= MAX_TURNS)
-		return `This conversation has had its ${MAX_TURNS} turns. Tell the user what was settled and what is left.`;
+	if (conversation.messages.length >= turnLimit(conversation))
+		return `This conversation has had its ${turnLimit(conversation)} turns. Tell the user what was settled and what is left.`;
 	return null;
 }
 
