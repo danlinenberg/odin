@@ -75,6 +75,60 @@ function useCheer() {
 	}, [data, week]);
 }
 
+/**
+ * A teammate may be working on the same thing as one of your sessions: Huginn
+ * asks in a bubble that stays, whichever session is open, until you say
+ * Connect or No (the session's bar asks too). Back after a restart.
+ */
+function useTeammateMatches() {
+	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
+	const utils = electronTrpc.useUtils();
+	const { data } = electronTrpc.agentTalk.matches.useQuery(undefined, {
+		enabled: on,
+		refetchInterval: 15_000,
+	});
+	const answer = electronTrpc.agentTalk.answerMatch.useMutation({
+		onSettled: () => void utils.agentTalk.matches.invalidate(),
+	});
+	const panes = useTabsStore((s) => s.panes);
+	const shown = useRef(new Set<string>());
+	useEffect(() => {
+		const open = new Set((data ?? []).map((m) => m.id));
+		// Answered in the session's bar: its bubble goes too.
+		for (const id of shown.current)
+			if (!open.has(id)) {
+				toast.dismiss(`match-${id}`);
+				shown.current.delete(id);
+			}
+		for (const m of data ?? []) {
+			if (shown.current.has(m.id)) continue;
+			shown.current.add(m.id);
+			const pane = panes[m.paneId];
+			const title =
+				pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name ?? "A session";
+			toast(
+				`"${title}" may be working on the same thing as someone on your team. Connect with them?`,
+				{
+					id: `match-${m.id}`,
+					icon: <CrowIcon className="size-5" />,
+					description:
+						"Names and what each of you works on are shown once you both say yes. No sends nothing: they are never told.",
+					duration: Number.POSITIVE_INFINITY,
+					dismissible: false,
+					action: {
+						label: "Connect",
+						onClick: () => answer.mutate({ id: m.id, yes: true }),
+					},
+					cancel: {
+						label: "No",
+						onClick: () => answer.mutate({ id: m.id, yes: false }),
+					},
+				},
+			);
+		}
+	}, [data, panes, answer.mutate]);
+}
+
 /** A rail icon's size, so it sits in the rail like one. */
 const SIZE = 36;
 
@@ -457,6 +511,7 @@ export function CrowButton({
 	keys?: string;
 }) {
 	useCheer();
+	useTeammateMatches();
 	// Same query and interval as useCrow's, so a cache hit.
 	const { data: daemon } = electronTrpc.terminal.listDaemonSessions.useQuery(
 		undefined,

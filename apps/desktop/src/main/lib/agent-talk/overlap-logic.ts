@@ -72,17 +72,9 @@ export function parseMatches(
 	}
 }
 
-const answer = (match: string, yes: "yes" | "no") =>
-	`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=overlap --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode match=${match} --data-urlencode answer=${yes}`;
-
-/** The question a session asks the user. Nobody learns who it is until both say yes. */
-export function askNote(match: string): string {
-	return [
-		"Odin: someone on your team may be working on the same thing as this session. Odin doesn't know who yet: names and what each of you works on are shown only once you both say yes.",
-		"Run the Yes command now: Odin asks the user in its window, and nothing is sent unless they allow it. Never run the No command unless the user says no. If they don't allow it, leave it as an action item starting with `Connect with a teammate?`.",
-		`Yes: ${answer(match, "yes")}`,
-		`No: ${answer(match, "no")} (the other person is never told).`,
-	].join("\n");
+/** The note a session gets. Only the user answers, in Odin; nobody learns who it is until both say yes. */
+export function askNote(): string {
+	return "Odin: someone on your team may be working on the same thing as this session. Odin doesn't know who yet: names and what each of you works on are shown only once you both say yes. Odin asks the user itself, in Huginn's bubble and this session's bar, until they say Connect or No. You can't answer it: tell the user in one line, and leave no action item for it.";
 }
 
 /** Both said yes: who it is, what they work on, and who starts the conversation. */
