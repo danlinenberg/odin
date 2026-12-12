@@ -3043,10 +3043,7 @@ const STATUS_MARK: Record<PaneStatus, { Icon: typeof LuPlay; tone: string }> = {
 	permission: { Icon: LuMessageCircleQuestion, tone: "text-attention-ink" },
 	review: { Icon: LuCircleCheck, tone: "text-success-ink" },
 	// A turning ring, not a play triangle: the triangle read as a warning.
-	working: {
-		Icon: LuLoaderCircle,
-		tone: "text-working-ink [&>svg]:animate-spin",
-	},
+	working: { Icon: LuLoaderCircle, tone: "text-working-ink" },
 	idle: { Icon: LuPause, tone: "text-muted-foreground" },
 	failed: { Icon: LuCircleX, tone: "text-danger-ink" },
 };
@@ -3214,7 +3211,13 @@ function StatusIcon({ status }: { status: PaneStatus }) {
 			className={cn("inline-flex shrink-0 self-start pt-0.5", tone)}
 			title={PANE_STATUS[status].label}
 		>
-			<Icon className="size-3" aria-label={PANE_STATUS[status].label} />
+			{/* The span spins, not the svg: Chromium can't hand an SVG's animation
+			    to the compositor, so a spinning svg repainted the page every frame. */}
+			<span
+				className={cn("inline-flex", status === "working" && "animate-spin")}
+			>
+				<Icon className="size-3" aria-label={PANE_STATUS[status].label} />
+			</span>
 		</span>
 	);
 }

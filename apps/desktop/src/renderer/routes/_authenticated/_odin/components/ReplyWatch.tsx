@@ -658,8 +658,12 @@ export function unreadPing(
 	return key && watch ? `${watchEvent(key, watch)}: ${watch.reply}` : null;
 }
 
+/**
+ * On a span around the bell, never the svg itself: Chromium can't run an SVG's
+ * animation on the compositor, so a jiggling svg repainted the page every frame.
+ */
 const JIGGLE =
-	"origin-top motion-safe:animate-[bell-jiggle_1.4s_ease-in-out_infinite]";
+	"inline-block origin-top motion-safe:animate-[bell-jiggle_1.4s_ease-in-out_infinite]";
 
 /**
  * The bell a watched session wears beside its title, like ★ on a starred one.
@@ -670,17 +674,19 @@ export function WatchMark({ paneId }: { paneId: string }) {
 	const ping = useUnreadPing(paneId);
 	if (!watched) return null;
 	return (
-		<LuBellRing
+		<span
 			title={
 				ping
 					? `${ping} - write in the session to stop the bell`
 					: "Pinging you - right-click to stop"
 			}
 			className={cn(
-				"mr-1 inline size-3.5 align-[-2px]",
+				"mr-1 inline-block align-[-2px]",
 				ping ? cn("text-attention", JIGGLE) : "text-primary",
 			)}
-		/>
+		>
+			<LuBellRing className="block size-3.5" />
+		</span>
 	);
 }
 
@@ -734,7 +740,9 @@ export function WatchPill({ paneId }: { paneId: string }) {
 				PILL.brand,
 			)}
 		>
-			<LuBellRing className={cn("size-3", unanswered && JIGGLE)} aria-hidden />
+			<span className={cn("inline-flex", unanswered && JIGGLE)} aria-hidden>
+				<LuBellRing className="size-3" />
+			</span>
 			Pinging you
 		</button>
 	);
