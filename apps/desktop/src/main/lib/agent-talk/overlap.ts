@@ -142,11 +142,22 @@ async function compare(theirs: Summary[], mine: Summary[]) {
 	}
 }
 
-/** Both said yes: tell my session who it is. `starter` opens the conversation. */
+/** The conversation my session started, if any: a new match joins it instead of starting a pair. */
+const hosted = async (paneId: string) =>
+	(await import("./index")).hostedConversation(paneId);
+
+/**
+ * Both said yes: tell my session who it is. `starter` opens the conversation,
+ * or adds them to the one this session already started.
+ */
 async function reveal(m: MatchState, starter: boolean) {
 	if (m.told || !m.theirs) return;
 	m.told = true;
-	await deliver(m.paneId, revealNote(peerName(m.peer), m.theirs, starter));
+	const group = starter ? await hosted(m.paneId) : undefined;
+	await deliver(
+		m.paneId,
+		revealNote(peerName(m.peer), m.theirs, starter, group),
+	);
 }
 
 /** Where a teammate's new conversation goes: the session a mutual yes matched with them. */
@@ -230,9 +241,12 @@ handle("/yes", async (key, body) => {
 		throw new Error("no such match");
 	m.theirs = body.summary.slice(0, 600);
 	const mine = mySessions().find((s) => s.paneId === m.paneId);
-	// Their yes completes it only when I said yes too; they start the conversation.
-	const reply = m.myYes && mine ? { summary: mine.summary } : {};
-	if (m.myYes) await reveal(m, false);
+	// Their yes completes it only when I said yes too. They start the
+	// conversation, unless only my session already has one they can join.
+	const mineHosts = !!(await hosted(m.paneId));
+	const reply =
+		m.myYes && mine ? { summary: mine.summary, hosts: mineHosts } : {};
+	if (m.myYes) await reveal(m, mineHosts && body.hosts !== true);
 	save(state);
 	return reply;
 });
@@ -280,11 +294,17 @@ async function sendYes(id: string) {
 	const m = load().matches[id];
 	const mine = mySessions().find((s) => s.paneId === m.paneId);
 	if (!team().peers[m.peer] || !mine) return;
-	const reply = await ask(m.peer, "/yes", { id, summary: mine.summary });
+	const mineHosts = !!(await hosted(m.paneId));
+	const reply = await ask(m.peer, "/yes", {
+		id,
+		summary: mine.summary,
+		hosts: mineHosts,
+	});
 	m.sent = true;
 	if (typeof reply.summary === "string") {
 		m.theirs = reply.summary.slice(0, 600);
-		await reveal(m, true);
+		// I start it, unless only their session already has one I can join.
+		await reveal(m, mineHosts || reply.hosts !== true);
 	}
 }
 

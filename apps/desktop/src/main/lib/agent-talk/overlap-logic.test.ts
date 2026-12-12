@@ -22,6 +22,13 @@ describe("overlap", () => {
 		expect(askNote()).toContain("You can't answer it");
 		expect(revealNote("Alex", "fix login", true)).toContain("invite=Alex");
 		expect(revealNote("Alex", "fix login", false)).not.toContain("invite=");
+		// A session that already started a conversation adds them to it.
+		const join = revealNote("Alex", "fix login", true, "abc123");
+		expect(join).toContain("conversation=abc123");
+		expect(join).toContain("invite=Alex");
+		expect(revealNote("Alex", "fix login", false, "abc123")).not.toContain(
+			"invite=",
+		);
 	});
 
 	test("past the cap, the most recently active sessions are sent, in a fixed order", () => {

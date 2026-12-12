@@ -6,9 +6,11 @@ import {
 	parseTeamLink,
 	pickPerson,
 	secretIn,
+	sendTurns,
 	talkNote,
 	teamLink,
 	teammateFor,
+	turnLimit,
 	turnRefusal,
 } from "./logic";
 
@@ -58,6 +60,16 @@ describe("turnRefusal", () => {
 			"Not sent",
 		);
 		expect(turnRefusal({ messages: [] }, " ")).toBe("Need text.");
+	});
+	test("a group gets 10 more turns for each teammate beyond the first", () => {
+		const members = ["k1", "k2"];
+		expect(turnLimit({ members })).toBe(MAX_TURNS + 20);
+		expect(
+			turnRefusal({ members, messages: turns(MAX_TURNS) }, "hi"),
+		).toBeNull();
+		expect(
+			turnRefusal({ members, messages: turns(MAX_TURNS + 20) }, "hi"),
+		).toContain(`${MAX_TURNS + 20} turns`);
 	});
 });
 
@@ -136,5 +148,50 @@ describe("teammateFor", () => {
 			teammateFor([...people, { id: "l", names: ["Lee"] }], "Lee"),
 		).toBeNull();
 		expect(teammateFor(people, "")).toBeNull();
+	});
+});
+
+describe("sendTurns", () => {
+	const turn = (text: string, to?: string[]) => ({
+		mine: true,
+		text,
+		pending: true,
+		to,
+	});
+
+	test("a group turn reaches everyone; one Odin that's closed keeps only its copy", async () => {
+		const got: string[] = [];
+		const turns = [
+			turn("one", ["alex", "riley"]),
+			turn("two", ["alex", "riley"]),
+		];
+		await sendTurns(turns, "alex", async (key, t) => {
+			if (key === "riley") throw new Error("closed");
+			got.push(`${key}:${t.text}`);
+			return false;
+		});
+		expect(got).toEqual(["alex:one", "alex:two"]);
+		expect(turns.map((t) => t.to)).toEqual([["riley"], ["riley"]]);
+		expect(turns.every((t) => t.pending)).toBe(true);
+
+		// Riley's Odin opens: both go, oldest first, and nothing reaches Alex twice.
+		await sendTurns(turns, "alex", async (key, t) => {
+			got.push(`${key}:${t.text}`);
+			return false;
+		});
+		expect(got.slice(2)).toEqual(["riley:one", "riley:two"]);
+		expect(turns.some((t) => t.pending)).toBe(false);
+	});
+
+	test("a turn with no list goes to the one peer; a pause stops the rest", async () => {
+		const got: string[] = [];
+		const turns = [turn("one"), turn("two")];
+		const out = await sendTurns(turns, "alex", async (key, t) => {
+			got.push(`${key}:${t.text}`);
+			return true;
+		});
+		expect(out.paused).toBe(true);
+		expect(got).toEqual(["alex:one"]);
+		expect(turns[1]?.pending).toBe(true);
 	});
 });

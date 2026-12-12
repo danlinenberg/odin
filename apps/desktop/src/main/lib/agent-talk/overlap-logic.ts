@@ -82,13 +82,17 @@ export function revealNote(
 	name: string,
 	theirSummary: string,
 	starter: boolean,
+	/** The conversation this session already started: they join it. */
+	group?: string,
 ): string {
 	return [
 		`Odin: you and ${name} both said yes. ${name}'s session works on:`,
 		theirSummary,
 		"Tell the user.",
-		starter
-			? `Then start a conversation with ${name}'s agent: curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<what you work on, and what to compare or split>"`
-			: `${name}'s agent starts a conversation with this session; Odin types it in when it comes.`,
+		starter && group
+			? `Then add ${name}'s agent to the conversation this session already started (conversation ${group}), so everyone on the same thing talks in one place: curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode conversation=${group} --data-urlencode "invite=${name}" --data-urlencode "text=<what this conversation is about so far, and what to compare or split>"`
+			: starter
+				? `Then start a conversation with ${name}'s agent: curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<what you work on, and what to compare or split>"`
+				: `${name}'s agent starts a conversation with this session; Odin types it in when it comes.`,
 	].join("\n");
 }

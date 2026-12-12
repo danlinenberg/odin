@@ -3,14 +3,17 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import {
+	cleanName,
 	contactNote,
 	pickPerson,
+	sendTurns,
 	talkNote,
 	talkTask,
 	teammateFor,
+	turnLimit,
 	turnRefusal,
 } from "./logic";
-import { ask, handle, keepLine, peerName, talkOn, team } from "./peers";
+import { ask, handle, keepLine, myName, peerName, talkOn, team } from "./peers";
 
 /**
  * Agent to agent (Settings > Advanced > Agent to agent): a session talks with
@@ -18,6 +21,10 @@ import { ask, handle, keepLine, peerName, talkOn, team } from "./peers";
  * ./peers.ts. Every turn is kept here, so both people watch and pause the
  * conversation in the session's drawer. A turn to a teammate whose Odin is
  * closed waits and goes once it answers.
+ *
+ * A group: the session that started a conversation can add more teammates
+ * (action=talk with conversation and invite). Its Odin relays every turn to
+ * everyone else, so the others need not be teammates of each other.
  */
 
 const EVERY_MS = 60_000;
@@ -30,11 +37,17 @@ export type Turn = {
 	text: string;
 	at: number;
 	pending?: boolean;
+	/** Teammates (keys) this turn still has to reach; none set means the one peer. */
+	to?: string[];
+	/** Who wrote it, when it isn't the one peer: a group member, or relayed by the group's Odin. */
+	from?: string;
 	/** Their turn, not yet typed into a session or put on my list. */
 	unseen?: boolean;
 };
 export type Conversation = {
 	peer: string;
+	/** More teammates in it: I started it, so my Odin relays every turn between them. */
+	members?: string[];
 	/** Their name when it started: still shown after they leave the team. */
 	name?: string;
 	paneId?: string;
@@ -96,6 +109,11 @@ async function addTask(text: string): Promise<boolean> {
 	return typeof (await askRenderer("add", { text })) === "string";
 }
 
+/** Everyone in a conversation besides me. */
+const everyone = (c: Conversation) => [c.peer, ...(c.members ?? [])];
+
+const names = (keys: string[]) => keys.map((key) => peerName(key)).join(", ");
+
 /** One send or delivery at a time per conversation, so the tick and a turn never send the same thing twice. */
 const busy = new Map<string, Promise<unknown>>();
 function inTurn(id: string, work: () => Promise<void>): Promise<void> {
@@ -107,22 +125,30 @@ function inTurn(id: string, work: () => Promise<void>): Promise<void> {
 	return next;
 }
 
-/** Sends a conversation's waiting turns, oldest first; stops at the first that can't go. */
+/**
+ * Sends a conversation's waiting turns, oldest first. A teammate whose Odin
+ * doesn't answer gets nothing newer until the older turn reaches them.
+ */
 const flush = (id: string) =>
 	inTurn(id, async () => {
 		const c = conversations()[id];
-		for (const turn of c?.messages ?? []) {
-			if (!turn.pending) continue;
-			const reply = await ask(c.peer, "/talk", {
-				conversation: id,
-				text: turn.text,
-			});
-			turn.pending = false;
-			if (reply.paused) {
-				c.paused = true;
-				c.messages = c.messages.filter((t) => t !== turn);
-				break;
-			}
+		if (!c) return;
+		const { paused } = await sendTurns(
+			c.messages,
+			c.peer,
+			async (key, turn) =>
+				(
+					await ask(key, "/talk", {
+						conversation: id,
+						text: turn.text,
+						from: turn.mine ? undefined : turn.from,
+					})
+				).paused === true,
+		);
+		if (paused) {
+			c.paused = true;
+			// My turn that hit the pause never went: it isn't part of the conversation.
+			c.messages = c.messages.filter((t) => !(t.mine && t.pending));
 		}
 		save();
 	});
@@ -145,9 +171,10 @@ const deliverUnseen = (id: string) =>
 		}
 		for (const turn of c.messages) {
 			if (!turn.unseen) continue;
-			if (c.paneId) await deliver(c.paneId, talkNote(id, name, turn.text));
+			const who = turn.from ?? name;
+			if (c.paneId) await deliver(c.paneId, talkNote(id, who, turn.text));
 			else if (c.tasked) break;
-			else if (await addTask(talkTask(id, name, turn.text))) c.tasked = true;
+			else if (await addTask(talkTask(id, who, turn.text))) c.tasked = true;
 			else break;
 			turn.unseen = false;
 			save();
@@ -160,7 +187,7 @@ handle("/talk", async (key, body) => {
 	if (!ID.test(id) || !text.trim()) throw new Error("bad turn");
 	const all = conversations();
 	let c = all[id];
-	if (c && c.peer !== key) throw new Error("not theirs");
+	if (c && !everyone(c).includes(key)) throw new Error("not theirs");
 	if (c?.paused) return { paused: true };
 	if (!c) {
 		const { matchedPane } = await import("./overlap");
@@ -172,21 +199,42 @@ handle("/talk", async (key, body) => {
 			at: 0,
 		};
 	}
-	c.messages.push({ mine: false, text, at: Date.now(), unseen: true });
+	// A group I started: the turn goes on to everyone else in it.
+	const others = everyone(c).filter((k) => k !== key);
+	const relayed = typeof body.from === "string" ? cleanName(body.from) : "";
+	const group = (c.members?.length ?? 0) > 0;
+	c.messages.push({
+		mine: false,
+		text,
+		at: Date.now(),
+		unseen: true,
+		from: group ? peerName(key) : relayed || undefined,
+		...(group ? { to: others, pending: true } : {}),
+	});
 	c.at = Date.now();
 	save();
 	// Their Odin waits on this answer: the session or task gets the turn after.
 	void deliverUnseen(id).catch((error) =>
 		console.warn("[agent-talk] deliver", error?.message ?? error),
 	);
+	if (group)
+		void flush(id).catch((error) =>
+			console.warn("[agent-talk] relay", error?.message ?? error),
+		);
 	return {};
 });
 
 handle("/pause", async (key, body) => {
-	const c = conversations()[String(body.conversation ?? "")];
-	if (!c || c.peer !== key) throw new Error("no such conversation");
+	const id = String(body.conversation ?? "");
+	const c = conversations()[id];
+	if (!c || !everyone(c).includes(key)) throw new Error("no such conversation");
 	c.paused = body.paused === true;
 	save();
+	// In a group I started, a pause stops everyone in it.
+	for (const other of everyone(c).filter((k) => k !== key))
+		void ask(other, "/pause", { conversation: id, paused: c.paused }).catch(
+			() => {},
+		);
 	return {};
 });
 
@@ -204,6 +252,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	const all = conversations();
 	let id = String(args.conversation ?? "");
 	let c = all[id];
+	let joined: string | undefined;
 	if (id) {
 		if (!c) return "No such conversation.";
 		// A conversation started from a task belongs to the first session that answers.
@@ -212,6 +261,17 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 			return "That conversation belongs to another session.";
 		// Turns that came in after the task are this session's now.
 		void deliverUnseen(id).catch(() => {});
+		if (invite) {
+			// Only the Odin that started it relays, so only it adds people.
+			if (!c.messages[0]?.mine)
+				return `Only the Odin that started this conversation can add people to it: ask ${peerName(c.peer)}'s agent to add them, or start a separate conversation.`;
+			const peers = Object.entries(team().peers)
+				.filter(([key]) => !everyone(c).includes(key))
+				.map(([key, p]) => ({ id: key, names: [p.name] }));
+			const who = pickPerson(peers, invite);
+			if ("error" in who) return who.error;
+			joined = who.id;
+		}
 	} else {
 		const peers = Object.entries(team().peers).map(([key, p]) => ({
 			id: key,
@@ -239,7 +299,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 		const held = await judgeGsdTalk(
 			text,
 			c.messages.map((t) => ({
-				who: t.mine ? "this session" : `${name}'s agent`,
+				who: t.mine ? "this session" : `${t.from ?? name}'s agent`,
 				text: t.text,
 			})),
 		).catch(() => "the reviewer could not check it");
@@ -247,24 +307,46 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 			return `Not sent - Autopilot's reviewer held it: ${held}. Don't send it another way. Leave it as an action item for the user and go on.`;
 	}
 	all[id] = c;
-	c.messages.push({ mine: true, text, at: Date.now(), pending: true });
+	if (joined) c.members = [...(c.members ?? []), joined];
+	const who = everyone(c);
+	c.messages.push({
+		mine: true,
+		text: joined
+			? `[${peerName(joined)}'s agent joined this conversation. In it now: ${myName()}'s agent, ${names(who)}. Every turn reaches everyone.]\n${text}`
+			: text,
+		at: Date.now(),
+		pending: true,
+		to: who,
+	});
 	c.at = Date.now();
 	save();
 	const sent = await flush(id).then(
 		() => !c.messages.some((t) => t.pending),
 		() => false,
 	);
-	if (c.paused) return "Not sent: the other person paused this conversation.";
+	if (c.paused) return "Not sent: someone in it paused this conversation.";
+	const agents = `${names(who)}${who.length > 1 ? " (each one's agent)" : "'s agent"}`;
 	return sent
-		? `Sent to ${peerName(c.peer)}'s agent (conversation ${id}). Odin types their reply into this session when it comes.`
-		: `${peerName(c.peer)}'s Odin isn't open right now: the turn waits and goes once it is (conversation ${id}). Odin types their reply into this session when it comes.`;
+		? `Sent to ${agents} (conversation ${id}). Odin types their replies into this session when they come.`
+		: `Not every Odin in it is open right now: the turn waits and goes to ${agents} once each one is (conversation ${id}). Odin types their replies into this session when they come.`;
 }
 
 /** This session already talks with that teammate: no overlap ask for them. */
 export const talksWith = (paneId: string, peer: string) =>
 	Object.values(conversations()).some(
-		(c) => c.paneId === paneId && c.peer === peer,
+		(c) => c.paneId === paneId && everyone(c).includes(peer),
 	);
+
+/** The open conversation this session started: a teammate on the same thing joins it. */
+export function hostedConversation(paneId: string): string | undefined {
+	return Object.entries(conversations()).find(
+		([, c]) =>
+			c.paneId === paneId &&
+			!c.paused &&
+			c.messages[0]?.mine &&
+			c.messages.length < turnLimit(c),
+	)?.[0];
+}
 
 /** The drawer's Agent to agent view: this session's conversations. */
 export function conversationsOf(paneId: string) {
@@ -272,7 +354,11 @@ export function conversationsOf(paneId: string) {
 		.filter(([, c]) => c.paneId === paneId)
 		.map(([id, c]) => ({
 			id,
-			name: team().peers[c.peer]?.name ?? c.name ?? peerName(c.peer),
+			name: [
+				team().peers[c.peer]?.name ?? c.name ?? peerName(c.peer),
+				...(c.members ?? []).map((key) => peerName(key)),
+			].join(" and "),
+			group: (c.members?.length ?? 0) > 0,
 			paused: !!c.paused,
 			messages: c.messages,
 		}));
@@ -284,7 +370,8 @@ export async function setPaused(id: string, paused: boolean) {
 	if (!c) return;
 	c.paused = paused;
 	save();
-	await ask(c.peer, "/pause", { conversation: id, paused }).catch(() => {});
+	for (const key of everyone(c))
+		await ask(key, "/pause", { conversation: id, paused }).catch(() => {});
 }
 
 async function tick(): Promise<void> {

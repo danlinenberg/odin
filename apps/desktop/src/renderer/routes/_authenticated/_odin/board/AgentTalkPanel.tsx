@@ -65,15 +65,16 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 							className="mr-auto min-w-0 text-left text-foreground hover:opacity-80"
 						>
 							<span className="font-semibold text-primary">
-								{open ? "▾" : "▸"} 💬 Working with{" "}
-								<span className="underline">{c.name}</span>'s agent
+								{open ? "▾" : "▸"} 💬 Working with {c.group && "the agents of "}
+								<span className="underline">{c.name}</span>
+								{!c.group && "'s agent"}
 							</span>{" "}
 							· {c.messages.length} turns{c.paused ? " · paused" : ""}
 							{!open && c.messages.length > 0 && (
 								<span className="block truncate text-xs text-muted-foreground">
 									{c.messages.at(-1)?.mine
 										? "This session"
-										: `${c.name}'s agent`}
+										: `${c.messages.at(-1)?.from ?? c.name}'s agent`}
 									: {c.messages.at(-1)?.text}
 								</span>
 							)}
@@ -91,7 +92,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 							{c.messages.map((m) => (
 								<div key={`${m.at}-${m.mine}`} className="whitespace-pre-wrap">
 									<span className="font-semibold">
-										{m.mine ? "This session" : `${c.name}'s agent`}
+										{m.mine ? "This session" : `${m.from ?? c.name}'s agent`}
 										{m.pending ? " (waiting for their Odin)" : ""}:
 									</span>{" "}
 									{m.text}
