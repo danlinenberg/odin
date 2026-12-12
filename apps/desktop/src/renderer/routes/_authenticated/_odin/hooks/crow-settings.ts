@@ -30,6 +30,7 @@ import {
 	SETTINGS_INDEX,
 	screenLabel,
 } from "../../settings/components/SettingsSidebar/settings-index";
+import { huginnToast } from "../components/huginn-toast";
 import { useReminders } from "../components/Reminders";
 import {
 	changeSetting,
@@ -391,15 +392,17 @@ export function confirmInWindow(
 			onDismiss: () => answer(false),
 			onAutoClose: () => answer(false),
 			// A lead reads in full width, with the buttons on their own row below it.
-			classNames: lead
-				? {
-						toast: "flex-wrap! items-start! gap-y-3!",
-						content: "basis-full",
-						title: "font-semibold!",
-						cancelButton: "ml-auto!",
-						actionButton: "ml-2!",
-					}
-				: undefined,
+			...huginnToast(
+				lead
+					? {
+							toast: "flex-wrap! items-start! gap-y-3!",
+							content: "basis-full",
+							title: "font-semibold!",
+							cancelButton: "ml-auto!",
+							actionButton: "ml-2!",
+						}
+					: {},
+			),
 		});
 		setTimeout(() => answer(false), waitMs + 1_000);
 	});

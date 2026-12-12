@@ -20,6 +20,7 @@ import { targetOwnsEsc } from "../board/drawer-esc";
 import { endSession } from "../hooks/useDone";
 import { CrowIcon } from "./CrowIcon";
 import { cheerFor, weekStart } from "./cheer";
+import { huginnToast } from "./huginn-toast";
 import { type PromptImage, readFile } from "./OdinPromptDialog";
 
 /** Set once the raven's panel has been opened; until then its tooltip says how to use it. */
@@ -67,11 +68,7 @@ function useCheer() {
 		} catch {}
 		setDue(false);
 		const message = cheerFor(data.weeks, Date.now());
-		if (message)
-			toast(message, {
-				icon: <CrowIcon className="size-5" />,
-				duration: 15_000,
-			});
+		if (message) toast(message, { ...huginnToast(), duration: 15_000 });
 	}, [data, week]);
 }
 
@@ -110,7 +107,7 @@ function useTeammateMatches() {
 				`"${title}" may be working on the same thing as someone on your team. Connect with them?`,
 				{
 					id: `match-${m.id}`,
-					icon: <CrowIcon className="size-5" />,
+					...huginnToast(),
 					description:
 						"Names and what each of you works on are shown once you both say yes. No sends nothing: they are never told.",
 					duration: Number.POSITIVE_INFINITY,
