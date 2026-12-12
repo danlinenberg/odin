@@ -119,6 +119,7 @@ import {
 	useClaudeSignIn,
 } from "../components/ClaudeSignInBanner";
 import { fileToken, insertFile, matchFiles } from "../components/file-picker";
+import { huginnToast } from "../components/huginn-toast";
 import {
 	BUILT_IN_COMMANDS,
 	enterPicks,
@@ -2162,6 +2163,7 @@ function sendFailedToast(error: unknown) {
 		return;
 	}
 	toast.error("Your AWS sign-in expired. Sign in, then send again.", {
+		...huginnToast(),
 		action: {
 			label: "Sign in to AWS",
 			onClick: () =>
@@ -4687,7 +4689,7 @@ export function ChatView({
 					);
 				} catch (error) {
 					const why = error instanceof Error ? error.message : String(error);
-					toast.error(`Autopilot stopped: ${why}`);
+					toast.error(`Autopilot stopped: ${why}`, huginnToast());
 					setDangerStep({
 						text: `Stopped at ${step}: ${why}`,
 						since: Date.now(),
@@ -4820,7 +4822,10 @@ export function ChatView({
 			if (!answer(`${screenMenu.title}\n${screenMenu.options.join("\n")}`))
 				return;
 			void pickScreenMenu(screenMenu, gsdYes);
-			toast.info(`Autopilot answered "${screenMenu.options[gsdYes]}"`);
+			toast.info(
+				`Autopilot answered "${screenMenu.options[gsdYes]}"`,
+				huginnToast(),
+			);
 		}
 	}, [danger, paneId, prompt, screenMenu]);
 	// It goes off with the session.
