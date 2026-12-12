@@ -588,6 +588,29 @@ describe("ghAsAnyAccount", () => {
 		expect(out).toBe("ok");
 		expect(tokens).toEqual([undefined, "personal", "work"]);
 	});
+
+	test("goes straight to the token that read the owner's repos last time", async () => {
+		let revoked = false;
+		const tokens: (string | undefined)[] = [];
+		const exec: GhExec = async (_args, env) => {
+			tokens.push(env?.GH_TOKEN);
+			if (env?.GH_TOKEN === "work" && !revoked) return { stdout: "ok" };
+			if (env?.GH_TOKEN === "personal" && revoked) return { stdout: "ok" };
+			throw new Error("Could not resolve to a Repository");
+		};
+		const connections = async () => ["personal", "work"];
+		const run = () =>
+			ghAsAnyAccount(["pr", "view", URL], (s) => s, exec, connections);
+		await run();
+		tokens.length = 0;
+		expect(await run()).toBe("ok");
+		expect(tokens).toEqual(["work"]);
+		// A token that stops working is forgotten and the search starts over.
+		revoked = true;
+		tokens.length = 0;
+		expect(await run()).toBe("ok");
+		expect(tokens).toEqual(["work", undefined, "personal"]);
+	});
 });
 
 /** A failed `gh` call as execFile rejects it: the message, and gh's stderr. */
