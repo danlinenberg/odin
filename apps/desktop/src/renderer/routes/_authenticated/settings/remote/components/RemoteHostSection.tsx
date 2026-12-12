@@ -101,9 +101,10 @@ export function RemoteHostSection() {
 	// Turning the host on runs `claude setup-token` first when no token is saved.
 	const onError = (error: { message: string }) => toast.error(error.message);
 	const use = electronTrpc.remoteHost.set.useMutation({
-		onSuccess: ({ restored }) => {
+		onSuccess: ({ restored }, sent) => {
 			// A host Odin used before is back as it was: nothing to set up again.
-			if (restored) return refresh();
+			// A machine reached over SSH gets no sign-ins or copies: it has its own.
+			if (restored || sent.address) return refresh();
 			// A new host gets everything: every connector and the whole Claude
 			// setup, so its sessions work as they do here. Choose narrows it.
 			setConnectorList(CONNECTORS.map(([id]) => id));
@@ -118,6 +119,33 @@ export function RemoteHostSection() {
 			);
 			return refresh();
 		},
+		onError,
+	});
+	const [ssh, setSsh] = useState({ address: "", user: "", port: "" });
+	const sshReady = ssh.address.trim() !== "";
+	const useSshMachine = () => {
+		const address = ssh.address.trim();
+		const port = Number.parseInt(ssh.port, 10);
+		use.mutate({
+			on: true,
+			name: address,
+			instanceId: `ssh-${address}${port ? `:${port}` : ""}`,
+			user: ssh.user.trim(),
+			reposRoot: "~/repos",
+			address,
+			...(port ? { port } : {}),
+		});
+	};
+	const [reposDraft, setReposDraft] = useState<string | null>(null);
+	const setReposRoot = electronTrpc.remoteHost.setReposRoot.useMutation({
+		onSuccess: () => {
+			setReposDraft(null);
+			return refresh();
+		},
+		onError,
+	});
+	const removeHost = electronTrpc.remoteHost.remove.useMutation({
+		onSuccess: refresh,
 		onError,
 	});
 	const setOn = electronTrpc.remoteHost.setOn.useMutation({
@@ -566,6 +594,39 @@ export function RemoteHostSection() {
 			description="Run new sessions on an EC2 instance in your AWS account, so they keep going with this computer shut. Odin connects with your AWS sign-in over Systems Manager: no open port or SSH key."
 			info={<SetUpYourOwnHost />}
 		>
+			<SettingRow
+				label="A machine over SSH"
+				stacked
+				description="Run new sessions on any Linux machine Odin can reach over SSH, with no AWS: a server, a workstation, a VM. Type its address, or the name you give `ssh` (a Host in ~/.ssh/config: its HostName, User, Port and IdentityFile are used; ProxyJump is not). It needs tmux and Claude Code installed and signed in. Odin logs in with your ssh-agent's keys or an unprotected ~/.ssh/id_ed25519, id_ecdsa or id_rsa, and trusts the machine's key the first time it sees it."
+			>
+				<span className="flex flex-wrap items-center gap-2">
+					<Input
+						className="w-56"
+						placeholder="Address or ssh name, e.g. build-box"
+						value={ssh.address}
+						onChange={(e) => setSsh({ ...ssh, address: e.target.value })}
+					/>
+					<Input
+						className="w-40"
+						placeholder="User (optional)"
+						value={ssh.user}
+						onChange={(e) => setSsh({ ...ssh, user: e.target.value })}
+					/>
+					<Input
+						className="w-32"
+						placeholder="Port (optional)"
+						value={ssh.port}
+						onChange={(e) => setSsh({ ...ssh, port: e.target.value })}
+					/>
+					<Button
+						size="sm"
+						disabled={!sshReady || use.isPending}
+						onClick={useSshMachine}
+					>
+						Use this machine
+					</Button>
+				</span>
+			</SettingRow>
 			{signInPrompt && (
 				<SettingRow
 					label="Sign in to Claude for the host"
@@ -648,7 +709,38 @@ export function RemoteHostSection() {
 							in <span className="font-mono">{current.host.reposRoot}</span>
 						</span>
 					}
-				/>
+				>
+					{current.host.address && (
+						<span className="flex flex-wrap items-center gap-2">
+							<Input
+								className="w-44"
+								aria-label="Repos folder on the machine"
+								value={reposDraft ?? current.host.reposRoot}
+								onChange={(e) => setReposDraft(e.target.value)}
+							/>
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={
+									reposDraft === null ||
+									reposDraft.trim() === "" ||
+									setReposRoot.isPending
+								}
+								onClick={() => setReposRoot.mutate(reposDraft ?? "")}
+							>
+								Save repos folder
+							</Button>
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={removeHost.isPending}
+								onClick={() => removeHost.mutate()}
+							>
+								Remove machine
+							</Button>
+						</span>
+					)}
+				</SettingRow>
 			)}
 			{current?.host && (
 				<SettingRow

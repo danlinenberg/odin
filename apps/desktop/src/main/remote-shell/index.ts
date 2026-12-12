@@ -28,7 +28,8 @@ import {
 	sh,
 	stashScript,
 } from "../lib/remote-host/session";
-import { loginKeyPair } from "../lib/remote-host/ssh";
+import { connectSsh, loginKeyPair } from "../lib/remote-host/ssh";
+import { isSshHost } from "../lib/remote-host/ssh-login";
 import {
 	AWS_DOWN_MESSAGE,
 	accessDenied,
@@ -552,6 +553,7 @@ async function login(
 	spec: RemoteSessionSpec,
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<Client> {
+	if (isSshHost(spec)) return connectSsh(spec);
 	const key = loginKeyPair();
 	// An Instance Connect key lasts 60s: pushed before a slow SSM session
 	// start, it ran out before the handshake, and every retry did the same
@@ -617,6 +619,8 @@ async function connectOnce(
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<Client> {
 	return loginWithin(spec, target).catch(async (err: unknown) => {
+		// An SSH host has no AWS to sign in to, no key to push, no user to set up.
+		if (isSshHost(spec)) throw err;
 		if (accessDenied(err)) throw new NoAccess(spec, err);
 		if (awsAnsweredHtml(err)) throw new Error(AWS_DOWN_MESSAGE);
 		if (keyRefused(err) && !keyOverSsm) {
@@ -857,7 +861,8 @@ async function main(): Promise<void> {
 				// Its sessions restart there and resume; give it time to boot.
 				await new Promise((resolve) => setTimeout(resolve, 60_000));
 			},
-			mayReboot: () => canRebootInstance(target, spec.instanceId),
+			mayReboot: async () =>
+				!isSshHost(spec) && canRebootInstance(target, spec.instanceId),
 			stuck: (reason, tries, retryInMs, mayReboot) => {
 				const at = new Date(Date.now() + retryInMs).toLocaleTimeString([], {
 					hour: "2-digit",

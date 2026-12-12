@@ -246,6 +246,28 @@ describe("remoteLaunchBlocker", () => {
 		).toBeNull();
 		expect(remoteLaunchBlocker(null, "odin-remote", 0)).toBeNull();
 	});
+
+	it("holds a machine reached over SSH by its CPU share, not its load", () => {
+		expect(
+			remoteLaunchBlocker(
+				{ ...reading(20_000, 99), cpuPercent: 13 },
+				"box",
+				0,
+				true,
+			),
+		).toBeNull();
+		expect(
+			remoteLaunchBlocker(
+				{ ...reading(20_000, 1), cpuPercent: 91 },
+				"box",
+				0,
+				true,
+			),
+		).toBe("box is busy (CPU 91%)");
+		expect(remoteLaunchBlocker(reading(3174, 1), "box", 0, true)).toBe(
+			"box has 3.1 GB free",
+		);
+	});
 });
 
 describe("remoteFrozenReason", () => {

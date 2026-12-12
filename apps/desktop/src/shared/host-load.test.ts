@@ -61,3 +61,16 @@ test("parseHostLoad reads the home volume's free disk, and does without it", () 
 	expect(parseHostLoad(out(""))).not.toHaveProperty("diskFreeGb");
 	expect(parseHostLoad(out(""))?.cores).toBe(8);
 });
+
+test("parseHostLoad reads the CPU's busy share from two /proc/stat lines", () => {
+	const out = [
+		"MemTotal: 1048576 kB",
+		"MemAvailable: 524288 kB",
+		"0.50 0.50 0.50 1/100 1",
+		"CpuA: cpu  100 0 100 700 100 0 0 0 0 0",
+		"CpuB: cpu  150 0 150 750 150 0 0 0 0 0",
+		"4",
+	].join("\n");
+	// 200 ticks passed; 100 were idle or waiting on disk, so half the CPU was busy.
+	expect(parseHostLoad(out)?.cpuPercent).toBe(50);
+});

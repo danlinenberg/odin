@@ -181,6 +181,7 @@ import {
 	copyFilesToHost,
 	runOnHost,
 } from "main/lib/remote-host/ssh";
+import { sshSettings } from "main/lib/remote-host/ssh-login";
 import { awsClientConfig } from "main/lib/remote-host/ssm";
 import {
 	closeForwards,
@@ -324,7 +325,8 @@ const paneHost = z.string().nullable().optional();
  */
 function hostUser(): string {
 	const config = readOdinConfig();
-	if (config.remoteHost?.adminUser) return config.remoteHost.user;
+	if (config.remoteHost?.adminUser || config.remoteHost?.address)
+		return config.remoteHost.user;
 	return linuxUserName(config.githubLogin || userInfo().username);
 }
 
@@ -558,8 +560,15 @@ function hostFeeds(): HostFeeds {
 	};
 }
 
-/** What a session on the host starts with, as KEY='value' lines. */
-async function sessionSecrets(): Promise<string> {
+/**
+ * What a session on the host starts with, as KEY='value' lines. A host
+ * reached over SSH keeps the Claude sign-in it already has: none of this
+ * computer's goes there.
+ */
+async function sessionSecrets(host: {
+	address?: string | null;
+}): Promise<string> {
+	if (host.address) return secretsFile({});
 	return secretsFile({
 		...claudeSecrets(),
 		// The key saved in Settings, else the one claude-auto falls back to
@@ -848,7 +857,8 @@ function syncAutoCluster(): Promise<void> {
 	if (clusterSyncing) return clusterSyncing;
 	clusterSyncing = (async () => {
 		const host = readOdinConfig().remoteHost;
-		if (!host) return;
+		// A host reached over SSH has no AWS cluster to follow.
+		if (!host || host.address) return;
 		const target = {
 			...(host.profile ? { profile: host.profile } : {}),
 			...(host.region ? { region: host.region } : {}),
@@ -1215,6 +1225,7 @@ export const createRemoteHostRouter = () =>
 									reading,
 									host.name || host.instanceId,
 									Date.now(),
+									Boolean(host.address),
 								)
 							: null,
 					/** Set while the host is too short of memory to run its sessions. */
@@ -1242,12 +1253,23 @@ export const createRemoteHostRouter = () =>
 					on: z.boolean(),
 					instanceId: z.string().min(1),
 					name: z.string(),
-					user: z.string().min(1),
+					/** Empty for a machine reached over SSH: its ssh config's User, else the login name. */
+					user: z.string(),
 					reposRoot: z.string().min(1),
+					/** A machine reached over SSH: its address and port (ssh-login). */
+					address: z.string().min(1).optional(),
+					port: z.number().int().min(1).max(65535).optional(),
 				}),
 			)
-			.mutation(async ({ input }) => {
-				if (input.on) await ensureClaudeToken();
+			.mutation(async ({ input: picked }) => {
+				const input = {
+					...picked,
+					user:
+						picked.user ||
+						(picked.address && (await sshSettings(picked.address))?.user) ||
+						userInfo().username,
+				};
+				if (input.on && !input.address) await ensureClaudeToken();
 				const { remoteHost: previous, pastRemoteHosts = [] } = readOdinConfig();
 				const kept = pastRemoteHosts.filter(
 					(host) =>
@@ -1256,8 +1278,11 @@ export const createRemoteHostRouter = () =>
 				);
 				// `user` from the picker is the instance's login; sessions run as this user's own.
 				// A host picked before gets back the settings it had there.
+				// A machine reached over SSH runs sessions as the login itself and has no admin login.
 				const { host, restored } = pickedHost(
-					{ ...input, user: hostUser(), adminUser: input.user },
+					input.address
+						? { ...input, adminUser: undefined }
+						: { ...input, user: hostUser(), adminUser: input.user },
 					[previous, ...pastRemoteHosts],
 				);
 				const { clusterHosts = [] } = readOdinConfig();
@@ -1273,16 +1298,43 @@ export const createRemoteHostRouter = () =>
 							? [previous, ...kept].slice(0, 5)
 							: kept,
 				});
-				if (input.on) void refreshHostTokens();
+				if (input.on && !input.address) void refreshHostTokens();
 				// The new host's cluster: its other Odin = host instances.
 				void syncAutoCluster();
 				/** Picked before: Settings leaves its connectors and setup as they were. */
 				return { restored };
 			}),
+		/** Where a machine reached over SSH keeps its clones. */
+		setReposRoot: publicProcedure
+			.input(z.string().trim().min(1))
+			.mutation(({ input }) => {
+				const host = readOdinConfig().remoteHost;
+				if (!host?.address) return;
+				updateOdinConfig({ remoteHost: { ...host, reposRoot: input } });
+			}),
+		/**
+		 * Takes a machine reached over SSH out of Settings. Like a host
+		 * replaced by another pick, it stays a past host: its running sessions
+		 * still find it by name, and picking it again brings its settings back.
+		 */
+		remove: publicProcedure.mutation(() => {
+			const { remoteHost: host, pastRemoteHosts = [] } = readOdinConfig();
+			if (!host?.address) return;
+			updateOdinConfig({
+				remoteHost: undefined,
+				clusterHosts: undefined,
+				pastRemoteHosts: [
+					{ ...host, on: false },
+					...pastRemoteHosts.filter(
+						(past) => past.instanceId !== host.instanceId,
+					),
+				].slice(0, 5),
+			});
+		}),
 		setOn: publicProcedure.input(z.boolean()).mutation(async ({ input }) => {
 			const host = readOdinConfig().remoteHost;
 			if (!host) return;
-			if (input) await ensureClaudeToken();
+			if (input && !host.address) await ensureClaudeToken();
 			updateOdinConfig({ remoteHost: { ...host, on: input } });
 			// Off: no connector tokens stay behind on the hosts.
 			if (!input && host.connectors?.length)
@@ -2091,7 +2143,7 @@ export const createRemoteHostRouter = () =>
 					mode: 0o700,
 				});
 				writeFileSync(spec, JSON.stringify(session), { mode: 0o600 });
-				const ticket = issueTicket(await sessionSecrets());
+				const ticket = issueTicket(await sessionSecrets(host));
 				const script = join(
 					app.getAppPath(),
 					"dist",
@@ -2403,7 +2455,7 @@ export const createRemoteHostRouter = () =>
 						exclude: input.exclude,
 						fallback,
 					},
-					await sessionSecrets(),
+					await sessionSecrets(host),
 					files,
 				);
 				return { sent: tasks.length };
@@ -2463,7 +2515,7 @@ export const createRemoteHostRouter = () =>
 							todos: input.todos ?? [],
 						}),
 					},
-					await sessionSecrets(),
+					await sessionSecrets(host),
 					files,
 				);
 				return { sent: tasks.length };
@@ -2506,7 +2558,7 @@ export const createRemoteHostRouter = () =>
 						at: run.at,
 					});
 				}
-				await pushSchedules(host, schedules, await sessionSecrets(), files);
+				await pushSchedules(host, schedules, await sessionSecrets(host), files);
 				return { sent: schedules.length };
 			}),
 		/**
