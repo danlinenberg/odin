@@ -2,7 +2,12 @@ import { toast } from "@odin/ui/sonner";
 import { useMemo } from "react";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useClaudeCommand } from "renderer/stores/claude-command";
-import { type DoneRow, doneChecker, useDoneStore } from "renderer/stores/done";
+import {
+	type DoneRow,
+	doneChecker,
+	doneKeysOf,
+	useDoneStore,
+} from "renderer/stores/done";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { CROW_TAG } from "shared/odin-tags";
 import { useReminders } from "../components/Reminders";
@@ -84,17 +89,16 @@ export function useDone() {
 	const isDone = useMemo(() => doneChecker(done), [done]);
 
 	const mark = (item: Doable, on: boolean, reading = false) => {
-		setDone(
-			item.key,
-			on
-				? {
-						title: item.title,
-						source: item.source,
-						url: item.url ?? null,
-						...(reading && { reading }),
-					}
-				: null,
-		);
+		if (on)
+			setDone(item.key, {
+				title: item.title,
+				source: item.source,
+				url: item.url ?? null,
+				...(reading && { reading }),
+			});
+		else
+			for (const key of doneKeysOf(useDoneStore.getState().done, item))
+				setDone(key, null);
 		// A ClickUp task is finished in ClickUp too; reading material isn't.
 		if (on && !reading) closeInClickup(item.key, item.title);
 		// Slack has a Done of its own (Odin-only, shared with the Slack feed).
