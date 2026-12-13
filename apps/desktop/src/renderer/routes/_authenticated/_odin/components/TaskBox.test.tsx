@@ -52,7 +52,9 @@ describe("TaskBox", () => {
 			<TaskBox
 				value="Ship the fix"
 				skills={[{ name: "gdpr", description: "Audit deletion tickets" }]}
-				docs={[{ title: "Pricing ideas", path: "/h/.odin/docs/pricing.md" }]}
+				docs={[
+					{ title: "Pricing ideas", path: "/h/.odin/docs/pricing.md", at: 0 },
+				]}
 				repos={["/dev/odin"]}
 				repo=""
 				onRepoChange={() => {}}
@@ -139,7 +141,9 @@ describe("TaskBox", () => {
 		const html = renderToStaticMarkup(
 			<TaskBox
 				value="Ship the fix"
-				docs={[{ title: "Pricing ideas", path: "/h/.odin/docs/pricing.md" }]}
+				docs={[
+					{ title: "Pricing ideas", path: "/h/.odin/docs/pricing.md", at: 0 },
+				]}
 				onChange={() => {}}
 				onSubmit={() => {}}
 			/>,

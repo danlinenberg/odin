@@ -29,6 +29,7 @@ import { ROW_LINK_BUTTON } from "../../components/FeedChrome";
 import { BUTTON } from "../../components/pill";
 import { AddTasksDialog } from "../AddTasksDialog";
 import { deleteProject, fileUnder } from "../file-under";
+import { LibraryList, useLibraryItems, useResourceProject } from "../library";
 import { suggestedTasks } from "../suggested-tasks";
 import { useProjectItems } from "../use-project-items";
 
@@ -58,6 +59,11 @@ function ProjectPage() {
 	const rows = useTaskRows();
 	const now = Date.now();
 	const [isAdding, setIsAdding] = useState(false);
+	const library = useLibraryItems();
+	const projectOfItem = useResourceProject();
+	const resources = library.items.filter(
+		(item) => projectOfItem(item) === projectId,
+	);
 	// Folding Suggested or the done list holds on every project, across restarts.
 	const folds = useTaskMeta((s) => s.projectFolds);
 	const toggleFold = useTaskMeta((s) => s.toggleProjectFold);
@@ -390,6 +396,14 @@ function ProjectPage() {
 						)}
 					</DragOverlay>
 				</DndContext>
+				<LibraryList
+					title="Resources"
+					hint="what this project's sessions published or named, and what you filed here"
+					items={resources}
+					loading={library.loading}
+					project={project}
+					empty="None yet. Artifacts and Notion pages from this project's sessions show here, and so does any link you add."
+				/>
 			</div>
 
 			{isAdding && (

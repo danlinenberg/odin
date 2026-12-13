@@ -10,6 +10,7 @@ import { BUTTON } from "../components/pill";
 import { TranscriptView } from "../components/TranscriptView";
 import { useDone } from "../hooks/useDone";
 import { useResumeSession } from "../hooks/useResumeSession";
+import { LIBRARY_LINK_KEY } from "../projects/library";
 
 export const Route = createFileRoute("/_authenticated/_odin/docs/")({
 	component: DocsPage,
@@ -41,6 +42,8 @@ function DocsPage() {
 		const sessions: SessionRow[] = [];
 		const tasks: typeof reading = [];
 		for (const row of reading) {
+			// A link added in Projects → Library is kept as reading material too.
+			if (row.key.startsWith(LIBRARY_LINK_KEY)) continue;
 			const sessionId = sessionIdOfDocKey(row.key);
 			if (sessionId) sessions.push({ ...row, sessionId });
 			else tasks.push(row);

@@ -5,6 +5,7 @@ import { useMetaOptions } from "../all/MetaOptionSelect";
 import { useTaskMeta } from "../all/task-meta";
 import { BUTTON } from "../components/pill";
 import { useNewProject } from "./file-under";
+import { LibraryList, useLibraryItems, useResourceProject } from "./library";
 import { projectSections } from "./project-sections";
 import { useProjectItems } from "./use-project-items";
 
@@ -28,6 +29,14 @@ function ProjectsPage() {
 		() => projectSections(projects, projectOf, open, every),
 		[projects, projectOf, open, every],
 	);
+	const library = useLibraryItems();
+	const projectOfItem = useResourceProject();
+	const resources = new Map<string, number>();
+	const unfiled = library.items.filter((item) => {
+		const id = projectOfItem(item);
+		if (id) resources.set(id, (resources.get(id) ?? 0) + 1);
+		return !id;
+	});
 	const newProject = (
 		<button
 			type="button"
@@ -51,85 +60,97 @@ function ProjectsPage() {
 				<span className="ml-auto">{sections.length > 0 && newProject}</span>
 			</div>
 
-			{sections.length === 0 ? (
-				<div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-					<LuFolderKanban
-						className="size-8 text-muted-foreground"
-						aria-hidden
-					/>
-					<div className="text-[14px] font-semibold text-foreground">
-						No projects yet
+			<div className="min-h-0 flex-1 overflow-y-auto">
+				{sections.length === 0 ? (
+					<div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+						<LuFolderKanban
+							className="size-8 text-muted-foreground"
+							aria-hidden
+						/>
+						<div className="text-[14px] font-semibold text-foreground">
+							No projects yet
+						</div>
+						<div className="max-w-[380px] text-[12px] text-muted-foreground">
+							A project keeps the tasks of one piece of work together, whatever
+							feed they came from. Make one, then add tasks to it.
+						</div>
+						{newProject}
 					</div>
-					<div className="max-w-[380px] text-[12px] text-muted-foreground">
-						A project keeps the tasks of one piece of work together, whatever
-						feed they came from. Make one, then add tasks to it.
-					</div>
-					{newProject}
-				</div>
-			) : (
-				<div className="grid flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3 overflow-y-auto p-[18px]">
-					{sections.map((section) => {
-						const total = section.items.length + section.done;
-						return (
-							<Link
-								key={section.id}
-								to="/projects/$projectId"
-								params={{ projectId: section.id }}
-								data-project-card={section.label}
-								className="flex flex-col gap-2.5 rounded-[10px] border border-border bg-card p-3.5 text-left transition-colors hover:border-primary/60 hover:bg-accent/40"
-							>
-								<div className="flex items-center gap-2">
-									<LuFolderKanban
-										className="size-4 shrink-0 text-primary-ink"
-										aria-hidden
-									/>
-									<span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-foreground">
-										{section.label}
-									</span>
-								</div>
-								<div
-									className="h-1 overflow-hidden rounded-full bg-secondary"
-									role="progressbar"
-									aria-label="Tasks done"
-									aria-valuemin={0}
-									aria-valuemax={total}
-									aria-valuenow={section.done}
+				) : (
+					<div className="grid auto-rows-min grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3 p-[18px]">
+						{sections.map((section) => {
+							const total = section.items.length + section.done;
+							return (
+								<Link
+									key={section.id}
+									to="/projects/$projectId"
+									params={{ projectId: section.id }}
+									data-project-card={section.label}
+									className="flex flex-col gap-2.5 rounded-[10px] border border-border bg-card p-3.5 text-left transition-colors hover:border-primary/60 hover:bg-accent/40"
 								>
+									<div className="flex items-center gap-2">
+										<LuFolderKanban
+											className="size-4 shrink-0 text-primary-ink"
+											aria-hidden
+										/>
+										<span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-foreground">
+											{section.label}
+										</span>
+									</div>
 									<div
-										className="h-full rounded-full bg-success"
-										style={{
-											width: `${total ? (section.done / total) * 100 : 0}%`,
-										}}
-									/>
-								</div>
-								<div className="text-[12px] text-muted-foreground">
-									{section.items.length} open · {section.done} done
-								</div>
-								<ul className="flex flex-col gap-1">
-									{section.items.slice(0, PREVIEW).map((item) => (
-										<li
-											key={item.key}
-											className="truncate text-[12px] text-soft-foreground"
-										>
-											{item.title}
-										</li>
-									))}
-									{section.items.length > PREVIEW && (
-										<li className="text-[11px] text-muted-foreground">
-											+{section.items.length - PREVIEW} more
-										</li>
-									)}
-									{total === 0 && (
-										<li className="text-[12px] text-muted-foreground">
-											No tasks yet - open it to add some
-										</li>
-									)}
-								</ul>
-							</Link>
-						);
-					})}
-				</div>
-			)}
+										className="h-1 overflow-hidden rounded-full bg-secondary"
+										role="progressbar"
+										aria-label="Tasks done"
+										aria-valuemin={0}
+										aria-valuemax={total}
+										aria-valuenow={section.done}
+									>
+										<div
+											className="h-full rounded-full bg-success"
+											style={{
+												width: `${total ? (section.done / total) * 100 : 0}%`,
+											}}
+										/>
+									</div>
+									<div className="text-[12px] text-muted-foreground">
+										{section.items.length} open · {section.done} done
+										{resources.get(section.id)
+											? ` · ${resources.get(section.id)} resources`
+											: ""}
+									</div>
+									<ul className="flex flex-col gap-1">
+										{section.items.slice(0, PREVIEW).map((item) => (
+											<li
+												key={item.key}
+												className="truncate text-[12px] text-soft-foreground"
+											>
+												{item.title}
+											</li>
+										))}
+										{section.items.length > PREVIEW && (
+											<li className="text-[11px] text-muted-foreground">
+												+{section.items.length - PREVIEW} more
+											</li>
+										)}
+										{total === 0 && (
+											<li className="text-[12px] text-muted-foreground">
+												No tasks yet - open it to add some
+											</li>
+										)}
+									</ul>
+								</Link>
+							);
+						})}
+					</div>
+				)}
+				<LibraryList
+					title="Library"
+					hint="docs, :bookmark: Slack messages, artifacts, Notion pages and links in no project yet"
+					items={unfiled}
+					loading={library.loading}
+					empty="Nothing here yet. React :bookmark: on a Slack message, publish an artifact from a session, or add a link."
+				/>
+			</div>
 		</div>
 	);
 }

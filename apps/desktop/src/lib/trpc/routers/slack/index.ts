@@ -35,6 +35,7 @@ import {
 	reactionStatus,
 	replaceMentions,
 	rowsToVerify,
+	SAVE_REACTION,
 	type SlackAttachment,
 	type SlackFile,
 	type SlackReactionsListItem,
@@ -465,6 +466,9 @@ async function syncReactions(token: string, reaction: string): Promise<void> {
 /** How many missing rows one sync asks Slack about. `reactions.get` is tier 3
  * (~50/min) and the queue polls every 2 minutes, so this is nowhere near it. */
 const VERIFY_PER_SYNC = 8;
+
+/** How many pages of 100 reactions Library reads for :bookmark:s. */
+const BOOKMARK_PAGES = 3;
 
 /**
  * What happened in the conversation itself after a queued message.
@@ -1273,6 +1277,81 @@ export const createSlackRouter = () => {
 				reaction,
 				launchReaction: launchReaction(),
 			};
+		}),
+
+		/**
+		 * Library's Slack rows: messages you reacted :bookmark: on. Read live
+		 * from Slack, not stored - un-reacting takes one off. Up to
+		 * BOOKMARK_PAGES pages of your newest reactions, so a bookmark behind
+		 * that many newer reactions of any kind drops off.
+		 */
+		bookmarks: publicProcedure.query(async () => {
+			const token = slackToken();
+			if (!token) return { rows: [], connected: false, error: null };
+			try {
+				const me = await getIdentity(token);
+				const items: SlackReactionsListItem[] = [];
+				let cursor = "";
+				for (let page = 0; page < BOOKMARK_PAGES; page++) {
+					const res = await slackApi<
+						SlackResponse & {
+							items?: SlackReactionsListItem[];
+							response_metadata?: { next_cursor?: string };
+						}
+					>(
+						"reactions.list",
+						{
+							user: me.userId,
+							limit: "100",
+							full: "true",
+							...(cursor && { cursor }),
+						},
+						token,
+					);
+					items.push(...(res.items ?? []));
+					cursor = res.response_metadata?.next_cursor ?? "";
+					if (!cursor) break;
+				}
+				const saved = pickEyedMessages(
+					items,
+					me.userId,
+					SAVE_REACTION,
+					SAVE_REACTION,
+				);
+				const rows = await Promise.all(
+					saved.map(async (message) => {
+						const [channelName, authorName, text] = await Promise.all([
+							lookupChannelName(message.channelId, token),
+							lookupUserName(message.authorId, token),
+							resolveMentions(message.text, token),
+						]);
+						return {
+							id: message.id,
+							text,
+							channelName,
+							authorName,
+							at: Number(message.messageTs) * 1000,
+							permalink:
+								message.permalink ??
+								(me.teamUrl
+									? buildPermalink({
+											teamUrl: me.teamUrl,
+											channelId: message.channelId,
+											messageTs: message.messageTs,
+											threadTs: message.threadTs,
+										})
+									: null),
+						};
+					}),
+				);
+				return { rows, connected: true, error: null };
+			} catch (error) {
+				return {
+					rows: [],
+					connected: true,
+					error: error instanceof Error ? error.message : String(error),
+				};
+			}
 		}),
 
 		/** Names for Slack user ids, so a copied <@U123> pastes as "@Name". */

@@ -232,6 +232,8 @@ export async function markClaudeOnboarded(
 export interface OdinDoc {
 	title: string;
 	path: string;
+	/** Last written, ms. */
+	at: number;
 }
 
 /**
@@ -255,9 +257,7 @@ export async function listDocs(
 				return { title: title || name.slice(0, -3), path, at: info.mtimeMs };
 			}),
 	);
-	return docs
-		.sort((a, b) => b.at - a.at)
-		.map(({ title, path }) => ({ title, path }));
+	return docs.sort((a, b) => b.at - a.at);
 }
 
 export const createSystemRouter = () => {
