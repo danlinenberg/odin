@@ -1009,6 +1009,10 @@ export function SessionBrief({
 			// A PR the session just linked keeps the others' chips while it loads.
 			placeholderData: (previous) => previous,
 			staleTime: 30_000,
+			// The poll pauses while Odin is in the background - where you merge
+			// the PR - so look again the moment you're back. The board turns this
+			// off for its many cards; the brief is one panel.
+			refetchOnWindowFocus: "always",
 			refetchInterval: (query) =>
 				Object.values(
 					claimOpened(linkSource ?? [], query.state.data ?? {}),
