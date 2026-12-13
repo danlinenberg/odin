@@ -462,3 +462,27 @@ export async function openSsmStream(target: SsmTarget): Promise<Duplex> {
 	});
 	return stream;
 }
+
+/**
+ * An SSM stream to the host that `publicKey` may log in through as `osUser`.
+ * An Instance Connect key lasts 60s: pushed before a slow SSM session start,
+ * it ran out before the handshake, and every retry did the same ("All
+ * configured authentication methods failed"). So it goes once the stream is
+ * open; the SSM key lasts 3 minutes and goes first.
+ */
+export async function openSsmLogin(
+	target: SsmTarget,
+	osUser: string,
+	publicKey: string,
+	{ overSsm = false }: { overSsm?: boolean } = {},
+): Promise<Duplex> {
+	if (overSsm)
+		await pushOneTimeKey(target, osUser, publicKey, { overSsm: true });
+	const sock = await openSsmStream(target);
+	if (!overSsm)
+		await pushOneTimeKey(target, osUser, publicKey).catch((err: unknown) => {
+			sock.destroy();
+			throw err;
+		});
+	return sock;
+}

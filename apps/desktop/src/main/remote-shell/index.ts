@@ -11,11 +11,11 @@ import { appendFile, mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { EC2Client, RebootInstancesCommand } from "@aws-sdk/client-ec2";
 import { Client, type SFTPWrapper } from "ssh2";
 import { HOST_LOAD_COMMAND, parseHostLoad } from "../../shared/host-load";
 import { ODIN_HOME_DIR } from "../lib/app-environment";
-import { canRebootInstance, setUpHost } from "../lib/remote-host/aws-instances";
+import { setUpHost } from "../lib/remote-host/aws-instances";
+import { hostKind } from "../lib/remote-host/host-kind";
 import { hostPorts } from "../lib/remote-host/host-service";
 import { hostUpSince, markHostUp } from "../lib/remote-host/host-up";
 import {
@@ -36,8 +36,8 @@ import {
 	awsClientConfig,
 	hostLabel,
 	keyRefused,
-	openSsmStream,
-	pushOneTimeKey,
+	openSsmLogin,
+	type openSsmStream,
 	userMissing,
 } from "../lib/remote-host/ssm";
 import {
@@ -553,20 +553,9 @@ async function login(
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<Client> {
 	const key = loginKeyPair();
-	// An Instance Connect key lasts 60s: pushed before a slow SSM session
-	// start, it ran out before the handshake, and every retry did the same
-	// ("All configured authentication methods failed"). So it goes once the
-	// stream is open; the SSM key lasts 3 minutes and goes first.
-	if (keyOverSsm)
-		await pushOneTimeKey(target, spec.user, key.public, { overSsm: true });
-	const sock = await openSsmStream(target);
-	if (!keyOverSsm)
-		await pushOneTimeKey(target, spec.user, key.public).catch(
-			(err: unknown) => {
-				sock.destroy();
-				throw err;
-			},
-		);
+	const sock = await openSsmLogin(target, spec.user, key.public, {
+		overSsm: keyOverSsm,
+	});
 	const client = new Client();
 	// A failed or closed handshake leaves the SSM plugin running otherwise.
 	const ready = untilReady(client, () => sock.destroy());
@@ -850,14 +839,12 @@ async function main(): Promise<void> {
 				return waitOrR(ms, back, offerReboot);
 			},
 			reboot: async () => {
-				await new EC2Client(awsClientConfig(target)).send(
-					new RebootInstancesCommand({ InstanceIds: [spec.instanceId] }),
-				);
+				await hostKind(spec).reboot(spec);
 				say(`rebooting ${hostLabel(spec)} - reconnecting once it is back...`);
 				// Its sessions restart there and resume; give it time to boot.
 				await new Promise((resolve) => setTimeout(resolve, 60_000));
 			},
-			mayReboot: () => canRebootInstance(target, spec.instanceId),
+			mayReboot: () => hostKind(spec).mayReboot(spec),
 			stuck: (reason, tries, retryInMs, mayReboot) => {
 				const at = new Date(Date.now() + retryInMs).toLocaleTimeString([], {
 					hour: "2-digit",

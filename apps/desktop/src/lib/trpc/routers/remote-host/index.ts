@@ -50,14 +50,12 @@ import {
 } from "main/lib/remote-host/away";
 import {
 	bringUpHost,
-	canRebootInstance,
 	hostUp,
 	launchHost,
 	listAwsProfiles,
 	listInstances,
 	listLaunchTemplates,
 	listTagChoices,
-	rebootInstance,
 	setUpHost,
 	type UseHostStep,
 	waitForHost,
@@ -117,6 +115,7 @@ import {
 	clusterServiceProblem,
 	hostProbe,
 } from "main/lib/remote-host/host-health";
+import { hostKind } from "main/lib/remote-host/host-kind";
 import { hostLoad } from "main/lib/remote-host/host-load";
 import {
 	HOST_CONNECTORS,
@@ -1140,14 +1139,14 @@ export const createRemoteHostRouter = () =>
 			.input(z.object({ host: z.string().optional() }).optional())
 			.query(async ({ input }) => {
 				const host = hostNamed(input?.host);
-				return host ? canRebootInstance(host, host.instanceId) : false;
+				return host ? hostKind(host).mayReboot(host) : false;
 			}),
 		rebootHost: publicProcedure
 			.input(z.object({ host: z.string().optional() }).optional())
 			.mutation(async ({ input }) => {
 				const host = hostNamed(input?.host);
 				if (!host) throw new Error("No remote host is set up.");
-				await withAwsSignIn(host, () => rebootInstance(host, host.instanceId));
+				await withAwsSignIn(host, () => hostKind(host).reboot(host));
 				setTimeout(() => void markHostUp(host.instanceId), 60_000);
 			}),
 		/** The host sessions start on; `on: false` keeps them on this computer. */

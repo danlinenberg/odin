@@ -277,7 +277,7 @@ export async function canRebootInstance(
 }
 
 export async function rebootInstance(
-	target: AwsTarget,
+	target: Parameters<typeof awsClientConfig>[0],
 	id: string,
 ): Promise<void> {
 	await new EC2Client(awsClientConfig(target)).send(
