@@ -465,9 +465,17 @@ export function TodayOverview({
 								Refresh
 							</button>
 						</div>
-						<p className="max-w-[95ch] select-text cursor-text text-[16px] leading-relaxed">
-							{data?.summary ?? `${todayCounts(items)}.`}
-						</p>
+						{data?.summary?.includes("\n") ? (
+							<ul className="max-w-[95ch] list-disc space-y-1.5 pl-5 select-text cursor-text text-[16px] leading-relaxed">
+								{data.summary.split("\n").map((line) => (
+									<li key={line}>{line}</li>
+								))}
+							</ul>
+						) : (
+							<p className="max-w-[95ch] select-text cursor-text text-[16px] leading-relaxed">
+								{data?.summary ?? `${todayCounts(items)}.`}
+							</p>
+						)}
 						{isFetching && !data && items.length > 0 && (
 							<p className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
 								<LuLoaderCircle className="size-3 animate-spin" />

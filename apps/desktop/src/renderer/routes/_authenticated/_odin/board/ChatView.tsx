@@ -3011,14 +3011,16 @@ function AllowHeldButton({
 				if (!lifted) onSend(GSD_LIFTED_NOTE);
 			}}
 			className={cn(
-				ACTION_BUTTON,
-				"normal-case tracking-normal",
-				lifted && "bg-attention/20",
+				"inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-semibold normal-case tracking-normal",
+				lifted
+					? "border border-attention/40 bg-attention/20 text-attention hover:bg-attention/30"
+					: "bg-attention text-background shadow-sm hover:bg-attention/85",
 			)}
 		>
+			<LuZap className="h-3.5 w-3.5" />
 			{lifted
-				? "Allowed in this session"
-				: "Allow held actions in this session"}
+				? "All actions allowed in this session"
+				: "Allow all actions in this session"}
 		</button>
 	);
 }
