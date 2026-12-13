@@ -22,6 +22,7 @@
 import { NIGHT_TASK_PLACEHOLDER } from "shared/away-tasks";
 import { MIN_HOST_FREE_MEMORY_SHARE } from "shared/launch-gate";
 import type { Client } from "ssh2";
+import { needsOwnedAccount } from "./host-kind";
 import { sh } from "./session";
 import { adminLogin, connectHost, type HostLogin, runOnHost } from "./ssh";
 
@@ -607,6 +608,7 @@ export async function ensureNightRunner(
 	client: Client,
 	host: HostLogin,
 ): Promise<void> {
+	needsOwnedAccount(host, "Tasks with the Mac closed");
 	const installed = await runOnHost(
 		client,
 		`[ -f ${nightUnit(host.user)}.timer ] && cmp -s /usr/local/lib/odin/night-runner.py - && echo yes; true`,
@@ -637,6 +639,7 @@ export async function pushNightPlan(
 	secrets: string,
 	files: { local: string; remote: string }[],
 ): Promise<void> {
+	needsOwnedAccount(host, "Tasks with the Mac closed");
 	const client = await connectHost(host);
 	try {
 		await ensureNightRunner(client, host);

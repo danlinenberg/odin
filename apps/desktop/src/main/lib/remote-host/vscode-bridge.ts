@@ -8,6 +8,7 @@ import {
 	isAwsSignInExpired,
 } from "lib/trpc/routers/terminal/aws-sso";
 import { ODIN_HOME_DIR } from "../app-environment";
+import { ownsAccount } from "./host-kind";
 import { sh } from "./session";
 import {
 	adminLogin,
@@ -307,6 +308,7 @@ export function machineSettingsScript(dir: string): string {
  * zsh can't be installed there.
  */
 export async function bringShellToHost(host: HostLogin): Promise<void> {
+	if (!ownsAccount(host)) return;
 	if (!/zsh$/.test(process.env.SHELL ?? "")) return;
 	const files = ZSH_FILES.map((name) => join(os.homedir(), name)).filter(
 		(path) => existsSync(path),

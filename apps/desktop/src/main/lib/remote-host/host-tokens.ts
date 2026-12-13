@@ -20,6 +20,7 @@ import {
 	hostGithubToken,
 	hostGithubTokens,
 } from "./github-on-host";
+import { needsOwnedAccount, ownsAccount } from "./host-kind";
 import {
 	HOST_MEMORY_WATCH_SH,
 	HOST_PORT_SH,
@@ -181,6 +182,7 @@ export async function syncHostTeam(
 	host: HostLogin,
 	client: Client,
 ): Promise<void> {
+	if (!ownsAccount(host)) return;
 	const { mergeHostMates, myLink, talkOn } = await import(
 		"../agent-talk/peers"
 	);
@@ -223,6 +225,7 @@ async function ensureHostService(
 
 /** Installs this Odin's service script for the host user, over the instance's own (administrator) login. */
 export async function updateHostService(host: HostLogin): Promise<void> {
+	needsOwnedAccount(host, "Odin's service");
 	const admin = await connectHost(adminLogin(host));
 	try {
 		await runOnHost(
@@ -252,6 +255,8 @@ export async function pushHostTokens(
 	},
 	connectors: readonly HostConnector[],
 ): Promise<string[]> {
+	// The service, sign-ins, git identity and files all change the account's setup.
+	if (!ownsAccount(host)) return [];
 	const tokens = await hostTokens(connectors);
 	// The AWS profiles picked for the host, on its role, with this computer's region for each.
 	const regions = new Map(localAwsProfiles().map((p) => [p.name, p.region]));
@@ -372,6 +377,7 @@ export async function pushHostMcpSignIn(
 	key: string,
 	entry: Record<string, unknown>,
 ): Promise<void> {
+	needsOwnedAccount(host, "A Claude Code sign-in on the host");
 	const client = await connectHost(host);
 	try {
 		await runOnHost(
@@ -398,6 +404,7 @@ export async function pushHostOwnPair(
 	service: "jira" | "notion",
 	pair: HostJiraPair | HostNotionPair,
 ): Promise<void> {
+	needsOwnedAccount(host, `A ${service} sign-in on the host`);
 	const client = await connectHost(host);
 	try {
 		await ensureHostService(host, client, false);
@@ -426,6 +433,7 @@ export async function pushHostGithubPair(
 	login: string,
 	pair: HostGithubPair,
 ): Promise<void> {
+	needsOwnedAccount(host, "A GitHub sign-in on the host");
 	hostGithubLoginFile(login);
 	const client = await connectHost(host);
 	try {

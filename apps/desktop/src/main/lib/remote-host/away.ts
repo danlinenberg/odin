@@ -17,6 +17,7 @@
 import type { OdinTask } from "renderer/routes/_authenticated/_odin/hooks/odin-task";
 import type { HostDone, HostFeeds } from "../phone/host/feeds";
 import type { AddedTask, DoneMark } from "../phone/host/inbox";
+import { needsOwnedAccount } from "./host-kind";
 import { ensureNightRunner, NIGHT_RUNNER_PY, type NightTask } from "./night";
 import { sh } from "./session";
 import { connectHost, type HostLogin, runOnHost } from "./ssh";
@@ -51,6 +52,7 @@ export async function pushAwayTasks(
 	secrets: string,
 	files: { local: string; remote: string }[],
 ): Promise<void> {
+	needsOwnedAccount(host, "Tasks with the Mac closed");
 	const client = await connectHost(host);
 	try {
 		await runOnHost(client, write("env"), secrets);
@@ -101,6 +103,7 @@ export async function pushSchedules(
 	secrets: string,
 	files: { local: string; remote: string }[],
 ): Promise<void> {
+	needsOwnedAccount(host, "Automations on the host");
 	const client = await connectHost(host);
 	try {
 		await runOnHost(client, write("env"), secrets);

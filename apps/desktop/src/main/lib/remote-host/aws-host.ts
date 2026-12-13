@@ -9,6 +9,7 @@ export const awsHost: HostKind = {
 	connect: connectAws,
 	mayReboot: (host) => canRebootInstance(host, host.instanceId),
 	reboot: (host) => rebootInstance(host, host.instanceId),
+	ownsAccount: true,
 };
 
 /**

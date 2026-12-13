@@ -15,7 +15,7 @@ import { Client, type SFTPWrapper } from "ssh2";
 import { HOST_LOAD_COMMAND, parseHostLoad } from "../../shared/host-load";
 import { ODIN_HOME_DIR } from "../lib/app-environment";
 import { setUpHost } from "../lib/remote-host/aws-instances";
-import { hostKind } from "../lib/remote-host/host-kind";
+import { hostKind, ownsAccount } from "../lib/remote-host/host-kind";
 import { hostPorts } from "../lib/remote-host/host-service";
 import { hostUpSince, markHostUp } from "../lib/remote-host/host-up";
 import {
@@ -525,7 +525,8 @@ async function setUpMissingUser(
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<void> {
 	const fix = `Your AWS role needs the permissions in docs/remote-host.md (Who can use a host); ask an administrator to add them.`;
-	if (userSetUpTried)
+	// Creating a user changes the machine: only on a host Odin set up.
+	if (userSetUpTried || !ownsAccount(spec))
 		throw new Error(
 			`${hostLabel(spec)} has no Linux user ${spec.user}. ${fix}`,
 		);
