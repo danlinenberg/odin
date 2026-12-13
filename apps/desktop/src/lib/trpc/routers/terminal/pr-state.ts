@@ -823,18 +823,27 @@ export async function pullRequestWorktrees(
 		return lists.get(dir) as Promise<string>;
 	};
 	const home = mainCheckout(await listOf(checkout)) ?? checkout;
-	const prose = withoutUrls(transcript);
-	const cloneOf = async (repo: string): Promise<string | null> => {
+	// Scanning a long transcript for paths is the slow part: only when the
+	// sibling clone isn't it, once per transcript, and once per repo.
+	let prose: string | undefined;
+	const findClone = async (repo: string): Promise<string | null> => {
 		if (basename(home) === repo) return home;
-		for (const dir of new Set([
-			join(dirname(home), repo),
-			...dirsNamed(prose, repo),
-		])) {
+		const sibling = join(dirname(home), repo);
+		if ((await gitDirExists(sibling)) && (await originIs(sibling, repo)))
+			return sibling;
+		prose ??= withoutUrls(transcript);
+		for (const dir of new Set(dirsNamed(prose, repo))) {
+			if (dir === sibling) continue;
 			if ((await gitDirExists(dir)) && (await originIs(dir, repo))) {
 				return dir;
 			}
 		}
 		return null;
+	};
+	const clones = new Map<string, Promise<string | null>>();
+	const cloneOf = (repo: string) => {
+		if (!clones.has(repo)) clones.set(repo, findClone(repo));
+		return clones.get(repo) as Promise<string | null>;
 	};
 
 	const found = await Promise.all(

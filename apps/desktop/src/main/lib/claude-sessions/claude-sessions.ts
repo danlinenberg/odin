@@ -1552,8 +1552,18 @@ export async function readTranscript({
  * even when it's gone: the pruner removes a worktree and Resume brings it back.
  */
 export function ranHere(cwd: string | null): boolean {
-	return !cwd || cwd.startsWith(`${homedir()}/`) || existsSync(cwd);
+	if (!cwd || cwd.startsWith(`${homedir()}/`)) return true;
+	// A Mac has no /home of its own: each lookup there goes through the
+	// automounter and held main for seconds per transcript of a host session.
+	if (process.platform === "darwin" && cwd.startsWith("/home/")) return false;
+	if (cwdsHere.has(cwd)) return true;
+	const here = existsSync(cwd);
+	if (here) cwdsHere.add(cwd);
+	return here;
 }
+
+/** Folders outside home seen here; a missing one is asked again, it may appear. */
+const cwdsHere = new Set<string>();
 
 /**
  * The Slack conversations this session drafted a reply into, as
