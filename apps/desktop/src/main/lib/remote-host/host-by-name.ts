@@ -1,5 +1,5 @@
 import type { Host } from "./host-base";
-import { remoteHost } from "./host-kind";
+import { hostFrom } from "./host-kind";
 import type { HostLogin } from "./ssh";
 
 interface NamedHost {
@@ -42,7 +42,7 @@ export function asLastRun<T extends HostLogin>(
 		!last.user
 	)
 		return host;
-	return remoteHost({ ...host, user: last.user } as T);
+	return hostFrom({ ...host, user: last.user } as T);
 }
 
 /** Another instance in the cluster: where it is, and the login that set it up. */
@@ -82,7 +82,7 @@ export function clusterMember<T extends HostLogin>(
 	for (const key of MAIN_HOST_ONLY) delete member[key];
 	for (const [key, value] of Object.entries(extra))
 		if (value !== undefined) member[key] = value;
-	return remoteHost(member as T);
+	return hostFrom(member as T);
 }
 
 /** States after which an instance never runs a session again. */

@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Host } from "main/lib/remote-host/host-base";
-import { remoteHost } from "main/lib/remote-host/host-kind";
+import { hostFrom } from "main/lib/remote-host/host-kind";
 import { DEFAULT_PROFILE_ID, PROFILE_RESTORE_MS } from "shared/odin-profile";
 
 /**
@@ -501,7 +501,7 @@ function writeRoot(root: RootConfig): void {
 
 /**
  * The config as Odin reads it: the file's, with its hosts as hosts
- * (remoteHost) instead of their JSON. Written back, they are JSON again.
+ * (hostFrom) instead of their JSON. Written back, they are JSON again.
  */
 export type OdinConfig = Omit<
 	OdinFileConfig,
@@ -515,8 +515,8 @@ function withHosts(config: OdinFileConfig): OdinConfig {
 	const { remoteHost: host, pastRemoteHosts: past, ...rest } = config;
 	return {
 		...rest,
-		...(host && { remoteHost: remoteHost(host) }),
-		...(past && { pastRemoteHosts: past.map((one) => remoteHost(one)) }),
+		...(host && { remoteHost: hostFrom(host) }),
+		...(past && { pastRemoteHosts: past.map((one) => hostFrom(one)) }),
 	};
 }
 

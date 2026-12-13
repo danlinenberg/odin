@@ -4,7 +4,7 @@ import type { HostLogin } from "./ssh";
 /**
  * A host Odin runs sessions on: its data (the fields of the host as Odin's
  * config and a session's spec keep it) and what its kind does with it. Made
- * where that data is read (remoteHost); written back, it is plain data again:
+ * where that data is read (hostFrom); written back, it is plain data again:
  * a copy (`{ ...host }`) or JSON keeps the fields and none of the methods.
  * Everything after the login - commands, tmux, file copies - is plain SSH,
  * shared by every kind.

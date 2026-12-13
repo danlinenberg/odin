@@ -16,7 +16,7 @@ import { HOST_LOAD_COMMAND, parseHostLoad } from "../../shared/host-load";
 import { ODIN_HOME_DIR } from "../lib/app-environment";
 import { setUpHost } from "../lib/remote-host/aws-instances";
 import type { Host } from "../lib/remote-host/host-base";
-import { remoteHost } from "../lib/remote-host/host-kind";
+import { hostFrom } from "../lib/remote-host/host-kind";
 import { hostPorts } from "../lib/remote-host/host-service";
 import { hostUpSince, markHostUp } from "../lib/remote-host/host-up";
 import {
@@ -805,7 +805,7 @@ async function main(): Promise<void> {
 	const startedAt = Date.now();
 	const arg = process.argv[2] ?? "";
 	// A command from before the spec moved to a file carries it as base64.
-	const spec = remoteHost(
+	const spec = hostFrom(
 		JSON.parse(
 			existsSync(arg)
 				? readFileSync(arg, "utf8")
@@ -821,7 +821,7 @@ async function main(): Promise<void> {
 	};
 	// Claude keeps working in tmux on the host while the connection is down;
 	// the reconnect's spec resumes it, prompt and all (reconnectSpec).
-	const again = remoteHost(reconnectSpec(spec, startedAt));
+	const again = hostFrom(reconnectSpec(spec, startedAt));
 	// Set as each wait starts: only a pane that got in after it counts.
 	let waitingSince = Date.now();
 	// This pane's share of the spread when another pane gets in (hostUpSince).
@@ -836,7 +836,7 @@ async function main(): Promise<void> {
 			},
 			attach: (client, _first, fresh) => {
 				const now = opened ? again : spec;
-				return attach(client, fresh ? remoteHost({ ...now, fresh }) : now, env);
+				return attach(client, fresh ? hostFrom({ ...now, fresh }) : now, env);
 			},
 			pause: (ms, offerReboot) => {
 				waitingSince = Date.now();

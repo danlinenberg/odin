@@ -116,7 +116,7 @@ import {
 	clusterServiceProblem,
 	hostProbe,
 } from "main/lib/remote-host/host-health";
-import { remoteHost } from "main/lib/remote-host/host-kind";
+import { hostFrom } from "main/lib/remote-host/host-kind";
 import { hostLoad } from "main/lib/remote-host/host-load";
 import {
 	HOST_CONNECTORS,
@@ -459,7 +459,7 @@ async function buildSessionSpec(
 		known: repoName ? [] : await knownRepos(),
 		voiceGuide: voiceText(await readVoice()),
 	});
-	return remoteHost({
+	return hostFrom({
 		...host,
 		...rest,
 		rules: ruleHooks(hostRules, repoPath ?? ""),
@@ -1341,7 +1341,7 @@ export const createRemoteHostRouter = () =>
 				const host = readOdinConfig().remoteHost;
 				if (!host) throw new Error("No remote host is set up.");
 				// A connector off drops the host's own sign-in for it there too.
-				const next = remoteHost({
+				const next = hostFrom({
 					...host,
 					connectors: input,
 					jiraHostSignIn: input.includes("jira") && host.jiraHostSignIn,
@@ -1472,7 +1472,7 @@ export const createRemoteHostRouter = () =>
 			.mutation(async ({ input }) => {
 				const host = readOdinConfig().remoteHost;
 				if (!host) throw new Error("No remote host is set up.");
-				const next = remoteHost({ ...host, awsProfiles: input });
+				const next = hostFrom({ ...host, awsProfiles: input });
 				await withAwsSignIn(host, () =>
 					pushHostTokens(next, (host.connectors ?? []) as HostConnector[]),
 				);
