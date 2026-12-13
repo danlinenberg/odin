@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import {
 	askNote,
+	overlapPrompt,
 	parseMatches,
 	recentSessions,
 	revealNote,
 } from "./overlap-logic";
 
 describe("overlap", () => {
+	test("a thread asking each person for their own input is not shared work", () => {
+		expect(overlapPrompt([], [])).toContain("each answers for themselves");
+	});
+
 	test("only pairs between ids that were sent count", () => {
 		const theirs = [{ id: "t1", summary: "fix login" }];
 		const mine = [{ id: "m1", summary: "login bug" }];
