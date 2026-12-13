@@ -105,6 +105,8 @@ export interface EmailRow {
 	at: string | null;
 	/** The model's verdict (calendar mail always junk); null = it couldn't say. */
 	junk?: boolean | null;
+	/** The model's call: it needs your reply or action soon. Today lists it. */
+	important?: boolean | null;
 }
 
 export interface GmailCredentials {
@@ -691,7 +693,8 @@ export const createWorkRouter = () => {
 				return {
 					emails: emails.map((email) => ({
 						...email,
-						junk: verdicts.get(email.id) ?? null,
+						junk: verdicts.get(email.id)?.junk ?? null,
+						important: verdicts.get(email.id)?.important ?? null,
 					})),
 				};
 			},
