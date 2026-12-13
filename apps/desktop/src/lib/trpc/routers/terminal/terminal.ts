@@ -684,6 +684,30 @@ export const createTerminalRouter = () => {
 				return writeTodayLines(input.items, { fresh: !!input.refresh });
 			}),
 
+		/**
+		 * A meeting's prep for Today, written by itself (no session): the kept
+		 * one while fresh, else written now from the agenda, your sessions'
+		 * briefs, related tasks, recent Slack and Gmail and last time's prep.
+		 */
+		meetingPrep: publicProcedure
+			.input(
+				z.object({
+					id: z.string(),
+					title: z.string(),
+					start: z.number(),
+					details: z.string(),
+					people: z.array(z.string()).max(100),
+					sessions: z
+						.array(z.object({ sessionId: z.string(), title: z.string() }))
+						.max(200),
+					tasks: z.array(z.string()).max(50),
+				}),
+			)
+			.query(async ({ input }) => {
+				const { meetingPrep } = await import("main/lib/meeting-prep");
+				return meetingPrep(input);
+			}),
+
 		/** The last Today write-up that finished, for a page whose own ask is still out. */
 		todayLatestLines: publicProcedure.query(async () => {
 			const { latestTodayLines } = await import("main/lib/today-overview");

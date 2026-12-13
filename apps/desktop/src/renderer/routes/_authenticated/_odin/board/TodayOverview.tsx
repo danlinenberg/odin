@@ -68,6 +68,7 @@ import {
 } from "./today";
 import {
 	linkParts,
+	meetingPrepAsk,
 	moveSelection,
 	type SideRow,
 	todaySide,
@@ -242,7 +243,102 @@ function Warm({ cards }: { cards: TodayCard[] }) {
 	const board = useTodayItems(cards);
 	const items = useMemo(() => rankToday(board, today), [board, today]);
 	useTodayWrite(items, false);
+	const side = useTodaySide();
+	return (
+		<>
+			{side.due.map((row) => {
+				const meeting = side.byKey.get(row.key);
+				return meeting?.source === "Calendar" ? (
+					<PrepWarm key={row.key} meeting={meeting} side={side} cards={cards} />
+				) : null;
+			})}
+		</>
+	);
+}
+
+function PrepWarm(props: {
+	meeting: AllItem;
+	side: ReturnType<typeof useTodaySide>;
+	cards: TodayCard[];
+}) {
+	useMeetingPrep(props.meeting, props.side, props.cards);
 	return null;
+}
+
+/**
+ * The meeting's prep, which Odin writes by itself (no session) from what it
+ * already has, and keeps. Main writes each meeting once at a time and serves
+ * the kept prep after, so asking again is free.
+ */
+function useMeetingPrep(
+	meeting: AllItem,
+	side: ReturnType<typeof useTodaySide>,
+	cards: TodayCard[],
+) {
+	const ask = useMemo(
+		() =>
+			meetingPrepAsk(
+				meeting,
+				[...side.byKey.values()],
+				cards.flatMap((card) =>
+					card.sessionId
+						? [{ sessionId: card.sessionId, title: card.title }]
+						: [],
+				),
+			),
+		[meeting, side.byKey, cards],
+	);
+	return electronTrpc.terminal.meetingPrep.useQuery(ask, {
+		staleTime: 30 * 60_000,
+		retry: false,
+		refetchOnWindowFocus: false,
+		placeholderData: (previous) =>
+			previous?.id === ask.id ? previous : undefined,
+	});
+}
+
+/** See prep once Odin wrote the meeting's prep, Preparing... while it writes. */
+function MeetingPrepLink({
+	meeting,
+	side,
+	cards,
+	onSee,
+	onAsk,
+}: {
+	meeting: AllItem;
+	side: ReturnType<typeof useTodaySide>;
+	cards: TodayCard[];
+	onSee: (text: string, writtenAt: number) => void;
+	onAsk: () => void;
+}) {
+	const { data, isFetching, error } = useMeetingPrep(meeting, side, cards);
+	if (data?.text)
+		return (
+			<button
+				type="button"
+				title="Read the prep Odin wrote for this meeting"
+				onClick={() => onSee(data.text, data.writtenAt)}
+				className={cn(LINK, "text-[13px] text-success-ink")}
+			>
+				See prep
+			</button>
+		);
+	if (isFetching)
+		return (
+			<span className="text-[13px] text-muted-foreground">Preparing...</span>
+		);
+	return (
+		<button
+			type="button"
+			title={
+				error ? `Odin could not write the prep: ${error.message}` : undefined
+			}
+			onClick={onAsk}
+			className={cn(LINK, "text-[13px]")}
+		>
+			Prepare
+		</button>
+	);
 }
 
 const GROUP_MARK: Record<
@@ -1381,6 +1477,11 @@ function ComingUp({
 	onOpen: (paneId: string) => void;
 }) {
 	const [preparing, setPreparing] = useState<AllItem | null>(null);
+	const [seeing, setSeeing] = useState<{
+		row: AllItem;
+		text: string;
+		writtenAt: number;
+	} | null>(null);
 	const { start, isLaunching } = useStartAllItem();
 	const panes = useTabsStore((s) => s.panes);
 	const now = Date.now();
@@ -1423,7 +1524,17 @@ function ComingUp({
 		return (
 			<>
 				<span className="whitespace-nowrap">
-					{meeting ? (
+					{meeting && !prepId ? (
+						<MeetingPrepLink
+							meeting={meeting}
+							side={side}
+							cards={cards}
+							onSee={(text, writtenAt) =>
+								setSeeing({ row: meeting, text, writtenAt })
+							}
+							onAsk={() => setPreparing(meeting)}
+						/>
+					) : meeting ? (
 						<button
 							type="button"
 							disabled={isLaunching}
@@ -1607,6 +1718,41 @@ function ComingUp({
 					);
 				})}
 			</ul>
+			{seeing && (
+				<TaskSidePanel
+					key={seeing.row.key}
+					item={seeing.row}
+					onGoTo={onOpen}
+					onClose={() => setSeeing(null)}
+					onBoard
+					top={
+						<div className="mb-3 rounded-md border border-border bg-card p-3">
+							<div className="mb-1 flex items-baseline gap-2 text-[12px] text-muted-foreground">
+								<span className="font-semibold text-foreground">Prep</span>
+								written{" "}
+								{new Date(seeing.writtenAt).toLocaleString(undefined, {
+									weekday: "short",
+									hour: "2-digit",
+									minute: "2-digit",
+								})}
+								<button
+									type="button"
+									onClick={() => {
+										setPreparing(seeing.row);
+										setSeeing(null);
+									}}
+									className={cn(LINK, "ml-auto text-[12px]")}
+								>
+									Dig deeper
+								</button>
+							</div>
+							<p className="select-text cursor-text whitespace-pre-wrap text-[13px] leading-relaxed">
+								{seeing.text}
+							</p>
+						</div>
+					}
+				/>
+			)}
 			{preparing && (
 				<PrepareMeeting
 					title={preparing.title}
