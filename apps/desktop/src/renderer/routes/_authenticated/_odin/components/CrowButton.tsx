@@ -74,8 +74,8 @@ function useCheer() {
 
 /**
  * A teammate may be working on the same thing as one of your sessions: Huginn
- * asks in a bubble that stays, whichever session is open, until you say
- * Connect or No (the session's bar asks too). Back after a restart.
+ * asks in one bubble at a time that stays, whichever session is open, until
+ * you say Connect or No (the session's bar asks too). Back after a restart.
  */
 function useTeammateMatches() {
 	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
@@ -88,41 +88,38 @@ function useTeammateMatches() {
 		onSettled: () => void utils.agentTalk.matches.invalidate(),
 	});
 	const panes = useTabsStore((s) => s.panes);
-	const shown = useRef(new Set<string>());
+	// One bubble at a time: the next match shows once this one is answered.
+	const shownKey = useRef<string | null>(null);
 	useEffect(() => {
-		const open = new Set((data ?? []).map((m) => m.id));
-		// Answered in the session's bar: its bubble goes too.
-		for (const id of shown.current)
-			if (!open.has(id)) {
-				toast.dismiss(`match-${id}`);
-				shown.current.delete(id);
-			}
-		for (const m of data ?? []) {
-			if (shown.current.has(m.id)) continue;
-			shown.current.add(m.id);
-			const pane = panes[m.paneId];
-			const title =
-				pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name ?? "A session";
-			toast(
-				`"${title}" may be working on the same thing as someone on your team. Connect with them?`,
-				{
-					id: `match-${m.id}`,
-					...huginnToast(),
-					description:
-						"Names and what each of you works on are shown once you both say yes. No sends nothing: they are never told.",
-					duration: Number.POSITIVE_INFINITY,
-					dismissible: false,
-					action: {
-						label: "Connect",
-						onClick: () => answer.mutate({ id: m.id, yes: true }),
-					},
-					cancel: {
-						label: "No",
-						onClick: () => answer.mutate({ id: m.id, yes: false }),
-					},
-				},
-			);
+		const m = data?.[0];
+		if (!m) {
+			if (shownKey.current) toast.dismiss("teammate-match");
+			shownKey.current = null;
+			return;
 		}
+		const pane = panes[m.paneId];
+		const title =
+			pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name ?? "A session";
+		const more = (data?.length ?? 1) - 1;
+		const key = `${m.id}|${title}|${more}`;
+		if (shownKey.current === key) return;
+		shownKey.current = key;
+		const reply = (yes: boolean) => {
+			shownKey.current = null;
+			answer.mutate({ id: m.id, yes });
+		};
+		toast(
+			`"${title}" may be working on the same thing as someone on your team. Connect with them?`,
+			{
+				id: "teammate-match",
+				...huginnToast(),
+				description: `Names and what each of you works on are shown once you both say yes. No sends nothing: they are never told.${more > 0 ? ` ${more} more after this one.` : ""}`,
+				duration: Number.POSITIVE_INFINITY,
+				dismissible: false,
+				action: { label: "Connect", onClick: () => reply(true) },
+				cancel: { label: "No", onClick: () => reply(false) },
+			},
+		);
 	}, [data, panes, answer.mutate]);
 }
 
