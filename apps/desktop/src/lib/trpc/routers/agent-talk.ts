@@ -73,6 +73,7 @@ export const createAgentTalkRouter = () =>
 		conversations: publicProcedure
 			.input(z.object({ paneId: z.string() }))
 			.query(async ({ input }) => (await talk()).conversationsOf(input.paneId)),
+		talking: publicProcedure.query(async () => (await talk()).talkingPanes()),
 		/** Teammate matches waiting for Connect or No: Huginn's bubble and the session's bar. */
 		matches: publicProcedure.query(async () =>
 			(await import("main/lib/agent-talk/overlap")).pendingMatches(),
