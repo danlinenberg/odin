@@ -358,9 +358,14 @@ const MOVING_FOLD = 3;
 const LINK =
 	"font-medium text-primary-ink underline-offset-2 hover:underline disabled:opacity-50";
 
-/** Overdue and due within a day stand out; later dates read as plain text. */
+/** Overdue and due today stand out; tomorrow and later read muted, so today is
+ * never confused with tomorrow at a glance. */
 const dueTone = (left: number) =>
-	left < 0 ? "text-danger-ink" : left <= 1 ? "text-attention-ink" : "";
+	left < 0
+		? "border-danger/35 text-danger-ink"
+		: left === 0
+			? "border-attention/35 bg-attention/15 text-attention-ink"
+			: "text-muted-foreground";
 
 /**
  * Today: your open work as one page of plain text. A paragraph over all of
@@ -1646,10 +1651,15 @@ function ComingUp({
 							•
 						</span>
 						<div>
-							{name(row.key, row.title)}
-							{" - "}
-							<span className={cn("font-medium", dueTone(row.daysLeft))}>
-								{dueLabel(row.due ?? "", row.daysLeft).toLowerCase()}
+							{name(row.key, row.title)}{" "}
+							<span
+								className={cn(
+									CHIP,
+									"whitespace-nowrap text-[12px] font-semibold",
+									dueTone(row.daysLeft),
+								)}
+							>
+								{dueLabel(row.due ?? "", row.daysLeft)}
 							</span>
 						</div>
 						{links(row.key, row.url, row.source, row.started)}
