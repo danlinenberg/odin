@@ -1,6 +1,6 @@
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
-import { LuBot } from "react-icons/lu";
+import { LuBot, LuChevronRight, LuPause, LuPlay } from "react-icons/lu";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
@@ -33,7 +33,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 	});
 	if (!experiment || (!data?.length && !matches?.length)) return null;
 	return (
-		<div className="border-b border-primary/40 bg-primary/10 px-4 py-2 text-sm">
+		<div className="space-y-2 border-b border-border bg-muted/30 px-4 py-2 text-sm">
 			{matches?.map((m) => (
 				<div key={m.id} className="flex items-center gap-2">
 					<span className="mr-auto min-w-0 cursor-text select-text text-foreground">
@@ -72,33 +72,49 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 			))}
 			{data?.map((c) => (
 				<div key={c.id}>
-					<div className="flex items-center gap-2">
+					<div className="flex items-start gap-2">
 						<button
 							type="button"
 							aria-expanded={open}
 							onClick={() => setOpen((o) => !o)}
-							className="mr-auto min-w-0 text-left text-foreground hover:opacity-80"
+							className="group mr-auto flex min-w-0 flex-1 items-start gap-2 text-left"
 						>
-							<span className="font-semibold text-primary">
-								{open ? "▾" : "▸"} 💬 Working with {c.group && "the agents of "}
-								<span className="underline">{c.name}</span>
-								{!c.group && "'s agent"}
-							</span>{" "}
-							· {c.messages.length} turns
-							{c.paused ? " · replies paused, still connected" : ""}
-							{topic(c.messages) && (
-								<span className="block truncate text-xs text-foreground">
-									Topic: {topic(c.messages)}
+							<LuChevronRight
+								className={cn(
+									"mt-1.5 size-3.5 shrink-0 text-muted-foreground transition-transform",
+									open && "rotate-90",
+								)}
+							/>
+							<span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-sky-500/15 text-sky-400">
+								<LuBot className="size-3.5" />
+							</span>
+							<span className="min-w-0 flex-1">
+								<span className="flex items-baseline gap-1.5 text-foreground group-hover:opacity-80">
+									<span className="truncate font-medium">
+										{c.group ? `Agents of ${c.name}` : `${c.name}'s agent`}
+									</span>
+									<span className="shrink-0 text-xs text-muted-foreground">
+										{c.messages.length} turns
+										{c.paused && " · replies paused, still connected"}
+									</span>
 								</span>
-							)}
-							{!open && c.messages.length > 0 && (
-								<span className="block truncate text-xs text-muted-foreground">
-									{c.messages.at(-1)?.mine
-										? "My agent"
-										: `${c.messages.at(-1)?.from ?? c.name}'s agent`}
-									: {c.messages.at(-1)?.text}
-								</span>
-							)}
+								{topic(c.messages) && (
+									<span className="block truncate text-xs text-foreground/80">
+										{topic(c.messages)}
+									</span>
+								)}
+								{!open && c.messages.length > 0 && (
+									<span className="block truncate text-xs text-muted-foreground">
+										<span className="font-medium">
+											{c.messages.at(-1)?.mine
+												? "My agent"
+												: `${c.messages.at(-1)?.from ?? c.name}'s agent`}
+											:
+										</span>{" "}
+										{c.messages.at(-1)?.text}
+									</span>
+								)}
+							</span>
 						</button>
 						<button
 							type="button"
@@ -108,13 +124,18 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 									? "Let both agents reply again"
 									: "Stop both agents from replying. Nobody leaves the conversation: Resume goes on where it stopped."
 							}
-							className="shrink-0 rounded-md bg-secondary px-2 py-0.5 text-xs font-semibold text-foreground hover:opacity-80"
+							className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
 						>
-							{c.paused ? "Resume replies" : "✋ Pause replies"}
+							{c.paused ? (
+								<LuPlay className="size-3" />
+							) : (
+								<LuPause className="size-3" />
+							)}
+							{c.paused ? "Resume replies" : "Pause replies"}
 						</button>
 					</div>
 					{open && (
-						<div className="mt-2 max-h-96 cursor-text select-text space-y-2 overflow-y-auto pr-1">
+						<div className="mt-2 ml-[3.25rem] max-h-96 cursor-text select-text space-y-2 overflow-y-auto pr-1">
 							{c.messages.map((m) => {
 								const { body, end } = splitEnd(m.text);
 								return (
