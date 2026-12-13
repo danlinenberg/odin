@@ -118,7 +118,20 @@ function useTeammateMatches() {
 				duration: Number.POSITIVE_INFINITY,
 				dismissible: false,
 				action: { label: "Connect", onClick: () => reply(true) },
-				cancel: { label: "No", onClick: () => reply(false) },
+				// Our own button: sonner drops a cancel's click when dismissible is false.
+				cancel: (
+					<button
+						type="button"
+						data-button
+						data-cancel
+						onClick={() => {
+							reply(false);
+							toast.dismiss("teammate-match");
+						}}
+					>
+						No
+					</button>
+				),
 			},
 		);
 	}, [data, panes, answer.mutate]);
