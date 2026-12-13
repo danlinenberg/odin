@@ -361,18 +361,31 @@ export function useNextInLineQueue(showHidden = false) {
 	);
 	// The same ask arriving through a second feed. It stays in the column,
 	// marked, for you to start or tick off - the Night Agent won't.
-	const panes = useTabsStore((s) => s.panes);
+	// The live rows as a string, so a pane's status or output changing (every
+	// few seconds per running session) neither re-renders this nor re-runs the
+	// duplicate check below - only a change to what the sessions work on does.
+	const liveKey = useTabsStore((s) =>
+		JSON.stringify(liveRows(Object.values(s.panes), 0)),
+	);
 	const known = useMemo(
 		() => [
-			...liveRows(Object.values(panes), Date.now()),
+			...(JSON.parse(liveKey) as LedgerRow[]),
 			...(ledger ?? []),
 			...ownTaskRows(
 				todos.filter((task) => !isDone({ key: `task:${task.id}` })),
 			),
 		],
-		[panes, ledger, todos, isDone],
+		[liveKey, ledger, todos, isDone],
 	);
-	const duplicateFor = (item: AllItem) => duplicateOf(item, known);
+	// Each row checked once per change of rows or ledger, not on every render.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: new rows (a retitled item keeps its key) must clear the cache
+	const duplicateFor = useMemo(() => {
+		const found = new Map<string, LedgerRow | null>();
+		return (item: AllItem) => {
+			if (!found.has(item.key)) found.set(item.key, duplicateOf(item, known));
+			return found.get(item.key) ?? null;
+		};
+	}, [known, rows]);
 	// Rows not waiting (a session on them, now or ever, or Done) and waiting
 	// rows that repeat one: the host's Night Agent must skip these too.
 	const waitingKeys = new Set(waiting.map((item) => item.key));
