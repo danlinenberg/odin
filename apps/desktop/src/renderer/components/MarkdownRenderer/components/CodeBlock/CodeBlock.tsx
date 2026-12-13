@@ -143,7 +143,8 @@ export function QuoteBlock({ children }: { children?: ReactNode }) {
 			dir={rtl ? "rtl" : "ltr"}
 			className="relative my-4 border-s-4 border-muted-foreground/30 py-1 ps-4 pe-20"
 		>
-			<blockquote ref={ref} className="italic">
+			{/* A draft's line breaks are the message's own: keep them on screen and in Copy. */}
+			<blockquote ref={ref} className="italic [&_p]:whitespace-pre-line">
 				{children}
 			</blockquote>
 			<TuneVoice
