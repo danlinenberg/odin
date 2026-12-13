@@ -26,8 +26,12 @@ const tasks = (n: number) => `${n} ${n === 1 ? "task" : "tasks"}`;
 /**
  * File the rows `rows` under the project `id`, with their child tasks (the
  * ones their sessions started), or take them out of theirs with null, and say so with an Undo that puts each row back where it was.
+ * Returns every key it filed, child tasks included.
  */
-export function fileUnder(rows: readonly string[], id: string | null): void {
+export function fileUnder(
+	rows: readonly string[],
+	id: string | null,
+): readonly string[] {
 	const { projects, customProjects, setProject } = useTaskMeta.getState();
 	// A task brings its child tasks along, unless they have a project already.
 	const keys = id
@@ -56,6 +60,26 @@ export function fileUnder(rows: readonly string[], id: string | null): void {
 			},
 		},
 	);
+	return keys;
+}
+
+/**
+ * Delete the project `id`: its tasks stay on the list, in no project, and the
+ * toast's Undo brings the project back with every task it had.
+ */
+export function deleteProject(id: string): string | undefined {
+	const { customProjects, projects: filed } = useTaskMeta.getState();
+	const label = customProjects.find((p) => p.id === id)?.label;
+	if (!label) return undefined;
+	useTaskMeta.getState().removeCustomOption("project", id);
+	toast.success(`Deleted project "${label}"`, {
+		description: "Its tasks stay on your list",
+		action: {
+			label: "Undo",
+			onClick: () => useTaskMeta.setState({ customProjects, projects: filed }),
+		},
+	});
+	return label;
 }
 
 /** The name a session's card shows on the board. */

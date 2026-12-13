@@ -28,7 +28,7 @@ import { useTaskMeta } from "../../all/task-meta";
 import { ROW_LINK_BUTTON } from "../../components/FeedChrome";
 import { BUTTON } from "../../components/pill";
 import { AddTasksDialog } from "../AddTasksDialog";
-import { fileUnder } from "../file-under";
+import { deleteProject, fileUnder } from "../file-under";
 import { suggestedTasks } from "../suggested-tasks";
 import { useProjectItems } from "../use-project-items";
 
@@ -171,17 +171,8 @@ function ProjectPage() {
 		setDraftName(null);
 	};
 	const remove = () => {
-		const { customProjects, projects: filed } = useTaskMeta.getState();
-		useTaskMeta.getState().removeCustomOption("project", project.id);
+		deleteProject(project.id);
 		void navigate({ to: "/projects" });
-		toast.success(`Deleted project "${project.label}"`, {
-			description: "Its tasks stay on your list",
-			action: {
-				label: "Undo",
-				onClick: () =>
-					useTaskMeta.setState({ customProjects, projects: filed }),
-			},
-		});
 	};
 
 	return (
