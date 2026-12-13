@@ -358,6 +358,23 @@ const MOVING_FOLD = 3;
 const LINK =
 	"font-medium text-primary-ink underline-offset-2 hover:underline disabled:opacity-50";
 
+/** A summary bullet, "Task: what you do": what you do stands out in the
+ * Waiting on you color. The "Odin or others have" and "On hold" bullets need
+ * nothing from you, so they read muted; a bullet with no task name before a
+ * colon is all action. */
+function SummaryLine({ line }: { line: string }) {
+	if (/^(Odin or others have|On hold):/.test(line))
+		return <span className="text-muted-foreground">{line}</span>;
+	const at = line.indexOf(": ");
+	if (at < 0) return <span className="text-attention-ink">{line}</span>;
+	return (
+		<>
+			{line.slice(0, at + 1)}{" "}
+			<span className="text-attention-ink">{line.slice(at + 2)}</span>
+		</>
+	);
+}
+
 /** Overdue and due today stand out; tomorrow and later read muted, so today is
  * never confused with tomorrow at a glance. */
 const dueTone = (left: number) =>
@@ -569,7 +586,9 @@ export function TodayOverview({
 						{data?.summary?.includes("\n") ? (
 							<ul className="max-w-[95ch] list-disc space-y-1.5 pl-5 select-text cursor-text text-[16px] leading-relaxed">
 								{data.summary.split("\n").map((line) => (
-									<li key={line}>{line}</li>
+									<li key={line}>
+										<SummaryLine line={line} />
+									</li>
 								))}
 							</ul>
 						) : (
