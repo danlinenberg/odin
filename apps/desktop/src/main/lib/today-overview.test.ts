@@ -77,6 +77,17 @@ describe("parseTodayLines", () => {
 		expect(out.tasks.map((t) => t.name)).toEqual(["Fix sign-in"]);
 	});
 
+	it("keeps each summary bullet on a line of its own", () => {
+		const out = parseTodayLines(
+			"SUMMARY:\n- Merge the export first,\n  it is due today.\n• Answer the sign-in question.\n- On hold: CSV import\nTASK 1: Fix sign-in",
+			["a"],
+		);
+		expect(out.summary).toBe(
+			"Merge the export first, it is due today.\nAnswer the sign-in question.\nOn hold: CSV import",
+		);
+		expect(out.tasks.map((t) => t.name)).toEqual(["Fix sign-in"]);
+	});
+
 	it("gives nothing for an answer in another shape", () => {
 		expect(parseTodayLines("Demo status\n1: a line", ["a"])).toEqual({
 			summary: null,
