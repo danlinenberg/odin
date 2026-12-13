@@ -870,3 +870,9 @@ export function withoutButtonBlocks(
 			hasButton((inside ?? `${onFence} ${rest?.trim()}`).trim()) ? "" : block,
 	);
 }
+
+/** A turn's closing DONE or NEEDS <person> (logic.ts asks agents for it), split off to show as a tag. */
+export function splitEnd(text: string): { body: string; end?: string } {
+	const m = text.match(/^([\s\S]*?)\s*\b(DONE|NEEDS [^\n]+?)\.?\s*$/);
+	return m?.[1] ? { body: m[1].trimEnd(), end: m[2] } : { body: text };
+}
