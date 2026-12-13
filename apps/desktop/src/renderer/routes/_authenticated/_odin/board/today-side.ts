@@ -138,3 +138,85 @@ export function moveSelection(
 	if (current < 0) return 0;
 	return Math.min(Math.max(current + step, 0), count - 1);
 }
+
+/** A Tasks row as a meeting's prep reads it. */
+export interface PrepRow {
+	key: string;
+	title: string;
+	source: string;
+	person: string | null;
+	details: [string, string][];
+	launch: { description: string | null };
+	ask: { kind: string; at?: number | null };
+}
+
+/** Words in nearly every meeting title, which would match half of Tasks. */
+const MEETING_WORDS = new Set([
+	"meeting",
+	"sync",
+	"weekly",
+	"daily",
+	"monthly",
+	"review",
+	"call",
+	"with",
+	"team",
+	"standup",
+	"update",
+	"updates",
+	"chat",
+	"catch",
+]);
+
+/**
+ * What Odin writes a meeting's prep from: the invite, everyone in it, your
+ * open sessions and the tasks whose title or sender names the meeting's
+ * people or shares a word of its title.
+ */
+export function meetingPrepAsk(
+	meeting: PrepRow,
+	rows: PrepRow[],
+	sessions: { sessionId: string; title: string }[],
+) {
+	const withWhom =
+		meeting.details.find(([label]) => label === "With")?.[1] ?? "";
+	const people = [
+		...new Set(
+			[meeting.person, ...withWhom.split(",")]
+				.map((name) => name?.trim() ?? "")
+				.filter(Boolean),
+		),
+	];
+	const words = [
+		...people
+			.filter((name) => !name.includes("@"))
+			.map((name) => name.split(/\s+/)[0]),
+		...meeting.title.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3),
+	]
+		.map((w) => w.toLowerCase())
+		.filter((w) => !MEETING_WORDS.has(w));
+	const tasks = rows
+		.filter((row) => row.key !== meeting.key && row.source !== "Calendar")
+		.filter((row) => {
+			const said = new Set(
+				`${row.title} ${row.person ?? ""}`
+					.toLowerCase()
+					.split(/[^\p{L}\p{N}]+/u),
+			);
+			return words.some((w) => said.has(w));
+		})
+		.slice(0, 30)
+		.map(
+			(row) =>
+				`- ${row.source}: ${row.title}${row.person ? ` (${row.person})` : ""}`,
+		);
+	return {
+		id: meeting.key,
+		title: meeting.title,
+		start: meeting.ask.at ?? 0,
+		details: meeting.launch.description ?? meeting.title,
+		people,
+		sessions,
+		tasks,
+	};
+}

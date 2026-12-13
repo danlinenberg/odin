@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
 	linkParts,
+	meetingPrepAsk,
 	moveSelection,
+	type PrepRow,
 	prepGuidelines,
 	type SideRow,
 	todaySide,
@@ -154,4 +156,49 @@ test("prepGuidelines: the ask, the picked sessions' transcripts, then read-later
 	expect(text).toContain("right before the meeting");
 	// Nothing typed, nothing picked: only the read-later line.
 	expect(prepGuidelines("", [])).not.toContain("\n\n");
+});
+
+describe("meetingPrepAsk", () => {
+	const row = (over: Partial<PrepRow>): PrepRow => ({
+		key: "k",
+		title: "",
+		source: "Slack",
+		person: null,
+		details: [],
+		launch: { description: "" },
+		ask: { kind: "message" },
+		...over,
+	});
+	test("people from organizer and With, tasks that name them or the title", () => {
+		const meeting = row({
+			key: "meeting:1",
+			source: "Calendar",
+			title: "Alex / Riley: pricing weekly",
+			person: "Alex Smith",
+			details: [["With", "Riley Jones, sam@example.com"]],
+			launch: { description: "Prepare for this meeting" },
+			ask: { kind: "meeting", at: 1000 },
+		});
+		const ask = meetingPrepAsk(
+			meeting,
+			[
+				meeting,
+				row({ key: "a", title: "Pricing page copy" }),
+				row({ key: "b", title: "Unrelated weekly thing" }),
+				row({ key: "c", title: "Fix login", person: "Riley Jones" }),
+				row({ key: "d", source: "Calendar", title: "Pricing again" }),
+			],
+			[{ sessionId: "s1", title: "Session" }],
+		);
+		expect(ask.people).toEqual([
+			"Alex Smith",
+			"Riley Jones",
+			"sam@example.com",
+		]);
+		expect(ask.start).toBe(1000);
+		expect(ask.tasks).toEqual([
+			"- Slack: Pricing page copy",
+			"- Slack: Fix login (Riley Jones)",
+		]);
+	});
 });
