@@ -544,6 +544,12 @@ export const createTerminalRouter = () => {
 			return libraryLinks({ includes });
 		}),
 
+		/** Library's claude.ai artifacts: yours and shared with you - see `accountArtifacts`. */
+		accountArtifacts: publicProcedure.query(async () => {
+			const { accountArtifacts } = await import("main/lib/claude-sessions");
+			return accountArtifacts();
+		}),
+
 		readClaudeTranscript: publicProcedure
 			.input(
 				z.object({ project: z.string().optional(), sessionId: z.string() }),
