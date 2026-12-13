@@ -1349,6 +1349,7 @@ function useTodaySide() {
 			url: row.url,
 			due: effectiveDue(row.key, reminders, row.dueDate),
 			started: livePanesOn(all, row).length > 0,
+			important: row.source === "Email" && row.urgency === "high",
 		}));
 		const now = Date.now();
 		const side = todaySide({
@@ -1363,7 +1364,8 @@ function useTodaySide() {
 }
 
 /**
- * Not started yet: tasks no session works on yet - due this week or late, the top
+ * Not started yet: tasks no session works on yet - due this week or late, important
+ * mail, the top
  * of Up next, and what waits on someone else - one line each, with Start
  * and a link to where it came from. A meeting shows a calendar and its time,
  * and Prepare in place of Start: it stays listed once a session prepares it,
@@ -1390,12 +1392,22 @@ function ComingUp({
 	const due = side.due.filter(
 		(row) => (!row.started || row.source === "Calendar") && shown(row),
 	);
+	const mail = side.mail.filter(shown);
 	const upNext = side.upNext.filter(shown);
 	const waiting = side.waiting.filter(shown);
-	const hiddenCount = [...side.due, ...side.upNext, ...side.waiting].filter(
-		(row) => hidden.has(row.key),
-	).length;
-	if (!due.length && !upNext.length && !waiting.length && !hiddenCount)
+	const hiddenCount = [
+		...side.due,
+		...side.mail,
+		...side.upNext,
+		...side.waiting,
+	].filter((row) => hidden.has(row.key)).length;
+	if (
+		!due.length &&
+		!mail.length &&
+		!upNext.length &&
+		!waiting.length &&
+		!hiddenCount
+	)
 		return null;
 	const links = (
 		key: string,
@@ -1527,6 +1539,27 @@ function ComingUp({
 							{" - "}
 							<span className={cn("font-medium", dueTone(row.daysLeft))}>
 								{dueLabel(row.due ?? "", row.daysLeft).toLowerCase()}
+							</span>
+						</div>
+						{links(row.key, row.url, row.source, row.started)}
+					</li>
+				))}
+				{mail.map((row) => (
+					<li
+						key={`mail-${row.key}`}
+						className="col-span-full grid grid-cols-subgrid items-baseline"
+					>
+						<span aria-hidden className="text-muted-foreground">
+							•
+						</span>
+						<div>
+							{name(row.key, row.title)}
+							<span className="text-muted-foreground">
+								{" - "}
+								important email
+								{side.byKey.get(row.key)?.person
+									? ` from ${side.byKey.get(row.key)?.person}`
+									: ""}
 							</span>
 						</div>
 						{links(row.key, row.url, row.source, row.started)}

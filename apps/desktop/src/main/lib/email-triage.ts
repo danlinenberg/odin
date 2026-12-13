@@ -25,9 +25,10 @@ export interface TriageEmail {
 
 const INSTRUCTIONS = `You triage my unread email. Say which ones are worth my attention.
 Interesting: a person writing to me or asking something of me, anything I'd want to read or answer.
+Important: interesting mail that needs my reply, decision or action soon - a person waiting on me, a deadline, something going wrong. Not mail that is only worth reading.
 Junk: automated mail - alerts, notifications, receipts, product updates, newsletters, marketing, event platforms (registrations, RSVPs, reminders), "your X is ready", a service telling me what someone did ("X has joined", "X registered", "X shared", "X invited you"), and sales or vendor outreach (a rep pitching, chasing a renewal, an upgrade or "usage alignment"), even when a person signs it.
 Each line is: number | sender name <address> | subject | preview.
-Answer with ONLY a JSON object, no prose: {"interesting": [line numbers]}.`;
+Answer with ONLY a JSON object, no prose: {"interesting": [line numbers], "important": [line numbers, each also in interesting]}.`;
 
 /** How many "Ignore mail like this" examples are kept - the newest win. */
 const MAX_IGNORED = 40;
@@ -66,38 +67,60 @@ export function ignoreEmail(email: IgnoredEmail): void {
 	verdicts.clear();
 }
 
-/** Line numbers → ids. Anything it didn't name is junk; unparseable → null. */
-export function parseTriage(text: string, ids: string[]): Set<string> | null {
+/** What the model said about one mail. */
+export interface EmailVerdict {
+	junk: boolean;
+	/** Needs my reply or action soon - Today lists it. */
+	important: boolean;
+}
+
+const JUNK: EmailVerdict = { junk: true, important: false };
+
+/**
+ * Line numbers → ids. Anything it didn't name interesting is junk; important
+ * counts only when it is interesting too. Unparseable → null.
+ */
+export function parseTriage(
+	text: string,
+	ids: string[],
+): { interesting: Set<string>; important: Set<string> } | null {
 	const start = text.indexOf("{");
 	const end = text.lastIndexOf("}");
 	if (start === -1 || end <= start) return null;
 	try {
-		const { interesting } = JSON.parse(text.slice(start, end + 1)) as {
+		const answer = JSON.parse(text.slice(start, end + 1)) as {
 			interesting?: unknown;
+			important?: unknown;
 		};
-		if (!Array.isArray(interesting)) return null;
-		return new Set(
-			interesting.flatMap((n) =>
-				Number.isInteger(n) && ids[n - 1] ? [ids[n - 1]] : [],
-			),
+		if (!Array.isArray(answer.interesting)) return null;
+		const named = (list: unknown) =>
+			new Set(
+				(Array.isArray(list) ? list : []).flatMap((n) =>
+					Number.isInteger(n) && ids[n - 1] ? [ids[n - 1]] : [],
+				),
+			);
+		const interesting = named(answer.interesting);
+		const important = new Set(
+			[...named(answer.important)].filter((id) => interesting.has(id)),
 		);
+		return { interesting, important };
 	} catch {
 		return null;
 	}
 }
 
-const verdicts = new Map<string, boolean>();
+const verdicts = new Map<string, EmailVerdict>();
 let inFlight: Promise<void> | null = null;
 
-/** Email id → junk? Missing ids are ones the model couldn't judge - show them. */
+/** Email id → its verdict. Missing ids are ones the model couldn't judge - show them. */
 export async function triageEmails(
 	emails: TriageEmail[],
 	{ timeoutMs = 90_000 }: { timeoutMs?: number } = {},
-): Promise<Map<string, boolean>> {
+): Promise<Map<string, EmailVerdict>> {
 	const ignored = readOdinConfig().ignoredEmails ?? [];
 	for (const email of emails)
 		if (isCalendarMail(email.subject) || ignoredSender(email, ignored))
-			verdicts.set(email.id, true);
+			verdicts.set(email.id, JUNK);
 	// One model call at a time: the next poll waits for it rather than
 	// asking the same question twice.
 	if (inFlight) await inFlight.catch(() => {});
@@ -114,8 +137,8 @@ export async function triageEmails(
 	}
 	return new Map(
 		emails.flatMap((email) => {
-			const junk = verdicts.get(email.id);
-			return junk === undefined ? [] : [[email.id, junk] as const];
+			const verdict = verdicts.get(email.id);
+			return verdict === undefined ? [] : [[email.id, verdict] as const];
 		}),
 	);
 }
@@ -154,11 +177,14 @@ async function ask(
 			],
 			{ cwd: tmpdir(), timeout: timeoutMs, maxBuffer: 1_000_000 },
 		);
-		const interesting = parseTriage(stdout, ids);
-		if (!interesting)
-			throw new Error(`unparseable answer: ${stdout.slice(0, 200)}`);
+		const answer = parseTriage(stdout, ids);
+		if (!answer) throw new Error(`unparseable answer: ${stdout.slice(0, 200)}`);
 		if (verdicts.size > 500) verdicts.clear();
-		for (const id of ids) verdicts.set(id, !interesting.has(id));
+		for (const id of ids)
+			verdicts.set(id, {
+				junk: !answer.interesting.has(id),
+				important: answer.important.has(id),
+			});
 	} finally {
 		const litter = await transcriptOf(sessionId);
 		if (litter) await rm(litter.path, { force: true });

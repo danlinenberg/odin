@@ -1,7 +1,7 @@
 /**
  * The Today page's "Not started yet" list: your tasks that are due soon or late,
- * the top of Up next you have not started yet, and what waits on someone
- * else. Built only from what Tasks already keeps.
+ * important mail, the top of Up next you have not started yet, and what waits
+ * on someone else. Built only from what Tasks already keeps.
  */
 
 /** A task row as the Not started yet list reads it. */
@@ -14,6 +14,8 @@ export interface SideRow {
 	due: string | null;
 	/** A session runs on it now. */
 	started: boolean;
+	/** Mail the triage model says needs your reply or action soon. */
+	important?: boolean;
 }
 
 export interface SideWaiting {
@@ -30,6 +32,7 @@ export interface SideWaiting {
 
 export interface TodaySide {
 	due: (SideRow & { daysLeft: number })[];
+	mail: SideRow[];
 	upNext: SideRow[];
 	waiting: SideWaiting[];
 }
@@ -40,7 +43,8 @@ export const DUE_SOON_DAYS = 6;
 export const UP_NEXT_SHOWN = 5;
 
 /**
- * Due: late or due within the week, nearest first. Up next: the queue's top
+ * Due: late or due within the week, nearest first. Mail: important mail no
+ * session works on yet, in feed order (newest first). Up next: the queue's top
  * rows with no session yet and not already listed as due. Waiting: every
  * parked row, the one coming back first on top. A waiting row is never
  * listed as due or up next too.
@@ -73,7 +77,15 @@ export function todaySide({
 			seenSeries.add(series);
 			return true;
 		});
-	const listed = new Set(due.map((row) => row.key));
+	const dueKeys = new Set(due.map((row) => row.key));
+	const mail = rows.filter(
+		(row) =>
+			row.important &&
+			!row.started &&
+			!parked.has(row.key) &&
+			!dueKeys.has(row.key),
+	);
+	const listed = new Set([...due, ...mail].map((row) => row.key));
 	const upNext = queue
 		.map((key) => byKey.get(key))
 		.filter(
@@ -95,7 +107,7 @@ export function todaySide({
 			};
 		})
 		.sort((a, b) => (a.until < b.until ? -1 : a.until > b.until ? 1 : 0));
-	return { due, upNext, waiting: waitingRows };
+	return { due, mail, upNext, waiting: waitingRows };
 }
 
 /**
