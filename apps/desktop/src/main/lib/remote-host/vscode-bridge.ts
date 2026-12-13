@@ -8,15 +8,9 @@ import {
 	isAwsSignInExpired,
 } from "lib/trpc/routers/terminal/aws-sso";
 import { ODIN_HOME_DIR } from "../app-environment";
-import { remoteHost } from "./host-kind";
+import type { Host } from "./host-base";
 import { sh } from "./session";
-import {
-	adminLogin,
-	connectHost,
-	type HostLogin,
-	loginKeyPair,
-	runOnHost,
-} from "./ssh";
+import { loginKeyPair, runOnHost } from "./ssh";
 import { openSsmStream, pushOneTimeKey } from "./ssm";
 
 /**
@@ -116,11 +110,7 @@ function listen(server: net.Server, port: number): Promise<number> {
 /** One local port per host and login, for as long as Odin runs. */
 const bridges = new Map<string, Promise<number>>();
 
-function startBridge(
-	host: HostLogin,
-	publicKey: string,
-	preferred: number | null,
-) {
+function startBridge(host: Host, publicKey: string, preferred: number | null) {
 	const target = {
 		instanceId: host.instanceId,
 		name: host.name,
@@ -169,7 +159,7 @@ function startBridge(
  * `~/.ssh/config` names it.
  */
 export async function vscodeHost(
-	host: HostLogin & { name?: string | null },
+	host: Host & { name?: string | null },
 ): Promise<string> {
 	const alias = hostAlias(host.name || host.instanceId);
 	const key = await bridgeKey();
@@ -203,7 +193,7 @@ export async function vscodeHost(
  * instead of waiting for the next "Open in VS Code on the host".
  */
 export async function reopenVscodeBridges(
-	hosts: (HostLogin & { name?: string | null })[],
+	hosts: (Host & { name?: string | null })[],
 ): Promise<void> {
 	const path = sshConfigPath();
 	if (!existsSync(path)) return;
@@ -307,8 +297,8 @@ export function machineSettingsScript(dir: string): string {
  * copied to `~/.odin/mac-shell`. Skipped when the shell here isn't zsh or
  * zsh can't be installed there.
  */
-export async function bringShellToHost(host: HostLogin): Promise<void> {
-	if (!remoteHost(host).ownsAccount) return;
+export async function bringShellToHost(host: Host): Promise<void> {
+	if (!host.ownsAccount) return;
 	if (!/zsh$/.test(process.env.SHELL ?? "")) return;
 	const files = ZSH_FILES.map((name) => join(os.homedir(), name)).filter(
 		(path) => existsSync(path),
@@ -316,13 +306,13 @@ export async function bringShellToHost(host: HostLogin): Promise<void> {
 	if (!files.length) return;
 	const install =
 		"command -v zsh >/dev/null || { export DEBIAN_FRONTEND=noninteractive; if command -v apt-get >/dev/null; then sudo -n apt-get install -y -q zsh || { sudo -n apt-get update -q && sudo -n apt-get install -y -q zsh; }; else sudo -n dnf install -y -q zsh || sudo -n yum install -y -q zsh; fi; } >/dev/null 2>&1";
-	const admin = await connectHost(adminLogin(host));
+	const admin = await host.asAdmin().connect();
 	try {
 		await runOnHost(admin, install).catch(() => {});
 	} finally {
 		admin.end();
 	}
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		await runOnHost(client, "command -v zsh");
 		const dir = `/home/${host.user}/.odin/mac-shell`;

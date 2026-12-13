@@ -16,7 +16,7 @@ import {
 	SLACK_SEND_HOOK_MATCHER,
 } from "../agent-setup/slack-tools";
 import { anySessionMaySendSlack } from "../slack-send-panes";
-import { remoteHost } from "./host-kind";
+import type { Host } from "./host-base";
 import { HOST_PORT_SH } from "./host-service";
 import { LOCAL_ENV_SCRIPT } from "./local-credentials";
 
@@ -816,12 +816,15 @@ export const NO_GIT_PROMPT =
 	"export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never";
 
 /** What runs inside tmux: tokens in, file gone, repo ready, Claude on. */
-export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
+export function runScript(
+	spec: Host<RemoteSessionSpec>,
+	secretsDir: string,
+): string {
 	const root = homePath(spec.reposRoot);
 	const repo = spec.repoName ? `${root}/${sh(spec.repoName)}` : root;
 	// Only on a host Odin set up: the steps that change how the account is
 	// set up (its gh, git config, Claude settings and sign-in, old worktrees).
-	const owns = remoteHost(spec).ownsAccount;
+	const owns = spec.ownsAccount;
 	// Every session gets its own worktree, so two on one repo never collide;
 	// a resume finds the same one by name, or, after Done removed it, gets it
 	// back from its branch, which Done keeps.
@@ -991,7 +994,7 @@ const STILL_SETTING_UP = (session: string) =>
 
 /** Reattach, or start the session in tmux. Runs as `bash -lc` in the terminal channel. */
 export function attachScript(
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 	secretsDir: string,
 ): string {
 	const session = sh(tmuxSession(spec.pane));

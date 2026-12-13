@@ -1,5 +1,5 @@
 import { type Client, utils } from "ssh2";
-import { remoteHost } from "./host-kind";
+import type { Host } from "./host-base";
 
 /**
  * An ed25519 key pair ssh2 can sign with. Now and then ssh2 can't parse a
@@ -29,17 +29,6 @@ export interface HostLogin {
 	user: string;
 	/** The instance's own login, with sudo (ubuntu), for root's work. Unset: `user`, from when users shared one login. */
 	adminUser?: string | null;
-}
-
-/** The same host, logged in as its admin login. */
-export const adminLogin = (host: HostLogin): HostLogin => ({
-	...host,
-	user: host.adminUser || host.user,
-});
-
-/** A logged-in SSH connection to the host, however its kind reaches it. */
-export function connectHost(host: HostLogin): Promise<Client> {
-	return remoteHost(host).connect();
 }
 
 /** Runs a command on the host, `input` on its stdin; its stdout, or an error with its stderr. */
@@ -85,13 +74,13 @@ function forget(key: string, entry: Kept): void {
 }
 
 /** The open SFTP connection to this host and login, or a new one. */
-function sftpSession(host: HostLogin): { entry: Kept; reused: boolean } {
+function sftpSession(host: Host): { entry: Kept; reused: boolean } {
 	const key = `${host.instanceId}:${host.user}`;
 	const hit = kept.get(key);
 	if (hit) return { entry: hit, reused: true };
 	const entry: Kept = {
 		ready: (async () => {
-			const client = await connectHost(host);
+			const client = await host.connect();
 			client
 				.on("close", () => forget(key, entry))
 				.on("error", () => forget(key, entry));
@@ -121,7 +110,7 @@ function sftpSession(host: HostLogin): { entry: Kept; reused: boolean } {
  * meanwhile is opened again once.
  */
 async function withSftp(
-	host: HostLogin,
+	host: Host,
 	work: (sftp: import("ssh2").SFTPWrapper) => Promise<void>,
 ): Promise<void> {
 	const key = `${host.instanceId}:${host.user}`;
@@ -180,7 +169,7 @@ export function unlessStalled(
 
 /** Copies laptop files to the host over SFTP (paths relative to the login user's home). */
 export function copyFilesToHost(
-	host: HostLogin,
+	host: Host,
 	files: { local: string; remote: string }[],
 ): Promise<void> {
 	return withSftp(host, async (sftp) => {
@@ -197,7 +186,7 @@ export function copyFilesToHost(
  * the host's own error.
  */
 export function copyFileFromHost(
-	host: HostLogin,
+	host: Host,
 	remote: string,
 	local: string,
 ): Promise<void> {

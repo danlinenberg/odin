@@ -4,9 +4,9 @@ import { homedir } from "node:os";
 import { join, relative, sep } from "node:path";
 import type { Readable } from "node:stream";
 import type { Client } from "ssh2";
-import { remoteHost } from "./host-kind";
+import type { Host } from "./host-base";
 import { sh } from "./session";
-import { connectHost, type HostLogin, runOnHost } from "./ssh";
+import { runOnHost } from "./ssh";
 
 /**
  * Parts of the user's Claude Code setup (~/.claude) they can copy to the
@@ -427,14 +427,14 @@ export function streamToHost(
  * host user's in the files that name it. Returns the bytes sent.
  */
 export async function syncClaudeSetup(
-	host: HostLogin & { reposRoot?: string },
+	host: Host & { reposRoot?: string },
 	parts: readonly ClaudeSetupPart[],
 ): Promise<{ bytes: number; dropped: string[] }> {
-	if (!remoteHost(host).ownsAccount) return { bytes: 0, dropped: [] };
+	if (!host.ownsAccount) return { bytes: 0, dropped: [] };
 	const root = join(homedir(), ".claude");
 	const paths = [...new Set(parts.flatMap((part) => partPaths(part, root)))];
 	if (!paths.length) return { bytes: 0, dropped: [] };
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		const unpack = [
 			`mkdir -p ~/.claude && ${UNPACK_STAGED}`,

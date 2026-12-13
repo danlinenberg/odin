@@ -13,8 +13,9 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import type { SFTPWrapper } from "ssh2";
 import { forgetCopies, lastCwd } from "../claude-sessions/claude-sessions";
+import type { Host } from "./host-base";
 import { branchKey, homePath, sh, tmuxSession, worktreeDir } from "./session";
-import { connectHost, type HostLogin, runOnHost } from "./ssh";
+import { runOnHost } from "./ssh";
 
 export { lastCwd };
 
@@ -105,11 +106,11 @@ export function parsePacked(
  * the session left on the host; if it throws, the host session keeps running.
  */
 export async function bringSessionHome(
-	host: HostLogin,
+	host: Host,
 	sessionId: string,
 	placeIn: (work: HostWork | null) => Promise<string>,
 ): Promise<{ cwd: string; work: HostWork | null }> {
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		const remote = await runOnHost(
 			client,
@@ -425,11 +426,11 @@ done`;
  * then its worktree, as removeWorktreeScript says. Returns that script's lines.
  */
 export async function endHostSession(
-	host: HostLogin,
+	host: Host,
 	sessionId: string,
 	reposRoot: string,
 ): Promise<string[]> {
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		await runOnHost(client, killTmux(sessionId));
 		const out = await runOnHost(

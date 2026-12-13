@@ -22,9 +22,9 @@
 import { NIGHT_TASK_PLACEHOLDER } from "shared/away-tasks";
 import { MIN_HOST_FREE_MEMORY_SHARE } from "shared/launch-gate";
 import type { Client } from "ssh2";
-import { needsOwnedAccount } from "./host-kind";
+import type { Host } from "./host-base";
 import { sh } from "./session";
-import { adminLogin, connectHost, type HostLogin, runOnHost } from "./ssh";
+import { runOnHost } from "./ssh";
 
 /** The placeholder a task's run script names its secrets dir by. */
 export const SECRETS_DIR_PLACEHOLDER = "__ODIN_SECRETS_DIR__";
@@ -606,9 +606,9 @@ export function nightInstallScript(user: string): string {
  */
 export async function ensureNightRunner(
 	client: Client,
-	host: HostLogin,
+	host: Host,
 ): Promise<void> {
-	needsOwnedAccount(host, "Tasks with the Mac closed");
+	host.needsOwnedAccount("Tasks with the Mac closed");
 	const installed = await runOnHost(
 		client,
 		`[ -f ${nightUnit(host.user)}.timer ] && cmp -s /usr/local/lib/odin/night-runner.py - && echo yes; true`,
@@ -616,7 +616,7 @@ export async function ensureNightRunner(
 	);
 	if (installed === "yes") return;
 	try {
-		const admin = await connectHost(adminLogin(host));
+		const admin = await host.asAdmin().connect();
 		await runOnHost(
 			admin,
 			`sudo -n bash -c ${sh(nightInstallScript(host.user))}`,
@@ -634,13 +634,13 @@ export async function ensureNightRunner(
  * mode 0600, written over SSH stdin.
  */
 export async function pushNightPlan(
-	host: HostLogin,
+	host: Host,
 	plan: NightPlan,
 	secrets: string,
 	files: { local: string; remote: string }[],
 ): Promise<void> {
-	needsOwnedAccount(host, "Tasks with the Mac closed");
-	const client = await connectHost(host);
+	host.needsOwnedAccount("Tasks with the Mac closed");
+	const client = await host.connect();
 	try {
 		await ensureNightRunner(client, host);
 		const write = (path: string) =>
@@ -667,14 +667,14 @@ export async function pushNightPlan(
  * What the host's runner started for the current plan, oldest first; which
  * night its plan is for; and the windows that opened there with no plan.
  */
-export async function readNightStarted(host: HostLogin): Promise<{
+export async function readNightStarted(host: Host): Promise<{
 	started: NightStarted[];
 	planFrom: number | null;
 	planUntil: number | null;
 	missed: NightMissed[];
 	scheduled: ScheduledRun[];
 }> {
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		const raw = await runOnHost(client, `python3 -c ${sh(READ_NIGHT_PY)}`);
 		return parseNightRead(raw);
@@ -725,8 +725,8 @@ print(json.dumps({"started": ran(), "planFrom": plan.get("from"), "planUntil": p
 `;
 
 /** Stops a host's nights: the plan goes, the ledger stays. For a host this computer no longer sends plans to. */
-export async function clearNightPlan(host: HostLogin): Promise<void> {
-	const client = await connectHost(host);
+export async function clearNightPlan(host: Host): Promise<void> {
+	const client = await host.connect();
 	try {
 		await runOnHost(client, "rm -f ~/.odin/night/plan.json");
 	} finally {

@@ -3,10 +3,10 @@ import { awsSignInNeeded } from "shared/host-setup";
 import type { Client } from "ssh2";
 import { SSM_UNSEEN, ssmPing } from "./aws-instances";
 import { awsProfileFor } from "./aws-profile";
-import { remoteHost } from "./host-kind";
+import type { Host } from "./host-base";
 import { HOST_SERVICE_PY } from "./host-service";
 import { SERVICE_CURRENT_SCRIPT, updateHostService } from "./host-tokens";
-import { connectHost, type HostLogin, runOnHost } from "./ssh";
+import { type HostLogin, runOnHost } from "./ssh";
 import { awsClientConfig, hostLabel, keyRefused, userMissing } from "./ssm";
 
 /** ok: done. fail: sessions can't start until it's fixed. warn: they start, but something is off. skipped: an earlier step failed. */
@@ -308,7 +308,7 @@ function within<T>(ms: number, what: string, work: Promise<T>): Promise<T> {
 }
 
 /** The real probe: the host's AWS profile, SSM and an SSH login as the host user. */
-export function hostProbe(host: HostLogin): HealthProbe {
+export function hostProbe(host: Host): HealthProbe {
 	const config = awsClientConfig(host);
 	return {
 		awsSignedIn: () =>
@@ -316,18 +316,14 @@ export function hostProbe(host: HostLogin): HealthProbe {
 				() => true,
 				() => false,
 			),
-		canReboot: () => remoteHost(host).mayReboot(),
+		canReboot: () => host.mayReboot(),
 		updateService: () => within(120_000, "The update", updateHostService(host)),
 		ssmStatus: async () =>
 			(await ssmPing(new SSMClient(config), [host.instanceId])).get(
 				host.instanceId,
 			) ?? null,
 		login: async () => {
-			const client: Client = await within(
-				120_000,
-				"The login",
-				connectHost(host),
-			);
+			const client: Client = await within(120_000, "The login", host.connect());
 			return {
 				run: (command, input) =>
 					within(60_000, "The check", runOnHost(client, command, input)),
@@ -344,10 +340,10 @@ export function hostProbe(host: HostLogin): HealthProbe {
  * service is current, else why it isn't.
  */
 export async function clusterServiceProblem(
-	host: HostLogin,
+	host: Host,
 ): Promise<string | null> {
 	const isCurrent = async () => {
-		const client = await within(120_000, "The login", connectHost(host));
+		const client = await within(120_000, "The login", host.connect());
 		try {
 			return (
 				(await runOnHost(

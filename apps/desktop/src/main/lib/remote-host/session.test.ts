@@ -22,8 +22,8 @@ import {
 	SLACK_SEND_HOOK_COMMAND,
 	SLACK_SEND_HOOK_MATCHER,
 } from "../agent-setup/slack-tools";
-
 import { removeWorktreeScript } from "./bring-home";
+import { remoteHost } from "./host-kind";
 import { LOCAL_ENV_SCRIPT } from "./local-credentials";
 import {
 	attachScript,
@@ -82,7 +82,7 @@ const spec: RemoteSessionSpec = {
 describe("remote session scripts", () => {
 	test("every Claude the host starts skips permission prompts, like a session on this computer", () => {
 		const run = runScript(
-			{ ...spec, claudeArgs: "--resume abc" },
+			remoteHost({ ...spec, claudeArgs: "--resume abc" }),
 			"/dev/shm/odin.X",
 		);
 		const starts = run.match(/\bclaude --[^\s]+/g) ?? [];
@@ -96,7 +96,7 @@ describe("remote session scripts", () => {
 
 	test("a resume whose conversation the host never saved starts fresh under the same id, with its prompt", () => {
 		const run = runScript(
-			{ ...spec, claudeArgs: "--resume abc" },
+			remoteHost({ ...spec, claudeArgs: "--resume abc" }),
 			"/dev/shm/odin.X",
 		);
 		expect(run).toContain(
@@ -119,7 +119,7 @@ describe("remote session scripts", () => {
 	});
 
 	test("the run script never names a token, and deletes the token file first", () => {
-		const run = runScript(spec, "/dev/shm/odin.X");
+		const run = runScript(remoteHost(spec), "/dev/shm/odin.X");
 		expect(run).not.toContain("sk-");
 		expect(run.indexOf("rm -rf '/dev/shm/odin.X'")).toBeLessThan(
 			run.indexOf("claude --dangerously-skip-permissions --settings"),
@@ -133,7 +133,10 @@ describe("remote session scripts", () => {
 	});
 
 	test("no GitHub token is baked into a session: git and gh get the current one from the host service", () => {
-		const run = runScript({ ...spec, githubLogin: "dan-work" }, "/d");
+		const run = runScript(
+			remoteHost({ ...spec, githubLogin: "dan-work" }),
+			"/d",
+		);
 		expect(run).not.toContain("GH_TOKEN");
 		expect(run).not.toContain("GIT_CONFIG_");
 		expect(run).toContain("export ODIN_GITHUB_LOGIN='dan-work'");
@@ -148,11 +151,13 @@ describe("remote session scripts", () => {
 		expect(GITHUB_HELPERS_SCRIPT).toContain(
 			'base64 -d > "$HOME/.local/bin/gh".$$',
 		);
-		expect(runScript(spec, "/d")).not.toContain("ODIN_GITHUB_LOGIN");
+		expect(runScript(remoteHost(spec), "/d")).not.toContain(
+			"ODIN_GITHUB_LOGIN",
+		);
 	});
 
 	test("an idle Claude is stopped and resumed on a key, inside the same tmux session", () => {
-		const run = runScript(spec, "/d");
+		const run = runScript(remoteHost(spec), "/d");
 		const watcher = run.indexOf("#{window_activity}");
 		const start = run.indexOf(
 			"claude --dangerously-skip-permissions --settings",
@@ -165,7 +170,7 @@ describe("remote session scripts", () => {
 	});
 
 	test("sessions take turns at setup and let go before Claude starts", () => {
-		const run = runScript(spec, "/d");
+		const run = runScript(remoteHost(spec), "/d");
 		const lock = run.indexOf("flock -w 120 9");
 		expect(lock).toBeGreaterThan(-1);
 		expect(lock).toBeLessThan(run.indexOf("git clone"));
@@ -177,7 +182,7 @@ describe("remote session scripts", () => {
 	});
 
 	test("an existing tmux session is reattached; a new one runs the script", () => {
-		const attach = attachScript(spec, "/dev/shm/odin.X");
+		const attach = attachScript(remoteHost(spec), "/dev/shm/odin.X");
 		expect(tmuxSession(spec.pane)).toBe("odin-pane-1-x");
 		// The window follows the largest attached client, not a stale small one.
 		expect(attach).toStartWith(
@@ -192,13 +197,15 @@ describe("remote session scripts", () => {
 		expect(attach).toEndWith(
 			`exec tmux new-session -s 'odin-pane-1-x' "bash '/dev/shm/odin.X'/run.sh"`,
 		);
-		expect(attachScript({ ...spec, fresh: true }, "/dev/shm/odin.X")).toContain(
+		expect(
+			attachScript(remoteHost({ ...spec, fresh: true }), "/dev/shm/odin.X"),
+		).toContain(
 			"tmux kill-session -t 'odin-pane-1-x' 2>/dev/null\nif tmux has-session",
 		);
 	});
 
 	test("tmux passes Claude's copy (OSC 52) on to Odin, before the attach", () => {
-		const attach = attachScript(spec, "/d");
+		const attach = attachScript(remoteHost(spec), "/d");
 		const attachAt = attach.indexOf("exec tmux attach");
 		for (const line of [
 			"tmux set-option -g set-clipboard on 2>/dev/null\n",
@@ -210,7 +217,7 @@ describe("remote session scripts", () => {
 	});
 
 	test("the run script starts over under its own memory cap, or runs uncapped without systemd", () => {
-		expect(runScript(spec, "/d")).toStartWith(MEMORY_LIMIT_SCRIPT);
+		expect(runScript(remoteHost(spec), "/d")).toStartWith(MEMORY_LIMIT_SCRIPT);
 		expect(MEMORY_LIMIT_SCRIPT).toContain(
 			"systemd-run --user --scope --quiet -p MemoryMax=$max -p MemorySwapMax=0",
 		);
@@ -231,7 +238,9 @@ describe("remote session scripts", () => {
 	});
 
 	test("a capped session under memory pressure loses its biggest process", () => {
-		expect(runScript(spec, "/d")).toContain(MEMORY_PRESSURE_WATCHER);
+		expect(runScript(remoteHost(spec), "/d")).toContain(
+			MEMORY_PRESSURE_WATCHER,
+		);
 		expect(MEMORY_PRESSURE_WATCHER).toContain("logger -t odin-memory");
 		const dir = mkdtempSync(join(tmpdir(), "odin-psi-"));
 		const big = spawnSync("/bin/sh", [
@@ -261,7 +270,7 @@ describe("remote session scripts", () => {
 	test.skipIf(process.platform !== "linux")(
 		"a run script that ends stops what it left running in its scope, and nothing outside it",
 		() => {
-			expect(runScript(spec, "/d")).toContain(
+			expect(runScript(remoteHost(spec), "/d")).toContain(
 				`${MEMORY_PRESSURE_WATCHER}\n${SESSION_CLEANUP}\n`,
 			);
 			const dir = mkdtempSync(join(tmpdir(), "odin-scope-"));
@@ -298,7 +307,7 @@ describe("remote session scripts", () => {
 	});
 
 	test("the host's /etc/environment fills in what the session lacks, never PATH or a name it has", () => {
-		expect(runScript(spec, "/d")).toContain(
+		expect(runScript(remoteHost(spec), "/d")).toContain(
 			`${MEMORY_LIMIT_SCRIPT}\n${hostEnvScript()}\n${LOCAL_ENV_SCRIPT}\n`,
 		);
 		const dir = mkdtempSync(join(tmpdir(), "odin-env-"));
@@ -340,7 +349,10 @@ describe("remote session scripts", () => {
 	});
 
 	test("git never asks for a username in the session's terminal, so a typed Continue can't answer it", () => {
-		const run = runScript({ ...spec, claudeArgs: "--resume abc" }, "/d");
+		const run = runScript(
+			remoteHost({ ...spec, claudeArgs: "--resume abc" }),
+			"/d",
+		);
 		const off = run.indexOf(NO_GIT_PROMPT);
 		expect(off).toBeGreaterThan(-1);
 		expect(off).toBeLessThan(run.indexOf("git clone"));
@@ -375,7 +387,7 @@ describe("remote session scripts", () => {
 
 	test("a reply waiting for Claude is never pasted into the run script's setup", () => {
 		const attach = attachScript(
-			{ ...spec, claudeArgs: "--resume abc", prompt: "Continue" },
+			remoteHost({ ...spec, claudeArgs: "--resume abc", prompt: "Continue" }),
 			"/d",
 		);
 		const waitEnd = attach.indexOf("done; case");
@@ -390,18 +402,18 @@ describe("remote session scripts", () => {
 
 	test("a reply that resumes a live tmux session is pasted into it", () => {
 		const attach = attachScript(
-			{ ...spec, claudeArgs: "--resume abc", prompt: "go on" },
+			remoteHost({ ...spec, claudeArgs: "--resume abc", prompt: "go on" }),
 			"/d",
 		);
 		expect(attach).toContain(
 			`printf %s '${Buffer.from("go on").toString("base64")}' | base64 -d | tmux load-buffer`,
 		);
-		expect(attachScript(spec, "/d")).not.toContain("load-buffer");
+		expect(attachScript(remoteHost(spec), "/d")).not.toContain("load-buffer");
 	});
 
 	test("a Resume with no prompt says Continue only to a turn that was cut off", () => {
 		const run = runScript(
-			{ ...spec, claudeArgs: "--resume abc", prompt: null },
+			remoteHost({ ...spec, claudeArgs: "--resume abc", prompt: null }),
 			"/d",
 		);
 		expect(run).toContain(
@@ -640,7 +652,7 @@ test("laptop files in the prompt are copied, and the prompt names the copies", (
 
 test("a session with a repo starts in its own worktree, with Odin's port", () => {
 	const run = runScript(
-		{ ...spec, pane: "abcdef1234", odinPane: "pane-9" },
+		remoteHost({ ...spec, pane: "abcdef1234", odinPane: "pane-9" }),
 		"/d",
 	);
 	expect(run).toContain(
@@ -665,12 +677,12 @@ test("a session resumed after Done gets its worktree back on its own branch", ()
 	bash(root, `git clone -q ${origin} repos/x`);
 	const worktree = join(root, "repos", "x", ".worktrees", "odin-abcdef12");
 	const line = runScript(
-		{
+		remoteHost({
 			...spec,
 			reposRoot: join(root, "repos"),
 			repoName: "x",
 			pane: "abcdef1234",
-		},
+		}),
 		"/d",
 	)
 		.split("\n")
@@ -708,12 +720,12 @@ test("a branch the agent renamed comes back on a Resume after Done", () => {
 	const worktree = join(root, "repos", "x", ".worktrees", "odin-abcdef12");
 	const line =
 		runScript(
-			{
+			remoteHost({
 				...spec,
 				reposRoot: join(root, "repos"),
 				repoName: "x",
 				pane: "abcdef1234",
-			},
+			}),
 			"/d",
 		)
 			.split("\n")
@@ -747,7 +759,10 @@ test("the host note tells the agent to name its placeholder branch after the wor
 });
 
 test("a Resume starts Claude in the folder its conversation is filed under", () => {
-	const run = runScript({ ...spec, claudeArgs: "--resume abc" }, "/d");
+	const run = runScript(
+		remoteHost({ ...spec, claudeArgs: "--resume abc" }),
+		"/d",
+	);
 	const line = `d=$(python3 -c ${sh(CONVERSATION_DIR)} 'abc' 2>/dev/null) && [ -d "$d" ] && cd "$d"; true`;
 	expect(run.indexOf(line)).toBeGreaterThan(
 		run.indexOf("cd \"$HOME\"/'repos'/'odin'/.worktrees"),
@@ -755,7 +770,7 @@ test("a Resume starts Claude in the folder its conversation is filed under", () 
 	expect(run.indexOf(line)).toBeLessThan(
 		run.indexOf("claude --dangerously-skip-permissions --settings"),
 	);
-	expect(runScript(spec, "/d")).not.toContain(sh(CONVERSATION_DIR));
+	expect(runScript(remoteHost(spec), "/d")).not.toContain(sh(CONVERSATION_DIR));
 	const home = mkdtempSync(join(tmpdir(), "odin-dir-"));
 	try {
 		mkdirSync(join(home, ".claude/projects/-home-ubuntu-repos"), {
@@ -779,10 +794,12 @@ test("a Resume starts Claude in the folder its conversation is filed under", () 
 
 test("a Resume files a conversation sent from this computer where Claude starts, or over an older copy the host user has", () => {
 	const line =
-		runScript({ ...spec, claudeArgs: "--resume abc" }, "/d")
+		runScript(remoteHost({ ...spec, claudeArgs: "--resume abc" }), "/d")
 			.split("\n")
 			.find((l) => l.includes(sentConversation("abc"))) ?? "false";
-	expect(runScript(spec, "/d")).not.toContain(sentConversation("abc"));
+	expect(runScript(remoteHost(spec), "/d")).not.toContain(
+		sentConversation("abc"),
+	);
 	// Real path: bash's $PWD has no symlinks (macOS /tmp is /private/tmp).
 	const home = realpathSync(mkdtempSync(join(tmpdir(), "odin-sent-")));
 	const start = join(home, "repos", "x");
@@ -898,7 +915,7 @@ test("the host note tells the agent how to add an Odin task", () => {
 });
 
 test("the host falls back to the API key only while the plan is limited", () => {
-	const run = runScript(spec, "/d");
+	const run = runScript(remoteHost(spec), "/d");
 	expect(run).toContain(
 		'then export ANTHROPIC_API_KEY="$ODIN_FALLBACK_API_KEY"; else unset ANTHROPIC_API_KEY; fi',
 	);
@@ -932,7 +949,7 @@ function turnEndHook(run: string): string {
 test.skipIf(!existsSync("/proc/self/stat"))(
 	"a session on the API key moves back to the plan once the limit has passed",
 	() => {
-		const hook = turnEndHook(runScript(spec, "/d"));
+		const hook = turnEndHook(runScript(remoteHost(spec), "/d"));
 		const home = mkdtempSync(join(tmpdir(), "odin-back-to-plan-"));
 		mkdirSync(join(home, ".claude"));
 		mkdirSync(join(home, ".odin"));
@@ -988,7 +1005,10 @@ test("a remote session's rules reach Claude through the host's hooks", () => {
 	const pr = '{"hookSpecificOutput":{"additionalContext":"run /land-pr"}}';
 	const turn = '{"hookSpecificOutput":{"additionalContext":"every rule"}}';
 	// The run script writes each answer where its hook reads it.
-	const run = runScript({ ...spec, pane: "abc", rules: { pr, turn } }, "/s");
+	const run = runScript(
+		remoteHost({ ...spec, pane: "abc", rules: { pr, turn } }),
+		"/s",
+	);
 	const written = (variable: string) =>
 		Buffer.from(
 			run.match(
@@ -998,7 +1018,7 @@ test("a remote session's rules reach Claude through the host's hooks", () => {
 		).toString();
 	expect(written("ODIN_RULES")).toBe(pr);
 	expect(written("ODIN_RULES_TURN")).toBe(turn);
-	const none = runScript({ ...spec, pane: "abc" }, "/s");
+	const none = runScript(remoteHost({ ...spec, pane: "abc" }), "/s");
 	expect(none).toContain('rm -f "$ODIN_RULES"');
 	expect(none).toContain('rm -f "$ODIN_RULES_TURN"');
 
@@ -1058,7 +1078,12 @@ test("a reconnect keeps a reply the first try never delivered, and the host skip
 	// The first try: the prompt goes in as it is, and only a Resume with
 	// nothing to say asks whether the turn was cut off.
 	const first = runScript(
-		{ ...spec, pane: "abc", claudeArgs: "--resume abc", prompt: "go on" },
+		remoteHost({
+			...spec,
+			pane: "abc",
+			claudeArgs: "--resume abc",
+			prompt: "go on",
+		}),
 		"/d",
 	);
 	expect(first).toContain(`\np=("$(printf %s '${b64}' | base64 -d)")\n`);
@@ -1069,12 +1094,12 @@ test("a reconnect keeps a reply the first try never delivered, and the host skip
 	expect(first).not.toContain(PROMPT_TAKEN);
 	// A reconnect: the prompt goes in unless the conversation took it since
 	// the helper started.
-	const run = runScript(again, "/d");
+	const run = runScript(remoteHost(again), "/d");
 	expect(run).toContain(
 		`\n${taken} || p=("$(printf %s '${b64}' | base64 -d)")\n`,
 	);
 	// Pasted into a live tmux session: once its Claude is up, behind the same check.
-	const attach = attachScript(again, "/d");
+	const attach = attachScript(remoteHost(again), "/d");
 	expect(attach).toContain(
 		`[ "$(tmux display -p -t 'odin-abc' '#{pane_current_command}' 2>/dev/null)" = claude ] && break`,
 	);
@@ -1086,7 +1111,12 @@ test("a reconnect keeps a reply the first try never delivered, and the host skip
 	);
 	expect(
 		attachScript(
-			{ ...spec, pane: "abc", claudeArgs: "--resume abc", prompt: "go on" },
+			remoteHost({
+				...spec,
+				pane: "abc",
+				claudeArgs: "--resume abc",
+				prompt: "go on",
+			}),
 			"/d",
 		),
 	).not.toContain(PROMPT_TAKEN);
@@ -1350,7 +1380,7 @@ test("the host's prune pass runs the script once per repo with worktrees, at mos
 
 test("a host session gets the host note back after a compaction, a resume or /clear", () => {
 	const run = runScript(
-		{ ...spec, pane: "abc", startNote: "\nhost rules" },
+		remoteHost({ ...spec, pane: "abc", startNote: "\nhost rules" }),
 		"/s",
 	);
 	const b64 = run.match(
@@ -1374,7 +1404,7 @@ test("a host session gets the host note back after a compaction, a resume or /cl
 		expect(JSON.parse(fire(source)).hookSpecificOutput.additionalContext).toBe(
 			"host rules",
 		);
-	expect(runScript({ ...spec, pane: "abc" }, "/s")).toContain(
+	expect(runScript(remoteHost({ ...spec, pane: "abc" }), "/s")).toContain(
 		'rm -f "$ODIN_RULES_START"',
 	);
 });

@@ -6,6 +6,7 @@ import {
 	hostByName,
 	pickedHost,
 } from "./host-by-name";
+import { remoteHost } from "./host-kind";
 
 const prod = { name: "odin-prod", instanceId: "i-prod" };
 const dev = { name: "odin-remote", instanceId: "i-dev" };
@@ -18,7 +19,7 @@ test("a session finds the host it started on after another is picked", () => {
 });
 
 test("a session reconnects as the host user it started as", () => {
-	const work = { ...prod, user: "odin-dan-linenberg" };
+	const work = remoteHost({ ...prod, user: "odin-dan-linenberg" });
 	expect(asLastRun(work, { instanceId: "i-prod", user: "odin-dan" }).user).toBe(
 		"odin-dan",
 	);
@@ -37,7 +38,7 @@ test("a cluster host takes the main host's settings, not its own sign-ins", () =
 		githubHostSignIns: ["me"],
 		awayTasks: true,
 	};
-	const member = clusterMember(main, {
+	const member = clusterMember(remoteHost(main), {
 		instanceId: "i-two",
 		name: "odin-two",
 		region: undefined,

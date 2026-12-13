@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { BrowserWindow } from "electron";
 import { env } from "shared/env.shared";
 import { WebSocket, WebSocketServer } from "ws";
+import type { Host } from "./host-base";
 import { answers, localPort } from "./local-port";
-import type { HostLogin } from "./ssh";
 import { vscodeHost } from "./vscode-bridge";
 
 /**
@@ -81,7 +81,7 @@ const forwards = new Map<string, Set<string>>();
  * here. The tunnel is reused by a second click and closes with the session.
  */
 export async function forwardPort(
-	host: HostLogin & { name?: string | null },
+	host: Host & { name?: string | null },
 	port: number,
 	paneId: string,
 ): Promise<number> {
@@ -146,7 +146,7 @@ async function wsBridge(tunnel: number): Promise<number> {
  * local WebSocket port in front of it, which the drawer's View tab hands noVNC.
  */
 export async function viewOnMac(
-	host: HostLogin & { name?: string | null },
+	host: Host & { name?: string | null },
 	port: number,
 ): Promise<number> {
 	const tunnel = await openTunnel(await vscodeHost(host), port);
@@ -177,7 +177,7 @@ const windows = new Map<number, BrowserWindow>();
  * resizable Odin window, over the same tunnel the drawer uses.
  */
 export async function viewInWindow(
-	host: HostLogin & { name?: string | null },
+	host: Host & { name?: string | null },
 	port: number,
 	password: string,
 ): Promise<void> {

@@ -1,21 +1,22 @@
 import { Client } from "ssh2";
 import { canRebootInstance, rebootInstance } from "./aws-instances";
-import type { RemoteHost } from "./host-kind";
+import { RemoteHost } from "./host-base";
 import { type HostLogin, loginKeyPair } from "./ssh";
 import { keyRefused, openSsmLogin } from "./ssm";
 
 /** A host that is an EC2 instance, reached over SSM with a one-time key. */
-export class AwsHost implements RemoteHost {
-	readonly ownsAccount = true;
-	constructor(readonly login: HostLogin) {}
+export class AwsHost extends RemoteHost {
+	get ownsAccount(): boolean {
+		return true;
+	}
 	connect(): Promise<Client> {
-		return connectAws(this.login);
+		return connectAws(this);
 	}
 	mayReboot(): Promise<boolean> {
-		return canRebootInstance(this.login, this.login.instanceId);
+		return canRebootInstance(this, this.instanceId);
 	}
 	reboot(): Promise<void> {
-		return rebootInstance(this.login, this.login.instanceId);
+		return rebootInstance(this, this.instanceId);
 	}
 }
 

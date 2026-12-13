@@ -1,3 +1,7 @@
+import type { Host } from "./host-base";
+import { remoteHost } from "./host-kind";
+import type { HostLogin } from "./ssh";
+
 interface NamedHost {
 	name: string;
 	instanceId: string;
@@ -28,17 +32,17 @@ export function hostByName<T extends NamedHost>(
  * Claude answered in the other one. A session that never ran, or ran on
  * another instance: the host as is.
  */
-export function asLastRun<T extends { instanceId: string; user: string }>(
-	host: T,
+export function asLastRun<T extends HostLogin>(
+	host: Host<T>,
 	last: { instanceId?: unknown; user?: unknown } | null | undefined,
-): T {
+): Host<T> {
 	if (
 		last?.instanceId !== host.instanceId ||
 		typeof last.user !== "string" ||
 		!last.user
 	)
 		return host;
-	return { ...host, user: last.user };
+	return remoteHost({ ...host, user: last.user } as T);
 }
 
 /** Another instance in the cluster: where it is, and the login that set it up. */
@@ -70,15 +74,15 @@ const MAIN_HOST_ONLY = [
  * A cluster host as a full host: the main host's settings (connectors,
  * GitHub accounts, Claude setup, Linux user) on its own instance.
  */
-export function clusterMember<T extends NamedHost>(
-	main: T,
+export function clusterMember<T extends HostLogin>(
+	main: Host<T>,
 	extra: ClusterHost,
-): T {
-	const member = { ...main } as Record<string, unknown>;
+): Host<T> {
+	const member: Record<string, unknown> = { ...(main as HostLogin) };
 	for (const key of MAIN_HOST_ONLY) delete member[key];
 	for (const [key, value] of Object.entries(extra))
 		if (value !== undefined) member[key] = value;
-	return member as T;
+	return remoteHost(member as T);
 }
 
 /** States after which an instance never runs a session again. */

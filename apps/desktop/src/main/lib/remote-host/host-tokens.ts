@@ -20,7 +20,7 @@ import {
 	hostGithubToken,
 	hostGithubTokens,
 } from "./github-on-host";
-import { needsOwnedAccount, remoteHost } from "./host-kind";
+import type { Host } from "./host-base";
 import {
 	HOST_MEMORY_WATCH_SH,
 	HOST_PORT_SH,
@@ -38,7 +38,7 @@ import {
 	MERGE_MCP_SIGN_INS_PY,
 } from "./mcp-sign-ins";
 import { GITHUB_HELPERS_SCRIPT, pruneInstallScript, sh } from "./session";
-import { adminLogin, connectHost, type HostLogin, runOnHost } from "./ssh";
+import { runOnHost } from "./ssh";
 
 /**
  * A GitHub token sent to the host is good for at least this long. Copies go
@@ -178,11 +178,8 @@ export const postToServiceScript = (path: string) =>
  * (null takes it away) and merges the other host users' links into my team.
  * A service from before /team answers 404, and nothing changes.
  */
-export async function syncHostTeam(
-	host: HostLogin,
-	client: Client,
-): Promise<void> {
-	if (!remoteHost(host).ownsAccount) return;
+export async function syncHostTeam(host: Host, client: Client): Promise<void> {
+	if (!host.ownsAccount) return;
 	const { mergeHostMates, myLink, talkOn } = await import(
 		"../agent-talk/peers"
 	);
@@ -202,7 +199,7 @@ export async function syncHostTeam(
  * script that takes their tokens; `required` says it can't go on without.
  */
 async function ensureHostService(
-	host: HostLogin,
+	host: Host,
 	client: Client,
 	required: boolean,
 ): Promise<void> {
@@ -217,16 +214,16 @@ async function ensureHostService(
 		// Not fatal here, but an old service on the host breaks things later
 		// (a stale tunnel timeout, say), so say why it stayed old.
 		console.warn(
-			`[remote-host] couldn't update the host service on ${host.name ?? host.instanceId} as ${adminLogin(host).user}:`,
+			`[remote-host] couldn't update the host service on ${host.name ?? host.instanceId} as ${host.asAdmin().user}:`,
 			error,
 		);
 	});
 }
 
 /** Installs this Odin's service script for the host user, over the instance's own (administrator) login. */
-export async function updateHostService(host: HostLogin): Promise<void> {
-	needsOwnedAccount(host, "Odin's service");
-	const admin = await connectHost(adminLogin(host));
+export async function updateHostService(host: Host): Promise<void> {
+	host.needsOwnedAccount("Odin's service");
+	const admin = await host.asAdmin().connect();
 	try {
 		await runOnHost(
 			admin,
@@ -237,7 +234,7 @@ export async function updateHostService(host: HostLogin): Promise<void> {
 	}
 }
 
-const adminHint = (host: HostLogin) =>
+const adminHint = (host: Host) =>
 	`Setting up or updating Odin's service on the host for ${host.user} needs ssm:SendCommand on it. Set it up from Settings > Remote > Connection check. Your AWS role needs the permissions in docs/remote-host.md (Who can use a host); ask an administrator to add them.`;
 
 /**
@@ -245,7 +242,7 @@ const adminHint = (host: HostLogin) =>
  * Returns the connectors the host now serves.
  */
 export async function pushHostTokens(
-	host: HostLogin & {
+	host: Host & {
 		awsProfiles?: string[];
 		bringFiles?: string[];
 		bringEnv?: string[];
@@ -256,7 +253,7 @@ export async function pushHostTokens(
 	connectors: readonly HostConnector[],
 ): Promise<string[]> {
 	// The service, sign-ins, git identity and files all change the account's setup.
-	if (!remoteHost(host).ownsAccount) return [];
+	if (!host.ownsAccount) return [];
 	const tokens = await hostTokens(connectors);
 	// The AWS profiles picked for the host, on its role, with this computer's region for each.
 	const regions = new Map(localAwsProfiles().map((p) => [p.name, p.region]));
@@ -270,7 +267,7 @@ export async function pushHostTokens(
 		.filter((account) => account.onHost)
 		.map((account) => account.login);
 	// As the host user: their own service takes the tokens, so no sudo.
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		await ensureHostService(host, client, false);
 		await runOnHost(
@@ -373,12 +370,12 @@ export async function bringCredentials(
  * refreshes it from then on. This computer keeps no copy.
  */
 export async function pushHostMcpSignIn(
-	host: HostLogin,
+	host: Host,
 	key: string,
 	entry: Record<string, unknown>,
 ): Promise<void> {
-	needsOwnedAccount(host, "A Claude Code sign-in on the host");
-	const client = await connectHost(host);
+	host.needsOwnedAccount("A Claude Code sign-in on the host");
+	const client = await host.connect();
 	try {
 		await runOnHost(
 			client,
@@ -400,12 +397,12 @@ export async function pushHostMcpSignIn(
  * no copy.
  */
 export async function pushHostOwnPair(
-	host: HostLogin,
+	host: Host,
 	service: "jira" | "notion",
 	pair: HostJiraPair | HostNotionPair,
 ): Promise<void> {
-	needsOwnedAccount(host, `A ${service} sign-in on the host`);
-	const client = await connectHost(host);
+	host.needsOwnedAccount(`A ${service} sign-in on the host`);
+	const client = await host.connect();
 	try {
 		await ensureHostService(host, client, false);
 		await runOnHost(
@@ -429,13 +426,13 @@ export async function pushHostOwnPair(
  * and two holders would sign each other out.
  */
 export async function pushHostGithubPair(
-	host: HostLogin,
+	host: Host,
 	login: string,
 	pair: HostGithubPair,
 ): Promise<void> {
-	needsOwnedAccount(host, "A GitHub sign-in on the host");
+	host.needsOwnedAccount("A GitHub sign-in on the host");
 	hostGithubLoginFile(login);
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		await ensureHostService(host, client, false);
 		await runOnHost(

@@ -15,6 +15,7 @@ import { Client, type SFTPWrapper } from "ssh2";
 import { HOST_LOAD_COMMAND, parseHostLoad } from "../../shared/host-load";
 import { ODIN_HOME_DIR } from "../lib/app-environment";
 import { setUpHost } from "../lib/remote-host/aws-instances";
+import type { Host } from "../lib/remote-host/host-base";
 import { remoteHost } from "../lib/remote-host/host-kind";
 import { hostPorts } from "../lib/remote-host/host-service";
 import { hostUpSince, markHostUp } from "../lib/remote-host/host-up";
@@ -189,7 +190,7 @@ async function localConversation(sessionId: string): Promise<string | null> {
 async function sendConversation(
 	client: Client,
 	sftp: SFTPWrapper,
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 ): Promise<void> {
 	const sessionId = spec.claudeArgs.match(/--resume (\S+)/)?.[1];
 	if (!sessionId) return;
@@ -251,7 +252,7 @@ const PASS_MS = 30_000;
 function mirrorTranscript(
 	client: Client,
 	first: SFTPWrapper,
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 ): () => void {
 	let sftp = first;
 	// Set by each pass: a chunk read pushes its time limit back.
@@ -463,7 +464,7 @@ const enterOrSignedIn = (profile: string | null | undefined) =>
 	});
 
 /** Asks the user to approve a new AWS sign-in until they do; the session can't connect before. */
-async function signInAgain(spec: RemoteSessionSpec): Promise<void> {
+async function signInAgain(spec: Host<RemoteSessionSpec>): Promise<void> {
 	// Another pane may have signed in already while this one was connecting.
 	if (await signedIn(spec.profile)) return;
 	for (;;) {
@@ -521,12 +522,12 @@ let userSetUpTried = false;
  * pane's SSM key push already uses. Fails with what to do instead.
  */
 async function setUpMissingUser(
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<void> {
 	const fix = `Your AWS role needs the permissions in docs/remote-host.md (Who can use a host); ask an administrator to add them.`;
 	// Creating a user changes the machine: only on a host Odin set up.
-	if (userSetUpTried || !remoteHost(spec).ownsAccount)
+	if (userSetUpTried || !spec.ownsAccount)
 		throw new Error(
 			`${hostLabel(spec)} has no Linux user ${spec.user}. ${fix}`,
 		);
@@ -550,7 +551,7 @@ async function setUpMissingUser(
 }
 
 async function login(
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<Client> {
 	const key = loginKeyPair();
@@ -579,7 +580,7 @@ async function login(
  * (docs/remote-host.md). Retrying cannot help, so the pane stops.
  */
 class NoAccess extends Error {
-	constructor(spec: RemoteSessionSpec, cause: unknown) {
+	constructor(spec: Host<RemoteSessionSpec>, cause: unknown) {
 		super(
 			`your AWS role may not log in to ${hostLabel(spec)} as ${spec.user} (${cause instanceof Error ? cause.message : String(cause)}).\r\n  Your AWS role needs the permissions in docs/remote-host.md (Who can use a host); ask an administrator to add them. Then start this session again.`,
 		);
@@ -592,7 +593,7 @@ class NoAccess extends Error {
  * good. A login that finishes after that is closed.
  */
 const loginWithin = (
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 	target: Parameters<typeof openSsmStream>[0],
 ) =>
 	settleWithin(
@@ -603,7 +604,7 @@ const loginWithin = (
 	);
 
 async function connectOnce(
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<Client> {
 	return loginWithin(spec, target).catch(async (err: unknown) => {
@@ -642,7 +643,7 @@ let opened = false;
  */
 async function attach(
 	client: Client,
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 	env: string,
 ): Promise<boolean> {
 	// A host that took the login but stalls after it (out of memory) left the
@@ -804,11 +805,13 @@ async function main(): Promise<void> {
 	const startedAt = Date.now();
 	const arg = process.argv[2] ?? "";
 	// A command from before the spec moved to a file carries it as base64.
-	const spec = JSON.parse(
-		existsSync(arg)
-			? readFileSync(arg, "utf8")
-			: Buffer.from(arg, "base64").toString(),
-	) as RemoteSessionSpec;
+	const spec = remoteHost(
+		JSON.parse(
+			existsSync(arg)
+				? readFileSync(arg, "utf8")
+				: Buffer.from(arg, "base64").toString(),
+		) as RemoteSessionSpec,
+	);
 	const env = await tokens(process.argv[3]);
 	const target = {
 		instanceId: spec.instanceId,
@@ -818,7 +821,7 @@ async function main(): Promise<void> {
 	};
 	// Claude keeps working in tmux on the host while the connection is down;
 	// the reconnect's spec resumes it, prompt and all (reconnectSpec).
-	const again = reconnectSpec(spec, startedAt);
+	const again = remoteHost(reconnectSpec(spec, startedAt));
 	// Set as each wait starts: only a pane that got in after it counts.
 	let waitingSince = Date.now();
 	// This pane's share of the spread when another pane gets in (hostUpSince).
@@ -833,19 +836,19 @@ async function main(): Promise<void> {
 			},
 			attach: (client, _first, fresh) => {
 				const now = opened ? again : spec;
-				return attach(client, fresh ? { ...now, fresh } : now, env);
+				return attach(client, fresh ? remoteHost({ ...now, fresh }) : now, env);
 			},
 			pause: (ms, offerReboot) => {
 				waitingSince = Date.now();
 				return waitOrR(ms, back, offerReboot);
 			},
 			reboot: async () => {
-				await remoteHost(spec).reboot();
+				await spec.reboot();
 				say(`rebooting ${hostLabel(spec)} - reconnecting once it is back...`);
 				// Its sessions restart there and resume; give it time to boot.
 				await new Promise((resolve) => setTimeout(resolve, 60_000));
 			},
-			mayReboot: () => remoteHost(spec).mayReboot(),
+			mayReboot: () => spec.mayReboot(),
 			stuck: (reason, tries, retryInMs, mayReboot) => {
 				const at = new Date(Date.now() + retryInMs).toLocaleTimeString([], {
 					hour: "2-digit",
