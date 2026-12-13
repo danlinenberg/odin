@@ -78,8 +78,28 @@ export function progressOf(
 	max = 300,
 ): string {
 	const last = messages.findLast((m) => m.role === "assistant")?.text ?? "";
-	const line = last.replace(/\s+/g, " ").trim();
-	return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+	return plainLine(last, max);
+}
+
+/** A reply as one plain line a person reads at a glance: no markdown, its first sentence. */
+export function plainLine(text: string, max = 160): string {
+	const line = text
+		.replace(/^\s*(?:[-*•]|\d+\.)\s+/gm, "")
+		.replace(/\*\*|__|`/g, "")
+		.replace(/\s+/g, " ")
+		.trim();
+	const first = line.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? line;
+	return first.length > max ? `${first.slice(0, max - 1)}…` : first;
+}
+
+/** "dan-linenberg", an OS account name, as "Dan Linenberg"; a real name stays as typed. */
+export function displayName(name: string): string {
+	if (/\s/.test(name.trim())) return name.trim();
+	return name
+		.split(/[-._]+/)
+		.filter(Boolean)
+		.map((w) => w[0].toUpperCase() + w.slice(1))
+		.join(" ");
 }
 
 /** The note a session gets. Only the user answers, in Odin. */

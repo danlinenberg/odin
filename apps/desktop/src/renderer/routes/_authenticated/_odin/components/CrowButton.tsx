@@ -114,7 +114,7 @@ function useTeammateMatches() {
 			{
 				id: "teammate-match",
 				...huginnToast(),
-				description: `${theirs ? `Their session: ${theirs}. ` : ""}${m.progress ? `So far: ${m.progress} ` : ""}No sends nothing: they are never told.${more > 0 ? ` ${more} more after this one.` : ""}`,
+				description: `${theirs ? `Their session: ${theirs}. ` : ""}${m.progress ? `So far: ${m.progress} ` : ""}Say No and they’re never told.${more > 0 ? ` ${more} more ${more === 1 ? "match" : "matches"} waiting.` : ""}`,
 				duration: Number.POSITIVE_INFINITY,
 				dismissible: false,
 				action: { label: "Connect", onClick: () => reply(true) },

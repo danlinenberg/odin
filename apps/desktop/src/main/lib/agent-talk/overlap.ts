@@ -15,6 +15,7 @@ import {
 	askNote,
 	overlapPrompt,
 	parseMatches,
+	plainLine,
 	progressOf,
 	recentSessions,
 	revealNote,
@@ -298,7 +299,8 @@ export function pendingMatches(): {
 			paneId: m.paneId,
 			name: peerName(m.peer),
 			about: m.about,
-			progress: m.progress,
+			// Also tidies what an older teammate's Odin sent before it did this itself.
+			progress: m.progress && plainLine(m.progress),
 		}));
 }
 
