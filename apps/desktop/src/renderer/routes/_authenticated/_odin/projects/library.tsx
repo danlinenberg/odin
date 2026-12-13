@@ -1,0 +1,428 @@
+import { toast } from "@odin/ui/sonner";
+import { cn } from "@odin/ui/utils";
+import { useMemo, useState } from "react";
+import { electronTrpc } from "renderer/lib/electron-trpc";
+import { openUrl } from "renderer/stores/in-app-browser";
+import { useTabsStore } from "renderer/stores/tabs/store";
+import { paneWorksOn } from "../all/all-items";
+import { useMetaOptions } from "../all/MetaOptionSelect";
+import { useTaskMeta } from "../all/task-meta";
+import { linkKind, linkLabel } from "../board/brief";
+import { FeedSearch } from "../components/FeedChrome";
+import { BUTTON } from "../components/pill";
+import { useDone } from "../hooks/useDone";
+import { useProjectItems } from "./use-project-items";
+
+/**
+ * A link added with + Add link: kept as a Read later row under this key
+ * prefix, so it needs no store of its own. Docs leaves these rows out.
+ */
+export const LIBRARY_LINK_KEY = "library-link:";
+
+export type LibrarySource = "doc" | "slack" | "artifact" | "notion" | "link";
+
+/** One Library row, whatever it came from. */
+export interface LibraryItem {
+	/** Also its key in the project map, so it can be filed under a project. */
+	key: string;
+	source: LibrarySource;
+	title: string;
+	/** Where it came from: a channel, a file, the session that published it. */
+	from: string;
+	at: number;
+	/** The session that published or named it: a project's sessions bring theirs. */
+	sessionId?: string;
+	open: () => void;
+	/** Takes a link you added off Library. */
+	remove?: () => void;
+}
+
+const SOURCES: { id: LibrarySource | "all"; label: string }[] = [
+	{ id: "all", label: "All" },
+	{ id: "artifact", label: "Artifacts" },
+	{ id: "notion", label: "Notion" },
+	{ id: "slack", label: "Slack" },
+	{ id: "doc", label: "Docs" },
+	{ id: "link", label: "Links" },
+];
+
+const BADGE: Record<LibrarySource, string> = {
+	doc: "Doc",
+	slack: "Slack",
+	artifact: "Artifact",
+	notion: "Notion",
+	link: "Link",
+};
+
+/** Which chip a pasted link lists under. */
+function sourceOfUrl(url: string): LibrarySource {
+	const kind = linkKind(url);
+	return kind === "artifact" || kind === "notion" || kind === "slack"
+		? kind
+		: "link";
+}
+
+/** An http(s) url, trimmed; null for anything else. */
+export function cleanUrl(input: string): string | null {
+	const text = input.trim();
+	try {
+		const url = new URL(text);
+		return url.protocol === "https:" || url.protocol === "http:" ? text : null;
+	} catch {
+		return null;
+	}
+}
+
+/** "-Users-me-dev-app" (a Claude project folder) as "app". */
+const projectName = (project: string) => project.split("-").pop() || project;
+
+const when = (at: number) =>
+	at
+		? new Date(at).toLocaleDateString(undefined, {
+				month: "short",
+				day: "numeric",
+			})
+		: "";
+
+/**
+ * Everything Library lists, newest first, one row per link: saved docs
+ * (~/.odin/docs), Slack messages you reacted :bookmark: on, the artifacts
+ * and Notion pages your sessions published or named,
+ * and links you added. Each source is read where it already lives.
+ */
+export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
+	const { data: docs = [] } = electronTrpc.system.listDocs.useQuery();
+	const { data: bookmarks } = electronTrpc.slack.bookmarks.useQuery(undefined, {
+		staleTime: 60_000,
+	});
+	const { data: links = [], isLoading } =
+		electronTrpc.terminal.libraryLinks.useQuery(undefined, {
+			staleTime: 60_000,
+		});
+	const openFile = electronTrpc.external.openFileInEditor.useMutation({
+		onError: (error) => toast.error(`Couldn't open the doc: ${error.message}`),
+	});
+	const { reading, undo } = useDone();
+
+	const all: (LibraryItem & { url?: string })[] = [];
+	// Order matters for the dedupe below: a link you added keeps its Remove.
+	for (const row of reading) {
+		if (!row.key.startsWith(LIBRARY_LINK_KEY) || !row.url) continue;
+		const url = row.url;
+		all.push({
+			key: row.key,
+			url,
+			source: sourceOfUrl(url),
+			title: row.title,
+			from: "added by you",
+			at: row.at,
+			open: () => openUrl(url),
+			remove: () => undo(row),
+		});
+	}
+	for (const link of links)
+		all.push({
+			key: link.url,
+			url: link.url,
+			source: link.kind,
+			title: link.title,
+			from: `from a session in ${projectName(link.project)}`,
+			at: link.at,
+			sessionId: link.sessionId,
+			open: () => openUrl(link.url),
+		});
+	for (const row of bookmarks?.rows ?? [])
+		all.push({
+			key: `bookmark:${row.id}`,
+			source: "slack",
+			title: row.text.split("\n")[0] || "(no text)",
+			from: [row.channelName && `#${row.channelName}`, row.authorName]
+				.filter(Boolean)
+				.join(" · "),
+			at: row.at,
+			open: () => row.permalink && openUrl(row.permalink),
+		});
+	for (const doc of docs)
+		all.push({
+			key: doc.path,
+			source: "doc",
+			title: doc.title,
+			from: doc.path.split("/").pop() ?? doc.path,
+			at: doc.at,
+			open: () => openFile.mutate({ path: doc.path }),
+		});
+
+	const seen = new Map<string, LibraryItem & { url?: string }>();
+	for (const item of all) {
+		const id = item.url ?? item.key;
+		const first = seen.get(id);
+		if (!first) seen.set(id, item);
+		// Keep the first row, but the session that named it still counts for its project.
+		else if (!first.sessionId && item.sessionId)
+			first.sessionId = item.sessionId;
+	}
+	const items = [...seen.values()].sort((a, b) => b.at - a.at);
+	return { items, loading: isLoading && items.length === 0 };
+}
+
+/** + Add link: a url and an optional name; Enter adds it. */
+function AddLinkForm({
+	onAdd,
+	onCancel,
+}: {
+	onAdd: (url: string, name: string) => void;
+	onCancel: () => void;
+}) {
+	const [url, setUrl] = useState("");
+	const [name, setName] = useState("");
+	const valid = cleanUrl(url);
+	const field =
+		"rounded-[7px] border border-border bg-secondary px-2.5 py-1.5 text-[13px] text-foreground outline-none focus:border-primary";
+	return (
+		<form
+			className="flex flex-wrap items-center gap-2 py-2"
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (valid) onAdd(valid, name.trim());
+			}}
+			onKeyDown={(event) => event.key === "Escape" && onCancel()}
+		>
+			<input
+				// biome-ignore lint/a11y/noAutofocus: the form opens on purpose to type a link
+				autoFocus
+				aria-label="Link"
+				placeholder="Paste a link"
+				value={url}
+				onChange={(event) => setUrl(event.target.value)}
+				className={cn(field, "min-w-[280px] flex-[2]")}
+			/>
+			<input
+				aria-label="Name"
+				placeholder="Name (optional)"
+				value={name}
+				onChange={(event) => setName(event.target.value)}
+				className={cn(field, "min-w-[180px] flex-1")}
+			/>
+			<button
+				type="submit"
+				disabled={!valid}
+				className={cn(
+					"rounded-[7px] px-3 py-1.5 text-xs font-semibold disabled:opacity-50",
+					BUTTON.primary,
+				)}
+			>
+				Add
+			</button>
+			<button
+				type="button"
+				onClick={onCancel}
+				className="rounded-[7px] bg-secondary px-3 py-1.5 text-xs font-semibold text-muted-foreground"
+			>
+				Cancel
+			</button>
+		</form>
+	);
+}
+
+/**
+ * A Library list: source chips, search, + Add link, and one row per item.
+ * Inside a project (`project`), a link added here is filed under it and a row
+ * filed there by hand can be taken out; elsewhere each row picks its project.
+ */
+export function LibraryList({
+	title,
+	hint,
+	items,
+	loading = false,
+	project,
+	empty,
+}: {
+	title: string;
+	hint?: string;
+	items: LibraryItem[];
+	loading?: boolean;
+	project?: { id: string; label: string };
+	empty: string;
+}) {
+	const projects = useMetaOptions("project");
+	const projectOf = useTaskMeta((s) => s.projects);
+	const setProject = useTaskMeta((s) => s.setProject);
+	const { set: keep } = useDone();
+	const [source, setSource] = useState<LibrarySource | "all">("all");
+	const [query, setQuery] = useState("");
+	const [adding, setAdding] = useState(false);
+
+	const counts: Record<string, number> = { all: items.length };
+	for (const item of items)
+		counts[item.source] = (counts[item.source] ?? 0) + 1;
+	const words = query.trim().toLowerCase();
+	const shown = items.filter(
+		(item) =>
+			(source === "all" || item.source === source) &&
+			(!words || `${item.title} ${item.from}`.toLowerCase().includes(words)),
+	);
+
+	const add = (url: string, name: string) => {
+		const key = `${LIBRARY_LINK_KEY}${url}`;
+		keep(
+			{ key, title: name || linkLabel(url), source: "Link", url },
+			true,
+			true,
+		);
+		if (project) setProject(key, project.id);
+		setAdding(false);
+	};
+
+	return (
+		<section aria-label={title} className="px-[18px] py-3">
+			<div className="flex flex-wrap items-center gap-2">
+				<h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+					{title}
+				</h2>
+				{hint && (
+					<span className="text-[12px] text-muted-foreground">{hint}</span>
+				)}
+				<div className="ml-auto flex flex-wrap items-center gap-2">
+					{items.length > 0 && (
+						<FeedSearch
+							value={query}
+							onChange={setQuery}
+							placeholder={`Search ${title}`}
+						/>
+					)}
+					<button
+						type="button"
+						onClick={() => setAdding((on) => !on)}
+						className={cn(
+							"shrink-0 rounded-[7px] px-2.5 py-1 text-[12px] font-semibold",
+							BUTTON.secondary,
+						)}
+					>
+						+ Add link
+					</button>
+				</div>
+			</div>
+			{adding && <AddLinkForm onAdd={add} onCancel={() => setAdding(false)} />}
+			{items.length > 0 && (
+				<div className="mt-2 flex flex-wrap gap-1">
+					{SOURCES.filter(
+						(option) => option.id === "all" || counts[option.id],
+					).map((option) => (
+						<button
+							key={option.id}
+							type="button"
+							aria-pressed={source === option.id}
+							onClick={() => setSource(option.id)}
+							className={cn(
+								"rounded-full px-2.5 py-0.5 text-[12px]",
+								source === option.id
+									? "bg-secondary text-foreground"
+									: "text-muted-foreground hover:text-foreground",
+							)}
+						>
+							{option.label}{" "}
+							<span className="opacity-70">{counts[option.id] ?? 0}</span>
+						</button>
+					))}
+				</div>
+			)}
+			{shown.length === 0 ? (
+				<div className="py-6 text-center text-[12px] text-muted-foreground">
+					{loading
+						? "Reading sessions for artifacts and Notion pages…"
+						: items.length === 0
+							? empty
+							: "Nothing matches."}
+				</div>
+			) : (
+				<ul className="mt-1">
+					{shown.map((item) => (
+						<li
+							key={item.key}
+							data-library-item={item.title}
+							className="flex items-center gap-3 border-b border-border py-1.5"
+						>
+							<span className="w-[60px] shrink-0 rounded bg-secondary px-1.5 text-center text-[11px] font-semibold text-muted-foreground">
+								{BADGE[item.source]}
+							</span>
+							<button
+								type="button"
+								onClick={item.open}
+								className="min-w-0 truncate text-left text-[13px] font-semibold text-foreground hover:text-primary"
+							>
+								{item.title}
+							</button>
+							<span className="min-w-0 truncate text-[12px] text-muted-foreground">
+								{item.from}
+							</span>
+							<span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+								{when(item.at)}
+							</span>
+							{project
+								? projectOf[item.key] === project.id && (
+										<button
+											type="button"
+											onClick={() => setProject(item.key, null)}
+											className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
+										>
+											Take out
+										</button>
+									)
+								: projects.length > 0 && (
+										<select
+											aria-label={`Project for "${item.title}"`}
+											value={projectOf[item.key] ?? ""}
+											onChange={(event) =>
+												setProject(item.key, event.target.value || null)
+											}
+											className="shrink-0 rounded-[6px] border border-border bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground"
+										>
+											<option value="">Add to project</option>
+											{projects.map((option) => (
+												<option key={option.id} value={option.id}>
+													{option.label}
+												</option>
+											))}
+										</select>
+									)}
+							{item.remove && (
+								<button
+									type="button"
+									onClick={item.remove}
+									className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
+								>
+									Remove
+								</button>
+							)}
+						</li>
+					))}
+				</ul>
+			)}
+		</section>
+	);
+}
+
+/**
+ * Which project each Library item belongs to: the one you filed it under,
+ * else the project of the task whose session published or named it.
+ */
+export function useResourceProject(): (
+	item: LibraryItem,
+) => string | undefined {
+	const projectOf = useTaskMeta((s) => s.projects);
+	const panes = useTabsStore((s) => s.panes);
+	const { every } = useProjectItems();
+	const bySession = useMemo(() => {
+		const filed = every.filter((row) => projectOf[row.key]);
+		const map = new Map<string, string>();
+		for (const pane of Object.values(panes)) {
+			if (!pane.claudeSessionId) continue;
+			const row = filed.find((task) => paneWorksOn(pane, task));
+			if (row) map.set(pane.claudeSessionId, projectOf[row.key] as string);
+		}
+		return map;
+	}, [every, panes, projectOf]);
+	return (item) =>
+		projectOf[item.key] ??
+		(item.sessionId ? bySession.get(item.sessionId) : undefined);
+}

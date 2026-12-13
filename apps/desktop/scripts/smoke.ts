@@ -485,7 +485,7 @@ await step("Tasks: every feed tab opens", async () => {
 	for (const tab of [
 		"All",
 		"Tasks",
-		"Library",
+		"Docs",
 		"Done",
 		"Slack",
 		"Jira",
@@ -711,7 +711,7 @@ const taskRowButtons = () =>
 		return done && start ? { start: Math.round(start.right), done: Math.round(done.left) } : null;
 	})()`);
 
-await step("Read later moves a task to Library and back", async () => {
+await step("Read later moves a task to Docs and back", async () => {
 	await rail("Tasks");
 	await waitForText(TASK);
 	const buttons = await taskRowButtons();
@@ -724,11 +724,11 @@ await step("Read later moves a task to Library and back", async () => {
 		throw new Error("no Read later button on the task's row");
 	await waitForText(TASK, false);
 	const docs = await page<boolean>(`(() => {
-		const e = __find("button", "Library", __find("button", "Slack").parentElement);
+		const e = __find("button", "Docs", __find("button", "Slack").parentElement);
 		e?.click();
 		return !!e;
 	})()`);
-	if (!docs) throw new Error('no "Library" tab');
+	if (!docs) throw new Error('no "Docs" tab');
 	await waitForText(TASK);
 	await click("button", "Back to Tasks");
 	await waitForText(TASK, false);
@@ -1461,7 +1461,7 @@ await step("⌘Z after Done resumes the session onto the board", async () => {
 });
 
 await step(
-	"right-click → Move to Library keeps the session in Library, Back to board resumes it",
+	"right-click → Move to Docs keeps the session under Docs, Back to board resumes it",
 	async () => {
 		const opened = await page<boolean>(`(() => {
 		const card = [...document.querySelectorAll('[role="button"][draggable="true"]')]
@@ -1471,17 +1471,17 @@ await step(
 		return !!card;
 	})()`);
 		if (!opened) throw new Error("no card for the resumed session");
-		// Move to Library sits under More, folded until you open it.
+		// Move to Docs sits under More, folded until you open it.
 		await click("[data-session-menu] button", "▸More");
-		await click("[data-session-menu] button", "Move to Library");
+		await click("[data-session-menu] button", "Move to Docs");
 		await waitForText(SESSION, false);
 		await rail("Tasks");
 		const docs = await page<boolean>(`(() => {
-		const e = __find("button", "Library", __find("button", "Slack").parentElement);
+		const e = __find("button", "Docs", __find("button", "Slack").parentElement);
 		e?.click();
 		return !!e;
 	})()`);
-		if (!docs) throw new Error('no "Library" tab');
+		if (!docs) throw new Error('no "Docs" tab');
 		await waitForText(SESSION);
 		const resumes = fakeClaudeRuns().filter((r) =>
 			r.args.includes("--resume"),

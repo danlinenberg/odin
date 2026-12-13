@@ -28,7 +28,6 @@ export {
 	workingWorktreeOf,
 } from "./claude-sessions";
 export { type LibraryLink, libraryLinks } from "./library";
-export { type AccountArtifact, accountArtifacts } from "./my-artifacts";
 export { readSubagents } from "./subagents";
 export {
 	cachedBriefs,

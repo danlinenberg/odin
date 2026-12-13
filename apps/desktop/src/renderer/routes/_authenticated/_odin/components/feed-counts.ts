@@ -26,7 +26,7 @@ import type { Provider } from "renderer/components/ConnectProvider/ConnectProvid
 export const FEED_TABS = [
 	{ to: "/all", label: "All", Icon: LuInbox },
 	{ to: "/my-tasks", label: "Tasks", Icon: LuClipboardCheck },
-	{ to: "/docs", label: "Library", Icon: LuFileText },
+	{ to: "/docs", label: "Docs", Icon: LuFileText },
 	// Finished tasks: every session Odin launched, to search, read and resume.
 	{ to: "/sessions", label: "Done", Icon: LuCircleCheck },
 	{ to: "/reactions", label: "Slack", Icon: SiSlack, provider: "slack" },

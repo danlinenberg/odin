@@ -1,16 +1,16 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { type DoneRow, sessionIdOfDocKey } from "renderer/stores/done";
 import { openUrl } from "renderer/stores/in-app-browser";
-import { linkKind, linkLabel } from "../board/brief";
-import { FeedDivider, FeedHeader, FeedSearch } from "../components/FeedChrome";
+import { FeedDivider, FeedHeader } from "../components/FeedChrome";
 import { BUTTON } from "../components/pill";
 import { TranscriptView } from "../components/TranscriptView";
 import { useDone } from "../hooks/useDone";
 import { useResumeSession } from "../hooks/useResumeSession";
+import { LIBRARY_LINK_KEY } from "../projects/library";
 
 export const Route = createFileRoute("/_authenticated/_odin/docs/")({
 	component: DocsPage,
@@ -19,161 +19,37 @@ export const Route = createFileRoute("/_authenticated/_odin/docs/")({
 /** A session moved here off the board - a Read later row keyed by its conversation. */
 type SessionRow = DoneRow & { key: string; sessionId: string };
 
-type Source = "doc" | "slack" | "artifact" | "notion";
-
-/** One Library row, whatever it came from. */
-interface Item {
-	key: string;
-	source: Source;
-	title: string;
-	/** Where it came from: a channel, a folder, the session that published it. */
-	from: string;
-	at: number;
-	open: () => void;
-	/** The row's own buttons, right of the title. */
-	actions?: { label: string; title?: string; run: () => void }[];
-}
-
-const SOURCES: { id: Source | "all"; label: string }[] = [
-	{ id: "all", label: "All" },
-	{ id: "doc", label: "Docs" },
-	{ id: "slack", label: "Slack" },
-	{ id: "artifact", label: "Artifacts" },
-	{ id: "notion", label: "Notion" },
-];
-
-const BADGE: Record<Source, string> = {
-	doc: "Doc",
-	slack: "Slack",
-	artifact: "Artifact",
-	notion: "Notion",
-};
-
-const when = (at: number) =>
-	new Date(at).toLocaleDateString(undefined, {
-		month: "short",
-		day: "numeric",
-	});
-
-/** A link you added: a Read later row under this key prefix, so it needs no store of its own. */
-const LINK_KEY = "link:";
-
-/** Which chip a pasted link lists under. */
-function sourceOfUrl(url: string): Source {
-	const kind = linkKind(url);
-	return kind === "artifact" || kind === "notion" || kind === "slack"
-		? kind
-		: "doc";
-}
-
-/** An http(s) url, trimmed; null for anything else. */
-function cleanUrl(input: string): string | null {
-	const text = input.trim();
-	try {
-		const url = new URL(text);
-		return url.protocol === "https:" || url.protocol === "http:" ? text : null;
-	} catch {
-		return null;
-	}
-}
-
-/** + Add link: a url and an optional name; Enter adds it. */
-function AddLinkForm({
-	onAdd,
-	onCancel,
-}: {
-	onAdd: (url: string, name: string) => void;
-	onCancel: () => void;
-}) {
-	const [url, setUrl] = useState("");
-	const [name, setName] = useState("");
-	const valid = cleanUrl(url);
-	const field =
-		"rounded-[7px] border border-border bg-secondary px-2.5 py-1.5 text-[13px] text-foreground outline-none focus:border-primary";
-	return (
-		<form
-			className="flex flex-wrap items-center gap-2 border-b border-border px-[18px] py-2.5"
-			onSubmit={(event) => {
-				event.preventDefault();
-				if (valid) onAdd(valid, name.trim());
-			}}
-			onKeyDown={(event) => event.key === "Escape" && onCancel()}
-		>
-			<input
-				// biome-ignore lint/a11y/noAutofocus: the form opens on purpose to type a link
-				autoFocus
-				aria-label="Link"
-				placeholder="Paste a link"
-				value={url}
-				onChange={(event) => setUrl(event.target.value)}
-				className={cn(field, "min-w-[280px] flex-[2]")}
-			/>
-			<input
-				aria-label="Name"
-				placeholder="Name (optional)"
-				value={name}
-				onChange={(event) => setName(event.target.value)}
-				className={cn(field, "min-w-[180px] flex-1")}
-			/>
-			<button
-				type="submit"
-				disabled={!valid}
-				className={cn(
-					"rounded-[7px] px-3 py-1.5 text-xs font-semibold disabled:opacity-50",
-					BUTTON.primary,
-				)}
-			>
-				Add
-			</button>
-			<button
-				type="button"
-				onClick={onCancel}
-				className="rounded-[7px] bg-secondary px-3 py-1.5 text-xs font-semibold text-muted-foreground"
-			>
-				Cancel
-			</button>
-		</form>
-	);
-}
-
-/** "-Users-me-dev-app" (a Claude project folder) as "app". */
-const projectName = (project: string) => project.split("-").pop() || project;
-
 /**
- * Library - what you keep to read or hand to a task, from wherever it lives.
- * Not a task: no status, no due date. Each source is read where it already
- * is, nothing is copied:
- * - Docs: ~/.odin/docs (a session's Save as doc), sessions moved here off the
- *   board (right-click → Move to Library) and Read later rows from Tasks.
- * - Slack: messages you reacted :bookmark: on.
- * - Artifacts: your claude.ai artifacts (yours and shared with you) and every
- *   one a session published.
- * - Notion: every Notion page a session named.
- * - Links you add with + Add link, listed under the chip their url fits.
+ * Docs - what you worked out in a session, kept to read later or hand to a
+ * new task (the task box's Doc picker). Not a task: no status, no due date.
+ * The files in ~/.odin/docs are the store; a title opens one in your editor.
+ * Sessions moved here off the board (right-click → Move to Docs) list under
+ * Sessions: a title reads the transcript, Back to board resumes it. Read later
+ * rows from Tasks list here too: off the list, kept to read.
  */
 function DocsPage() {
 	const { data: docs = [] } = electronTrpc.system.listDocs.useQuery();
-	const { data: bookmarks } = electronTrpc.slack.bookmarks.useQuery(undefined, {
-		staleTime: 60_000,
-	});
-	const { data: links = [], isLoading: readingSessions } =
-		electronTrpc.terminal.libraryLinks.useQuery(undefined, {
-			staleTime: 60_000,
-		});
 	const open = electronTrpc.external.openFileInEditor.useMutation({
 		onError: (error) => toast.error(`Couldn't open the doc: ${error.message}`),
 	});
 	const reveal = electronTrpc.external.openInFinder.useMutation();
-	const { data: account } = electronTrpc.terminal.accountArtifacts.useQuery(
-		undefined,
-		{ staleTime: 10 * 60_000 },
-	);
-	const { reading, undo, set: keep } = useDone();
-	const [adding, setAdding] = useState(false);
+	const { reading, undo } = useDone();
 	const { resume, isLaunching } = useResumeSession();
 	const [openSession, setOpenSession] = useState<SessionRow | null>(null);
-	const [source, setSource] = useState<Source | "all">("all");
-	const [query, setQuery] = useState("");
+
+	// Sessions apart from tasks: they open and come back differently.
+	const { sessions, tasks } = useMemo(() => {
+		const sessions: SessionRow[] = [];
+		const tasks: typeof reading = [];
+		for (const row of reading) {
+			// A link added in Projects → Library is kept as reading material too.
+			if (row.key.startsWith(LIBRARY_LINK_KEY)) continue;
+			const sessionId = sessionIdOfDocKey(row.key);
+			if (sessionId) sessions.push({ ...row, sessionId });
+			else tasks.push(row);
+		}
+		return { sessions, tasks };
+	}, [reading]);
 
 	/** Back on the board as a live session; off this list once it is. */
 	const backToBoard = async (row: SessionRow) => {
@@ -187,233 +63,130 @@ function DocsPage() {
 		setOpenSession(null);
 	};
 
-	// Rebuilt each render: a few hundred rows at most, and the open and undo
-	// handlers it closes over are new each render too.
-	const all: Item[] = [];
-	for (const doc of docs)
-		all.push({
-			key: doc.path,
-			source: "doc",
-			title: doc.title,
-			from: doc.path.split("/").pop() ?? doc.path,
-			at: doc.at,
-			open: () => open.mutate({ path: doc.path }),
-			actions: [
-				{ label: "Show in Finder", run: () => reveal.mutate(doc.path) },
-			],
-		});
-	for (const row of reading) {
-		const sessionId = sessionIdOfDocKey(row.key);
-		if (sessionId) {
-			const session = { ...row, sessionId };
-			all.push({
-				key: row.key,
-				source: "doc",
-				title: row.title,
-				from: `session${row.cwd ? ` in ${row.cwd.split("/").pop()}` : ""}`,
-				at: row.at,
-				open: () => setOpenSession(session),
-				actions: [
-					{
-						label: "Back to board",
-						title: "Back to board - resume this conversation there",
-						run: () => void backToBoard(session),
-					},
-					{
-						label: "Forget",
-						title: "Take it off Library - Session History still has it",
-						run: () => undo(row),
-					},
-				],
-			});
-		} else if (row.key.startsWith(LINK_KEY))
-			all.push({
-				key: row.key,
-				source: sourceOfUrl(row.url ?? ""),
-				title: row.title,
-				from: "added by you",
-				at: row.at,
-				open: () => row.url && openUrl(row.url),
-				actions: [{ label: "Remove", run: () => undo(row) }],
-			});
-		else
-			all.push({
-				key: row.key,
-				source: "doc",
-				title: row.title,
-				from: `read later · ${row.source}`,
-				at: row.at,
-				open: () => row.url && openUrl(row.url),
-				actions: [{ label: "Back to Tasks", run: () => undo(row) }],
-			});
-	}
-	for (const row of bookmarks?.rows ?? [])
-		all.push({
-			key: `slack:${row.id}`,
-			source: "slack",
-			title: row.text.split("\n")[0] || "(no text)",
-			from: [row.channelName && `#${row.channelName}`, row.authorName]
-				.filter(Boolean)
-				.join(" · "),
-			at: row.at,
-			open: () => row.permalink && openUrl(row.permalink),
-		});
-	for (const artifact of account?.artifacts ?? [])
-		all.push({
-			key: artifact.url,
-			source: "artifact",
-			title: artifact.title,
-			from: "on claude.ai",
-			at: artifact.at,
-			open: () => openUrl(artifact.url),
-		});
-	for (const link of links)
-		all.push({
-			key: link.url,
-			source: link.kind,
-			title: link.title,
-			from: `from a session in ${projectName(link.project)}`,
-			at: link.at,
-			open: () => openUrl(link.url),
-		});
-	// One row per link: one you added keeps its Remove, then claude.ai's title
-	// over the line a session wrote about it.
-	const seenUrls = new Set<string>();
-	const items = all
-		.filter((item) => {
-			const url = /^https?:/.test(item.key)
-				? item.key
-				: item.key.startsWith(LINK_KEY)
-					? item.key.slice(LINK_KEY.length)
-					: null;
-			if (!url) return true;
-			if (seenUrls.has(url)) return false;
-			seenUrls.add(url);
-			return true;
-		})
-		.sort((a, b) => b.at - a.at);
-	const counts: Record<string, number> = { all: items.length };
-	for (const item of items)
-		counts[item.source] = (counts[item.source] ?? 0) + 1;
-
-	const words = query.trim().toLowerCase();
-	const shown = items.filter(
-		(item) =>
-			(source === "all" || item.source === source) &&
-			(!words || `${item.title} ${item.from}`.toLowerCase().includes(words)),
-	);
-
 	return (
 		<div className="flex h-full flex-col">
 			<FeedHeader>
 				<FeedDivider />
-				<div className="flex shrink-0 gap-1">
-					{SOURCES.map((option) => (
-						<button
-							key={option.id}
-							type="button"
-							aria-pressed={source === option.id}
-							onClick={() => setSource(option.id)}
-							className={cn(
-								"rounded-full px-2.5 py-0.5 text-[12px]",
-								source === option.id
-									? "bg-secondary text-foreground"
-									: "text-muted-foreground hover:text-foreground",
-							)}
-						>
-							{option.label}{" "}
-							<span className="opacity-70">{counts[option.id] ?? 0}</span>
-						</button>
-					))}
-				</div>
-				<div className="ml-auto flex items-center gap-2">
-					<button
-						type="button"
-						onClick={() => setAdding((on) => !on)}
-						className={cn(
-							"shrink-0 rounded-[7px] px-2.5 py-1 text-[12px] font-semibold",
-							BUTTON.primary,
-						)}
-					>
-						+ Add link
-					</button>
-					<FeedSearch
-						value={query}
-						onChange={setQuery}
-						placeholder="Search Library"
-					/>
-				</div>
+				<span className="shrink-0 text-[12px] text-muted-foreground">
+					saved from sessions · right-click a session → Save as doc or Move to
+					Docs
+				</span>
 			</FeedHeader>
-			{adding && (
-				<AddLinkForm
-					onCancel={() => setAdding(false)}
-					onAdd={(url, name) => {
-						keep(
-							{
-								key: `${LINK_KEY}${url}`,
-								title: name || linkLabel(url),
-								source: "Link",
-								url,
-							},
-							true,
-							true,
-						);
-						setAdding(false);
-					}}
-				/>
-			)}
 			<div className="min-h-0 flex-1 overflow-y-auto">
-				{bookmarks?.error && (
-					<div className="select-text cursor-text px-[18px] pt-2 text-[12px] text-muted-foreground">
-						Couldn't read Slack bookmarks: {bookmarks.error}
-					</div>
-				)}
-				{shown.length === 0 ? (
+				{docs.length === 0 ? (
 					<div className="px-[18px] py-10 text-center text-[13px] text-muted-foreground">
-						{readingSessions && items.length === 0
-							? "Reading sessions for artifacts and Notion pages…"
-							: items.length === 0
-								? "Nothing kept yet. Right-click a session → Save as doc, react :bookmark: on a Slack message, or publish an artifact from a session."
-								: "Nothing matches."}
+						No docs yet. Brainstorm in a session, then right-click its card →
+						Save as doc.
 					</div>
 				) : (
 					<ul className="px-[18px] py-2">
-						{shown.map((item) => (
+						{docs.map((doc) => (
 							<li
-								key={item.key}
+								key={doc.path}
 								className="flex items-center gap-3 border-b border-border py-2"
 							>
-								<span className="w-[60px] shrink-0 rounded bg-secondary px-1.5 text-center text-[11px] font-semibold text-muted-foreground">
-									{BADGE[item.source]}
+								<button
+									type="button"
+									title={doc.path}
+									onClick={() => open.mutate({ path: doc.path })}
+									className="min-w-0 truncate text-left text-[13px] font-semibold text-foreground hover:text-primary"
+								>
+									{doc.title}
+								</button>
+								<span className="min-w-0 truncate text-[12px] text-muted-foreground">
+									{doc.path.split("/").pop()}
 								</span>
 								<button
 									type="button"
-									onClick={item.open}
-									className="min-w-0 truncate text-left text-[13px] font-semibold text-foreground hover:text-primary"
+									onClick={() => reveal.mutate(doc.path)}
+									className="ml-auto shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
 								>
-									{item.title}
+									Show in Finder
 								</button>
-								<span className="min-w-0 truncate text-[12px] text-muted-foreground">
-									{item.from}
-								</span>
-								<span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
-									{when(item.at)}
-								</span>
-								{item.actions?.map((action) => (
-									<button
-										key={action.label}
-										type="button"
-										title={action.title}
-										disabled={isLaunching && action.label === "Back to board"}
-										onClick={action.run}
-										className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
-									>
-										{action.label}
-									</button>
-								))}
 							</li>
 						))}
 					</ul>
+				)}
+				{sessions.length > 0 && (
+					<>
+						<h2 className="px-[18px] pt-4 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+							Sessions
+						</h2>
+						<ul className="px-[18px] py-2">
+							{sessions.map((row) => (
+								<li
+									key={row.key}
+									className="flex items-center gap-3 border-b border-border py-2"
+								>
+									<button
+										type="button"
+										title="Read the transcript"
+										onClick={() => setOpenSession(row)}
+										className="min-w-0 truncate text-left text-[13px] font-semibold text-foreground hover:text-primary"
+									>
+										{row.title}
+									</button>
+									{row.cwd && (
+										<span className="min-w-0 truncate text-[12px] text-muted-foreground">
+											{row.cwd.split("/").pop()}
+										</span>
+									)}
+									<button
+										type="button"
+										title="Back to board - resume this conversation there"
+										disabled={isLaunching}
+										onClick={() => void backToBoard(row)}
+										className="ml-auto shrink-0 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
+									>
+										Back to board
+									</button>
+									<button
+										type="button"
+										title="Take it off Docs - Done on Tasks still has it"
+										onClick={() => undo(row)}
+										className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
+									>
+										Forget
+									</button>
+								</li>
+							))}
+						</ul>
+					</>
+				)}
+				{tasks.length > 0 && (
+					<>
+						<h2 className="px-[18px] pt-4 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+							Read later
+						</h2>
+						<ul className="px-[18px] py-2">
+							{tasks.map((row) => (
+								<li
+									key={row.key}
+									className="flex items-center gap-3 border-b border-border py-2"
+								>
+									<button
+										type="button"
+										title={row.url ?? undefined}
+										disabled={!row.url}
+										onClick={() => row.url && openUrl(row.url)}
+										className="min-w-0 truncate text-left text-[13px] font-semibold text-foreground hover:text-primary disabled:hover:text-foreground"
+									>
+										{row.title}
+									</button>
+									<span className="shrink-0 text-[12px] text-muted-foreground">
+										{row.source}
+									</span>
+									<button
+										type="button"
+										onClick={() => undo(row)}
+										className="ml-auto shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
+									>
+										Back to Tasks
+									</button>
+								</li>
+							))}
+						</ul>
+					</>
 				)}
 			</div>
 
