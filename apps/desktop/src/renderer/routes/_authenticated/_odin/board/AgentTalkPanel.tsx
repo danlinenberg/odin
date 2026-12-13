@@ -1,5 +1,10 @@
+import { cn } from "@odin/ui/utils";
 import { useState } from "react";
+import { LuBot } from "react-icons/lu";
+import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { COMPACT_MARKDOWN } from "../components/TranscriptView";
+import { splitEnd } from "./action-items";
 
 /**
  * The drawer's Agent to agent view (main/lib/agent-talk): this session's
@@ -98,16 +103,50 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 						</button>
 					</div>
 					{open && (
-						<div className="mt-1 max-h-64 cursor-text select-text space-y-1.5 overflow-y-auto">
-							{c.messages.map((m) => (
-								<div key={`${m.at}-${m.mine}`} className="whitespace-pre-wrap">
-									<span className="font-semibold">
-										{m.mine ? "This session" : `${m.from ?? c.name}'s agent`}
-										{m.pending ? " (waiting for their Odin)" : ""}:
-									</span>{" "}
-									{m.text}
-								</div>
-							))}
+						<div className="mt-2 max-h-96 cursor-text select-text space-y-2 overflow-y-auto pr-1">
+							{c.messages.map((m) => {
+								const { body, end } = splitEnd(m.text);
+								return (
+									<div
+										key={`${m.at}-${m.mine}`}
+										className={cn(
+											"max-w-[85%] break-words rounded-2xl border px-3 py-2 shadow-sm",
+											m.mine
+												? "ml-auto rounded-br-md border-primary/40 bg-primary/15"
+												: "mr-auto rounded-bl-md border-sky-500/40 bg-sky-500/10",
+										)}
+									>
+										<div
+											className={cn(
+												"mb-1 flex items-center gap-1.5 text-xs font-medium",
+												m.mine ? "text-primary" : "text-sky-400",
+											)}
+										>
+											{!m.mine && <LuBot className="size-3.5 shrink-0" />}
+											{m.mine ? "This session" : `${m.from ?? c.name}'s agent`}
+											{m.pending && (
+												<span className="font-normal text-muted-foreground">
+													· waiting for their Odin
+												</span>
+											)}
+										</div>
+										<MarkdownRenderer
+											content={body}
+											style="default"
+											allowHtml={false}
+											className={cn(
+												COMPACT_MARKDOWN,
+												"text-[13px] leading-relaxed text-foreground [&_p]:whitespace-pre-wrap",
+											)}
+										/>
+										{end && (
+											<span className="mt-1.5 inline-block rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+												{end}
+											</span>
+										)}
+									</div>
+								);
+							})}
 						</div>
 					)}
 				</div>

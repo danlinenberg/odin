@@ -23,6 +23,7 @@ import {
 	portTarget,
 	runnableCommands,
 	settledItem,
+	splitEnd,
 	viewTarget,
 	withoutButtonBlocks,
 } from "./action-items";
@@ -527,5 +528,20 @@ describe("agentTalkMessage", () => {
 	test("a message you typed is not one", () => {
 		expect(agentTalkMessage("Alex's agent says hi")).toBeNull();
 		expect(agentTalkMessage(note.split("\nReply with:")[0])).toBeNull();
+	});
+});
+
+describe("splitEnd", () => {
+	test("lifts a closing DONE or NEEDS off the turn", () => {
+		expect(splitEnd("No coordination needed. DONE")).toEqual({
+			body: "No coordination needed.",
+			end: "DONE",
+		});
+		expect(splitEnd("Pick one.\nNEEDS Dan")).toEqual({
+			body: "Pick one.",
+			end: "NEEDS Dan",
+		});
+		expect(splitEnd("Still checking")).toEqual({ body: "Still checking" });
+		expect(splitEnd("DONE")).toEqual({ body: "DONE" });
 	});
 });
