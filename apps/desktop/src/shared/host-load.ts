@@ -26,7 +26,19 @@ export interface HostLoadReading extends HostLoad {
  * free GB, which runs out first as worktrees pile up.
  */
 export const HOST_LOAD_COMMAND =
-	'cat /proc/meminfo /proc/loadavg; echo UserSliceCurrent: $(cat /sys/fs/cgroup/user.slice/memory.current 2>/dev/null); echo UserSliceMax: $(cat /sys/fs/cgroup/user.slice/memory.max 2>/dev/null); echo UserSliceCache: $(awk \'$1=="file"{f=$2} $1=="shmem"{s=$2} END{if(f!="")print f-s}\' /sys/fs/cgroup/user.slice/memory.stat 2>/dev/null); echo DiskFree: $(df -Pk ~ 2>/dev/null | awk \'NR==2{printf "%.1f", $4/1048576}\'); echo CpuA: $(head -1 /proc/stat); sleep 1; echo CpuB: $(head -1 /proc/stat); nproc';
+	'cat /proc/meminfo /proc/loadavg; echo UserSliceCurrent: $(cat /sys/fs/cgroup/user.slice/memory.current 2>/dev/null); echo UserSliceMax: $(cat /sys/fs/cgroup/user.slice/memory.max 2>/dev/null); echo UserSliceCache: $(awk \'$1=="file"{f=$2} $1=="shmem"{s=$2} END{if(f!="")print f-s}\' /sys/fs/cgroup/user.slice/memory.stat 2>/dev/null); echo DiskFree: $(df -Pk ~ 2>/dev/null | awk \'NR==2{printf "%.1f", $4/1048576}\'); nproc';
+
+/**
+ * Two reads of /proc/stat a second apart, for `parseHostLoad`'s `cpuPercent`.
+ * Only a machine reached over SSH is held by it, so only its reading pays the
+ * second.
+ */
+const CPU_SAMPLE =
+	"echo CpuA: $(head -1 /proc/stat); sleep 1; echo CpuB: $(head -1 /proc/stat)";
+
+/** The command whose output `parseHostLoad` reads, for a host reached over SSH or through AWS. */
+export const hostLoadCommand = (overSsh: boolean): string =>
+	overSsh ? `${CPU_SAMPLE}; ${HOST_LOAD_COMMAND}` : HOST_LOAD_COMMAND;
 
 /** The numbers in `HOST_LOAD_COMMAND`'s output, or null when any is missing. */
 export function parseHostLoad(text: string): HostLoad | null {

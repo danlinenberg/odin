@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { EC2Client, RebootInstancesCommand } from "@aws-sdk/client-ec2";
 import { Client, type SFTPWrapper } from "ssh2";
-import { HOST_LOAD_COMMAND, parseHostLoad } from "../../shared/host-load";
+import { hostLoadCommand, parseHostLoad } from "../../shared/host-load";
 import { ODIN_HOME_DIR } from "../lib/app-environment";
 import { canRebootInstance, setUpHost } from "../lib/remote-host/aws-instances";
 import { hostPorts } from "../lib/remote-host/host-service";
@@ -368,10 +368,14 @@ function mirrorTranscript(
  * channel, not a new SSM session) and sent to Odin, which holds launches to
  * the host while it is low on memory or busy. Returns what stops it.
  */
-function reportLoad(client: Client, instanceId: string): () => void {
+function reportLoad(
+	client: Client,
+	instanceId: string,
+	overSsh: boolean,
+): () => void {
 	if (!odinPort()) return () => {};
 	const tick = async () => {
-		const text = await exec(client, HOST_LOAD_COMMAND, "");
+		const text = await exec(client, hostLoadCommand(overSsh), "");
 		if (!parseHostLoad(text)) return;
 		// The raw output, which Odin parses: this helper outlives Odin's
 		// restarts, so a change to the parsing reaches its readings too.
@@ -696,7 +700,7 @@ async function attach(
 		filesSent = true;
 	}
 	const stopMirror = mirrorTranscript(client, sftp, spec);
-	const stopLoad = reportLoad(client, spec.instanceId);
+	const stopLoad = reportLoad(client, spec.instanceId, isSshHost(spec));
 	const { stdin, stdout } = process;
 	return new Promise((resolve, reject) => {
 		const opening = setTimeout(() => {

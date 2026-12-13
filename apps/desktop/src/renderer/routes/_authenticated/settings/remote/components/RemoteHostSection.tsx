@@ -597,7 +597,7 @@ export function RemoteHostSection() {
 			<SettingRow
 				label="A machine over SSH"
 				stacked
-				description="Run new sessions on any Linux machine Odin can reach over SSH, with no AWS: a server, a workstation, a VM. Type its address, or the name you give `ssh` (a Host in ~/.ssh/config: its HostName, User, Port and IdentityFile are used; ProxyJump is not). It needs tmux and Claude Code installed and signed in. Odin logs in with your ssh-agent's keys or an unprotected ~/.ssh/id_ed25519, id_ecdsa or id_rsa, and trusts the machine's key the first time it sees it."
+				description="Run new sessions on any machine Odin can reach over SSH, with no AWS: a server, a workstation, a VM. Type its address, or the name you give `ssh` (a Host in ~/.ssh/config: its HostName, User, Port and IdentityFile are used; ProxyJump is not). It needs tmux and Claude Code installed and signed in. Odin logs in with your ssh-agent's keys or an unprotected ~/.ssh/id_ed25519, id_ecdsa or id_rsa, and trusts the machine's key the first time it sees it."
 			>
 				<span className="flex flex-wrap items-center gap-2">
 					<Input
