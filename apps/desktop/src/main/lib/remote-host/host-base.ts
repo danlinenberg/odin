@@ -1,3 +1,4 @@
+import type { Duplex } from "node:stream";
 import type { Client } from "ssh2";
 import type { HostLogin } from "./ssh";
 
@@ -22,22 +23,20 @@ export abstract class RemoteHost implements HostLogin {
 	 * its gh and git config, its Claude settings and sign-in, services and
 	 * runners, and cleanup of old worktrees. False: Odin only adds to what is
 	 * there - its own files under ~/.odin, tmux sessions, worktrees in the
-	 * repos folder, and its own sessions' environment.
+	 * repos folder, and its own sessions' environment. Steps that change the
+	 * setup aren't offered on such a host, and do nothing if called there.
 	 */
 	abstract get ownsAccount(): boolean;
 	/** A logged-in SSH connection to the host, as `user`. */
 	abstract connect(): Promise<Client>;
+	/**
+	 * A stream to the host's SSH server that `publicKey` may log in through
+	 * as `user`: what an outside ssh client (VS Code) connects over.
+	 */
+	abstract tunnel(publicKey: string): Promise<Duplex>;
 	/** Whether this user may reboot the host: only then is Reboot offered. */
 	abstract mayReboot(): Promise<boolean>;
 	abstract reboot(): Promise<void>;
-
-	/** Throws when Odin may only add to this host, since `what` changes its setup. */
-	needsOwnedAccount(what: string): void {
-		if (!this.ownsAccount)
-			throw new Error(
-				`${what} changes how ${this.name || this.instanceId} is set up, which Odin does only on a host it set up.`,
-			);
-	}
 
 	/** The same host, logged in as its admin login (sudo), for root's work. */
 	asAdmin(): this {

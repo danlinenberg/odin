@@ -222,7 +222,7 @@ async function ensureHostService(
 
 /** Installs this Odin's service script for the host user, over the instance's own (administrator) login. */
 export async function updateHostService(host: Host): Promise<void> {
-	host.needsOwnedAccount("Odin's service");
+	if (!host.ownsAccount) return;
 	const admin = await host.asAdmin().connect();
 	try {
 		await runOnHost(
@@ -374,7 +374,7 @@ export async function pushHostMcpSignIn(
 	key: string,
 	entry: Record<string, unknown>,
 ): Promise<void> {
-	host.needsOwnedAccount("A Claude Code sign-in on the host");
+	if (!host.ownsAccount) return;
 	const client = await host.connect();
 	try {
 		await runOnHost(
@@ -401,7 +401,7 @@ export async function pushHostOwnPair(
 	service: "jira" | "notion",
 	pair: HostJiraPair | HostNotionPair,
 ): Promise<void> {
-	host.needsOwnedAccount(`A ${service} sign-in on the host`);
+	if (!host.ownsAccount) return;
 	const client = await host.connect();
 	try {
 		await ensureHostService(host, client, false);
@@ -430,7 +430,7 @@ export async function pushHostGithubPair(
 	login: string,
 	pair: HostGithubPair,
 ): Promise<void> {
-	host.needsOwnedAccount("A GitHub sign-in on the host");
+	if (!host.ownsAccount) return;
 	hostGithubLoginFile(login);
 	const client = await host.connect();
 	try {

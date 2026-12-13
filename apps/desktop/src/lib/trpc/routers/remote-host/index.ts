@@ -367,9 +367,13 @@ function recordSetupSent(
 /**
  * Before a session starts or resumes on a host: the parts of ~/.claude chosen
  * in Settings go there again when they changed since its last copy, so a
- * skill made here a minute ago works there. Nothing chosen: nothing copied.
+ * skill made here a minute ago works there. Nothing chosen: nothing copied,
+ * and nothing on a host whose account Odin didn't set up.
  */
-const autoSyncClaudeSetup = makeAutoSync<ConfigHost>({
+const autoSyncClaudeSetup = (host: ConfigHost) =>
+	host.ownsAccount ? claudeSetupAutoSync(host) : Promise.resolve(false);
+
+const claudeSetupAutoSync = makeAutoSync<ConfigHost>({
 	parts: () =>
 		(readOdinConfig().remoteHost?.claudeSetup ?? []).filter(
 			(part): part is (typeof CLAUDE_SETUP_PARTS)[number] =>
@@ -1373,8 +1377,10 @@ export const createRemoteHostRouter = () =>
 		syncClaudeSetup: publicProcedure
 			.input(z.array(z.enum(CLAUDE_SETUP_PARTS)))
 			.mutation(({ input }) => {
-				if (!readOdinConfig().remoteHost)
-					throw new Error("No remote host is set up.");
+				const chosen = readOdinConfig().remoteHost;
+				if (!chosen) throw new Error("No remote host is set up.");
+				// Copying ~/.claude changes how the account is set up.
+				if (!chosen.ownsAccount) return;
 				void requestClaudeSync(input, async (parts) => {
 					const host = readOdinConfig().remoteHost;
 					if (!host) throw new Error("No remote host is set up.");

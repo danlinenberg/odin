@@ -11,7 +11,6 @@ import { ODIN_HOME_DIR } from "../app-environment";
 import type { Host } from "./host-base";
 import { sh } from "./session";
 import { loginKeyPair, runOnHost } from "./ssh";
-import { openSsmStream, pushOneTimeKey } from "./ssm";
 
 /**
  * VS Code on the host, through Remote-SSH, with the same path Odin's own
@@ -111,20 +110,9 @@ function listen(server: net.Server, port: number): Promise<number> {
 const bridges = new Map<string, Promise<number>>();
 
 function startBridge(host: Host, publicKey: string, preferred: number | null) {
-	const target = {
-		instanceId: host.instanceId,
-		name: host.name,
-		profile: host.profile,
-		region: host.region,
-	};
 	const server = net.createServer((socket) => {
 		socket.pause();
-		// Over SSM: the key line lasts 3 minutes and needs no lookup on the
-		// host, so it is there whatever the host's Instance Connect setup.
-		const connect = async () => {
-			await pushOneTimeKey(target, host.user, publicKey, { overSsm: true });
-			return openSsmStream(target);
-		};
+		const connect = () => host.tunnel(publicKey);
 		void (async () => {
 			// VS Code can't sign in to AWS itself: an expired sign-in opens
 			// Odin's approval page and the connection goes on once it's approved.

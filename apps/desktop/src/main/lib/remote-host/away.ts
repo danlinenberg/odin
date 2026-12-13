@@ -52,7 +52,7 @@ export async function pushAwayTasks(
 	secrets: string,
 	files: { local: string; remote: string }[],
 ): Promise<void> {
-	host.needsOwnedAccount("Tasks with the Mac closed");
+	if (!host.ownsAccount) return;
 	const client = await host.connect();
 	try {
 		await runOnHost(client, write("env"), secrets);
@@ -103,7 +103,7 @@ export async function pushSchedules(
 	secrets: string,
 	files: { local: string; remote: string }[],
 ): Promise<void> {
-	host.needsOwnedAccount("Automations on the host");
+	if (!host.ownsAccount) return;
 	const client = await host.connect();
 	try {
 		await runOnHost(client, write("env"), secrets);
