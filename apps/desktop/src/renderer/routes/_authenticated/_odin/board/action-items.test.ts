@@ -5,6 +5,7 @@ import {
 	bangCommands,
 	describeCommand,
 	downloadPath,
+	GSD_LIFTED_NOTE,
 	GSD_RAN,
 	gsdOpen,
 	gsdPush,
@@ -13,6 +14,7 @@ import {
 	isGsdMessage,
 	isMoveHereItem,
 	isOwnQuestion,
+	isYourGoAhead,
 	itemPullRequests,
 	itemSnippets,
 	localRunMessage,
@@ -489,4 +491,11 @@ test("a question of yours is not a go-ahead for Autopilot", () => {
 	// What Odin typed itself is never your question.
 	expect(isOwnQuestion("Autopilot: nobody is here to answer?")).toBe(false);
 	expect(isOwnQuestion("")).toBe(false);
+});
+
+test("Allow held actions counts as your go-ahead, other Autopilot notes don't", () => {
+	expect(isYourGoAhead(GSD_LIFTED_NOTE)).toBe(true);
+	expect(isYourGoAhead("go ahead")).toBe(true);
+	expect(isYourGoAhead(`$ ls\n\n${GSD_RAN}`)).toBe(false);
+	expect(isYourGoAhead("Autopilot did not run these, and won't:")).toBe(false);
 });

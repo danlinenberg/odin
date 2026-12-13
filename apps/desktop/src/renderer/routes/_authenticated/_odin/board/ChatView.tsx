@@ -146,6 +146,7 @@ import {
 	commandScore,
 	describeCommand,
 	downloadPath,
+	GSD_LIFTED_NOTE,
 	GSD_RAN,
 	gsdOpen,
 	gsdPush,
@@ -158,6 +159,7 @@ import {
 	isMoveHereItem,
 	isOwnQuestion,
 	isYouOnly,
+	isYourGoAhead,
 	itemDetail,
 	itemOptions,
 	itemPullRequests,
@@ -2975,10 +2977,6 @@ function OfferedGroupUpdate({
 	);
 }
 
-/** What Claude is told when you lift Autopilot's limits for its session. */
-export const GSD_LIFTED_NOTE =
-	"Autopilot may now do what its limits held back, in this session only: merge, delete or overwrite, and touch credentials, secrets or permissions. Do the held action items yourself now.";
-
 /**
  * On a session in Autopilot whose Settings hold something back: lift those
  * limits for this session alone, and tell Claude to go on with what they held.
@@ -4551,7 +4549,7 @@ export function ChatView({
 		// What you said yourself, newest last: the reviewer reads it for an approval.
 		const own = itemsRef.current
 			.flatMap((item) =>
-				item.kind === "user" && !item.shell && !isGsdMessage(item.text)
+				item.kind === "user" && !item.shell && isYourGoAhead(item.text)
 					? [item.text]
 					: [],
 			)
@@ -4565,9 +4563,7 @@ export function ChatView({
 			item.kind === "user" && !item.shell ? [item.text] : [],
 		);
 		const told = sent.filter(isGsdMessage);
-		const toldSince = sent.slice(
-			sent.findLastIndex((text) => !isGsdMessage(text)) + 1,
-		);
+		const toldSince = sent.slice(sent.findLastIndex(isYourGoAhead) + 1);
 		if (gsdSaid.get(paneId) !== own.length) {
 			gsdSaid.set(paneId, own.length);
 			for (const refused of gsdRefused)
