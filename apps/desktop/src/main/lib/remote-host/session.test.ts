@@ -49,6 +49,7 @@ import {
 	NO_GIT_PROMPT,
 	NODE_ON_PATH,
 	nodeInstallScript,
+	originFromGitConfig,
 	PROMPT_TAKEN,
 	parseClaudeLogin,
 	pruneInstallScript,
@@ -1427,4 +1428,20 @@ test("the host note says the CPU may be ARM and what setup installs", () => {
 	const note = hostNote({ user: "me", name: "box", repoName: null, pane: "p" });
 	expect(note).toContain("uname -m");
 	expect(note).toContain("Node 22");
+});
+
+test("originFromGitConfig reads origin's url, not another remote's", () => {
+	const config = [
+		"[core]",
+		"\tbare = false",
+		'[remote "upstream"]',
+		"\turl = git@github.com:acme/fork.git",
+		'[remote "origin"]',
+		"\tfetch = +refs/heads/*:refs/remotes/origin/*",
+		"\turl = git@github.com:acme/app.git",
+		'[branch "main"]',
+		"\tremote = origin",
+	].join("\n");
+	expect(originFromGitConfig(config)).toBe("git@github.com:acme/app.git");
+	expect(originFromGitConfig("[core]\n\tbare = false\n")).toBeNull();
 });

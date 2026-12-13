@@ -7,9 +7,9 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import {
 	app,
@@ -163,6 +163,7 @@ import {
 	issueTicket,
 	linuxUserName,
 	mainCheckoutOf,
+	originFromGitConfig,
 	type RemoteSessionSpec,
 	repoNameOf,
 	runScript,
@@ -574,11 +575,40 @@ async function sessionSecrets(): Promise<string> {
 	});
 }
 
-/** A checkout's origin as an https clone URL, or null. */
-const originOf = (path: string) =>
-	run("git", ["-C", path, "remote", "get-url", "origin"])
+/** The config file of the repo at `path`: its own, or a worktree's main one. */
+async function gitConfigFile(path: string): Promise<string> {
+	const dotGit = join(path, ".git");
+	if ((await stat(dotGit)).isDirectory()) return join(dotGit, "config");
+	// A worktree: `.git` is "gitdir: <dir>", and that dir's commondir is the clone's.
+	const gitDir = resolve(
+		path,
+		(await readFile(dotGit, "utf8")).replace(/^gitdir:\s*/, "").trim(),
+	);
+	const common = await readFile(join(gitDir, "commondir"), "utf8").catch(
+		() => null,
+	);
+	return join(common ? resolve(gitDir, common.trim()) : gitDir, "config");
+}
+
+/**
+ * A checkout's origin as an https clone URL, or null. Read from the repo's
+ * config, not `git remote get-url`: listing every repo spawned one git per
+ * repo, and each spawn held Odin's main process for up to a second. git
+ * itself still answers when the config doesn't name origin (an include, a
+ * url rewrite).
+ */
+const originOf = async (path: string): Promise<string | null> => {
+	const config = await gitConfigFile(path)
+		.then((file) => readFile(file, "utf8"))
+		.catch(() => null);
+	const url = config === null ? null : originFromGitConfig(config);
+	if (url) return httpsCloneUrl(url);
+	// No origin and nothing that could add one: a local-only repo.
+	if (config !== null && !/\[include|insteadof/i.test(config)) return null;
+	return run("git", ["-C", path, "remote", "get-url", "origin"])
 		.then(({ stdout }) => httpsCloneUrl(stdout))
 		.catch(() => null);
+};
 
 /**
  * Every repo Odin knows on this computer, by clone URL, so an agent on the

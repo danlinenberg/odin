@@ -1056,6 +1056,26 @@ export function httpsCloneUrl(origin: string): string | null {
 	return /^https:\/\//.test(url) ? url : null;
 }
 
+/**
+ * The `origin` url a git config file names, or null - what `git remote
+ * get-url origin` prints, read without spawning git (a spawn from Odin's main
+ * process can hold it for a second on a busy Mac, and listing every repo
+ * spawned one per repo).
+ */
+export function originFromGitConfig(config: string): string | null {
+	let inOrigin = false;
+	for (const raw of config.split("\n")) {
+		const line = raw.trim();
+		if (line.startsWith("[")) {
+			inOrigin = /^\[remote\s+"origin"\]/.test(line);
+			continue;
+		}
+		const url = inOrigin ? line.match(/^url\s*=\s*(.+)$/) : null;
+		if (url?.[1]) return url[1].trim().replace(/^"(.*)"$/, "$1");
+	}
+	return null;
+}
+
 /** A Claude sign-in for the host; `id` tells the host a new one arrived. */
 export interface ClaudeLogin {
 	refreshToken: string;
