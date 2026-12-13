@@ -83,7 +83,9 @@ export function libraryLinksIn(
 					project: session.project,
 					at,
 				});
-			for (const url of line.match(NOTION_URL) ?? []) {
+			for (const match of line.match(NOTION_URL) ?? []) {
+				// A link that ends a sentence takes its full stop with it.
+				const url = match.replace(/[.,;:!?]+$/, "");
 				const title = notionTitle(url);
 				if (!title) continue;
 				const key = NOTION_ID.exec(url)?.[0] ?? url;

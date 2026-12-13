@@ -72,10 +72,10 @@ function DocsPage() {
 	const { data: bookmarks } = electronTrpc.slack.bookmarks.useQuery(undefined, {
 		staleTime: 60_000,
 	});
-	const { data: links = [] } = electronTrpc.terminal.libraryLinks.useQuery(
-		undefined,
-		{ staleTime: 60_000 },
-	);
+	const { data: links = [], isLoading: readingSessions } =
+		electronTrpc.terminal.libraryLinks.useQuery(undefined, {
+			staleTime: 60_000,
+		});
 	const open = electronTrpc.external.openFileInEditor.useMutation({
 		onError: (error) => toast.error(`Couldn't open the doc: ${error.message}`),
 	});
@@ -219,9 +219,11 @@ function DocsPage() {
 				)}
 				{shown.length === 0 ? (
 					<div className="px-[18px] py-10 text-center text-[13px] text-muted-foreground">
-						{items.length === 0
-							? "Nothing kept yet. Right-click a session → Save as doc, react :bookmark: on a Slack message, or publish an artifact from a session."
-							: "Nothing matches."}
+						{readingSessions && items.length === 0
+							? "Reading sessions for artifacts and Notion pages…"
+							: items.length === 0
+								? "Nothing kept yet. Right-click a session → Save as doc, react :bookmark: on a Slack message, or publish an artifact from a session."
+								: "Nothing matches."}
 					</div>
 				) : (
 					<ul className="px-[18px] py-2">

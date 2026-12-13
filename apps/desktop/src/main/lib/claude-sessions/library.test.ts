@@ -38,7 +38,7 @@ describe("libraryLinksIn", () => {
 			[
 				{
 					role: "user",
-					text: `https://www.notion.so/acme/Spot-Instances-${id}\nhttps://www.notion.so/p/${"f".repeat(32)}`,
+					text: `See https://www.notion.so/acme/Spot-Instances-${id}.\nhttps://www.notion.so/p/${"f".repeat(32)}`,
 					at: null,
 				},
 			],
