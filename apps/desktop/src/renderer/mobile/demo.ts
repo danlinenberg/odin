@@ -4,6 +4,8 @@
  * the same answers to the Simulator. Answers tRPC's batch format.
  */
 
+import { buildIssuePrompt } from "../routes/_authenticated/_odin/feed-prompts";
+
 type Message = {
 	role: "user" | "assistant";
 	text: string;
@@ -247,6 +249,17 @@ export function answer(
 						started: false,
 						priority: 1,
 						repo: "api",
+					},
+					{
+						id: "jira:PAY-214",
+						title: "PAY-214: Refund shows twice on the invoice",
+						started: false,
+						source: "Jira",
+						notes: buildIssuePrompt(
+							"PAY-214",
+							"https://jira.example.com/browse/PAY-214",
+							"Refund shows twice on the invoice",
+						),
 					},
 					{
 						id: "slack:C0123-1700000000.000100",

@@ -6,11 +6,12 @@
 /**
  * The block heads useLaunchTaskSession, the rules store and buildThreadPrompt
  * put after a task's title and description: attachments, your context, a
- * thread task's phases, standing rules, and the closing instructions. Keep
- * these in step with those writers.
+ * thread task's phases, standing rules, and the closing instructions - and the
+ * phases feed-prompts writes into a Jira or PR task's notes. Keep these in
+ * step with those writers.
  */
 const LAUNCH_SCAFFOLD =
-	/^(Attached files|PHASE 1 - INGEST|Context and guidelines from me|This run was started by a schedule|Standing rules - follow each one|Work in the current workspace\.)/;
+	/^(Attached files|PHASE 1 - [A-Z]+|- Read the thread |Context and guidelines from me|This run was started by a schedule|Standing rules - follow each one|Work in the current workspace\.)/;
 
 /**
  * The request you typed in a launch prompt - its title and description, without
