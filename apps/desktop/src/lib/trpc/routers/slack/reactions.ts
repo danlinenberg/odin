@@ -12,6 +12,9 @@ export const QUEUE_REACTION = "eyes";
  */
 export const LAUNCH_REACTION = "robot_face";
 
+/** The reaction that saves a message to Library: kept to read, not a task. */
+export const SAVE_REACTION = "bookmark";
+
 /**
  * `:eyes:`, `eyes`, ` Eyes ` → `eyes`. Slack names reactions, so a pasted
  * glyph (👀) is not accepted.

@@ -398,7 +398,7 @@ export function TaskRow({
 	const type = typeOf(item, rows.types);
 	const readLabel = isReading
 		? "Back to Waiting on you"
-		: "Mark it Read later - it moves to Docs";
+		: "Mark it Read later - it moves to Library";
 	return (
 		<TaskRowMenu item={item} rows={rows} done={done} bulk={bulk}>
 			<div

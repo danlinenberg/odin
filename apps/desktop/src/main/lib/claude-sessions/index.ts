@@ -27,6 +27,7 @@ export {
 	workingRepoOf,
 	workingWorktreeOf,
 } from "./claude-sessions";
+export { type LibraryLink, libraryLinks } from "./library";
 export { readSubagents } from "./subagents";
 export {
 	cachedBriefs,

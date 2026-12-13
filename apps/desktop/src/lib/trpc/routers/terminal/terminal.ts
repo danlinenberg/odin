@@ -15,6 +15,7 @@ import { getTerminalHostClient } from "main/lib/terminal-host/client";
 import { getWorkspaceRuntimeRegistry } from "main/lib/workspace-runtime";
 import { z } from "zod";
 import { publicProcedure, router } from "../..";
+import { activeProfileId } from "../odin-config";
 import { assertWorkspaceUsable } from "../workspaces/utils/usability";
 import { awsSsoLogin } from "./aws-sso";
 import { historySearch } from "./history-search";
@@ -532,6 +533,17 @@ export const createTerminalRouter = () => {
 		 * optional: a board pane knows the conversation id it launched with but not
 		 * the directory Claude filed it under, so the id alone has to be enough.
 		 */
+		/**
+		 * Library's artifacts and Notion pages: every one a session of this
+		 * profile published or named - see `libraryLinks`.
+		 */
+		libraryLinks: publicProcedure.query(async () => {
+			const { libraryLinks } = await import("main/lib/claude-sessions");
+			const { profileHistory } = await import("./session-people");
+			const { includes } = profileHistory(activeProfileId());
+			return libraryLinks({ includes });
+		}),
+
 		readClaudeTranscript: publicProcedure
 			.input(
 				z.object({ project: z.string().optional(), sessionId: z.string() }),

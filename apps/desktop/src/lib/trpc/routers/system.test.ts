@@ -77,7 +77,9 @@ describe("listDocs", () => {
 		writeFileSync(join(dir, "notes.txt"), "# not a doc");
 		utimesSync(join(dir, "old.md"), 1, 1);
 
-		expect(await listDocs(dir)).toEqual([
+		expect(
+			(await listDocs(dir)).map(({ title, path }) => ({ title, path })),
+		).toEqual([
 			{ title: "new", path: join(dir, "new.md") },
 			{ title: "Pricing ideas", path: join(dir, "old.md") },
 		]);

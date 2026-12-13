@@ -2703,7 +2703,7 @@ function TagMenu({
 					{onDocs && (
 						<button
 							type="button"
-							title="Move to Docs - off the board like Done, kept under Docs to read or bring back"
+							title="Move to Library - off the board like Done, kept in Library to read or bring back"
 							onClick={() => {
 								onDocs();
 								onClose();
@@ -2711,7 +2711,7 @@ function TagMenu({
 							className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
 						>
 							<LuBookOpen className="size-3" aria-hidden />
-							Move to Docs
+							Move to Library
 						</button>
 					)}
 					{onRestart && (
@@ -7879,7 +7879,7 @@ function DevBoardPage() {
 		end: endCard,
 		message: "Done - removed from board",
 	};
-	const toDocs: PutAway = { end: endCardToDocs, message: "Moved to Docs" };
+	const toDocs: PutAway = { end: endCardToDocs, message: "Moved to Library" };
 	// A schedule's run that finished with nothing for you leaves the board by
 	// itself, with Undo on the toast. Once per pane, so an Undo sticks. The
 	// open session is left alone until you close it.

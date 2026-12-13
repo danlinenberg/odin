@@ -436,7 +436,9 @@ function ReadLaterButton({
 			type="button"
 			onClick={onClick}
 			title={
-				on ? "Back to Waiting on you" : "Mark it Read later - it moves to Docs"
+				on
+					? "Back to Waiting on you"
+					: "Mark it Read later - it moves to Library"
 			}
 			className={ROW_LINK_BUTTON}
 		>
