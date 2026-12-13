@@ -1,6 +1,7 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { useMemo, useState } from "react";
+import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useTabsStore } from "renderer/stores/tabs/store";
@@ -11,6 +12,7 @@ import { linkKind, linkLabel } from "../board/brief";
 import { FeedSearch } from "../components/FeedChrome";
 import { BUTTON } from "../components/pill";
 import { useDone } from "../hooks/useDone";
+import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
 import { useProjectItems } from "./use-project-items";
 
 /**
@@ -102,10 +104,16 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 	const openFile = electronTrpc.external.openFileInEditor.useMutation({
 		onError: (error) => toast.error(`Couldn't open the doc: ${error.message}`),
 	});
+	const { data: account } = electronTrpc.terminal.accountArtifacts.useQuery(
+		undefined,
+		// The file changes when a refresh session writes it: a cheap local read.
+		{ refetchInterval: 30_000, refetchIntervalInBackground: true },
+	);
 	const { reading, undo } = useDone();
 
 	const all: (LibraryItem & { url?: string })[] = [];
-	// Order matters for the dedupe below: a link you added keeps its Remove.
+	// Order matters for the dedupe below: a link you added keeps its Remove,
+	// and claude.ai's title wins over the line a session wrote about it.
 	for (const row of reading) {
 		if (!row.key.startsWith(LIBRARY_LINK_KEY) || !row.url) continue;
 		const url = row.url;
@@ -120,6 +128,16 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 			remove: () => undo(row),
 		});
 	}
+	for (const artifact of account?.artifacts ?? [])
+		all.push({
+			key: artifact.url,
+			url: artifact.url,
+			source: "artifact",
+			title: artifact.title,
+			from: "on claude.ai",
+			at: artifact.at,
+			open: () => openUrl(artifact.url),
+		});
 	for (const link of links)
 		all.push({
 			key: link.url,
@@ -163,6 +181,47 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 	}
 	const items = [...seen.values()].sort((a, b) => b.at - a.at);
 	return { items, loading: isLoading && items.length === 0 };
+}
+
+/**
+ * Refresh from claude.ai: a session that lists your claude.ai artifacts with
+ * Claude Code's artifacts tool and writes them where Library reads them.
+ */
+function RefreshArtifacts() {
+	const { data: account } = electronTrpc.terminal.accountArtifacts.useQuery();
+	const { ensureWorkspace } = useOdinWorkspace();
+	const { launch, isLaunching } = useLaunchTaskSession();
+	if (!account) return null;
+	const refresh = async () => {
+		const ensured = await ensureWorkspace();
+		if (!ensured.ok) return void toast.error(ensured.error);
+		const result = await launch({
+			workspaceId: ensured.workspace.id,
+			title: "List my claude.ai artifacts for Library",
+			description: `Use your list_artifacts tool (claude-artifacts) to list every artifact on my claude.ai account, my own and the ones shared with me, paging until there are no more. Write them to ${account.path} as a JSON array and nothing else, one object per artifact: {"title": string, "url": string, "updated": ISO time or null}. Then reply with how many you wrote. If you have no list_artifacts tool, say so and write nothing.`,
+			now: true,
+		});
+		if (!result.ok) return void toast.error(result.error);
+		toast.success("Started on the board - Library fills in when it finishes");
+	};
+	return (
+		<button
+			type="button"
+			disabled={isLaunching}
+			onClick={() => void refresh()}
+			title={
+				account.at
+					? `Last listed ${new Date(account.at).toLocaleString()}`
+					: "Your claude.ai artifacts, also the ones from outside Odin"
+			}
+			className={cn(
+				"shrink-0 rounded-[7px] px-2.5 py-1 text-[12px] font-semibold disabled:opacity-50",
+				BUTTON.secondary,
+			)}
+		>
+			{isLaunching ? "Starting…" : "Refresh from claude.ai"}
+		</button>
+	);
 }
 
 /** + Add link: a url and an optional name; Enter adds it. */
@@ -290,6 +349,7 @@ export function LibraryList({
 							placeholder={`Search ${title}`}
 						/>
 					)}
+					{!project && <RefreshArtifacts />}
 					<button
 						type="button"
 						onClick={() => setAdding((on) => !on)}
