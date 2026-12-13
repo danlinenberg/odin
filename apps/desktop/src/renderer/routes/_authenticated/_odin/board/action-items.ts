@@ -1,6 +1,7 @@
 import {
 	GSD_ALLOW_NOTHING,
 	type GsdAllow,
+	isForbiddenItem,
 	isMergeItem,
 	isSendItem,
 } from "shared/gsd-policy";
@@ -340,14 +341,16 @@ export function gsdYouOnly(
 			(isYouOnly(item) || isMoveHereItem(item)) &&
 			!isArchitectureItem(item) &&
 			(allow.merge || !isMergeItem(item)) &&
-			!isSendItem(item),
+			!isSendItem(item) &&
+			!isForbiddenItem(item),
 	);
 }
 
 /**
  * The items a reply left open that Autopilot hands back for Claude to do or
  * decide: not "(you only)", a move to your computer, an architecture decision,
- * a merge while it may not merge, or a send, booking or payment.
+ * a merge while it may not merge, a send, booking or payment, or what the
+ * session's own rules forbid it.
  */
 export function gsdOpen(
 	text: string,
@@ -361,7 +364,8 @@ export function gsdOpen(
 			!isMoveHereItem(item) &&
 			!isArchitectureItem(item) &&
 			(allow.merge || !isMergeItem(item)) &&
-			!isSendItem(item),
+			!isSendItem(item) &&
+			!isForbiddenItem(item),
 	);
 }
 
@@ -390,7 +394,7 @@ export function gsdPush(
 			: []),
 		...(mine.length
 			? [
-					"Autopilot: you left these for me, and nobody is here. Before one stays open, check that the job really needs it - drop it if not. If it does, try every way around it: a `!local` command Odin runs on my computer, another tool or account you do have, another route to the same result. Leave it for me only when you hit a wall, and then say in one line what you tried:",
+					"Autopilot: you left these for me, and nobody is here. Before one stays open, check that the job really needs it - drop it if not. If it does, try every way around it: a `!local` command Odin runs on my computer, another tool or account you do have, another route to the same result - but never around what your own rules forbid. Leave it for me only when you hit a wall, and then say in one line what you tried:",
 					...mine.map((item) => `- ${item}`),
 				]
 			: []),

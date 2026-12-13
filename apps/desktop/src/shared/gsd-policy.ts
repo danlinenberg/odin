@@ -140,6 +140,22 @@ export function isSendItem(item: string): boolean {
 	);
 }
 
+/**
+ * An action item the session's own rules forbid it to do (its CLAUDE.md, a
+ * skill, the task's instructions), or a database or schema change left for my
+ * own DB client: Claude already knows it won't do it, so Autopilot neither
+ * hands it back nor asks for a way around it.
+ */
+export function isForbiddenItem(item: string): boolean {
+	return /\b(?:my|your)\s+rules\b|\bforbid(?:s|den)?\b|\bnot\s+allowed\b|\b(?:db|database|sql)\s+client\b|\b(?:database|db|schema)\s+(?:change|write|migration)s?\b|\b(?:alter|update|insert|delete)\s+statements?\b/i.test(
+		item,
+	);
+}
+
+/** Off whatever the settings say: Autopilot never lifts the session's own rules. */
+export const GSD_OWN_RULES =
+	"Your own rules (CLAUDE.md, skills, the task's instructions) still hold in Autopilot: what they forbid you to do is not a wall to get around - no other login, account, `!local` command or route to the same change. Leave it as an action item for me that says your rules forbid it, and go on with the rest.";
+
 /** Reading is not acting: nothing below holds a read. */
 export const GSD_READS =
 	"Reading is never held: read anything you can reach (files, app databases, read-only APIs, mail over IMAP with a sign-in Odin already stores) without asking. What waits for me is an action - one that acts in my name or outside this machine - and once I approve an action in this session, do it.";
@@ -175,6 +191,7 @@ export function gsdLimitsLine(allow: GsdAllow): string {
 	].filter(Boolean);
 	return [
 		GSD_READS,
+		GSD_OWN_RULES,
 		GSD_NEVER_SEND,
 		GSD_NO_WINDOWS,
 		off.length &&
