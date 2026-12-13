@@ -1556,16 +1556,14 @@ export function ranHere(cwd: string | null): boolean {
 	// A Mac has no /home of its own: each lookup there goes through the
 	// automounter and held main for seconds per transcript of a host session.
 	if (process.platform === "darwin" && cwd.startsWith("/home/")) return false;
-	let here = cwdsHere.get(cwd);
-	if (here === undefined) {
-		here = existsSync(cwd);
-		cwdsHere.set(cwd, here);
-	}
+	if (cwdsHere.has(cwd)) return true;
+	const here = existsSync(cwd);
+	if (here) cwdsHere.add(cwd);
 	return here;
 }
 
-/** Folders outside home rarely appear or vanish, and every transcript read asks. */
-const cwdsHere = new Map<string, boolean>();
+/** Folders outside home seen here; a missing one is asked again, it may appear. */
+const cwdsHere = new Set<string>();
 
 /**
  * The Slack conversations this session drafted a reply into, as
