@@ -156,6 +156,23 @@ export async function sendTurns<T extends OutgoingTurn>(
 export const turnLimit = (conversation: { members?: unknown[] }) =>
 	MAX_TURNS + 10 * (conversation.members?.length ?? 0);
 
+/** This session's latest conversation with that teammate, a group one included. */
+export function conversationWith(
+	all: Record<
+		string,
+		{ paneId?: string; peer: string; members?: string[]; at: number }
+	>,
+	paneId: string,
+	peer: string,
+): string | undefined {
+	return Object.entries(all)
+		.filter(
+			([, c]) =>
+				c.paneId === paneId && (c.peer === peer || !!c.members?.includes(peer)),
+		)
+		.sort(([, a], [, b]) => b.at - a.at)[0]?.[0];
+}
+
 /** Why this turn may not go, or null when it may. */
 export function turnRefusal(
 	conversation: { paused?: boolean; messages: unknown[]; members?: unknown[] },
@@ -271,7 +288,7 @@ export function teammateFor(people: Person[], contact: string): string | null {
 export function contactNote(name: string): string {
 	return [
 		`Odin: this task came from ${name}, who is on your team in Odin. When you need something only they know (what they meant, details they left out, what they already tried), ask their agent instead of guessing:`,
-		`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<which message this is about, and your question>"`,
+		`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<first line: the topic in a few words; then which message this is about, and your question>"`,
 		"Odin types their reply into this session. Don't send anything private, and skip it when the message already says enough.",
 	].join("\n");
 }
