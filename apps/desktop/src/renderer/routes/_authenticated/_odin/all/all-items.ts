@@ -235,15 +235,20 @@ function ms(iso: string | null | undefined): number {
 	return Number.isNaN(t) ? 0 : t;
 }
 
+/**
+ * One formatter for every row: `toLocaleString` with options builds a new
+ * Intl.DateTimeFormat per call, and allItems formats a few dates per item on
+ * every recompute - the top function in the window's CPU profile.
+ */
+const WHEN_FORMAT = new Intl.DateTimeFormat(undefined, {
+	dateStyle: "medium",
+	timeStyle: "short",
+});
+
 /** A date as people read it, or null when there isn't one. */
 function when(at: string | number | null | undefined): string | null {
 	const t = typeof at === "number" ? at : ms(at);
-	return t
-		? new Date(t).toLocaleString(undefined, {
-				dateStyle: "medium",
-				timeStyle: "short",
-			})
-		: null;
+	return t ? WHEN_FORMAT.format(t) : null;
 }
 
 /** The pairs that have a value, each label once - an empty field isn't a fact. */
