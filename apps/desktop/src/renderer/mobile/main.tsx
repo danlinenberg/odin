@@ -43,6 +43,7 @@ import { odinActivity, odinScreenStatus } from "shared/odin-screen-status";
 import { recentlyEnded } from "shared/recently-ended";
 import type { PaneStatus } from "shared/tabs-types";
 import superjson from "superjson";
+import { launchRequest } from "../routes/_authenticated/_odin/board/launch-request";
 import { type Move, moveButton } from "./action-card";
 import {
 	AttachButton,
@@ -2074,6 +2075,8 @@ function Tasks() {
 					{section.rows.map((task) => {
 						const due = task.due ? dueText(task.due, now) : null;
 						const expanded = open === task.id;
+						const notes =
+							task.notes && (launchRequest(task.notes) ?? task.notes);
 						return (
 							<div
 								key={task.id}
@@ -2129,11 +2132,11 @@ function Tasks() {
 										Start
 									</button>
 								</div>
-								{/* Two lines of what it's about; a tap opens the rest. */}
-								{task.notes &&
+								{/* Two lines of what it's about; a tap opens the rest, without Odin's prompt. */}
+								{notes &&
 									(expanded ? (
 										<div className="mt-2 text-sm whitespace-pre-wrap text-muted-foreground select-text">
-											{task.notes}
+											{notes}
 										</div>
 									) : (
 										<button
@@ -2142,7 +2145,7 @@ function Tasks() {
 											className="mt-2 block w-full text-left text-sm whitespace-pre-wrap text-muted-foreground"
 										>
 											{/* The clamp is on a span: iOS Safari doesn't clamp a button. */}
-											<span className="line-clamp-2">{task.notes}</span>
+											<span className="line-clamp-2">{notes}</span>
 										</button>
 									))}
 							</div>
