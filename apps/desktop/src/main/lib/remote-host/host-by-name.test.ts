@@ -19,13 +19,11 @@ test("a session finds the host it started on after another is picked", () => {
 });
 
 test("a session reconnects as the host user it started as", () => {
-	const work = hostFrom({ ...prod, user: "odin-alex-jones" });
-	expect(
-		asLastRun(work, { instanceId: "i-prod", user: "odin-alex" }).user,
-	).toBe("odin-alex");
-	expect(asLastRun(work, { instanceId: "i-dev", user: "odin-alex" })).toBe(
-		work,
+	const work = hostFrom({ ...prod, user: "odin-dan-linenberg" });
+	expect(asLastRun(work, { instanceId: "i-prod", user: "odin-dan" }).user).toBe(
+		"odin-dan",
 	);
+	expect(asLastRun(work, { instanceId: "i-dev", user: "odin-dan" })).toBe(work);
 	expect(asLastRun(work, null)).toBe(work);
 	expect(asLastRun(work, { instanceId: "i-prod" })).toBe(work);
 });

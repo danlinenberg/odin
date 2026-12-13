@@ -1155,9 +1155,11 @@ export const createRemoteHostRouter = () =>
 			// The host and the profile from one read: a launch stamps the session
 			// with this profile, so the two can't come from either side of a switch.
 			const profileId = activeProfileId();
+			const host = readProfileConfig(profileId).remoteHost;
 			return {
 				profileId,
-				host: readProfileConfig(profileId).remoteHost ?? null,
+				// Its data: the renderer gets the fields, never the kind's methods.
+				host: host ? { ...host } : null,
 				/** The cluster's other hosts, by instance id and name. */
 				cluster: clusterExtras().map(({ instanceId, name }) => ({
 					instanceId,
