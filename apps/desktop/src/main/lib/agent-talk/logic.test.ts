@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	conversationWith,
 	MAX_TURNS,
 	mergeHostTeam,
 	type Peer,
@@ -193,5 +194,19 @@ describe("sendTurns", () => {
 		expect(out.paused).toBe(true);
 		expect(got).toEqual(["alex:one"]);
 		expect(turns[1]?.pending).toBe(true);
+	});
+});
+
+describe("conversationWith", () => {
+	test("a session's latest conversation with that teammate, groups included", () => {
+		const all = {
+			old: { paneId: "p1", peer: "riley", at: 1 },
+			new: { paneId: "p1", peer: "riley", at: 2 },
+			group: { paneId: "p2", peer: "alex", members: ["riley"], at: 3 },
+			other: { paneId: "p3", peer: "riley", at: 4 },
+		};
+		expect(conversationWith(all, "p1", "riley")).toBe("new");
+		expect(conversationWith(all, "p2", "riley")).toBe("group");
+		expect(conversationWith(all, "p1", "alex")).toBeUndefined();
 	});
 });

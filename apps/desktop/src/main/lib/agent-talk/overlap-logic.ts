@@ -122,7 +122,7 @@ export function revealNote(
 		starter && group
 			? `Then add ${name}'s agent to the conversation this session already started (conversation ${group}), so everyone on the same thing talks in one place: curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode conversation=${group} --data-urlencode "invite=${name}" --data-urlencode "text=<what this conversation is about so far, and what to compare or split>"`
 			: starter
-				? `Then start a conversation with ${name}'s agent: curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<what you work on, and what to compare or split>"`
+				? `Then start a conversation with ${name}'s agent: curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<first line: the topic in a few words; then what you work on, and what to compare or split>"`
 				: `${name}'s agent starts a conversation with this session; Odin types it in when it comes.`,
 	].join("\n");
 }

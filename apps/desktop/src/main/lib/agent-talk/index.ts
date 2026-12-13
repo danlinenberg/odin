@@ -5,6 +5,7 @@ import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import {
 	cleanName,
 	contactNote,
+	conversationWith,
 	pickPerson,
 	sendTurns,
 	talkNote,
@@ -279,6 +280,9 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 		}));
 		const who = pickPerson(peers, invite);
 		if ("error" in who) return who.error;
+		// This session already talks with them: the turn goes there, paused or out of turns too, never into a second conversation.
+		const open = conversationWith(all, paneId, who.id);
+		if (open) return talk({ ...args, conversation: open, invite: "" });
 		id = randomBytes(12).toString("hex");
 		c = {
 			peer: who.id,
