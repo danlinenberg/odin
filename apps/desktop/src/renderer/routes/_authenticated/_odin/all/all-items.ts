@@ -343,6 +343,7 @@ export function allItems(
 			fromEmail?: string | null;
 			at: string | null;
 			junk?: boolean | null;
+			important?: boolean | null;
 		}[];
 		/** Open ClickUp tasks assigned to me - optional, most callers predate it. */
 		clickup?: {
@@ -644,8 +645,9 @@ export function allItems(
 					url: email.url,
 					person: email.from,
 					status: null,
-					priority: null,
-					urgency: null,
+					// The triage model's "needs your reply or action soon" - High, and Today lists it.
+					priority: email.important ? "High" : null,
+					urgency: email.important ? "high" : null,
 					context: null,
 					at: ms(email.at),
 					createdAt: ms(email.at),

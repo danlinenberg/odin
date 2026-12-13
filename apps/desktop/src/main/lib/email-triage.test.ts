@@ -18,7 +18,15 @@ test("invites, RSVPs and cancellations are calendar mail; replies about them are
 test("the answer's line numbers become ids; junk is everything unnamed", () => {
 	expect(
 		parseTriage('Sure: {"interesting": [2, 9, "x"]}', ["a", "b", "c"]),
-	).toEqual(new Set(["b"]));
+	).toEqual({ interesting: new Set(["b"]), important: new Set() });
+	// Important only counts on mail that is interesting too.
+	expect(
+		parseTriage('{"interesting": [1, 2], "important": [2, 3]}', [
+			"a",
+			"b",
+			"c",
+		]),
+	).toEqual({ interesting: new Set(["a", "b"]), important: new Set(["b"]) });
 	expect(parseTriage("no json here", ["a"])).toBeNull();
 	expect(parseTriage('{"order": [1]}', ["a"])).toBeNull();
 });
