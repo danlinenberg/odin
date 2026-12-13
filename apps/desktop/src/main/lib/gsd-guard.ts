@@ -21,17 +21,10 @@ let gsdPanes = new Set<string>();
 
 /** What Autopilot means, with the limits as Settings has them now. */
 let gsdBrief = "";
-/** A session's own brief, where you lifted its limits from its action items. */
-let gsdBriefs: Record<string, string> = {};
 
-export function setGsdPanes(
-	paneIds: string[],
-	brief = gsdBrief,
-	briefs: Record<string, string> = {},
-): void {
+export function setGsdPanes(paneIds: string[], brief = gsdBrief): void {
 	gsdPanes = new Set(paneIds);
 	gsdBrief = brief;
-	gsdBriefs = briefs;
 }
 
 /** Sessions whose Claude was told Autopilot is on, and not yet that it went off. */
@@ -43,10 +36,9 @@ const briefed = new Set<string>();
  * prompt, so a resumed or compacted session never works without it.
  */
 export function briefForPrompt(paneId: string): string {
-	const brief = gsdBriefs[paneId] ?? gsdBrief;
-	if (gsdPanes.has(paneId) && brief) {
+	if (gsdPanes.has(paneId) && gsdBrief) {
 		briefed.add(paneId);
-		return gsdHookContext(brief);
+		return gsdHookContext(gsdBrief);
 	}
 	return briefed.delete(paneId) ? gsdHookContext(GSD_OFF_NOTE) : "";
 }
