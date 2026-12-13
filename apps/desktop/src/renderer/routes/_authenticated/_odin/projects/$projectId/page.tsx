@@ -1,8 +1,20 @@
+import {
+	DndContext,
+	type DragEndEvent,
+	DragOverlay,
+	MouseSensor,
+	useDraggable,
+	useDroppable,
+	useSensor,
+	useSensors,
+} from "@dnd-kit/core";
 import { toast } from "@odin/ui/sonner";
+import { cn } from "@odin/ui/utils";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { LuArrowLeft, LuListPlus, LuPencil, LuTrash2 } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import type { AllItem } from "../../all/all-items";
 import { ComposeTask } from "../../all/ComposeTask";
 import { useMetaOptions } from "../../all/MetaOptionSelect";
 import {
@@ -60,6 +72,19 @@ function ProjectPage() {
 		() => every.filter((row) => row.done && projectOf[row.key] === projectId),
 		[every, projectOf, projectId],
 	);
+	// Drag a row between the open list and the done list: Done, or Undo.
+	const sensors = useSensors(
+		useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+	);
+	const [dragging, setDragging] = useState<AllItem | null>(null);
+	const onDragEnd = ({ over }: DragEndEvent) => {
+		const item = dragging;
+		setDragging(null);
+		if (!item || !over) return;
+		const isDone = done.some((row) => row.key === item.key);
+		if (over.id === "done" && !isDone) rows.finish(item);
+		if (over.id === "open" && isDone) rows.undo(item);
+	};
 	const name = project?.label ?? "";
 	// Run in the box: the task it wrote starts once its row is on the list.
 	const [running, setRunning] = useState<string | null>(null);
@@ -316,28 +341,64 @@ function ProjectPage() {
 				) : (
 					<TaskTableHeader />
 				)}
-				{items.map((item) => (
-					<TaskRow key={item.key} item={item} rows={rows} now={now} />
-				))}
-				{items.length === 0 && done.length > 0 && (
-					<div className="px-2 py-6 text-center text-xs text-muted-foreground">
-						Every task in this project is done.
-					</div>
-				)}
-				{done.length > 0 && (
-					<button
-						type="button"
-						aria-expanded={isDoneShown}
-						onClick={() => toggleFold("done")}
-						className={`${ROW_LINK_BUTTON} mt-2 self-start px-3.5`}
-					>
-						{isDoneShown ? "Hide" : "Show"} {done.length} done
-					</button>
-				)}
-				{isDoneShown &&
-					done.map((item) => (
-						<TaskRow key={item.key} item={item} rows={rows} now={now} done />
-					))}
+				<DndContext
+					sensors={sensors}
+					onDragStart={({ active }) =>
+						setDragging(
+							[...items, ...done].find((row) => row.key === active.id) ?? null,
+						)
+					}
+					onDragEnd={onDragEnd}
+					onDragCancel={() => setDragging(null)}
+				>
+					<DropZone id="open">
+						{items.map((item) => (
+							<DragRow key={item.key} id={item.key}>
+								<TaskRow item={item} rows={rows} now={now} />
+							</DragRow>
+						))}
+						{items.length === 0 && done.length > 0 && (
+							<div className="px-2 py-6 text-center text-xs text-muted-foreground">
+								Every task in this project is done.
+							</div>
+						)}
+					</DropZone>
+					<DropZone id="done">
+						{done.length === 0 && dragging && (
+							<div className="px-2 py-4 text-center text-xs text-muted-foreground">
+								Drop here to mark it done
+							</div>
+						)}
+						{done.length > 0 && (
+							<button
+								type="button"
+								aria-expanded={isDoneShown}
+								onClick={() => toggleFold("done")}
+								className={`${ROW_LINK_BUTTON} mt-2 self-start px-3.5`}
+							>
+								{isDoneShown ? "Hide" : "Show"} {done.length} done
+							</button>
+						)}
+						{isDoneShown &&
+							done.map((item) => (
+								<DragRow key={item.key} id={item.key}>
+									<TaskRow item={item} rows={rows} now={now} done />
+								</DragRow>
+							))}
+					</DropZone>
+					<DragOverlay dropAnimation={null}>
+						{dragging && (
+							<div className="bg-background shadow-lg">
+								<TaskRow
+									item={dragging}
+									rows={rows}
+									now={now}
+									done={done.some((row) => row.key === dragging.key)}
+								/>
+							</div>
+						)}
+					</DragOverlay>
+				</DndContext>
 			</div>
 
 			{isAdding && (
@@ -352,6 +413,36 @@ function ProjectPage() {
 					onClose={() => setIsAdding(false)}
 				/>
 			)}
+		</div>
+	);
+}
+
+/** A part of the list a row can be dropped on: open or done. */
+function DropZone({ id, children }: { id: string; children: ReactNode }) {
+	const { setNodeRef, isOver } = useDroppable({ id });
+	return (
+		<div
+			ref={setNodeRef}
+			className={cn("flex flex-col", isOver && "bg-primary/5")}
+		>
+			{children}
+		</div>
+	);
+}
+
+/** A row you can drag to the other list. */
+function DragRow({ id, children }: { id: string; children: ReactNode }) {
+	const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
+		id,
+	});
+	return (
+		<div
+			ref={setNodeRef}
+			{...attributes}
+			{...listeners}
+			className={cn(isDragging && "opacity-40")}
+		>
+			{children}
 		</div>
 	);
 }

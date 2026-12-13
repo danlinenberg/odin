@@ -413,7 +413,8 @@ export function TaskRow({
 					open
 						? "bg-primary/12 shadow-[inset_3px_0_0_var(--primary)] hover:bg-primary/15"
 						: band === "now" && "shadow-[inset_2px_0_0_var(--attention)]",
-					done && "opacity-60",
+					// Dim every cell but the last, Undo: it is the one thing a done row is for.
+					done && "[&>div>*:not(:last-child)]:opacity-60",
 				)}
 			>
 				<div className={ROW_GRID}>
