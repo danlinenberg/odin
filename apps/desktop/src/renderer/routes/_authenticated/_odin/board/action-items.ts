@@ -444,19 +444,6 @@ export function isGsdMessage(text: string): boolean {
 	);
 }
 
-/** What Claude is told when you lift Autopilot's limits for its session. */
-export const GSD_LIFTED_NOTE =
-	"Autopilot may now do what its limits held back, in this session only: merge, delete or overwrite, and touch credentials, secrets or permissions. Do the held action items yourself now.";
-
-/**
- * A message that may be your go-ahead for what Autopilot held: one of yours,
- * or the note Allow held actions sends for you - else a command held before
- * the click stays held after it.
- */
-export function isYourGoAhead(text: string): boolean {
-	return !isGsdMessage(text) || text.trim() === GSD_LIFTED_NOTE;
-}
-
 /**
  * What goes back to Claude once a `!local` command ran on this computer: the
  * command, its output and its exit code, fenced past any backticks inside.

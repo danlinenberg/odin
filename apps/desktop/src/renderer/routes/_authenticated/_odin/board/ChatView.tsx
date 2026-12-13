@@ -67,11 +67,7 @@ import {
 	sendGroupUpdate,
 	useGroupUpdates,
 } from "renderer/stores/group-updates";
-import {
-	gsdAllow,
-	useGsdLimits,
-	useGsdSessionAllow,
-} from "renderer/stores/gsd-limits";
+import { gsdAllow } from "renderer/stores/gsd-limits";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { type HostEvent, useHostEvents } from "renderer/stores/host-connection";
 import {
@@ -146,7 +142,6 @@ import {
 	commandScore,
 	describeCommand,
 	downloadPath,
-	GSD_LIFTED_NOTE,
 	GSD_RAN,
 	gsdOpen,
 	gsdPush,
@@ -159,7 +154,6 @@ import {
 	isMoveHereItem,
 	isOwnQuestion,
 	isYouOnly,
-	isYourGoAhead,
 	itemDetail,
 	itemOptions,
 	itemPullRequests,
@@ -2723,11 +2717,8 @@ export function ActionItems({
 	commands = [],
 	earlier = [],
 	onRun,
-	onSend,
 }: {
 	text: string;
-	/** Tells Claude its Autopilot limits were lifted, from the card's Allow button. */
-	onSend?: (text: string) => void;
 	/** The reply's `!` commands: each under the item it belongs to (see commandItem), else at the card's foot. */
 	commands?: string[];
 	/** An earlier reply's `!` commands: each under the item that asks for it (earlierCommandItem), else left out. */
@@ -2799,9 +2790,6 @@ export function ActionItems({
 		>
 			<div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.08em] text-attention">
 				Action items
-				{paneId && onSend && (
-					<AllowHeldButton paneId={paneId} onSend={onSend} />
-				)}
 				{count > 0 && (
 					<button
 						type="button"
@@ -2974,52 +2962,6 @@ function OfferedGroupUpdate({
 				</div>
 			</div>
 		</div>
-	);
-}
-
-/**
- * On a session in Autopilot whose Settings hold something back: lift those
- * limits for this session alone, and tell Claude to go on with what they held.
- * Clicked again, they hold again. What Autopilot never does still waits.
- */
-function AllowHeldButton({
-	paneId,
-	onSend,
-}: {
-	paneId: string;
-	onSend: (text: string) => void;
-}) {
-	const danger = useDangerMode((s) => !!s.on[paneId]);
-	const limited = useGsdLimits(
-		(s) => !(s.merge && s.destructive && s.sensitive),
-	);
-	const lifted = useGsdSessionAllow((s) => !!s.panes[paneId]);
-	const toggle = useGsdSessionAllow((s) => s.toggle);
-	if (!danger || !limited) return null;
-	return (
-		<button
-			type="button"
-			title={
-				lifted
-					? "Autopilot's limits are lifted in this session. Click to hold them again."
-					: "Let Autopilot merge, delete and touch credentials in this session only"
-			}
-			onClick={() => {
-				toggle(paneId);
-				if (!lifted) onSend(GSD_LIFTED_NOTE);
-			}}
-			className={cn(
-				"inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-semibold normal-case tracking-normal",
-				lifted
-					? "border border-attention/40 bg-attention/20 text-attention hover:bg-attention/30"
-					: "bg-attention text-background shadow-sm hover:bg-attention/85",
-			)}
-		>
-			<LuZap className="h-3.5 w-3.5" />
-			{lifted
-				? "All actions allowed in this session"
-				: "Allow all actions in this session"}
-		</button>
 	);
 }
 
@@ -3826,7 +3768,6 @@ const ItemView = memo(function ItemView({
 							body={body}
 							onDo={onDo}
 							paneId={paneId}
-							onSend={onSend}
 							tldr={placement === "action-items" ? shown : null}
 							commands={commands}
 							earlier={earlier}
@@ -4538,7 +4479,7 @@ export function ChatView({
 		dangerRan.add(key);
 		// What the settings don't let Autopilot do is never run: those commands
 		// keep their buttons, and Claude is told to leave them to you.
-		const allow = gsdAllow(paneId);
+		const allow = gsdAllow();
 		// A command you already ran yourself is approved: only what Autopilot
 		// never does still holds it, and the reviewer is not asked about it.
 		const approved = (command: string) =>
@@ -4551,7 +4492,7 @@ export function ChatView({
 		// What you said yourself, newest last: the reviewer reads it for an approval.
 		const own = itemsRef.current
 			.flatMap((item) =>
-				item.kind === "user" && !item.shell && isYourGoAhead(item.text)
+				item.kind === "user" && !item.shell && !isGsdMessage(item.text)
 					? [item.text]
 					: [],
 			)
@@ -4565,7 +4506,9 @@ export function ChatView({
 			item.kind === "user" && !item.shell ? [item.text] : [],
 		);
 		const told = sent.filter(isGsdMessage);
-		const toldSince = sent.slice(sent.findLastIndex(isYourGoAhead) + 1);
+		const toldSince = sent.slice(
+			sent.findLastIndex((text) => !isGsdMessage(text)) + 1,
+		);
 		if (gsdSaid.get(paneId) !== own.length) {
 			gsdSaid.set(paneId, own.length);
 			for (const refused of gsdRefused)
@@ -4824,7 +4767,7 @@ export function ChatView({
 		? screenMenu.options.findIndex((option) => /^yes\b/i.test(option))
 		: -1;
 	const gsdHeldCheck = screenMenu
-		? gsdHeld(screenMenu.title, gsdAllow(paneId))
+		? gsdHeld(screenMenu.title, gsdAllow())
 		: null;
 	const gsdWaits = !danger
 		? null
