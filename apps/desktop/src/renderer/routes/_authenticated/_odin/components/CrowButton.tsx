@@ -101,19 +101,20 @@ function useTeammateMatches() {
 		const title =
 			pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name ?? "A session";
 		const more = (data?.length ?? 1) - 1;
-		const key = `${m.id}|${title}|${more}`;
+		const key = `${m.id}|${title}|${more}|${m.about}|${m.progress}`;
 		if (shownKey.current === key) return;
 		shownKey.current = key;
 		const reply = (yes: boolean) => {
 			shownKey.current = null;
 			answer.mutate({ id: m.id, yes });
 		};
+		const theirs = m.about?.split("\n")[0];
 		toast(
-			`"${title}" may be working on the same thing as someone on your team. Connect with them?`,
+			`${m.name} may be working on the same thing as "${title}". Connect your agents?`,
 			{
 				id: "teammate-match",
 				...huginnToast(),
-				description: `Names and what each of you works on are shown once you both say yes. No sends nothing: they are never told.${more > 0 ? ` ${more} more after this one.` : ""}`,
+				description: `${theirs ? `Their session: ${theirs}. ` : ""}${m.progress ? `So far: ${m.progress} ` : ""}No sends nothing: they are never told.${more > 0 ? ` ${more} more after this one.` : ""}`,
 				duration: Number.POSITIVE_INFINITY,
 				dismissible: false,
 				action: { label: "Connect", onClick: () => reply(true) },

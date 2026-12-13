@@ -31,11 +31,21 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 		<div className="border-b border-primary/40 bg-primary/10 px-4 py-2 text-sm">
 			{matches?.map((m) => (
 				<div key={m.id} className="flex items-center gap-2">
-					<span className="mr-auto min-w-0 text-foreground">
+					<span className="mr-auto min-w-0 cursor-text select-text text-foreground">
 						<span className="font-semibold text-primary">
-							🤝 Someone on your team may be working on the same thing.
+							🤝 {m.name} may be working on the same thing.
 						</span>{" "}
-						Connect with them? Names show once you both say yes.
+						Connect your agents?
+						{m.about && (
+							<span className="block truncate text-xs text-muted-foreground">
+								Their session: {m.about.replace(/\s+/g, " ")}
+							</span>
+						)}
+						{m.progress && (
+							<span className="block truncate text-xs text-muted-foreground">
+								So far: {m.progress}
+							</span>
+						)}
 					</span>
 					<button
 						type="button"

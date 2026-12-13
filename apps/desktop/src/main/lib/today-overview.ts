@@ -53,7 +53,7 @@ export interface TodayTask {
 }
 
 export interface TodayLines {
-	/** A plain-words paragraph over every task. Null when the model gave none. */
+	/** Plain words over every task, one bullet per line. Null when the model gave none. */
 	summary: string | null;
 	/** The sessions grouped into tasks. A session the model skipped is in none. */
 	tasks: TodayTask[];
@@ -63,7 +63,8 @@ const INSTRUCTIONS = `You write a morning overview of someone's open work, in pl
 Each numbered line below is one work session, listed in the order to do them: number | board state (Needs you, Almost done, Running, ...) | due | priority | waiting on | started from | title | opening request (what the person first asked, in their words) | goal | what was done so far | status | next step | pull request problems (from GitHub just now; "-" when none).
 Several sessions often serve the same task (the same feature, bug, request or investigation): put those in one task.
 Reply with ONLY these lines, no markdown, no preamble:
-SUMMARY: <a short paragraph in plain words that goes over every task, like a colleague walking them through their day. Start with the task holding the lowest-numbered session whose next step is theirs, starting with a verb, and say why it comes first (a deadline, someone waiting, it unblocks other work, it takes a minute). Then the other tasks waiting on them, in order, a short clause each saying what they do. Then one sentence on what moves without them (Claude or someone else has it, or it is on hold). Mention every task once, by its name from its TASK line. Keep it all on this one line.>
+SUMMARY:
+- <a short bullet list in plain words that goes over every task, like a colleague walking them through their day, one task per bullet, each bullet on its own line starting with "- ", no blank lines between them. First bullet: the task holding the lowest-numbered session whose next step is theirs, starting with a verb, and why it comes first (a deadline, someone waiting, it unblocks other work, it takes a minute). Then one bullet per other task waiting on them, in order, a short clause saying what they do. Then at most two last bullets for what moves without them: one starting "Odin or others have: " and one starting "On hold: ", each listing those tasks' names. Mention every task once, by its name from its TASK line.>
 TASK <session numbers, comma separated>: <name> | <what it is> | <explanation> | <where it stands> | <what is left> | <next>
 The six parts of a TASK line:
 - name: 2 to 6 words, a noun phrase naming the thing ("Sign-in for new users", "CSV export"), not a verb. Never copy the session title or the opening request: if they read like an instruction ("fix the...", "can you..."), name the thing instead.
@@ -81,7 +82,7 @@ Rules:
 - In the summary: no counts of sessions or tasks, no session numbers, and nothing about what is missing (no due dates, no details, no notes). Never pad a sentence with ", and none..." or ", and nothing...".
 - No PR numbers, ticket keys, issue numbers, commit hashes, branch names, file paths or URLs. Say "the pull request" or "the ticket" instead.
 - Say what the work is about in everyday words, not code names. Name the product area or the user it affects.
-- Under 220 characters for each part of a TASK line, except the explanation: under 400. The summary: about 25 words per task, at most 1200 characters.`;
+- Under 220 characters for each part of a TASK line, except the explanation: under 400. Each summary bullet: under 160 characters; the whole summary at most 1200.`;
 
 const clean = (text: string | null | undefined, cap: number) =>
 	(text ?? "").replace(/\s+/g, " ").replace(/\|/g, "/").trim().slice(0, cap) ||
@@ -124,21 +125,23 @@ export function parseTodayLines(text: string, keys: string[]): TodayLines {
 	let inSummary = false;
 	for (const raw of text.split("\n")) {
 		const row = raw
-			.replace(/^[\s*-]+/, "")
+			.replace(/^[\s*•-]+/, "")
 			.replace(/\*\*/g, "")
 			.trim();
-		const said = /^summary\s*:\s*(.+)$/i.exec(row);
+		const said = /^summary\s*:\s*(.*)$/i.exec(row);
 		if (said) {
-			summary = said[1].trim() || null;
+			summary = said[1].replace(/^[-*•]\s*/, "").trim();
 			inSummary = true;
 			continue;
 		}
 		const task = /^task\s+([\d,\s]+?)\s*[:.)]\s*(.+)$/i.exec(row);
 		if (!task) {
-			// A summary the model wrapped onto the next lines reads on to the
-			// first TASK line; a blank line ends it.
-			if (inSummary && row && summary) summary = `${summary} ${row}`;
-			else inSummary = false;
+			// Each bullet under SUMMARY is a line of its own; a line the model
+			// wrapped joins the one above. A blank line ends it.
+			if (inSummary && row) {
+				const bullet = /^\s*[-*•]\s/.test(raw);
+				summary = !summary ? row : `${summary}${bullet ? "\n" : " "}${row}`;
+			} else if (summary) inSummary = false;
 			continue;
 		}
 		inSummary = false;
@@ -161,7 +164,7 @@ export function parseTodayLines(text: string, keys: string[]): TodayLines {
 			next: next || null,
 		});
 	}
-	return { summary, tasks };
+	return { summary: summary || null, tasks };
 }
 
 /** How much of a transcript's start is read for its opening request. */

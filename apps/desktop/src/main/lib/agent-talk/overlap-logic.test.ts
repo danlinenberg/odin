@@ -3,6 +3,7 @@ import {
 	askNote,
 	overlapPrompt,
 	parseMatches,
+	progressOf,
 	recentSessions,
 	revealNote,
 } from "./overlap-logic";
@@ -22,9 +23,10 @@ describe("overlap", () => {
 		expect(parseMatches("no json", theirs, mine)).toEqual([]);
 	});
 
-	test("the question names nobody; the reveal names the teammate", () => {
-		expect(askNote()).not.toContain("action=overlap");
-		expect(askNote()).toContain("You can't answer it");
+	test("the question and the reveal name the teammate", () => {
+		expect(askNote("Alex")).toContain("Alex on your team");
+		expect(askNote("Alex")).not.toContain("action=overlap");
+		expect(askNote("Alex")).toContain("You can't answer it");
 		expect(revealNote("Alex", "fix login", true)).toContain("invite=Alex");
 		expect(revealNote("Alex", "fix login", false)).not.toContain("invite=");
 		// A session that already started a conversation adds them to it.
@@ -34,6 +36,17 @@ describe("overlap", () => {
 		expect(revealNote("Alex", "fix login", false, "abc123")).not.toContain(
 			"invite=",
 		);
+	});
+
+	test("what a session did so far is its latest reply, on one line and clipped", () => {
+		const messages = [
+			{ role: "assistant", text: "first" },
+			{ role: "assistant", text: "Opened the PR\n\nfor the  fix" },
+			{ role: "user", text: "thanks" },
+		];
+		expect(progressOf(messages)).toBe("Opened the PR for the fix");
+		expect(progressOf(messages, 8)).toBe("Opened …");
+		expect(progressOf([])).toBe("");
 	});
 
 	test("past the cap, the most recently active sessions are sent, in a fixed order", () => {
