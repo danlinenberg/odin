@@ -2,10 +2,10 @@ import { useEffect, useRef } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useDangerMode, useOpenChats } from "renderer/stores/danger-mode";
-import { useGsdLimits } from "renderer/stores/gsd-limits";
+import { useGsdLimits, useGsdSessionAllow } from "renderer/stores/gsd-limits";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useTabsStore } from "renderer/stores/tabs/store";
-import { gsdBrief } from "shared/gsd-policy";
+import { GSD_ALLOW_ALL, gsdBrief } from "shared/gsd-policy";
 import { CROW_TAG } from "shared/odin-tags";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { ChatView } from "./ChatView";
@@ -39,14 +39,17 @@ export function GsdBackground() {
 	const merge = useGsdLimits((state) => state.merge);
 	const destructive = useGsdLimits((state) => state.destructive);
 	const sensitive = useGsdLimits((state) => state.sensitive);
+	const lifted = useGsdSessionAllow((state) => state.panes);
 	useEffect(() => {
+		const all = gsdBrief(GSD_ALLOW_ALL);
 		electronTrpcClient.terminal.setGsdPanes
 			.mutate({
 				paneIds: gsdPanes ? gsdPanes.split("\n") : [],
 				brief: gsdBrief({ merge, destructive, sensitive }),
+				briefs: Object.fromEntries(Object.keys(lifted).map((id) => [id, all])),
 			})
 			.catch(() => {});
-	}, [gsdPanes, merge, destructive, sensitive]);
+	}, [gsdPanes, merge, destructive, sensitive, lifted]);
 	return (
 		<>
 			{ids.map((paneId) => (
