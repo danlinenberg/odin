@@ -36,6 +36,7 @@ import {
 	getInitialWindowBounds,
 	loadWindowState,
 	saveWindowState,
+	saveWindowStateAsync,
 } from "../lib/window-state";
 import { getWorkspaceRuntimeRegistry } from "../lib/workspace-runtime";
 
@@ -280,11 +281,11 @@ export async function MainWindow() {
 	let initialized = false;
 	let hasCompletedFirstLoad = false;
 	let saveTimeout: ReturnType<typeof setTimeout> | null = null;
-	const saveNow = () => {
+	const saveNow = (save: typeof saveWindowState = saveWindowState) => {
 		if (!initialized || window.isDestroyed()) return;
 		const isMaximized = window.isMaximized();
 		const bounds = isMaximized ? window.getNormalBounds() : window.getBounds();
-		saveWindowState({
+		void save({
 			x: bounds.x,
 			y: bounds.y,
 			width: bounds.width,
@@ -293,10 +294,10 @@ export async function MainWindow() {
 			zoomLevel: window.webContents.getZoomLevel(),
 		});
 	};
-	flushWindowState = saveNow;
+	flushWindowState = () => saveNow();
 	const debouncedSave = () => {
 		if (saveTimeout) clearTimeout(saveTimeout);
-		saveTimeout = setTimeout(saveNow, 500);
+		saveTimeout = setTimeout(() => saveNow(saveWindowStateAsync), 500);
 	};
 	window.on("move", debouncedSave);
 	window.on("resize", debouncedSave);
