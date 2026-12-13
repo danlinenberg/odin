@@ -19,7 +19,7 @@ import {
 	activeProfileId,
 	readOdinConfig,
 } from "../../../lib/trpc/routers/odin-config";
-import { needsOwnedAccount, ownsAccount } from "./host-kind";
+import { needsOwnedAccount, remoteHost } from "./host-kind";
 import { hostOwners } from "./owner";
 import {
 	phoneHostBoardScript,
@@ -141,7 +141,7 @@ export async function sendPhoneHost(host: Host, client: Client): Promise<void> {
 
 /** At each token push: the server kept current while phone access is on. */
 export async function syncPhoneHost(host: Host, client: Client): Promise<void> {
-	if (!ownsAccount(host)) return;
+	if (!remoteHost(host).ownsAccount) return;
 	if (!phoneEnabled()) return;
 	await sendPhoneHost(host, client).catch((error) =>
 		console.warn("[phone-host] sync:", error),

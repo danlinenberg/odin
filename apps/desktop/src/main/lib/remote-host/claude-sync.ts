@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join, relative, sep } from "node:path";
 import type { Readable } from "node:stream";
 import type { Client } from "ssh2";
-import { ownsAccount } from "./host-kind";
+import { remoteHost } from "./host-kind";
 import { sh } from "./session";
 import { connectHost, type HostLogin, runOnHost } from "./ssh";
 
@@ -430,7 +430,7 @@ export async function syncClaudeSetup(
 	host: HostLogin & { reposRoot?: string },
 	parts: readonly ClaudeSetupPart[],
 ): Promise<{ bytes: number; dropped: string[] }> {
-	if (!ownsAccount(host)) return { bytes: 0, dropped: [] };
+	if (!remoteHost(host).ownsAccount) return { bytes: 0, dropped: [] };
 	const root = join(homedir(), ".claude");
 	const paths = [...new Set(parts.flatMap((part) => partPaths(part, root)))];
 	if (!paths.length) return { bytes: 0, dropped: [] };

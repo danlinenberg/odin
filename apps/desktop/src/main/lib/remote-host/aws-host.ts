@@ -1,16 +1,23 @@
 import { Client } from "ssh2";
 import { canRebootInstance, rebootInstance } from "./aws-instances";
-import type { HostKind } from "./host-kind";
+import type { RemoteHost } from "./host-kind";
 import { type HostLogin, loginKeyPair } from "./ssh";
 import { keyRefused, openSsmLogin } from "./ssm";
 
 /** A host that is an EC2 instance, reached over SSM with a one-time key. */
-export const awsHost: HostKind = {
-	connect: connectAws,
-	mayReboot: (host) => canRebootInstance(host, host.instanceId),
-	reboot: (host) => rebootInstance(host, host.instanceId),
-	ownsAccount: true,
-};
+export class AwsHost implements RemoteHost {
+	readonly ownsAccount = true;
+	constructor(readonly login: HostLogin) {}
+	connect(): Promise<Client> {
+		return connectAws(this.login);
+	}
+	mayReboot(): Promise<boolean> {
+		return canRebootInstance(this.login, this.login.instanceId);
+	}
+	reboot(): Promise<void> {
+		return rebootInstance(this.login, this.login.instanceId);
+	}
+}
 
 /**
  * An SSH connection to the host over SSM, with a one-time key. A host too busy

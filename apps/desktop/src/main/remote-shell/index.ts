@@ -15,7 +15,7 @@ import { Client, type SFTPWrapper } from "ssh2";
 import { HOST_LOAD_COMMAND, parseHostLoad } from "../../shared/host-load";
 import { ODIN_HOME_DIR } from "../lib/app-environment";
 import { setUpHost } from "../lib/remote-host/aws-instances";
-import { hostKind, ownsAccount } from "../lib/remote-host/host-kind";
+import { remoteHost } from "../lib/remote-host/host-kind";
 import { hostPorts } from "../lib/remote-host/host-service";
 import { hostUpSince, markHostUp } from "../lib/remote-host/host-up";
 import {
@@ -526,7 +526,7 @@ async function setUpMissingUser(
 ): Promise<void> {
 	const fix = `Your AWS role needs the permissions in docs/remote-host.md (Who can use a host); ask an administrator to add them.`;
 	// Creating a user changes the machine: only on a host Odin set up.
-	if (userSetUpTried || !ownsAccount(spec))
+	if (userSetUpTried || !remoteHost(spec).ownsAccount)
 		throw new Error(
 			`${hostLabel(spec)} has no Linux user ${spec.user}. ${fix}`,
 		);
@@ -840,12 +840,12 @@ async function main(): Promise<void> {
 				return waitOrR(ms, back, offerReboot);
 			},
 			reboot: async () => {
-				await hostKind(spec).reboot(spec);
+				await remoteHost(spec).reboot();
 				say(`rebooting ${hostLabel(spec)} - reconnecting once it is back...`);
 				// Its sessions restart there and resume; give it time to boot.
 				await new Promise((resolve) => setTimeout(resolve, 60_000));
 			},
-			mayReboot: () => hostKind(spec).mayReboot(spec),
+			mayReboot: () => remoteHost(spec).mayReboot(),
 			stuck: (reason, tries, retryInMs, mayReboot) => {
 				const at = new Date(Date.now() + retryInMs).toLocaleTimeString([], {
 					hour: "2-digit",

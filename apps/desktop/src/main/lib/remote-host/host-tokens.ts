@@ -20,7 +20,7 @@ import {
 	hostGithubToken,
 	hostGithubTokens,
 } from "./github-on-host";
-import { needsOwnedAccount, ownsAccount } from "./host-kind";
+import { needsOwnedAccount, remoteHost } from "./host-kind";
 import {
 	HOST_MEMORY_WATCH_SH,
 	HOST_PORT_SH,
@@ -182,7 +182,7 @@ export async function syncHostTeam(
 	host: HostLogin,
 	client: Client,
 ): Promise<void> {
-	if (!ownsAccount(host)) return;
+	if (!remoteHost(host).ownsAccount) return;
 	const { mergeHostMates, myLink, talkOn } = await import(
 		"../agent-talk/peers"
 	);
@@ -256,7 +256,7 @@ export async function pushHostTokens(
 	connectors: readonly HostConnector[],
 ): Promise<string[]> {
 	// The service, sign-ins, git identity and files all change the account's setup.
-	if (!ownsAccount(host)) return [];
+	if (!remoteHost(host).ownsAccount) return [];
 	const tokens = await hostTokens(connectors);
 	// The AWS profiles picked for the host, on its role, with this computer's region for each.
 	const regions = new Map(localAwsProfiles().map((p) => [p.name, p.region]));

@@ -16,7 +16,7 @@ import {
 	SLACK_SEND_HOOK_MATCHER,
 } from "../agent-setup/slack-tools";
 import { anySessionMaySendSlack } from "../slack-send-panes";
-import { ownsAccount } from "./host-kind";
+import { remoteHost } from "./host-kind";
 import { HOST_PORT_SH } from "./host-service";
 import { LOCAL_ENV_SCRIPT } from "./local-credentials";
 
@@ -821,7 +821,7 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 	const repo = spec.repoName ? `${root}/${sh(spec.repoName)}` : root;
 	// Only on a host Odin set up: the steps that change how the account is
 	// set up (its gh, git config, Claude settings and sign-in, old worktrees).
-	const owns = ownsAccount(spec);
+	const owns = remoteHost(spec).ownsAccount;
 	// Every session gets its own worktree, so two on one repo never collide;
 	// a resume finds the same one by name, or, after Done removed it, gets it
 	// back from its branch, which Done keeps.

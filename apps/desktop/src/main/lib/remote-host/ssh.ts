@@ -1,5 +1,5 @@
 import { type Client, utils } from "ssh2";
-import { hostKind } from "./host-kind";
+import { remoteHost } from "./host-kind";
 
 /**
  * An ed25519 key pair ssh2 can sign with. Now and then ssh2 can't parse a
@@ -39,7 +39,7 @@ export const adminLogin = (host: HostLogin): HostLogin => ({
 
 /** A logged-in SSH connection to the host, however its kind reaches it. */
 export function connectHost(host: HostLogin): Promise<Client> {
-	return hostKind(host).connect(host);
+	return remoteHost(host).connect();
 }
 
 /** Runs a command on the host, `input` on its stdin; its stdout, or an error with its stderr. */

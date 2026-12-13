@@ -3,7 +3,7 @@ import { awsSignInNeeded } from "shared/host-setup";
 import type { Client } from "ssh2";
 import { SSM_UNSEEN, ssmPing } from "./aws-instances";
 import { awsProfileFor } from "./aws-profile";
-import { hostKind } from "./host-kind";
+import { remoteHost } from "./host-kind";
 import { HOST_SERVICE_PY } from "./host-service";
 import { SERVICE_CURRENT_SCRIPT, updateHostService } from "./host-tokens";
 import { connectHost, type HostLogin, runOnHost } from "./ssh";
@@ -316,7 +316,7 @@ export function hostProbe(host: HostLogin): HealthProbe {
 				() => true,
 				() => false,
 			),
-		canReboot: () => hostKind(host).mayReboot(host),
+		canReboot: () => remoteHost(host).mayReboot(),
 		updateService: () => within(120_000, "The update", updateHostService(host)),
 		ssmStatus: async () =>
 			(await ssmPing(new SSMClient(config), [host.instanceId])).get(
