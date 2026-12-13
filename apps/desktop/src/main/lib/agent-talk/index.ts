@@ -364,6 +364,26 @@ export function conversationsOf(paneId: string) {
 		}));
 }
 
+/** The board cards' Agent to agent pill: each session in a conversation, with who it talks to. */
+export function talkingPanes(): Record<
+	string,
+	{ name: string; paused: boolean }
+> {
+	const out: Record<string, { name: string; paused: boolean }> = {};
+	for (const c of Object.values(conversations())) {
+		if (!c.paneId) continue;
+		const name = [
+			team().peers[c.peer]?.name ?? c.name ?? peerName(c.peer),
+			...(c.members ?? []).map((key) => peerName(key)),
+		].join(", ");
+		const prev = out[c.paneId];
+		out[c.paneId] = prev
+			? { name: `${prev.name}, ${name}`, paused: prev.paused && !!c.paused }
+			: { name, paused: !!c.paused };
+	}
+	return out;
+}
+
 /** The drawer's Pause: both sides stop; the other Odin learns once it is open. */
 export async function setPaused(id: string, paused: boolean) {
 	const c = conversations()[id];

@@ -63,6 +63,7 @@ import {
 	LuLoaderCircle,
 	LuMessageCircleQuestion,
 	LuMessageSquare,
+	LuMessagesSquare,
 	LuMoon,
 	LuNetwork,
 	LuPause,
@@ -1129,6 +1130,29 @@ function AgentsPill({ card }: { card: BoardCard }) {
 	const sessionId = useCardSessionId(card);
 	return (
 		<SubagentsPill sessionId={sessionId} live={card.status === "working"} />
+	);
+}
+
+/** "Agent to agent" on a card whose session talks with a teammate's agent: the drawer shows the conversation. */
+function AgentTalkPill({ card }: { card: BoardCard }) {
+	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
+	// One query for the whole board, shared by every card through the cache.
+	const talk = electronTrpc.agentTalk.talking.useQuery(undefined, {
+		enabled: on,
+		refetchInterval: 15_000,
+	}).data?.[card.pane.id];
+	if (!on || !talk) return null;
+	return (
+		<span
+			title={`Talking with ${talk.name}'s agent${talk.paused ? " (paused)" : ""} - open the session to read it`}
+			className={cn(
+				"inline-flex min-w-0 items-center gap-1 rounded-[5px] px-[7px] text-[11px] font-medium",
+				talk.paused ? PILL.neutral : PILL.working,
+			)}
+		>
+			<LuMessagesSquare className="size-3 shrink-0" aria-hidden />
+			<span className="truncate">Agent to agent · {talk.name}</span>
+		</span>
 	);
 }
 
@@ -3402,6 +3426,7 @@ const BoardCardTile = memo(
 							<RepoPill card={card} />
 							<PrPill card={card} live={card.status === "working"} />
 							<AgentsPill card={card} />
+							<AgentTalkPill card={card} />
 							{!!ciChecks && (
 								<span
 									title={`CI running: ${ciChecks}`}
