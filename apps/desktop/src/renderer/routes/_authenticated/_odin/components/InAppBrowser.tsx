@@ -894,6 +894,10 @@ export function InAppBrowser() {
 									// site asking for one (Google does) waits forever. Without
 									// WebAuthn it offers your phone or password instead.
 									disableblinkfeatures="WebAuth"
+									// Opaque guest: a page with no background of its own (Slack's
+									// app settings) otherwise shows Odin's dark panel behind its
+									// dark text. Chromium paints the canvas from the page's color-scheme.
+									webpreferences="transparent=false"
 									useragent={USER_AGENT}
 									// Only read as present or absent; React drops a boolean
 									// `true` on an attribute it doesn't know, so it has to be a
