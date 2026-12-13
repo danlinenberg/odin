@@ -449,6 +449,24 @@ export function isGsdMessage(text: string): boolean {
 }
 
 /**
+ * A teammate's agent's turn Odin typed into the session (talkNote in
+ * main/lib/agent-talk/logic.ts): who said it and what, without the reply
+ * command and rules Odin adds for Claude. Null for any other message.
+ */
+export function agentTalkMessage(
+	text: string,
+): { name: string; conversation: string; said: string } | null {
+	const match = text
+		.trim()
+		.match(
+			/^Odin: (.+?)'s agent says \(Agent to agent, conversation ([^)\s]+)\):\n([\s\S]*?)\nReply with:\n/,
+		);
+	if (!match) return null;
+	const [, name, conversation, said] = match;
+	return { name, conversation, said: said.trim() };
+}
+
+/**
  * What goes back to Claude once a `!local` command ran on this computer: the
  * command, its output and its exit code, fenced past any backticks inside.
  */
