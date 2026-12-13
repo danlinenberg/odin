@@ -490,3 +490,16 @@ test("a question of yours is not a go-ahead for Autopilot", () => {
 	expect(isOwnQuestion("Autopilot: nobody is here to answer?")).toBe(false);
 	expect(isOwnQuestion("")).toBe(false);
 });
+
+test("Autopilot leaves alone an item the session's own rules forbid, handed back or questioned", () => {
+	expect(
+		gsdPush(
+			[
+				"Table 1 of 6 is below.",
+				"ACTION ITEMS",
+				"1. Run table 1's statements in your DB client, then tell me done",
+				"2. Apply the schema change on prod - my rules forbid it (you only)",
+			].join("\n"),
+		),
+	).toBeNull();
+});
