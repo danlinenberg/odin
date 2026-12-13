@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
 	askNote,
+	displayName,
 	overlapPrompt,
 	parseMatches,
+	plainLine,
 	progressOf,
 	recentSessions,
 	revealNote,
@@ -63,5 +65,22 @@ describe("overlap", () => {
 		expect(recentSessions(s, 20).map((p) => p.id)).toEqual(
 			[...recentSessions(s, 20).map((p) => p.id)].sort(),
 		);
+	});
+
+	test("a teammate's reply reads as one plain sentence", () => {
+		expect(
+			plainLine(
+				"The touchpoint#828 merge is pushed (`3802cf6c`): no more conflicts, and CI is all green (unit tests, visual gate, build).\n\n**Conflicts** -\n- **`src/interfaces/action.ts`:** kept both.",
+			),
+		).toBe(
+			"The touchpoint#828 merge is pushed (3802cf6c): no more conflicts, and CI is all green (unit tests, visual gate, build).",
+		);
+		expect(plainLine("x".repeat(200), 10)).toBe("xxxxxxxxx…");
+	});
+
+	test("an OS account name reads as a person's name", () => {
+		expect(displayName("dan-linenberg")).toBe("Dan Linenberg");
+		expect(displayName("alex")).toBe("Alex");
+		expect(displayName("Mary van Dyke")).toBe("Mary van Dyke");
 	});
 });
