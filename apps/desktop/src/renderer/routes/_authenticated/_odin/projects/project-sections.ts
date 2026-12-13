@@ -99,19 +99,17 @@ export function sessionProject(
  * The rows a project can hold: All's open rows, plus the rows All leaves out
  * that are still yours to file - one a session on the board is working on (a
  * started Slack thread, your own PR), or one already filed under a project.
- * Finished rows stay out, and so does a copy folded into an open row.
+ * A copy folded into an open row comes back as its own row on the same terms:
+ * a task whose notes link a ticket folds under that ticket, yet its session
+ * is its own work. Finished rows stay out.
  */
-export function projectRows<
-	T extends { key: string; also?: readonly { key: string }[] },
->(
+export function projectRows<T extends { key: string }>(
 	open: readonly T[],
 	every: readonly (T & { done: boolean })[],
 	projectOf: Record<string, string>,
 	onBoard: (row: T) => boolean,
 ): T[] {
-	const seen = new Set(
-		open.flatMap((row) => [row.key, ...(row.also ?? []).map((c) => c.key)]),
-	);
+	const seen = new Set(open.map((row) => row.key));
 	return [
 		...open,
 		...every.filter(
