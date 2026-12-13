@@ -47,6 +47,26 @@ describe("todaySide", () => {
 		]);
 	});
 
+	test("mail lists important mail once, not started, not parked, not already due", () => {
+		const mail = (key: string, extra: Partial<SideRow> = {}) =>
+			row(key, { source: "Email", important: true, ...extra });
+		const side = todaySide({
+			rows: [
+				mail("m1"),
+				mail("plain", { important: false }),
+				mail("started", { started: true }),
+				mail("parked"),
+				mail("dated", { due: "2026-01-03" }),
+			],
+			queue: ["m1"],
+			waiting: { parked: { on: "Alex", until: "2026-01-05" } },
+			daysUntil,
+		});
+		expect(side.mail.map((r) => r.key)).toEqual(["m1"]);
+		expect(side.due.map((r) => r.key)).toEqual(["dated"]);
+		expect(side.upNext).toEqual([]);
+	});
+
 	test("a repeating meeting is listed once, at its next occurrence", () => {
 		const meeting = (start: string, due: string) =>
 			row(`meeting:standup@${start}`, { source: "Calendar", due });
