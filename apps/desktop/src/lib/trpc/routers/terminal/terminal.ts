@@ -365,11 +365,13 @@ export const createTerminalRouter = () => {
 					paneIds: z.array(z.string()).max(1000),
 					// What Autopilot means, with the limits set in Settings.
 					brief: z.string().max(10_000).optional(),
+					// A session's own brief, where its limits were lifted from its action items.
+					briefs: z.record(z.string(), z.string().max(10_000)).optional(),
 				}),
 			)
 			.mutation(async ({ input }) => {
 				const { setGsdPanes } = await import("main/lib/gsd-guard");
-				setGsdPanes(input.paneIds, input.brief);
+				setGsdPanes(input.paneIds, input.brief, input.briefs);
 			}),
 
 		// Odin fork: Autopilot's reviewer - a second model says which of the

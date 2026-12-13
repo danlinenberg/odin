@@ -67,7 +67,11 @@ import {
 	sendGroupUpdate,
 	useGroupUpdates,
 } from "renderer/stores/group-updates";
-import { gsdAllow } from "renderer/stores/gsd-limits";
+import {
+	gsdAllow,
+	useGsdLimits,
+	useGsdSessionAllow,
+} from "renderer/stores/gsd-limits";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { type HostEvent, useHostEvents } from "renderer/stores/host-connection";
 import {
@@ -2717,8 +2721,11 @@ export function ActionItems({
 	commands = [],
 	earlier = [],
 	onRun,
+	onSend,
 }: {
 	text: string;
+	/** Tells Claude its Autopilot limits were lifted, from the card's Allow button. */
+	onSend?: (text: string) => void;
 	/** The reply's `!` commands: each under the item it belongs to (see commandItem), else at the card's foot. */
 	commands?: string[];
 	/** An earlier reply's `!` commands: each under the item that asks for it (earlierCommandItem), else left out. */
@@ -2790,6 +2797,9 @@ export function ActionItems({
 		>
 			<div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.08em] text-attention">
 				Action items
+				{paneId && onSend && (
+					<AllowHeldButton paneId={paneId} onSend={onSend} />
+				)}
 				{count > 0 && (
 					<button
 						type="button"
@@ -2962,6 +2972,54 @@ function OfferedGroupUpdate({
 				</div>
 			</div>
 		</div>
+	);
+}
+
+/** What Claude is told when you lift Autopilot's limits for its session. */
+export const GSD_LIFTED_NOTE =
+	"Autopilot may now do what its limits held back, in this session only: merge, delete or overwrite, and touch credentials, secrets or permissions. Do the held action items yourself now.";
+
+/**
+ * On a session in Autopilot whose Settings hold something back: lift those
+ * limits for this session alone, and tell Claude to go on with what they held.
+ * Clicked again, they hold again. What Autopilot never does still waits.
+ */
+function AllowHeldButton({
+	paneId,
+	onSend,
+}: {
+	paneId: string;
+	onSend: (text: string) => void;
+}) {
+	const danger = useDangerMode((s) => !!s.on[paneId]);
+	const limited = useGsdLimits(
+		(s) => !(s.merge && s.destructive && s.sensitive),
+	);
+	const lifted = useGsdSessionAllow((s) => !!s.panes[paneId]);
+	const toggle = useGsdSessionAllow((s) => s.toggle);
+	if (!danger || !limited) return null;
+	return (
+		<button
+			type="button"
+			title={
+				lifted
+					? "Autopilot's limits are lifted in this session. Click to hold them again."
+					: "Let Autopilot merge, delete and touch credentials in this session only"
+			}
+			onClick={() => {
+				toggle(paneId);
+				if (!lifted) onSend(GSD_LIFTED_NOTE);
+			}}
+			className={cn(
+				ACTION_BUTTON,
+				"normal-case tracking-normal",
+				lifted && "bg-attention/20",
+			)}
+		>
+			{lifted
+				? "Allowed in this session"
+				: "Allow held actions in this session"}
+		</button>
 	);
 }
 
@@ -3768,6 +3826,7 @@ const ItemView = memo(function ItemView({
 							body={body}
 							onDo={onDo}
 							paneId={paneId}
+							onSend={onSend}
 							tldr={placement === "action-items" ? shown : null}
 							commands={commands}
 							earlier={earlier}
@@ -4479,7 +4538,7 @@ export function ChatView({
 		dangerRan.add(key);
 		// What the settings don't let Autopilot do is never run: those commands
 		// keep their buttons, and Claude is told to leave them to you.
-		const allow = gsdAllow();
+		const allow = gsdAllow(paneId);
 		// A command you already ran yourself is approved: only what Autopilot
 		// never does still holds it, and the reviewer is not asked about it.
 		const approved = (command: string) =>
@@ -4767,7 +4826,7 @@ export function ChatView({
 		? screenMenu.options.findIndex((option) => /^yes\b/i.test(option))
 		: -1;
 	const gsdHeldCheck = screenMenu
-		? gsdHeld(screenMenu.title, gsdAllow())
+		? gsdHeld(screenMenu.title, gsdAllow(paneId))
 		: null;
 	const gsdWaits = !danger
 		? null

@@ -16,6 +16,17 @@ test("the brief rides with every prompt of a session in Autopilot, and the news 
 	expect(briefForPrompt("a")).toBe("");
 });
 
+test("a session whose limits you lifted gets its own brief", () => {
+	setGsdPanes(["a", "b"], "Limits on.", { b: "Limits lifted." });
+	expect(context(briefForPrompt("a"))).toBe("Limits on.");
+	expect(context(briefForPrompt("b"))).toBe("Limits lifted.");
+	setGsdPanes(["a", "b"], "Limits on.");
+	expect(context(briefForPrompt("b"))).toBe("Limits on.");
+	setGsdPanes([]);
+	briefForPrompt("a");
+	briefForPrompt("b");
+});
+
 const send = {
 	tool_name: "mcp__acme__send_message",
 	tool_input: { to: "alex@example.com" },
