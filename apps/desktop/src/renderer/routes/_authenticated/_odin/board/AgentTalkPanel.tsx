@@ -88,7 +88,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 							{!open && c.messages.length > 0 && (
 								<span className="block truncate text-xs text-muted-foreground">
 									{c.messages.at(-1)?.mine
-										? "This session"
+										? "My agent"
 										: `${c.messages.at(-1)?.from ?? c.name}'s agent`}
 									: {c.messages.at(-1)?.text}
 								</span>
@@ -122,8 +122,8 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 												m.mine ? "text-primary" : "text-sky-400",
 											)}
 										>
-											{!m.mine && <LuBot className="size-3.5 shrink-0" />}
-											{m.mine ? "This session" : `${m.from ?? c.name}'s agent`}
+											<LuBot className="size-3.5 shrink-0" />
+											{m.mine ? "My agent" : `${m.from ?? c.name}'s agent`}
 											{m.pending && (
 												<span className="font-normal text-muted-foreground">
 													· waiting for their Odin
