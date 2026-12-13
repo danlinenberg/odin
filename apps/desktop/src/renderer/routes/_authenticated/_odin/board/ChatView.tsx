@@ -24,6 +24,7 @@ import { BsCloud } from "react-icons/bs";
 import {
 	LuBookmark,
 	LuBookmarkCheck,
+	LuBot,
 	LuChevronRight,
 	LuCircleAlert,
 	LuDownload,
@@ -134,6 +135,7 @@ import { usePendingFocus } from "../hooks/usePendingFocus";
 import {
 	actionItemEntries,
 	actionItemList,
+	agentTalkMessage,
 	autoRunCommands,
 	bangCommandNotes,
 	bangCommands,
@@ -1718,7 +1720,75 @@ function UserBubble(props: Parameters<typeof YourBubble>[0]) {
 	// One Odin could not deliver keeps its bubble, with Resend and Dismiss.
 	if (isGsdMessage(props.text) && !props.lost)
 		return <GsdRow text={props.text} />;
+	const talk = agentTalkMessage(props.text);
+	if (talk && !props.lost)
+		return <AgentTalkBubble {...talk} text={props.text} at={props.at} />;
 	return <YourBubble {...props} />;
+}
+
+/**
+ * A teammate's agent's turn: on the left, in its own color and named, so it
+ * never reads as something you typed. Odin's reply command and rules for
+ * Claude stay behind a button.
+ */
+function AgentTalkBubble({
+	name,
+	conversation,
+	said,
+	text,
+	at,
+}: {
+	name: string;
+	conversation: string;
+	said: string;
+	text: string;
+	at?: number;
+}) {
+	const [open, setOpen] = useState(false);
+	const [full, setFull] = useState(false);
+	const shown = full ? text : said;
+	const long = shown.length > 300 || shown.split("\n").length > 4;
+	return (
+		<div className="mt-5 mb-1 mr-auto max-w-[75%] select-text cursor-text break-words rounded-2xl rounded-bl-md border border-sky-500/40 bg-sky-500/10 px-4 py-2.5 text-[14px] leading-relaxed text-foreground shadow-sm first:mt-0">
+			<div
+				className="mb-1 flex items-center gap-1.5 text-[12px] font-medium text-sky-400"
+				title={`Agent to agent, conversation ${conversation}`}
+			>
+				<LuBot className="size-3.5 shrink-0" />
+				{name}'s agent
+			</div>
+			<div className={cn(long && !open && "line-clamp-3")}>
+				<MarkdownRenderer
+					content={withReplyLinks(shown)}
+					style="default"
+					allowHtml={false}
+					className={cn(
+						COMPACT_MARKDOWN,
+						"text-[14px] text-foreground [&_li]:whitespace-pre-wrap [&_p]:whitespace-pre-wrap",
+					)}
+				/>
+			</div>
+			<div className="mt-1 flex gap-3 text-[12px]">
+				{long && (
+					<button
+						type="button"
+						onClick={() => setOpen(!open)}
+						className="text-link hover:underline"
+					>
+						{open ? "Show less" : "Show more"}
+					</button>
+				)}
+				<button
+					type="button"
+					onClick={() => setFull(!full)}
+					className="text-link hover:underline"
+				>
+					{full ? "Hide Odin's note" : "Show Odin's note"}
+				</button>
+			</div>
+			<MessageTime at={at} className="mt-1" />
+		</div>
+	);
 }
 
 /**
@@ -4492,7 +4562,10 @@ export function ChatView({
 		// What you said yourself, newest last: the reviewer reads it for an approval.
 		const own = itemsRef.current
 			.flatMap((item) =>
-				item.kind === "user" && !item.shell && !isGsdMessage(item.text)
+				item.kind === "user" &&
+				!item.shell &&
+				!isGsdMessage(item.text) &&
+				!agentTalkMessage(item.text)
 					? [item.text]
 					: [],
 			)
