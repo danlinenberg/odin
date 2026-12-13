@@ -145,7 +145,7 @@ function ProjectsPage() {
 				)}
 				<LibraryList
 					title="Library"
-					hint="docs, :bookmark: Slack messages, artifacts, Notion pages and links in no project yet"
+					hint="docs, saved sessions, Read later, :bookmark: Slack messages, artifacts, Notion pages and links in no project yet"
 					items={unfiled}
 					loading={library.loading}
 					empty="Nothing here yet. React :bookmark: on a Slack message, publish an artifact from a session, or add a link."
