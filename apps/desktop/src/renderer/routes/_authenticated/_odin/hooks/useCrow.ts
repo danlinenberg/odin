@@ -66,6 +66,7 @@ import { useReminders } from "../components/Reminders";
 import { unreadPing, useReplyWatch } from "../components/ReplyWatch";
 import { phoneNights } from "../night-agent/night-log";
 import { sessionProject } from "../projects/project-sections";
+import { listProjects, openItems, projectAction } from "./crow-projects";
 import { addSchedule } from "./crow-schedule";
 import { confirmInWindow, readSettings, writeSetting } from "./crow-settings";
 import { readState, runAction, writeState } from "./crow-state";
@@ -826,7 +827,7 @@ type CrowDeps = {
 	isDone: ReturnType<typeof useDone>["isDone"];
 	setRowDone: ReturnType<typeof useDone>["set"];
 	/** Every feed row, Done'd ones included - what a session was started on. */
-	rows: AllItem[];
+	rows: (AllItem & { done: boolean })[];
 	/** Next in line, in its order: my own tasks and the feeds' rows not started. */
 	waiting: AllItem[];
 	startRow: ReturnType<typeof useNextInLineQueue>["start"];
@@ -1214,6 +1215,9 @@ function runOdinAction(
 		).then((yes) => (yes ? "allow" : "deny"));
 	}
 	if (action === "guide") return odinGuide(args.q);
+	if (action === "projects") return listProjects(deps.rows);
+	if (action === "project") return projectAction(args, deps.rows);
+	if (action === "items") return openItems(deps.rows, args.q);
 	if (action === "state") return readState(args);
 	if (action === "set") return writeState(args);
 	if (action === "run") return runAction(args);
@@ -1340,5 +1344,5 @@ function runOdinAction(
 		endSessionAndRow(pane, deps);
 		return `Reminding you ${args.day} - ${title}.`;
 	}
-	return `Unknown action "${action}" - use guide, tasks, start, add, star, sessions, night, done, remind, resume, settings, setting, state, set, open, api or call.`;
+	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, star, sessions, night, done, remind, resume, settings, setting, state, set, open, api or call.`;
 }
