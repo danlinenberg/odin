@@ -552,7 +552,7 @@ export function LibraryList({
 						<li
 							key={item.key}
 							data-library-item={titleOf(item)}
-							className="group flex items-center gap-3 border-b border-border py-1.5"
+							className="group -mx-2 flex items-center gap-3 rounded-sm border-b border-border px-2 py-1.5 hover:bg-accent/60"
 						>
 							<button
 								type="button"
