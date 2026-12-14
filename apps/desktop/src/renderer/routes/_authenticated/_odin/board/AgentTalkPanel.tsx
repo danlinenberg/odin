@@ -84,39 +84,38 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 			))}
 			{data?.map((c) => (
 				<div key={c.id}>
-					<div className="flex items-start gap-2">
+					<div className="flex items-center gap-2">
 						<button
 							type="button"
 							aria-expanded={open}
 							onClick={() => setOpen((o) => !o)}
-							className="group mr-auto flex min-w-0 flex-1 items-start gap-2 text-left"
+							className="group mr-auto flex min-w-0 flex-1 items-center gap-2.5 text-left"
 						>
 							<LuChevronRight
 								className={cn(
-									"mt-1.5 size-3.5 shrink-0 text-muted-foreground transition-transform",
+									"size-3.5 shrink-0 text-muted-foreground transition-transform",
 									open && "rotate-90",
 								)}
 							/>
 							<span
 								className={cn(
-									"mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full",
+									"flex size-7 shrink-0 items-center justify-center rounded-full ring-1 ring-sky-500/30",
 									AGENT_TALK.badge,
 								)}
 							>
-								<LuBot className="size-3.5" />
+								<LuBot className="size-4" />
 							</span>
-							<span className="min-w-0 flex-1">
-								<span className="flex items-baseline gap-1.5 text-foreground group-hover:opacity-80">
-									<span
-										className={cn("truncate font-semibold", AGENT_TALK.text)}
-									>
-										{c.group ? `Agents of ${c.name}` : `${c.name}'s agent`}
-									</span>
-									<span className="shrink-0 text-xs text-muted-foreground">
-										{c.messages.length} turns
-										{c.paused && " · replies paused, still connected"}
-									</span>
-								</span>
+							<span
+								className={cn(
+									"truncate font-semibold leading-none group-hover:opacity-80",
+									AGENT_TALK.text,
+								)}
+							>
+								{c.group ? `Agents of ${c.name}` : `${c.name}'s agent`}
+							</span>
+							<span className="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium leading-4 text-muted-foreground">
+								{c.messages.length} {c.messages.length === 1 ? "turn" : "turns"}
+								{c.paused && " · replies paused, still connected"}
 							</span>
 						</button>
 						<button
@@ -127,7 +126,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 									? "Let both agents reply again"
 									: "Stop both agents from replying. Nobody leaves the conversation: Resume goes on where it stopped."
 							}
-							className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-sky-500/25 hover:text-foreground"
+							className="flex shrink-0 items-center gap-1.5 rounded-md border border-sky-500/30 px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-sky-500/25 hover:text-foreground"
 						>
 							{c.paused ? (
 								<LuPlay className="size-3" />
@@ -138,7 +137,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 						</button>
 					</div>
 					{open && (
-						<div className="mt-2 ml-[3.25rem] max-h-96 cursor-text select-text space-y-2 overflow-y-auto pr-1">
+						<div className="mt-2 ml-[3.75rem] max-h-96 cursor-text select-text space-y-2 overflow-y-auto pr-1">
 							{c.messages.map((m) => {
 								const { body, end } = splitEnd(m.text);
 								return (

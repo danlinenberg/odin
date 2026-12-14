@@ -103,6 +103,17 @@ test("newestCookieDb skips a browser macOS won't let Odin read", () => {
 	}
 });
 
+test("newestCookieDb finds Dia's cookies", () => {
+	const home = mkdtempSync(path.join(os.tmpdir(), "odin-home-"));
+	const dia = path.join(
+		home,
+		"Library/Application Support/Dia/User Data/Default",
+	);
+	mkdirSync(dia, { recursive: true });
+	writeFileSync(path.join(dia, "Cookies"), "");
+	expect(newestCookieDb(home)?.browser.keychain).toBe("Dia Safe Storage");
+});
+
 describe("cookieDomains", () => {
 	test("keeps only the connected sites, and Google only with Gmail", () => {
 		const all = ["slack", "jira", "github", "notion", "clickup"] as const;
