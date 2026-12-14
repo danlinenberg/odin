@@ -583,41 +583,44 @@ export function LibraryList({
 								<SourceIcon id={item.source} />
 								{LIBRARY_BADGE[item.source]}
 							</span>
-							{renaming === item.key ? (
-								<RenameField
-									title={titleOf(item)}
-									onDone={(name) => {
-										// Its own name again, or nothing, clears the rename.
-										if (name !== null)
-											rename(item.key, name === item.title ? "" : name);
-										setRenaming(null);
-									}}
-								/>
-							) : (
-								<button
-									type="button"
-									onClick={item.open}
-									title={item.url ?? titleOf(item)}
-									className="min-w-0 truncate text-left text-[13px] font-semibold text-foreground hover:text-primary"
-								>
-									{titleOf(item)}
-								</button>
-							)}
-							{renaming !== item.key && (
-								<button
-									type="button"
-									aria-label={`Rename "${titleOf(item)}"`}
-									onClick={() => setRenaming(item.key)}
-									className="shrink-0 text-[11px] text-muted-foreground opacity-0 hover:text-foreground focus:opacity-100 group-hover:opacity-100"
-								>
-									Rename
-								</button>
-							)}
+							{/* Fixed share of the row so the "from" column starts at the same place on every row. */}
+							<span className="flex w-[45%] min-w-0 shrink-0 items-center gap-3">
+								{renaming === item.key ? (
+									<RenameField
+										title={titleOf(item)}
+										onDone={(name) => {
+											// Its own name again, or nothing, clears the rename.
+											if (name !== null)
+												rename(item.key, name === item.title ? "" : name);
+											setRenaming(null);
+										}}
+									/>
+								) : (
+									<button
+										type="button"
+										onClick={item.open}
+										title={item.url ?? titleOf(item)}
+										className="min-w-0 truncate text-left text-[13px] font-semibold text-foreground hover:text-primary"
+									>
+										{titleOf(item)}
+									</button>
+								)}
+								{renaming !== item.key && (
+									<button
+										type="button"
+										aria-label={`Rename "${titleOf(item)}"`}
+										onClick={() => setRenaming(item.key)}
+										className="shrink-0 text-[11px] text-muted-foreground opacity-0 hover:text-foreground focus:opacity-100 group-hover:opacity-100"
+									>
+										Rename
+									</button>
+								)}
+							</span>
 							<span
 								title={
 									titles[item.key] ? `${item.title} - ${item.from}` : item.from
 								}
-								className="min-w-0 truncate text-[12px] text-muted-foreground"
+								className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground"
 							>
 								{item.from}
 							</span>
