@@ -2049,7 +2049,7 @@ function GroupMark({
 		<span
 			data-group={group.name}
 			title={title}
-			className="mr-1.5 inline-block max-w-[140px] truncate rounded-[5px] px-[6px] py-[1px] align-[-2px] text-[10px] font-bold tracking-[.3px]"
+			className="mr-1.5 inline-block max-w-[min(140px,100%)] truncate rounded-[5px] px-[6px] py-[1px] align-[-2px] text-[10px] font-bold tracking-[.3px]"
 			style={{
 				color: hex,
 				background: `color-mix(in oklab, ${hex} 18%, transparent)`,
