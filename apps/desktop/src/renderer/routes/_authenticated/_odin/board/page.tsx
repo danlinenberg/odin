@@ -5704,6 +5704,21 @@ function DevBoardPage() {
 			localStorage.setItem("odin:drawer-sessions-idle", next ? "1" : "0");
 		} catch {}
 	};
+	// Minimized to a rail of status dots; remembered per machine.
+	const [isSwitchListMin, setIsSwitchListMin] = useState(() => {
+		try {
+			return localStorage.getItem("odin:drawer-sessions-min") === "1";
+		} catch {
+			return false;
+		}
+	});
+	const toggleSwitchList = () => {
+		const next = !isSwitchListMin;
+		setIsSwitchListMin(next);
+		try {
+			localStorage.setItem("odin:drawer-sessions-min", next ? "1" : "0");
+		} catch {}
+	};
 	// A click on a group's heading folds its rows to that line; remembered per
 	// machine. Only groups still on the board are kept, so the list stays small.
 	const [foldedGroups, setFoldedGroups] = useState<string[]>(() => {
@@ -5758,21 +5773,6 @@ function DevBoardPage() {
 	};
 	// ⌘-click ticks a row outside select mode too, so a tick shows the boxes.
 	const showTicks = selecting || pickedRowIds.length > 0;
-	// Minimized to a rail of status dots; remembered per machine.
-	const [isSwitchListMin, setIsSwitchListMin] = useState(() => {
-		try {
-			return localStorage.getItem("odin:drawer-sessions-min") === "1";
-		} catch {
-			return false;
-		}
-	});
-	const toggleSwitchList = () => {
-		const next = !isSwitchListMin;
-		setIsSwitchListMin(next);
-		try {
-			localStorage.setItem("odin:drawer-sessions-min", next ? "1" : "0");
-		} catch {}
-	};
 	// Drag the list's right edge to widen it; remembered per machine. It never
 	// takes more than half the panel: a saved width a narrow panel can't fit
 	// shows clamped and comes back when the panel widens.
