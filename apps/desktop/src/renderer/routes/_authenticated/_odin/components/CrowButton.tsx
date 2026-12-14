@@ -15,7 +15,6 @@ import {
 } from "renderer/stores/crow-chats";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import type { Pane } from "renderer/stores/tabs/types";
-import { useMatchBar } from "../board/AgentTalkPanel";
 import { ChatView, interruptClaude } from "../board/ChatView";
 import { targetOwnsEsc } from "../board/drawer-esc";
 import { endSession } from "../hooks/useDone";
@@ -77,23 +76,24 @@ function useCheer() {
  * A teammate may be working on the same thing as one of your sessions: Huginn
  * asks in one bubble at a time that stays, whichever session is open, until
  * you say Connect or No (the session's bar asks too). Back after a restart.
- * While that session's drawer is open its bar asks alone, so it isn't asked twice.
  */
 function useTeammateMatches() {
 	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
 	const utils = electronTrpc.useUtils();
-	const barPane = useMatchBar((s) => s.paneId);
-	const data = electronTrpc.agentTalk.matches
-		.useQuery(undefined, { enabled: on, refetchInterval: 15_000 })
-		.data?.filter((m) => m.paneId !== barPane);
+	const { data } = electronTrpc.agentTalk.matches.useQuery(undefined, {
+		enabled: on,
+		refetchInterval: 15_000,
+	});
 	const answer = electronTrpc.agentTalk.answerMatch.useMutation({
 		onSettled: () => void utils.agentTalk.matches.invalidate(),
 	});
 	const panes = useTabsStore((s) => s.panes);
 	// One bubble at a time: the next match shows once this one is answered.
 	const shownKey = useRef<string | null>(null);
+	// Answered here: kept out until the list catches up, as the answer can take seconds.
+	const answered = useRef(new Set<string>());
 	useEffect(() => {
-		const m = data?.[0];
+		const m = data?.find((match) => !answered.current.has(match.id));
 		if (!m) {
 			if (shownKey.current) toast.dismiss("teammate-match");
 			shownKey.current = null;
@@ -102,12 +102,15 @@ function useTeammateMatches() {
 		const pane = panes[m.paneId];
 		const title =
 			pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name ?? "A session";
-		const more = (data?.length ?? 1) - 1;
+		const more =
+			(data?.filter((match) => !answered.current.has(match.id)).length ?? 1) -
+			1;
 		const key = `${m.id}|${title}|${more}|${m.about}|${m.progress}`;
 		if (shownKey.current === key) return;
 		shownKey.current = key;
 		const reply = (yes: boolean) => {
 			shownKey.current = null;
+			answered.current.add(m.id);
 			answer.mutate({ id: m.id, yes });
 		};
 		const theirs = m.about?.split("\n")[0];
