@@ -105,4 +105,14 @@ describe("matchIdFor", () => {
 		const matches = { one: { peer: "alex", at }, two: { peer: "alex", at } };
 		expect(matchIdFor(matches, "theirs", "alex")).toBeUndefined();
 	});
+	test("several open matches with them: the one about the session they name", () => {
+		const matches = {
+			one: { peer: "alex", at, theirSession: "pane-a" },
+			two: { peer: "alex", at, theirSession: "pane-b" },
+			old: { peer: "alex", at },
+		};
+		expect(matchIdFor(matches, "theirs", "alex", "pane-b")).toBe("two");
+		expect(matchIdFor(matches, "theirs", "alex", "pane-z")).toBeUndefined();
+		expect(matchIdFor(matches, "theirs", "riley", "pane-b")).toBeUndefined();
+	});
 });

@@ -130,17 +130,25 @@ export function revealNote(
 /**
  * The match a teammate's yes or question is about. Their Odin may know it by
  * another id: when both Odins compare sessions at the same time, each makes a
- * match of its own and skips the one the other returns. Then it is my one open
- * match with that teammate; with several, none is a safe guess.
+ * match of its own and skips the one the other returns. Then it is my open
+ * match with that teammate about the session they name, or my one open match
+ * with them when their Odin names none; with several, none is a safe guess.
  */
-export function matchIdFor<M extends { peer: string; told?: boolean }>(
+export function matchIdFor<
+	M extends { peer: string; told?: boolean; theirSession?: string },
+>(
 	matches: Record<string, M>,
 	id: string,
 	peer: string,
+	session?: string,
 ): string | undefined {
 	if (matches[id]?.peer === peer) return id;
 	const open = Object.keys(matches).filter(
 		(k) => matches[k].peer === peer && !matches[k].told,
 	);
+	const theirs = session
+		? open.filter((k) => matches[k].theirSession === session)
+		: [];
+	if (theirs.length) return theirs.length === 1 ? theirs[0] : undefined;
 	return open.length === 1 ? open[0] : undefined;
 }
