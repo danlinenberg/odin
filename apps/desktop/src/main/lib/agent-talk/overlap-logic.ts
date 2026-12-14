@@ -102,9 +102,9 @@ export function displayName(name: string): string {
 		.join(" ");
 }
 
-/** The note a session gets. Only the user answers, in Odin. */
-export function askNote(name: string): string {
-	return `Odin: ${name} on your team may be working on the same thing as this session. Odin asks the user itself, in Huginn's bubble and this session's bar, until they say Connect or No; once both say yes, your agents can talk. You can't answer it: tell the user in one line, and leave no action item for it.`;
+/** The note a session gets. Only the user answers, in Odin. No name: who it is waits for both yeses. */
+export function askNote(): string {
+	return `Odin: someone on your team may be working on the same thing as this session. Odin asks the user itself, in Huginn's bubble and this session's bar, until they say Connect or No; once both say yes, Odin tells this session who it is and your agents can talk. You can't answer it: tell the user in one line, and leave no action item for it.`;
 }
 
 /** Both said yes: who it is, what they work on, and who starts the conversation. */

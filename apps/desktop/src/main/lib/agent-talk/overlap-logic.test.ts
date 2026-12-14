@@ -27,9 +27,9 @@ describe("overlap", () => {
 	});
 
 	test("the question and the reveal name the teammate", () => {
-		expect(askNote("Alex")).toContain("Alex on your team");
-		expect(askNote("Alex")).not.toContain("action=overlap");
-		expect(askNote("Alex")).toContain("You can't answer it");
+		expect(askNote()).toContain("someone on your team");
+		expect(askNote()).not.toContain("action=overlap");
+		expect(askNote()).toContain("You can't answer it");
 		expect(revealNote("Alex", "fix login", true)).toContain("invite=Alex");
 		expect(revealNote("Alex", "fix login", false)).not.toContain("invite=");
 		// A session that already started a conversation adds them to it.

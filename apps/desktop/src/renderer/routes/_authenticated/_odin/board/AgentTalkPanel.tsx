@@ -61,10 +61,10 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 						/>
 						<span className="min-w-0 cursor-text select-text text-foreground">
 							<span className={cn("font-semibold", AGENT_TALK.text)}>
-								Waiting to connect to {m.name}'s agent.
+								Waiting for your teammate to say yes.
 							</span>{" "}
 							<span className="text-muted-foreground">
-								Your agents talk once they say yes too.
+								Odin tells you who it is and your agents talk once they do.
 							</span>
 						</span>
 					</div>
@@ -72,7 +72,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 					<div key={m.id} className="flex items-center gap-2">
 						<span className="mr-auto min-w-0 cursor-text select-text text-foreground">
 							<span className={cn("font-semibold", AGENT_TALK.text)}>
-								🤝 {m.name} may be working on the same thing.
+								🤝 A teammate may be working on the same thing.
 							</span>{" "}
 							Connect your agents?
 							{m.about && (

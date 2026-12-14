@@ -246,7 +246,7 @@ handle("/sessions", async (key, body) => {
 		};
 		// `mine` is opaque: it only keeps them from asking about this pair again.
 		found.push({ id, session: pair.theirs, mine: pair.mine });
-		await deliver(pair.mine, askNote(peerName(key)));
+		await deliver(pair.mine, askNote());
 	}
 	save(state);
 	return { matches: found };
@@ -304,11 +304,11 @@ handle("/about", async (key, body) => {
  * Questions waiting for the user: Huginn's bubble and the session's bar show
  * each until it's answered. `waiting`: the user said yes and the teammate
  * hasn't yet, so the bar says it waits for them (the bubble skips it).
+ * No name: neither side learns who the other is until both say yes.
  */
 export function pendingMatches(): {
 	id: string;
 	paneId: string;
-	name: string;
 	about?: string;
 	progress?: string;
 	waiting: boolean;
@@ -319,7 +319,6 @@ export function pendingMatches(): {
 		.map(([id, m]) => ({
 			id,
 			paneId: m.paneId,
-			name: peerName(m.peer),
 			waiting: m.myYes === true,
 			about: m.about,
 			// Also tidies what an older teammate's Odin sent before it did this itself.
@@ -418,7 +417,7 @@ export async function overlapTick(): Promise<void> {
 					theirSession: String(found.mine ?? "") || undefined,
 					at: Date.now(),
 				};
-				await deliver(paneId, askNote(peerName(key)));
+				await deliver(paneId, askNote());
 			}
 		} catch {
 			// Their Odin is closed, asleep or has this off: try again next minute.

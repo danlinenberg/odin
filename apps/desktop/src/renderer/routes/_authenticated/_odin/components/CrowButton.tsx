@@ -119,7 +119,7 @@ function useTeammateMatches() {
 		toast(
 			<>
 				<span className="font-serif text-[15px] italic text-violet-300">
-					{m.name}
+					A teammate
 				</span>{" "}
 				may be working on the same thing as "{title}". Connect your agents?
 			</>,
@@ -133,7 +133,7 @@ function useTeammateMatches() {
 					description: "mt-1 border-t border-violet-400/30 pt-2",
 					actionButton: "ml-2!",
 				}),
-				description: `${theirs ? `Their session: ${theirs}. ` : ""}${m.progress ? `So far: ${m.progress} ` : ""}Say No and they’re never told.${more > 0 ? ` ${more} more ${more === 1 ? "match" : "matches"} waiting.` : ""}`,
+				description: `${theirs ? `Their session: ${theirs}. ` : ""}${m.progress ? `So far: ${m.progress} ` : ""}You both see who it is once you both say Connect. Say No and they’re never told.${more > 0 ? ` ${more} more ${more === 1 ? "match" : "matches"} waiting.` : ""}`,
 				duration: Number.POSITIVE_INFINITY,
 				dismissible: false,
 				action: { label: "Connect", onClick: () => reply(true) },
