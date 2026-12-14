@@ -25,7 +25,7 @@ import {
 	urlQuery,
 } from "./asset-ids";
 import { credentialReader, type SessionCredential } from "./credential";
-import { feedLine, feedLines, type LineReader } from "./lines";
+import { feedFile, feedLine, feedLines, type LineReader } from "./lines";
 import { type McpSignedOut, mcpSignedOutReader } from "./mcp-sign-in";
 import { type SessionUsage, usageReader } from "./usage";
 
@@ -962,6 +962,36 @@ const ANY_URL = /https:\/\/[^\s)>\]"'`|]+/g;
  * messages to fall out of it. The rest of the line is what the session said
  * the link is - the brief's hover reads it.
  */
+/**
+ * `transcriptLinks` and `sessionName` of a transcript file, read in chunks:
+ * only the URL-quoting lines are kept, never the whole file.
+ */
+export async function transcriptLinksOfFile(
+	path: string,
+): Promise<{ links: TranscriptMessage[]; name: string | null }> {
+	const reader = messagesReader(Number.POSITIVE_INFINITY, false, false);
+	const links: TranscriptMessage[] = [];
+	let aiTitle: string | null = null;
+	let head = "";
+	const named: LineReader = {
+		line(line) {
+			if (head.length < FIRST_PROMPT_BYTES)
+				head += `${line.slice(0, FIRST_PROMPT_BYTES - head.length)}\n`;
+			if (!line.includes('"aiTitle"')) return;
+			for (const match of line.matchAll(/"aiTitle":("(?:[^"\\]|\\.)*")/g))
+				aiTitle = JSON.parse(match[1] as string) as string;
+		},
+	};
+	await feedFile(path, [reader, named], () => {
+		for (const message of reader.messages.splice(0)) {
+			const link = linkOf(message);
+			if (link) links.push(link);
+		}
+	});
+	const title = (aiTitle as string | null)?.trim();
+	return { links, name: title || firstPrompt(head) };
+}
+
 export function transcriptLinks(jsonl: string): TranscriptMessage[] {
 	return parseTranscript(
 		jsonl,
@@ -2178,7 +2208,9 @@ export async function sessionLoop(
 		now - cached.checkedAt < LOOP_RECHECK_MS
 	)
 		return cached.loop;
-	const loop = activeLoop(await readFile(file.path, "utf-8"), now);
+	const reader = loopReader();
+	await feedFile(file.path, [reader]);
+	const loop = reader.result(now);
 	loopCache.set(file.path, { mtimeMs: file.mtimeMs, checkedAt: now, loop });
 	return loop;
 }
@@ -2451,26 +2483,33 @@ const tallyCache = new Map<
 >();
 
 /** Each transcript line's folders: its cwd first, then the folders of the files it edited. */
-function votingDirs(text: string): { dirs: string[]; index: number }[] {
+function votingDirsReader(): LineReader & {
+	votes: { dirs: string[]; index: number }[];
+} {
 	const votes: { dirs: string[]; index: number }[] = [];
 	let index = 0;
-	for (const line of text.split("\n")) {
-		index += 1;
-		let entry: { cwd?: unknown; message?: unknown };
-		try {
-			entry = JSON.parse(line);
-		} catch {
-			continue; // blank line, or a truncated write mid-line
-		}
-		// The folder of each file the entry edited votes beside its cwd. A `cd`
-		// that ends outside the session's working directories snaps back to the
-		// start folder, so a worktree cut beside the clone (`~/dev/dbt-fix` next
-		// to `~/dev/dbt`) never shows up as a cwd - only its edits name it.
-		const dirs = editedFilesOf(entry.message).map(dirname);
-		if (typeof entry.cwd === "string" && entry.cwd) dirs.unshift(entry.cwd);
-		if (dirs.length) votes.push({ dirs, index });
-	}
-	return votes;
+	return {
+		votes,
+		line(_line, parse) {
+			index += 1;
+			// Undefined for a blank line, or a truncated write mid-line.
+			const entry = parse() as { cwd?: unknown; message?: unknown } | undefined;
+			if (!entry || typeof entry !== "object") return;
+			// The folder of each file the entry edited votes beside its cwd. A `cd`
+			// that ends outside the session's working directories snaps back to the
+			// start folder, so a worktree cut beside the clone (`~/dev/dbt-fix` next
+			// to `~/dev/dbt`) never shows up as a cwd - only its edits name it.
+			const dirs = editedFilesOf(entry.message).map(dirname);
+			if (typeof entry.cwd === "string" && entry.cwd) dirs.unshift(entry.cwd);
+			if (dirs.length) votes.push({ dirs, index });
+		},
+	};
+}
+
+function votingDirs(text: string): { dirs: string[]; index: number }[] {
+	const reader = votingDirsReader();
+	feedLines(text, reader);
+	return reader.votes;
 }
 
 /** Every folder a transcript ran commands in or edited files in, each once. */
@@ -2514,7 +2553,9 @@ async function tallyTranscript(
 ): Promise<Tallied> {
 	const perCheckout = new Map<string, Tally>();
 	const checkoutOfDir = new Map<string, string | null>();
-	for (const { dirs, index } of votingDirs(await readFile(path, "utf-8"))) {
+	const voting = votingDirsReader();
+	await feedFile(path, [voting]);
+	for (const { dirs, index } of voting.votes) {
 		for (const dir of dirs) {
 			if (!checkoutOfDir.has(dir))
 				checkoutOfDir.set(dir, await checkouts.rootOf(dir));
@@ -2599,7 +2640,13 @@ function titleFromPrompt(prompt: string): string {
  * Sessions that open with nothing typed (a resume, an empty pane) have no
  * answer, which is honest; the caller names them by id.
  */
-export function firstPrompt(jsonl: string, headBytes = 300_000): string | null {
+/** How far into a transcript `firstPrompt` looks. */
+const FIRST_PROMPT_BYTES = 300_000;
+
+export function firstPrompt(
+	jsonl: string,
+	headBytes = FIRST_PROMPT_BYTES,
+): string | null {
 	for (const line of jsonl.slice(0, headBytes).split("\n")) {
 		// A clipped final line can't be parsed; skip it rather than throw.
 		if (!line.endsWith("}")) continue;

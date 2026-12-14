@@ -1,10 +1,8 @@
-import { readFile } from "node:fs/promises";
 import {
 	listTranscripts,
 	projectsRoot,
-	sessionName,
 	type TranscriptMessage,
-	transcriptLinks,
+	transcriptLinksOfFile,
 } from "./claude-sessions";
 
 /** A link Library lists: an artifact a session published, or a Notion page it named. */
@@ -130,16 +128,16 @@ export async function libraryLinks({
 		const key = `${file.bytes}:${file.updatedAt}`;
 		let links = cache.get(file.path);
 		if (links?.key !== key) {
-			let jsonl: string;
+			let read: Awaited<ReturnType<typeof transcriptLinksOfFile>>;
 			try {
-				jsonl = await readFile(file.path, "utf8");
+				read = await transcriptLinksOfFile(file.path);
 			} catch {
 				continue;
 			}
-			const session = sessionName(jsonl) ?? undefined;
+			const session = read.name ?? undefined;
 			links = {
 				key,
-				links: libraryLinksIn(transcriptLinks(jsonl), file).map((link) => ({
+				links: libraryLinksIn(read.links, file).map((link) => ({
 					...link,
 					session,
 				})),
