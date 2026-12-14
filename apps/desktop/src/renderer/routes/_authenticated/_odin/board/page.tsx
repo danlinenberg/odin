@@ -63,7 +63,6 @@ import {
 	LuLoaderCircle,
 	LuMessageCircleQuestion,
 	LuMessageSquare,
-	LuMessagesSquare,
 	LuMoon,
 	LuNetwork,
 	LuPause,
@@ -285,7 +284,7 @@ import { BoardProjectSection } from "../projects/BoardProjectSection";
 import { groupTaskKeys } from "../projects/project-sections";
 import { type SweptRow, sessionFor } from "../review/verdicts";
 import { AgentsView, SubagentsButton, SubagentsPill } from "./AgentsView";
-import { AgentTalkPanel } from "./AgentTalkPanel";
+import { AGENT_TALK, AgentTalkIcon, AgentTalkPanel } from "./AgentTalkPanel";
 import type { BriefMessage } from "./brief";
 import {
 	actionItemPullRequests,
@@ -1147,10 +1146,10 @@ function AgentTalkPill({ card }: { card: BoardCard }) {
 			title={`Talking with ${talk.name}'s agent${talk.paused ? " (paused)" : ""} - open the session to read it`}
 			className={cn(
 				"inline-flex min-w-0 items-center gap-1 rounded-[5px] px-[7px] text-[11px] font-medium",
-				talk.paused ? PILL.neutral : PILL.working,
+				talk.paused ? PILL.neutral : AGENT_TALK.badge,
 			)}
 		>
-			<LuMessagesSquare className="size-3 shrink-0" aria-hidden />
+			<AgentTalkIcon className="size-3 shrink-0" aria-hidden />
 			<span className="truncate">Agent to agent · {talk.name}</span>
 		</span>
 	);
