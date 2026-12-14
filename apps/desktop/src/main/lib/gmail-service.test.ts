@@ -14,6 +14,7 @@ const profiles: GmailProfile[] = [
 const email = {
 	subject: "Lift passes",
 	from: "Riley Jones <riley@example.com>",
+	id: null,
 	body: "<html><body><p>Two&nbsp;passes</p></body></html>",
 	receivedAt: "2026-01-02T10:00:00.000Z",
 };

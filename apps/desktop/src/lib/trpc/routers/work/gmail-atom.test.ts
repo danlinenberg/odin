@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { gmailThreadUrl, parseGmailAtom } from "./index";
+import { foundEmailRow, gmailThreadUrl, parseGmailAtom } from "./index";
 
 const FEED = `<?xml version="1.0" encoding="UTF-8"?>
 <feed version="0.3" xmlns="http://purl.org/atom/ns#">
@@ -59,5 +59,30 @@ describe("gmailThreadUrl", () => {
 			"https://mail.google.com/x",
 		);
 		expect(gmailThreadUrl("")).toBe("");
+	});
+});
+
+describe("foundEmailRow", () => {
+	it("opens a search hit at Gmail's own URL and splits the sender", () => {
+		expect(
+			foundEmailRow(
+				{
+					id: "18c2f",
+					subject: "Invoice",
+					from: '"Ann Lee" <ann@example.com>',
+					body: "<p>Paid&nbsp;today</p>",
+					receivedAt: "2026-09-29T09:59:00.000Z",
+				},
+				"me@example.com",
+			),
+		).toEqual({
+			id: "18c2f",
+			url: "https://mail.google.com/mail/u/me%40example.com/#all/18c2f",
+			subject: "Invoice",
+			snippet: "Paid today",
+			from: "Ann Lee",
+			fromEmail: "ann@example.com",
+			at: "2026-09-29T09:59:00.000Z",
+		});
 	});
 });
