@@ -110,10 +110,22 @@ function useTeammateMatches() {
 		};
 		const theirs = m.about?.split("\n")[0];
 		toast(
-			`${m.name} may be working on the same thing as "${title}". Connect your agents?`,
+			<>
+				<span className="font-serif text-[15px] italic text-violet-300">
+					{m.name}
+				</span>{" "}
+				may be working on the same thing as "{title}". Connect your agents?
+			</>,
 			{
 				id: "teammate-match",
-				...huginnToast(),
+				// Bold question, a rule under it, the buttons on their own row at the bottom.
+				...huginnToast({
+					toast: "flex-wrap! items-start! gap-y-3!",
+					content: "grow basis-[calc(100%-2rem)]",
+					title: "font-bold!",
+					description: "mt-1 border-t border-violet-400/30 pt-2",
+					actionButton: "ml-2!",
+				}),
 				description: `${theirs ? `Their session: ${theirs}. ` : ""}${m.progress ? `So far: ${m.progress} ` : ""}Say No and they’re never told.${more > 0 ? ` ${more} more ${more === 1 ? "match" : "matches"} waiting.` : ""}`,
 				duration: Number.POSITIVE_INFINITY,
 				dismissible: false,
@@ -124,6 +136,7 @@ function useTeammateMatches() {
 						type="button"
 						data-button
 						data-cancel
+						className="ml-auto!"
 						onClick={() => {
 							reply(false);
 							toast.dismiss("teammate-match");
