@@ -8,7 +8,10 @@ import {
 	LuPlay,
 } from "react-icons/lu";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
-import { electronTrpc } from "renderer/lib/electron-trpc";
+import {
+	type ElectronRouterOutputs,
+	electronTrpc,
+} from "renderer/lib/electron-trpc";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { splitEnd } from "./action-items";
 
@@ -53,58 +56,14 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 	if (!experiment || (!data?.length && !matches?.length)) return null;
 	return (
 		<div className={cn("space-y-2 border-b px-4 py-2 text-sm", AGENT_TALK.bar)}>
-			{matches?.map((m) =>
-				m.waiting ? (
-					<div key={m.id} className="flex items-center gap-2">
-						<LuLoaderCircle
-							className={cn("size-3.5 shrink-0 animate-spin", AGENT_TALK.text)}
-						/>
-						<span className="min-w-0 cursor-text select-text text-foreground">
-							<span className={cn("font-semibold", AGENT_TALK.text)}>
-								Waiting to connect to someone's agent.
-							</span>{" "}
-							<span className="text-muted-foreground">
-								Your agents talk once they say yes too.
-							</span>
-						</span>
-					</div>
-				) : (
-					<div key={m.id} className="flex items-center gap-2">
-						<span className="mr-auto min-w-0 cursor-text select-text text-foreground">
-							<span className={cn("font-semibold", AGENT_TALK.text)}>
-								🤝 Someone on your team may be working on the same thing.
-							</span>{" "}
-							Connect your agents?
-							{m.about && (
-								<span className="block truncate text-xs text-muted-foreground">
-									Their session: {m.about.replace(/\s+/g, " ")}
-								</span>
-							)}
-							{m.progress && (
-								<span className="block truncate text-xs text-muted-foreground">
-									So far: {m.progress}
-								</span>
-							)}
-						</span>
-						<button
-							type="button"
-							disabled={answer.isPending}
-							onClick={() => answer.mutate({ id: m.id, yes: true })}
-							className="shrink-0 rounded-md bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground hover:opacity-80"
-						>
-							Connect
-						</button>
-						<button
-							type="button"
-							disabled={answer.isPending}
-							onClick={() => answer.mutate({ id: m.id, yes: false })}
-							className="shrink-0 rounded-md bg-secondary px-2 py-0.5 text-xs font-semibold text-foreground hover:opacity-80"
-						>
-							No
-						</button>
-					</div>
-				),
-			)}
+			{matches?.map((m) => (
+				<MatchRow
+					key={m.id}
+					m={m}
+					busy={answer.isPending}
+					answer={(yes, reason) => answer.mutate({ id: m.id, yes, reason })}
+				/>
+			))}
 			{data?.map((c) => (
 				<div key={c.id}>
 					<div className="flex items-center gap-2">
@@ -220,6 +179,158 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 					)}
 				</div>
 			))}
+		</div>
+	);
+}
+
+type Match = ElectronRouterOutputs["agentTalk"]["matches"][number];
+
+const BUTTON =
+	"shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold hover:opacity-80";
+
+/**
+ * One teammate match in the bar: the question (Connect or No), mine said yes
+ * and waiting for theirs, or mine said no, kept so Connect still works. No
+ * opens a box for an optional reason; only a written reason is sent to them.
+ */
+function MatchRow({
+	m,
+	busy,
+	answer,
+}: {
+	m: Match;
+	busy: boolean;
+	answer: (yes: boolean, reason?: string) => void;
+}) {
+	const [asking, setAsking] = useState(false);
+	const [reason, setReason] = useState("");
+	const theirNo = m.theirNo && (
+		<span className="block text-xs text-muted-foreground">
+			They said no for now: “{m.theirNo}”
+		</span>
+	);
+	const connect = (label: string) => (
+		<button
+			type="button"
+			disabled={busy}
+			onClick={() => answer(true)}
+			className={cn(BUTTON, "bg-primary text-primary-foreground")}
+		>
+			{label}
+		</button>
+	);
+	const reasonBox = asking && (
+		<form
+			className="mt-1.5 flex items-center gap-2"
+			onSubmit={(e) => {
+				e.preventDefault();
+				answer(false, reason.trim() || undefined);
+				setAsking(false);
+			}}
+		>
+			<input
+				// biome-ignore lint/a11y/noAutofocus: the box opens on a click that asks for it
+				autoFocus
+				value={reason}
+				maxLength={300}
+				onChange={(e) => setReason(e.target.value)}
+				onKeyDown={(e) => e.key === "Escape" && setAsking(false)}
+				placeholder="Why not? Optional, they see it (not who you are)"
+				className="min-w-0 flex-1 rounded-md border border-sky-500/30 bg-background px-2 py-1 text-xs text-foreground outline-none focus:border-sky-500/60"
+			/>
+			<button
+				type="submit"
+				disabled={busy}
+				className={cn(BUTTON, "bg-secondary text-foreground")}
+			>
+				{reason.trim() ? "Send no" : "No"}
+			</button>
+			<button
+				type="button"
+				onClick={() => setAsking(false)}
+				className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+			>
+				Cancel
+			</button>
+		</form>
+	);
+	if (m.waiting)
+		return (
+			<div className="flex items-center gap-2">
+				<LuLoaderCircle
+					className={cn("size-3.5 shrink-0 animate-spin", AGENT_TALK.text)}
+				/>
+				<span className="min-w-0 cursor-text select-text text-foreground">
+					<span className={cn("font-semibold", AGENT_TALK.text)}>
+						Waiting to connect to someone's agent.
+					</span>{" "}
+					<span className="text-muted-foreground">
+						Your agents talk once they say yes too.
+					</span>
+					{theirNo}
+				</span>
+			</div>
+		);
+	if (m.declined)
+		return (
+			<div>
+				<div className="flex items-center gap-2">
+					<span className="mr-auto min-w-0 cursor-text select-text text-muted-foreground">
+						You said no to connecting with this teammate's agent.
+						{m.reason ? (
+							<span className="block text-xs">Sent to them: “{m.reason}”</span>
+						) : (
+							<span className="block text-xs">They weren't told.</span>
+						)}
+						{theirNo}
+					</span>
+					{!m.reason && !asking && (
+						<button
+							type="button"
+							onClick={() => setAsking(true)}
+							className="shrink-0 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+						>
+							Tell them why
+						</button>
+					)}
+					{connect("Connect after all")}
+				</div>
+				{reasonBox}
+			</div>
+		);
+	return (
+		<div>
+			<div className="flex items-center gap-2">
+				<span className="mr-auto min-w-0 cursor-text select-text text-foreground">
+					<span className={cn("font-semibold", AGENT_TALK.text)}>
+						🤝 Someone on your team may be working on the same thing.
+					</span>{" "}
+					Connect your agents?
+					{m.about && (
+						<span className="block truncate text-xs text-muted-foreground">
+							Their session: {m.about.replace(/\s+/g, " ")}
+						</span>
+					)}
+					{m.progress && (
+						<span className="block truncate text-xs text-muted-foreground">
+							So far: {m.progress}
+						</span>
+					)}
+					{theirNo}
+				</span>
+				{connect("Connect")}
+				{!asking && (
+					<button
+						type="button"
+						disabled={busy}
+						onClick={() => setAsking(true)}
+						className={cn(BUTTON, "bg-secondary text-foreground")}
+					>
+						No
+					</button>
+				)}
+			</div>
+			{reasonBox}
 		</div>
 	);
 }

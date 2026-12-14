@@ -94,7 +94,8 @@ function useTeammateMatches() {
 	const answered = useRef(new Set<string>());
 	useEffect(() => {
 		const m = data?.find(
-			(match) => !match.waiting && !answered.current.has(match.id),
+			(match) =>
+				!match.waiting && !match.declined && !answered.current.has(match.id),
 		);
 		if (!m) {
 			if (shownKey.current) toast.dismiss("teammate-match");
