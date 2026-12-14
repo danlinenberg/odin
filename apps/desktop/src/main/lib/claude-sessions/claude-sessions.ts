@@ -2615,7 +2615,20 @@ export function firstPrompt(jsonl: string, headBytes = 300_000): string | null {
 		const command = slashCommand(raw);
 		const text = command ?? raw;
 		if (!text || (!command && !isTypedByUser(entry, text))) continue;
-		return titleFromPrompt(cleanPrompt(text)) || null;
+		// Only the request: the rules and context Odin adds after it are the
+		// same in every session and buried the ask in a one-line label.
+		return titleFromPrompt(cleanPrompt(launchRequest(text) ?? text)) || null;
 	}
 	return null;
+}
+
+/**
+ * What to call a session in a list: Claude Code's own name for it (it reads
+ * like a task, and the latest one wins), else its opening ask.
+ */
+export function sessionName(jsonl: string): string | null {
+	let aiTitle: string | null = null;
+	for (const match of jsonl.matchAll(/"aiTitle":("(?:[^"\\]|\\.)*")/g))
+		aiTitle = JSON.parse(match[1] as string) as string;
+	return aiTitle?.trim() || firstPrompt(jsonl);
 }
