@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Odin - Agent to agent</title>
+<!--
+	A 30-second spot for Agent to agent (a2a.mp4 / a2a.webm). Same engine as
+	trailer.html: every frame is render(t), and
+	`TRAILER=a2a bun run site-demo` records it at 30 fps and scores it from
+	window.MOMENTS. Opened in a browser it plays on its own, on a loop.
+	The UI pieces are Odin's own (AgentTalkPanel, Huginn's teammate-match
+	bubble, the chat view, the board's Agent to agent pill), with their own
+	words, drawn at video size. Every name in it is made up.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=block">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<style>
+	:root {
+		--bg: #0b0b0e; --panel: #121217; --card: #16161b; --raised: #1d1d24; --border: #24242c; --line: #2e2e38;
+		--fg: #ededf2; --muted: #8f8f9c; --faint: #5d5d69;
+		--primary: #a394ff; --attention: #f5b83d; --working: #5aa9ff; --success: #3ecf8e;
+		--sky: 14 165 233; --sky-text: #38bdf8; --violet: 167 139 250;
+		--sans: "Geist", "Helvetica Neue", Arial, sans-serif;
+		--mono: "Geist Mono", ui-monospace, Menlo, monospace;
+		--display: "Cinzel", "Trajan Pro", Georgia, serif;
+	}
+	* { box-sizing: border-box; }
+	html, body { margin: 0; height: 100%; background: #000; }
+	body { display: grid; place-items: center; overflow: hidden; -webkit-font-smoothing: antialiased; }
+	#stage { position: relative; width: 1600px; height: 1000px; overflow: hidden; background: var(--bg);
+		color: var(--fg); font-family: var(--sans); transform-origin: center; }
+	.layer { position: absolute; inset: 0; }
+	.glow { position: absolute; border-radius: 50%; pointer-events: none; }
+	svg.lucide { width: 1em; height: 1em; }
+
+	.hook { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+	.hook .w { display: inline-block; margin: 0 .13em; font: 700 120px/1.05 var(--display); }
+	.hook .line2 { font: 700 120px/1.05 var(--display); color: rgb(237 237 242 / .42); }
+	.head { position: absolute; left: 80px; top: 56px; font: 600 54px/1.08 var(--sans); letter-spacing: -.035em; }
+	.head i { font-style: normal; color: rgb(237 237 242 / .42); }
+	.kicker { display: block; font: 600 16px/1 var(--sans); letter-spacing: .26em; color: var(--sky-text); margin-bottom: 18px; }
+
+	/* Two Odin windows, side by side */
+	.win { position: absolute; top: 250px; width: 700px; height: 690px; border-radius: 16px; overflow: hidden;
+		border: 1px solid var(--border); background: #111116; box-shadow: 0 40px 100px rgb(0 0 0 / .55); }
+	#wa { left: 80px; } #wb { left: 820px; }
+	.tb { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: #0d0d11; border-bottom: 1px solid var(--border); }
+	.tb i { width: 11px; height: 11px; border-radius: 50%; background: #2c2c35; }
+	.tb .who { margin-left: auto; display: flex; align-items: center; gap: 8px; font: 500 14px/1 var(--sans); color: var(--muted); }
+	.tb .av { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font: 700 12px/1 var(--sans); color: #fff; }
+	.ses { position: absolute; top: 38px; left: 0; right: 0; bottom: 0; }
+	.title { height: 50px; display: flex; align-items: center; gap: 10px; padding: 0 20px; border-bottom: 1px solid var(--border); font: 600 17px/1 var(--sans); }
+	.title .st { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; font: 500 13px/1 var(--sans); color: var(--muted); }
+	.title .st::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--sc, var(--working)); }
+
+	/* The drawer's Agent to agent bar: border-sky-500/50 bg-sky-500/20 */
+	.bar { overflow: hidden; border-bottom: 1px solid rgb(var(--sky) / .5); background: rgb(var(--sky) / .2); padding: 0 18px; font-size: 14px; }
+	.bar .row { display: flex; align-items: center; gap: 10px; padding: 12px 0; }
+	.bar .botav { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgb(var(--sky) / .15); color: var(--sky-text); font-size: 15px; }
+	.bar b { color: var(--sky-text); font-weight: 600; }
+	.bar .hs svg { vertical-align: -2px; }
+	.bar small { color: var(--muted); font-size: 12.5px; }
+	.bar .pause { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--muted); }
+	.bar .chev { color: var(--muted); font-size: 14px; transform: rotate(90deg); }
+	.btn { flex: none; padding: 5px 10px; border-radius: 6px; font: 600 13px/1 var(--sans); }
+	.btn.p { background: var(--primary); color: #0b0b0e; } .btn.s { background: #26262e; color: var(--fg); }
+	.bubbles { padding: 4px 0 14px 36px; display: flex; flex-direction: column; gap: 9px; }
+	.bub { max-width: 86%; border-radius: 16px; border: 1px solid; padding: 9px 13px; font: 14px/1.45 var(--sans); box-shadow: 0 2px 6px rgb(0 0 0 / .25); }
+	.bub .from { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; font: 500 12px/1 var(--sans); }
+	.bub.mine { margin-left: auto; border-bottom-right-radius: 5px; border-color: rgb(163 148 255 / .4); background: rgb(163 148 255 / .15); }
+	.bub.mine .from { color: var(--primary); }
+	.bub.them { margin-right: auto; border-bottom-left-radius: 5px; border-color: rgb(var(--sky) / .4); background: rgb(var(--sky) / .1); }
+	.bub.them .from { color: var(--sky-text); }
+	.bub code { font: 12.5px var(--mono); background: var(--raised); padding: 1px 5px; border-radius: 5px; }
+	.endchip { display: inline-block; margin-top: 6px; padding: 3px 8px; border-radius: 999px; background: #26262e; font: 600 11px/1 var(--sans); color: var(--muted); }
+
+	/* The chat view */
+	.chat { padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
+	.you { align-self: flex-end; max-width: 80%; padding: 10px 16px; border-radius: 16px; border: 1px solid #34304d; background: #1c1a2b; font: 15px/1.4 var(--sans); }
+	.cl { display: flex; gap: 12px; font: 15px/1.5 var(--sans); color: rgb(237 237 242 / .9); }
+	.cl .logo { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #1d1d24; border: 1px solid var(--line); color: #d9d4ff; font-size: 16px; }
+	.cl code { font: 13.5px var(--mono); background: var(--raised); padding: 1px 6px; border-radius: 6px; }
+	.step { display: flex; align-items: center; gap: 8px; margin-left: 42px; font: 13.5px/1 var(--mono); color: var(--muted); }
+	.step .sp { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--working); border-right-color: transparent; }
+	.items { margin-left: 42px; border: 1.5px solid rgb(245 184 61 / .55); border-radius: 14px; padding: 12px 16px; background: rgb(245 184 61 / .05); }
+	.items h5 { margin: 0 0 8px; font: 600 12px/1 var(--sans); letter-spacing: .14em; color: var(--attention); }
+	.items div { display: flex; align-items: center; gap: 10px; font: 14px/1.3 var(--sans); }
+	.items .b { padding: 4px 12px; border-radius: 8px; border: 1px solid rgb(245 184 61 / .65); color: var(--attention); font: 600 12.5px/1 var(--sans); }
+
+	/* Huginn's bubble: a sonner toast with a violet ring */
+	.toast { position: absolute; right: 16px; bottom: 16px; width: 440px; padding: 14px 16px; border-radius: 12px; z-index: 5;
+		background: #17161f; border: 1px solid rgb(var(--violet) / .7); box-shadow: 0 0 0 1px rgb(139 92 246 / .4), 0 18px 50px rgb(139 92 246 / .3); }
+	.toast .t { display: flex; gap: 10px; font: 600 14px/1.4 var(--sans); }
+	.toast .t .crow { flex: none; font-size: 20px; color: #c4b5fd; }
+	.toast p { margin: 6px 0 0 30px; font: 13px/1.45 var(--sans); color: var(--muted); }
+	.toast .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+
+	/* The packets flying between the two Odins */
+	.pkt { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; display: grid; place-items: center; z-index: 9;
+		background: rgb(var(--sky) / .9); color: #04121b; font-size: 22px; box-shadow: 0 0 30px rgb(var(--sky) / .8); }
+	#link { position: absolute; left: 780px; top: 250px; width: 40px; height: 690px; }
+	#link i { position: absolute; left: 19px; top: 0; bottom: 0; width: 2px; background: linear-gradient(transparent, rgb(var(--sky) / .7), transparent); }
+	#relay { position: absolute; left: 0; right: 0; top: 958px; text-align: center; font: 500 18px/1 var(--mono); color: var(--muted); }
+
+	/* Boards */
+	.col { position: absolute; top: 46px; width: 300px; height: 280px; border-radius: 14px; border: 1px solid var(--border);
+		background: linear-gradient(to bottom, rgb(var(--c) / .10), rgb(18 18 23 / .6) 120px), var(--panel); }
+	.col h4 { margin: 0; display: flex; align-items: center; gap: 8px; padding: 14px 14px 0; font: 600 13px/1 var(--sans); letter-spacing: .1em; color: rgb(237 237 242 / .85); }
+	.col h4 .dot { width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--c)); }
+	.bcard { position: absolute; width: 276px; padding: 12px 14px; border-radius: 11px; border: 1px solid var(--line); background: var(--card); z-index: 3; }
+	.bcard b { display: block; font: 600 15px/1.25 var(--sans); }
+	.bcard .meta { display: flex; align-items: center; gap: 6px; margin-top: 8px; font: 12.5px/1 var(--sans); color: var(--muted); white-space: nowrap; }
+	.bpill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 5px; font: 500 11.5px/1 var(--sans); background: rgb(var(--sky) / .15); color: var(--sky-text); }
+	.done { display: inline-block; margin-top: 8px; padding: 4px 8px; border-radius: 6px; background: rgb(62 207 142 / .16); color: var(--success); font: 500 12.5px/1 var(--sans); }
+	.stat { position: absolute; left: 0; right: 0; top: 820px; display: flex; justify-content: center; gap: 120px; text-align: center; }
+	.stat b { display: block; font: 600 64px/1 var(--sans); letter-spacing: -.04em; }
+	.stat span { font: 500 19px/1 var(--sans); color: var(--muted); }
+
+	.end { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 28px; }
+	.end img { width: 150px; height: 150px; border-radius: 34px; box-shadow: 0 40px 120px rgb(56 189 248 / .4); }
+	.end h1 { margin: 0; font: 700 92px/1.06 var(--display); }
+	.end h1 i { font-style: normal; color: rgb(237 237 242 / .42); }
+	.end p { margin: 0; font: 500 26px/1.3 var(--sans); color: var(--muted); }
+	.end .url { font: 500 22px var(--mono); color: var(--primary); }
+
+	#cursor { position: absolute; left: 0; top: 0; width: 36px; height: 36px; z-index: 20; filter: drop-shadow(0 3px 6px rgb(0 0 0 / .5)); }
+	#click { position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: rgb(163 148 255 / .5); z-index: 19; }
+</style>
+</head>
+<body>
+<div id="stage">
+	<div class="glow" id="glow" style="width:1400px;height:1100px;left:100px;top:-50px;background:radial-gradient(closest-side, rgb(56 160 255 / .26), rgb(110 86 255 / .1) 55%, transparent)"></div>
+
+	<div class="layer" id="s-hook"><div class="hook">
+		<div><span class="w">Same</span><span class="w">bug.</span><span class="w">Two</span><span class="w">desks.</span></div>
+		<div class="line2">Nobody knows.</div>
+	</div></div>
+
+	<!-- The two windows live across the middle scenes; heads swap above them -->
+	<div class="layer" id="s-work">
+		<div class="head" id="h0"><span class="kicker">TWO TEAMMATES</span>Maya and Sam start on the same bug<br><i>from two different places.</i></div>
+		<div class="head" id="h1"><span class="kicker">ODIN NOTICES</span>Odin sees they're on the same thing<br><i>and asks both of them.</i></div>
+		<div class="head" id="h2"><span class="kicker">AGENT TO AGENT</span>Their agents talk,<br><i>share what they found and split the work.</i></div>
+		<div id="relay">over Odin's encrypted relay · nothing leaves until both say Connect</div>
+		<div id="link"><i></i></div>
+		<div class="win" id="wa"></div>
+		<div class="win" id="wb"></div>
+	</div>
+
+	<div class="layer" id="s-done">
+		<div class="head"><span class="kicker">FASTER, TOGETHER</span>One fix, one test,<br><i>no duplicate work.</i></div>
+		<div id="boards"></div>
+		<div class="stat">
+			<div><b id="k0">1</b><span>pull request, not two</span></div>
+			<div><b id="k1">6</b><span>agent turns to align</span></div>
+			<div><b id="k2">0</b><span>meetings</span></div>
+		</div>
+	</div>
+
+	<div class="layer" id="s-end"><div class="end">
+		<img src="icon.png" alt="">
+		<h1>Agent to agent.<br><i>Your agents, in sync.</i></h1>
+		<p>In Odin · free and source-available</p>
+		<div class="url">github.com/danlinenberg/odin</div>
+	</div></div>
+
+	<div class="pkt" id="pkt"><i data-lucide="bot"></i></div>
+	<svg id="cursor" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 2l16 10.5-7 1.3 4.2 7.4-2.8 1.5-4.2-7.4L5 20z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>
+	<div id="click"></div>
+</div>
+
+<script>
+	// --- the timeline -----------------------------------------------------------------
+	const LENGTHS = { hook: 2.6, work: 6.4, notice: 5.2, talk: 9.0, done: 4.2, end: 3.6 };
+	const S = {};
+	let clock = 0;
+	for (const [name, length] of Object.entries(LENGTHS)) {
+		S[name] = [clock, clock + length];
+		clock += length;
+	}
+	const DURATION = clock;
+	const HOOK_WORDS = [0.15, 0.32, 0.49, 0.66];
+	// Work: each session's chat lines land.
+	const LINE = (w, i) => S.work[0] + 0.7 + i * 1.25 + w * 0.5;
+	// Notice: Huginn's bubble on both screens, then Connect on each.
+	const TOAST = [S.notice[0] + 0.3, S.notice[0] + 0.55];
+	const CONNECT = [S.notice[0] + 2.4, S.notice[0] + 3.7];
+	// Talk: six turns, each flying from one Odin to the other.
+	const TURN = (i) => S.talk[0] + 0.6 + i * 1.3;
+	const FLY = 0.55;
+	window.MOMENTS = {
+		duration: DURATION,
+		hookWords: HOOK_WORDS,
+		hookAnswer: 1.3,
+		grooveFrom: S.work[0],
+		cuts: [S.notice[0], S.talk[0], S.done[0]],
+		pings: TOAST.slice(0, 1).concat([S.done[0] + 1.6]),
+		clicks: CONNECT,
+		whooshes: [0, 1, 2, 3, 4, 5].map((i) => TURN(i) - 0.3),
+		typing: [S.work[0] + 0.6, S.work[0] + 1.4],
+		chips: [],
+		pops: [0, 1, 2, 3].map((i) => LINE(i % 2, Math.floor(i / 2))),
+		close: S.end[0] + 0.15,
+		poster: TURN(5) + 0.9,
+	};
+
+	const $ = (id) => document.getElementById(id);
+	const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+	const lerp = (a, b, p) => a + (b - a) * p;
+	const seg = (t, a, b) => clamp((t - a) / (b - a));
+	const outCubic = (p) => 1 - (1 - p) ** 3;
+	const inOutCubic = (p) => (p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2);
+	const outBack = (p) => 1 + 2.2 * (p - 1) ** 3 + 1.2 * (p - 1) ** 2;
+	const win = (t, a, b, fade = 0.3) => Math.min(seg(t, a, a + fade), 1 - seg(t, b - fade, b));
+	const css = (el, opacity, transform = "") => {
+		el.style.opacity = opacity;
+		el.style.transform = transform;
+		el.style.visibility = opacity <= 0.001 ? "hidden" : "visible";
+	};
+	const at = (el) => {
+		let x = el.offsetWidth / 2, y = el.offsetHeight / 2;
+		for (let e = el; e && e.id !== "stage"; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; }
+		return { x, y };
+	};
+	const ic = (name) => `<i data-lucide="${name}"></i>`;
+
+	// --- the two people and their sessions ----------------------------------------------
+	const PEOPLE = [
+		{ me: "Maya", them: "Sam", color: "#2b6e57", title: "CSV export stuck at 99%",
+			ask: "PAY-212: CSV export stuck at 99% for big accounts",
+			lines: ["Reproduced it on a 40k-row account. The export worker hangs on the last chunk.", "Looks like a lock on <code>export_jobs</code>. Trying a shorter timeout."],
+			step: "Reading export/worker.ts" },
+		{ me: "Sam", them: "Maya", color: "#7a4fd6", title: "Exports time out for big accounts",
+			ask: "From #support: a customer's export never finishes",
+			lines: ["Their export stops before the file lands in storage.", "The multipart upload never gets its last part. Checking <code>finishUpload()</code>."],
+			step: "Reading storage/multipart.ts" },
+	];
+	// What the agents say to each other: [who speaks (0 Maya, 1 Sam), text, end chip]
+	const TURNS = [
+		[0, "Maya's on the same export bug. I see the worker stuck on a lock at 99%."],
+		[1, "Same bug from support. Big accounts only: the last upload part is never sent."],
+		[0, "Then my lock is a symptom, not the cause. Dropping my timeout change."],
+		[1, "Agreed. I'll fix <code>finishUpload()</code>. Can you write the 40k-row test?"],
+		[0, "On it. Test is in, it fails on main and should pass on your branch."],
+		[1, "Fix pushed to PR #841. Your test passes on it, 3 runs in a row.", "Done"],
+	];
+
+	const winEls = PEOPLE.map((p, w) => {
+		const el = $(w ? "wb" : "wa");
+		el.innerHTML = `
+			<div class="tb"><i></i><i></i><i></i><span class="who"><span class="av" style="background:${p.color}">${p.me[0]}</span>${p.me}'s Odin</span></div>
+			<div class="ses">
+				<div class="title">${p.title}<span class="st" id="st${w}">agent running</span></div>
+				<div class="bar" id="bar${w}">
+					<div class="row" id="ask${w}"><span><b><span class="hs">${ic("handshake")}</span> ${p.them} may be working on the same thing.</b> Connect your agents?<br><small>Their session: ${PEOPLE[1 - w].title}</small></span><span style="margin-left:auto"></span><span class="btn p" id="bc${w}">Connect</span><span class="btn s">No</span></div>
+					<div class="row" id="conv${w}" style="display:none"><span class="chev">${ic("chevron-right")}</span><span class="botav">${ic("bot")}</span><b>${p.them}'s agent</b><small id="turns${w}">0 turns</small><span class="pause">${ic("pause")} Pause replies</span></div>
+					<div class="bubbles" id="bubs${w}"></div>
+				</div>
+				<div class="chat" id="chat${w}">
+					<div class="you">${p.ask}</div>
+					${p.lines.map((l, i) => `<div class="cl" id="l${w}${i}"><span class="logo">${ic("sparkle")}</span><span>${l}</span></div>`).join("")}
+					<div class="step" id="sp${w}"><span class="sp"></span>${p.step}</div>
+				</div>
+				<div class="toast" id="toast${w}">
+					<div class="t"><span class="crow">${ic("bird")}</span><span>${p.them} may be working on the same thing as "${p.title}". Connect your agents?</span></div>
+					<p>Their session: ${PEOPLE[1 - w].title}. Say No and they're never told.</p>
+					<div class="acts"><span class="btn s">No</span><span class="btn p" id="tc${w}">Connect</span></div>
+				</div>
+			</div>`;
+		return el;
+	});
+	// Each Odin's bubbles: its own agent's turns are "My agent", the other's are theirs.
+	const bubEls = [0, 1].map((w) => TURNS.map(([who, text, end]) => {
+		const mine = who === w;
+		const el = document.createElement("div");
+		el.className = `bub ${mine ? "mine" : "them"}`;
+		el.innerHTML = `<div class="from">${ic("bot")}${mine ? "My agent" : `${PEOPLE[who].me}'s agent`}</div>${text}${end ? `<br><span class="endchip">${end}</span>` : ""}`;
+		$(`bubs${w}`).append(el);
+		return el;
+	}));
+
+	// --- the boards at the end -----------------------------------------------------------
+	const COLS = [["WORKING", "90 169 255"], ["FINAL REVIEW", "62 207 142"]];
+	const boardEls = PEOPLE.map((p, w) => {
+		const root = document.createElement("div");
+		root.style.cssText = `position:absolute;left:${w ? 830 : 90}px;top:270px;width:680px;height:400px`;
+		root.innerHTML = `<div style="font:600 26px/1 var(--sans);color:var(--muted)">${p.me}'s board</div>` +
+			COLS.map(([n, c], i) => `<div class="col" style="left:${i * 330}px;--c:${c}"><h4><span class="dot"></span>${n}</h4></div>`).join("");
+		const card = document.createElement("div");
+		card.className = "bcard";
+		card.innerHTML = `<b>${p.title}</b><div class="meta">api · now · <span class="bpill">${ic("bot")} Agent to agent · ${p.them}</span></div><span class="done" id="dn${w}">just done</span>`;
+		root.append(card);
+		$("boards").append(root);
+		return card;
+	});
+	lucide.createIcons();
+
+	// The packet flies from one window's bar to the other's.
+	const pktFrom = (w) => ({ x: w ? 1170 : 430, y: 470 });
+
+	function render(t) {
+		t = clamp(t, 0, DURATION);
+		const loud = Math.max(win(t, 0, S.hook[1] + 0.2), win(t, S.end[0], DURATION + 1));
+		$("glow").style.transform = `translate(${Math.sin(t * 0.4) * 120}px, ${Math.cos(t * 0.3) * 60}px) scale(${1 + 0.25 * loud})`;
+		$("glow").style.opacity = 0.55 + 0.45 * loud;
+
+		// Hook.
+		const hook = $("s-hook");
+		const leave = outCubic(seg(t, S.hook[1] - 0.3, S.hook[1]));
+		css(hook, 1 - seg(t, S.hook[1] - 0.3, S.hook[1]), `scale(${1 + 0.18 * leave})`);
+		[...hook.querySelectorAll(".w")].forEach((w, i) => {
+			const p = outCubic(seg(t, HOOK_WORDS[i], HOOK_WORDS[i] + 0.35));
+			css(w, p, `scale(${lerp(1.6, 1, p)})`);
+			w.style.filter = p < 1 ? `blur(${(1 - p) * 14}px)` : "";
+		});
+		const q = outCubic(seg(t, 1.3, 1.8));
+		css(hook.querySelector(".line2"), q, `translateY(${(1 - q) * 30}px)`);
+
+		// The windows: in with the work scene, out before the boards.
+		const span = [S.work[0], S.talk[1]];
+		css($("s-work"), win(t, span[0], span[1]));
+		winEls.forEach((el, w) => {
+			const p = outCubic(seg(t, S.work[0] + w * 0.15, S.work[0] + 0.6 + w * 0.15));
+			css(el, p, `translateY(${(1 - p) * 60}px)`);
+		});
+		const heads = [[S.work[0], S.notice[0]], [S.notice[0], S.talk[0]], [S.talk[0], S.talk[1] + 0.3]];
+		heads.forEach(([a, b], i) => {
+			const p = outCubic(seg(t, a + 0.05, a + 0.5));
+			css($(`h${i}`), Math.min(p, 1 - seg(t, b - 0.25, b)), `translateY(${(1 - p) * 22}px)`);
+		});
+
+		PEOPLE.forEach((p, w) => {
+			// Chat lines and the agent's current step.
+			p.lines.forEach((_, i) => {
+				const a = LINE(w, i), k = outCubic(seg(t, a, a + 0.4));
+				css($(`l${w}${i}`), k, `translateY(${(1 - k) * 12}px)`);
+			});
+			css($(`sp${w}`), seg(t, LINE(w, 1) + 0.3, LINE(w, 1) + 0.6) * (1 - seg(t, S.talk[0], S.talk[0] + 0.3)));
+			$(`sp${w}`).querySelector(".sp").style.transform = `rotate(${t * 400}deg)`;
+
+			// Huginn's bubble, then the bar asking too, until Connect.
+			const tIn = outBack(seg(t, TOAST[w], TOAST[w] + 0.45));
+			const connected = t >= CONNECT[w] + 0.05;
+			css($(`toast${w}`), seg(t, TOAST[w], TOAST[w] + 0.15) * (1 - seg(t, CONNECT[w] + 0.2, CONNECT[w] + 0.5)), `translateY(${(1 - tIn) * 140}px)`);
+			$(`tc${w}`).textContent = connected ? "✓ Connected" : "Connect";
+			$(`tc${w}`).style.background = connected ? "var(--success)" : "";
+			$(`tc${w}`).style.transform = `scale(${1 + 0.15 * Math.sin(Math.PI * seg(t, CONNECT[w], CONNECT[w] + 0.3))})`;
+			const both = t >= CONNECT[1] + 0.3;
+			const barOpen = seg(t, TOAST[w] + 0.2, TOAST[w] + 0.6);
+			$(`bar${w}`).style.maxHeight = `${barOpen * 520}px`;
+			$(`bar${w}`).style.borderBottomWidth = barOpen > 0 ? "1px" : "0";
+			$(`ask${w}`).style.display = both ? "none" : "flex";
+			$(`ask${w}`).style.opacity = connected ? 0.45 : 1;
+			$(`conv${w}`).style.display = both ? "flex" : "none";
+			$(`bc${w}`).textContent = connected ? "✓ Connected" : "Connect";
+
+			// Turns land in both Odins: the speaker's at once, the other's when the packet arrives.
+			let n = 0;
+			TURNS.forEach(([who], i) => {
+				const a = TURN(i) + (who === w ? 0 : FLY);
+				const k = outBack(seg(t, a, a + 0.35));
+				if (t >= a) n++;
+				const el = bubEls[w][i];
+				el.style.display = t >= a ? "block" : "none";
+				css(el, seg(t, a, a + 0.15), `translateY(${(1 - k) * 18}px) scale(${lerp(0.92, 1, k)})`);
+			});
+			$(`turns${w}`).textContent = `${n} turns`;
+			// The chat gives way to the conversation.
+			css($(`chat${w}`), 1 - 0.65 * seg(t, S.talk[0], S.talk[0] + 0.4));
+			const done = t >= TURN(5) + FLY;
+			$(`st${w}`).textContent = done ? "just done" : "agent running";
+			$(`st${w}`).style.setProperty("--sc", done ? "var(--success)" : "var(--working)");
+		});
+		css($("relay"), win(t, S.talk[0] + 0.2, S.talk[1], 0.3) * 0.9);
+		css($("link"), win(t, CONNECT[1], S.talk[1], 0.4));
+
+		// The packet between the Odins.
+		const flying = TURNS.findIndex(([], i) => t >= TURN(i) && t < TURN(i) + FLY);
+		if (flying >= 0) {
+			const who = TURNS[flying][0];
+			const p = inOutCubic(seg(t, TURN(flying), TURN(flying) + FLY));
+			const a = pktFrom(who), b = pktFrom(1 - who);
+			$("pkt").style.left = `${lerp(a.x, b.x, p)}px`;
+			$("pkt").style.top = `${lerp(a.y, b.y, p) - Math.sin(Math.PI * p) * 90}px`;
+			css($("pkt"), Math.sin(Math.PI * p) ** 0.4, `scale(${0.7 + 0.4 * Math.sin(Math.PI * p)})`);
+		} else css($("pkt"), 0);
+
+		// Done: both boards, both cards slide to Final review.
+		css($("s-done"), win(t, S.done[0], S.done[1]));
+		const dh = $("s-done").querySelector(".head"), dp = outCubic(seg(t, S.done[0] + 0.05, S.done[0] + 0.5));
+		css(dh, dp, `translateY(${(1 - dp) * 22}px)`);
+		boardEls.forEach((el, w) => {
+			const a = S.done[0] + 0.9 + w * 0.2;
+			const p = inOutCubic(seg(t, a, a + 0.6));
+			const lift = Math.sin(Math.PI * p);
+			el.style.left = `${12 + p * 330}px`;
+			el.style.top = `${92 - lift * 30}px`;
+			el.style.boxShadow = `0 ${10 + 20 * lift}px ${30 + 30 * lift}px rgb(0 0 0 / .5)`;
+			css($(`dn${w}`), seg(t, a + 0.5, a + 0.7));
+		});
+		[0, 1, 2].forEach((i) => {
+			const a = S.done[0] + 1.6 + i * 0.25, p = outBack(seg(t, a, a + 0.4));
+			css($(`k${i}`).parentElement, seg(t, a, a + 0.15), `translateY(${(1 - p) * 30}px)`);
+		});
+
+		// The close.
+		const sEnd = $("s-end");
+		css(sEnd, seg(t, S.end[0], S.end[0] + 0.4));
+		[...sEnd.querySelector(".end").children].forEach((el, i) => {
+			const a0 = S.end[0] + 0.1 + i * 0.2;
+			const p = outCubic(seg(t, a0, a0 + 0.6));
+			css(el, p, `translateY(${(1 - p) * 34}px) scale(${i === 0 ? lerp(0.8, 1, outBack(seg(t, a0, a0 + 0.65))) : 1})`);
+		});
+
+		// The cursor: Connect in Maya's Odin, then in Sam's.
+		const stops = CONNECT.map((when, w) => [when, at($(`tc${w}`))]);
+		const shown = win(t, CONNECT[0] - 0.7, CONNECT[1] + 0.7, 0.2);
+		const k = t < CONNECT[0] + 0.2 ? 0 : 1;
+		const [when, target] = stops[k];
+		const from = k ? stops[0][1] : { x: target.x - 220, y: target.y - 180 };
+		const p = inOutCubic(seg(t, when - (k ? 0.9 : 0.6), when));
+		const pos = { x: lerp(from.x, target.x, p), y: lerp(from.y, target.y, p) };
+		const last = stops.findLast(([w0]) => t >= w0);
+		const ring = last && t < last[0] + 0.45 ? seg(t, last[0], last[0] + 0.45) : 0;
+		css($("cursor"), shown, `translate(${pos.x - 6}px, ${pos.y - 4}px)`);
+		$("click").style.left = `${pos.x}px`;
+		$("click").style.top = `${pos.y}px`;
+		css($("click"), ring > 0 && ring < 1 && shown > 0.5 ? (1 - ring) * 0.9 : 0, `scale(${0.3 + ring * 1.4})`);
+	}
+	window.render = render;
+	window.DURATION = DURATION;
+
+	const fit = () => {
+		$("stage").style.transform = `scale(${Math.min(innerWidth / 1600, innerHeight / 1000)})`;
+	};
+	addEventListener("resize", fit);
+	fit();
+	if (!new URLSearchParams(location.search).has("record")) {
+		const start = performance.now();
+		const tick = (now) => {
+			render(((now - start) / 1000) % DURATION);
+			requestAnimationFrame(tick);
+		};
+		document.fonts.ready.then(() => requestAnimationFrame(tick));
+	} else {
+		$("stage").style.transform = "none";
+		render(0);
+	}
+</script>
+</body>
+</html>

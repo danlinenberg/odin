@@ -14,6 +14,7 @@
  *
  *   STILLS=1.5,8.4 bun run site-demo     # just those moments, as PNGs in a temp folder
  *   RESCORE=1 bun run site-demo          # just the score, into the videos already there
+ *   TRAILER=a2a bun run site-demo        # site/a2a.html into a2a.mp4, a2a.webm and a2a.jpg
  */
 import { spawn } from "node:child_process";
 import {
@@ -31,6 +32,9 @@ import electronBinary from "electron";
 import { type Moments, trailerAudio } from "./site-demo-music";
 
 const SITE = join(import.meta.dir, "..", "..", "..", "site");
+// Which page: trailer.html (the hero's demo.*) by default, or another spot's own.
+const PAGE = process.env.TRAILER ?? "trailer";
+const OUT = PAGE === "trailer" ? "demo" : PAGE;
 const WIDTH = 1600;
 const HEIGHT = 1000;
 // 1600x1000 CSS pixels, drawn at 1.2x: a 1920x1200 video.
@@ -70,7 +74,7 @@ app.whenReady().then(() => {
 	// Frameless: a framed window wants GTK decorations, which a headless Linux box
 	// can't draw. There it's also shown: hidden, it never paints. Elsewhere it stays hidden.
 	const win = new BrowserWindow({ width: ${WIDTH}, height: ${HEIGHT}, show: ${HEADLESS}, frame: false, paintWhenInitiallyHidden: true, webPreferences: { backgroundThrottling: false } });
-	win.loadURL(${JSON.stringify(`${pathToFileURL(join(SITE, "trailer.html")).href}?record`)});
+	win.loadURL(${JSON.stringify(`${pathToFileURL(join(SITE, `${PAGE}.html`)).href}?record`)});
 });
 `,
 );
@@ -111,7 +115,7 @@ for (let i = 0; i < 60 && !target; i++) {
 		.then((r) => r.json())
 		.catch(() => [])) as Target[];
 	target = targets.find(
-		(t) => t.type === "page" && t.url.includes("trailer.html"),
+		(t) => t.type === "page" && t.url.includes(`${PAGE}.html`),
 	);
 }
 if (!target?.webSocketDebuggerUrl) {
@@ -268,9 +272,9 @@ try {
 
 	// Just the sound: the score swapped into the videos already there, no frames rendered.
 	if (process.env.RESCORE) {
-		for (const file of ["demo.mp4", "demo.webm"])
+		for (const file of [`${OUT}.mp4`, `${OUT}.webm`])
 			if (!score(file, music)) throw new Error(`couldn't score ${file}`);
-		console.log("rescored site/demo.mp4 and site/demo.webm");
+		console.log(`rescored site/${OUT}.mp4 and site/${OUT}.webm`);
 		await quit(0);
 	}
 
@@ -290,7 +294,7 @@ try {
 			"-row-mt",
 			"1",
 		],
-		"demo.webm",
+		`${OUT}.webm`,
 	);
 	const mp4 = encoder(
 		process.env.FFMPEG_MP4 ?? "ffmpeg",
@@ -308,7 +312,7 @@ try {
 			"-movflags",
 			"+faststart",
 		],
-		"demo.mp4",
+		`${OUT}.mp4`,
 		music,
 	);
 	// No ffmpeg with libx264: the webm alone.
@@ -332,7 +336,7 @@ try {
 		webm.stdin?.write(jpeg);
 		if (mp4Alive) mp4.stdin?.write(jpeg);
 		if (Math.abs(t - posterAt) < 0.5 / FPS)
-			writeFileSync(join(SITE, "demo.jpg"), jpeg);
+			writeFileSync(join(SITE, `${OUT}.jpg`), jpeg);
 		if (i % (FPS * 5) === 0) console.log(`${Math.round(t)}s / ${duration}s`);
 	}
 	console.log(`${frames + 1} frames`);
@@ -341,16 +345,16 @@ try {
 	if ((await webm.closed) !== 0) throw new Error("the webm encode failed");
 	const mp4Saved = (await mp4.closed) === 0;
 	// Playwright's ffmpeg has no audio encoder: the full ffmpeg adds the score to the webm.
-	const withAudio = mp4Saved && score("demo.webm", music);
+	const withAudio = mp4Saved && score(`${OUT}.webm`, music);
 	console.log(
-		`saved site/demo.webm${withAudio ? ", with the score" : ", silent"}`,
+		`saved site/${OUT}.webm${withAudio ? ", with the score" : ", silent"}`,
 	);
 	console.log(
 		mp4Saved
-			? "saved site/demo.mp4, with the score"
-			: "skip site/demo.mp4: no ffmpeg with libx264 (set FFMPEG_MP4)",
+			? `saved site/${OUT}.mp4, with the score`
+			: `skip site/${OUT}.mp4: no ffmpeg with libx264 (set FFMPEG_MP4)`,
 	);
-	console.log("saved site/demo.jpg");
+	console.log(`saved site/${OUT}.jpg`);
 	await quit(0);
 } catch (error) {
 	console.error(`FAIL ${(error as Error).message}\n`, log.slice(-2000));
