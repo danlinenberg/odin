@@ -3519,12 +3519,11 @@ const BoardCardTile = memo(
 								</span>
 							)}
 							{card.pane.odinTags?.includes("auto-started") && (
+								// Quiet, like the #tags beside it: most of the board is
+								// auto-started, so a glowing pill on each card is noise.
 								<span
 									title="Started by your Slack reaction, not a click"
-									className={cn(
-										"inline-flex items-center gap-1 rounded-[5px] px-[7px] text-[11px] font-medium",
-										PILL.brand,
-									)}
+									className="inline-flex items-center gap-1 text-[11px] text-faint-foreground"
 								>
 									{launchEmoji} Auto-started
 								</span>
