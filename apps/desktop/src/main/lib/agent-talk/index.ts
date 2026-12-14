@@ -14,6 +14,7 @@ import {
 	turnLimit,
 	turnRefusal,
 } from "./logic";
+import { displayName } from "./overlap-logic";
 import { ask, handle, keepLine, myName, peerName, talkOn, team } from "./peers";
 
 /**
@@ -352,6 +353,10 @@ export function hostedConversation(paneId: string): string | undefined {
 	)?.[0];
 }
 
+/** Who a conversation is with, "dan-linenberg" shown as "Dan Linenberg". */
+const firstName = (c: { peer: string; name?: string }) =>
+	displayName(team().peers[c.peer]?.name ?? c.name ?? "") || peerName(c.peer);
+
 /** The drawer's Agent to agent view: this session's conversations. */
 export function conversationsOf(paneId: string) {
 	return Object.entries(conversations())
@@ -359,12 +364,14 @@ export function conversationsOf(paneId: string) {
 		.map(([id, c]) => ({
 			id,
 			name: [
-				team().peers[c.peer]?.name ?? c.name ?? peerName(c.peer),
+				firstName(c),
 				...(c.members ?? []).map((key) => peerName(key)),
 			].join(" and "),
 			group: (c.members?.length ?? 0) > 0,
 			paused: !!c.paused,
-			messages: c.messages,
+			messages: c.messages.map((m) =>
+				m.from ? { ...m, from: displayName(m.from) } : m,
+			),
 		}));
 }
 
@@ -377,7 +384,7 @@ export function talkingPanes(): Record<
 	for (const c of Object.values(conversations())) {
 		if (!c.paneId) continue;
 		const name = [
-			team().peers[c.peer]?.name ?? c.name ?? peerName(c.peer),
+			firstName(c),
 			...(c.members ?? []).map((key) => peerName(key)),
 		].join(", ");
 		const prev = out[c.paneId];

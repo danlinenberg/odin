@@ -13,11 +13,12 @@ export const createAgentTalkRouter = () =>
 	router({
 		settings: publicProcedure.query(async () => {
 			const { myName, myLink, team } = await peers();
+			const { displayName } = await import("main/lib/agent-talk/overlap-logic");
 			const state = team();
 			const list = (from: typeof state.peers) =>
 				Object.entries(from).map(([key, p]) => ({
 					key,
-					name: p.name,
+					name: displayName(p.name),
 					onHost: !!p.hosts?.length,
 				}));
 			return {
