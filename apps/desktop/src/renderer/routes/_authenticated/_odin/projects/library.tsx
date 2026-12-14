@@ -15,8 +15,10 @@ import { useTaskMeta } from "../all/task-meta";
 import { linkKind, linkLabel } from "../board/brief";
 import { FeedSearch } from "../components/FeedChrome";
 import { BUTTON } from "../components/pill";
+import { askSessionContext } from "../components/SessionContextDialog";
 import { useDone } from "../hooks/useDone";
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
+import { focusStarted } from "../hooks/usePendingFocus";
 import { useResumeSession } from "../hooks/useResumeSession";
 import { readLaterLink } from "./read-later";
 import { useProjectItems } from "./use-project-items";
@@ -44,6 +46,8 @@ export interface LibraryItem {
 	/** Where it came from: a channel, a file, the session that published it. */
 	from: string;
 	at: number;
+	/** Its link or file, which Start hands to the session. */
+	url?: string;
 	/** The session that published or named it: a project's sessions bring theirs. */
 	sessionId?: string;
 	open: () => void;
@@ -145,7 +149,7 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 	const { resume } = useResumeSession();
 	const navigate = useNavigate();
 
-	const all: (LibraryItem & { url?: string })[] = [];
+	const all: LibraryItem[] = [];
 	// Order matters for the dedupe below: a link you added keeps its Remove,
 	// and claude.ai's title wins over the line a session wrote about it.
 	for (const row of reading) {
@@ -228,6 +232,7 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 				.filter(Boolean)
 				.join(" · "),
 			at: row.at,
+			url: row.permalink ?? undefined,
 			open: () => row.permalink && openUrl(row.permalink),
 		});
 	for (const doc of docs)
@@ -237,10 +242,11 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 			title: doc.title,
 			from: doc.path.split("/").pop() ?? doc.path,
 			at: doc.at,
+			url: doc.path,
 			open: () => openFile.mutate({ path: doc.path }),
 		});
 
-	const seen = new Map<string, LibraryItem & { url?: string }>();
+	const seen = new Map<string, LibraryItem>();
 	for (const item of all) {
 		const id = item.url ?? item.key;
 		const first = seen.get(id);
@@ -292,6 +298,45 @@ function RefreshArtifacts() {
 			{isLaunching ? "Starting…" : "Refresh from claude.ai"}
 		</button>
 	);
+}
+
+/** What a session started from a Library row is told to work on. */
+export function resourceBrief(item: LibraryItem): string {
+	return [
+		`Work on this ${BADGE[item.source].toLowerCase()} from my Library: ${item.title}`,
+		item.url,
+		item.from && `(${item.from})`,
+	]
+		.filter(Boolean)
+		.join("\n");
+}
+
+/**
+ * Start on a Library row: the same ask as Start on a task, then a session on
+ * the board with the row's link as its brief.
+ */
+function useStartResource() {
+	const { ensureWorkspace } = useOdinWorkspace();
+	const { launch, launchingKey } = useLaunchTaskSession();
+	const navigate = useNavigate();
+	const start = async (item: LibraryItem) => {
+		const context = await askSessionContext(item.title);
+		if (!context) return;
+		const asked = Date.now();
+		const ensured = await ensureWorkspace();
+		if (!ensured.ok) return void toast.error(ensured.error);
+		const result = await launch({
+			...context,
+			key: item.key,
+			workspaceId: ensured.workspace.id,
+			title: item.title,
+			description: resourceBrief(item),
+		});
+		if (!result.ok) return void toast.error(result.error);
+		if (focusStarted(result.paneId, asked)) navigate({ to: "/board" });
+		else toast.success("Started in the background");
+	};
+	return { start, launchingKey };
 }
 
 /** + Add link: a url and an optional name; Enter adds it. */
@@ -385,6 +430,7 @@ export function LibraryList({
 	const [source, setSource] = useState<LibrarySource | "all">("all");
 	const [query, setQuery] = useState("");
 	const [adding, setAdding] = useState(false);
+	const { start, launchingKey } = useStartResource();
 
 	// Hidden rows leave the list and its counts until Show hidden.
 	const listed = showHidden
@@ -536,6 +582,17 @@ export function LibraryList({
 											))}
 										</select>
 									)}
+							{item.source !== "session" && (
+								<button
+									type="button"
+									disabled={launchingKey === item.key}
+									onClick={() => void start(item)}
+									title="Start an Odin session on this: pick where it runs, then it starts on the Dev Board with this link as its brief"
+									className="shrink-0 text-[11px] font-semibold text-muted-foreground hover:text-primary disabled:opacity-50"
+								>
+									{launchingKey === item.key ? "Starting…" : "Start"}
+								</button>
+							)}
 							<button
 								type="button"
 								onClick={() => hide(item.key, !hidden.has(item.key))}
