@@ -27,12 +27,23 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { copyReplyLink, useReplyJump } from "renderer/stores/reply-jump";
+import {
+	fileToken,
+	insertMention,
+	matchLibrary,
+} from "../components/file-picker";
 import { PILL } from "../components/pill";
 import {
 	type BriefLink,
 	type BriefTodo,
 	usePaneMeta,
 } from "../hooks/usePaneMeta";
+import {
+	LIBRARY_BADGE,
+	type LibraryItem,
+	siteOf,
+	useLibraryItems,
+} from "../projects/library";
 import {
 	actionItemPullRequests,
 	actionItems,
@@ -831,6 +842,26 @@ export function SessionBrief({
 	const addLink = usePaneMeta((s) => s.addLink);
 	const removeLink = usePaneMeta((s) => s.removeLink);
 	const [draftLink, setDraftLink] = useState("");
+	// Type `@` in the box and Library's artifacts, links, Notion pages, Slack
+	// bookmarks and docs are searchable; picking one adds it, named by its title.
+	const { items: library } = useLibraryItems();
+	const [libraryPick, setLibraryPick] = useState(0);
+	const [libraryClosed, setLibraryClosed] = useState(false);
+	const atToken = libraryClosed ? undefined : fileToken(draftLink);
+	const libraryMatches =
+		atToken === undefined
+			? []
+			: matchLibrary(library, atToken, true, 8).map(({ item }) => item);
+	const activePick = Math.min(
+		libraryPick,
+		Math.max(libraryMatches.length - 1, 0),
+	);
+	const pickLibrary = (item: LibraryItem) => {
+		// A saved doc has no url: it goes in as the file, like a dropped one.
+		addLink(paneId, item.url ?? fileUrl(item.key), item.title);
+		setDraftLink(insertMention(draftLink, "").trim());
+		setLibraryPick(0);
+	};
 	const hiddenUrls = usePaneMeta((s) => s.hiddenByPane[paneId]) ?? [];
 	const setHidden = usePaneMeta((s) => s.setHidden);
 	const hide = (url: string) => setHidden(paneId, url, true);
@@ -1618,10 +1649,72 @@ export function SessionBrief({
 					</div>
 				)}
 				<div className="mt-auto flex flex-col gap-1 pt-2">
+					{atToken !== undefined && (
+						<div className="flex flex-col overflow-hidden rounded-[7px] border border-border bg-background py-0.5">
+							{libraryMatches.length ? (
+								libraryMatches.map((item, index) => (
+									<button
+										key={item.key}
+										type="button"
+										title={item.url ?? item.key}
+										// Keeps focus in the box, so arrows and Enter go on working.
+										onMouseDown={(event) => event.preventDefault()}
+										onClick={() => pickLibrary(item)}
+										onMouseEnter={() => setLibraryPick(index)}
+										className={cn(
+											"flex min-w-0 flex-col px-2 py-0.5 text-left",
+											index === activePick && "bg-primary/15",
+										)}
+									>
+										<span className="truncate text-[12px] text-foreground">
+											{item.title}
+										</span>
+										<span className="truncate text-[11px] text-muted-foreground">
+											{LIBRARY_BADGE[item.source]} ·{" "}
+											{(item.url && siteOf(item.url)) || item.from}
+										</span>
+									</button>
+								))
+							) : (
+								<div className="px-2 py-0.5 text-[11px] text-muted-foreground">
+									{library.length
+										? `Nothing in Library matches @${atToken}`
+										: "Library is empty"}
+								</div>
+							)}
+						</div>
+					)}
 					<input
 						value={draftLink}
-						onChange={(event) => setDraftLink(event.target.value)}
+						onChange={(event) => {
+							setDraftLink(event.target.value);
+							setLibraryPick(0);
+							setLibraryClosed(false);
+						}}
 						onKeyDown={(event) => {
+							if (atToken !== undefined) {
+								const count = libraryMatches.length;
+								if (event.key === "Escape") {
+									event.preventDefault();
+									setLibraryClosed(true);
+									return;
+								}
+								if (count && event.key === "ArrowDown") {
+									event.preventDefault();
+									setLibraryPick((activePick + 1) % count);
+									return;
+								}
+								if (count && event.key === "ArrowUp") {
+									event.preventDefault();
+									setLibraryPick((activePick - 1 + count) % count);
+									return;
+								}
+								if (count && (event.key === "Enter" || event.key === "Tab")) {
+									event.preventDefault();
+									pickLibrary(libraryMatches[activePick]);
+									return;
+								}
+							}
 							if (event.key !== "Enter") return;
 							// Several pasted at once become several links; one link
 							// takes the rest of the line as its name.
@@ -1629,7 +1722,7 @@ export function SessionBrief({
 							for (const link of parsed) addLink(paneId, link.url, link.name);
 							if (parsed.length) setDraftLink("");
 						}}
-						placeholder="Add a link (+ a name), Enter, or drop a file"
+						placeholder="Add a link (+ a name), @ for Library, or drop a file"
 						className="rounded-[7px] border border-border bg-background px-2 py-1 text-[12px] text-soft-foreground placeholder:text-faint-foreground focus:border-primary focus:outline-none"
 					/>
 				</div>
