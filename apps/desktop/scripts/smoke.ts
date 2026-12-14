@@ -1293,6 +1293,15 @@ await step(
 		if (!ticked) throw new Error("no open task to pick");
 		await click('[role="dialog"] button', "Add 1 task");
 		await waitForText("2 open · 0 done");
+		// A task's title opens its side panel right here, not in Tasks.
+		await page(
+			`[...document.querySelectorAll("button")].find((e) => e.textContent.trim() === "Sort the picked apples")?.click()`,
+		);
+		await waitForText("Tasks feed →");
+		if (!(await page<string>("location.hash")).startsWith("#/projects/"))
+			throw new Error("a project's task opened outside its project page");
+		await click("button", "Close details");
+		await waitForText("Tasks feed →", false);
 		await click("a", "Library");
 		const cards = await page<string[]>(
 			`[...document.querySelectorAll("[data-project-card]")].map((e) => e.dataset.projectCard)`,

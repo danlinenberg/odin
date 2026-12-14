@@ -17,6 +17,7 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import type { AllItem } from "../../all/all-items";
 import { ComposeTask } from "../../all/ComposeTask";
 import { useMetaOptions } from "../../all/MetaOptionSelect";
+import { TaskSidePanel } from "../../all/TaskSidePanel";
 import {
 	SOURCE_ICON,
 	TABLE_LIST,
@@ -27,6 +28,7 @@ import {
 import { useTaskMeta } from "../../all/task-meta";
 import { ROW_LINK_BUTTON } from "../../components/FeedChrome";
 import { BUTTON } from "../../components/pill";
+import { usePendingFocus } from "../../hooks/usePendingFocus";
 import { AddTasksDialog } from "../AddTasksDialog";
 import { deleteProject, fileUnder } from "../file-under";
 import { LibraryList, useLibraryItems, useResourceProject } from "../library";
@@ -58,6 +60,9 @@ function ProjectPage() {
 	const { open, every, onBoard, sessions } = useProjectItems();
 	const rows = useTaskRows();
 	const now = Date.now();
+	// A row opens in All's side panel here, beside the project's list.
+	const [openKey, setOpenKey] = useState<string | null>(null);
+	const toggleOpen = (key: string) => setOpenKey(key === openKey ? null : key);
 	const [isAdding, setIsAdding] = useState(false);
 	const library = useLibraryItems();
 	const projectOfItem = useResourceProject();
@@ -148,6 +153,8 @@ function ProjectPage() {
 			]),
 		].slice(0, Math.max(0, limit));
 	}, [name, items, done, candidates, related.data, limit]);
+	const openItem =
+		[...items, ...done].find((item) => item.key === openKey) ?? null;
 
 	const back = (
 		<Link
@@ -321,89 +328,117 @@ function ProjectPage() {
 				</section>
 			)}
 
-			<div className={TABLE_LIST}>
-				{items.length === 0 && done.length === 0 ? (
-					<div className="flex flex-col items-center gap-3 px-2 py-12 text-center text-xs text-muted-foreground">
-						No tasks in this project yet. Write a new one above, or pick from
-						the tasks already on your list.
-						<button
-							type="button"
-							onClick={() => setIsAdding(true)}
-							className={`${HEADER_BUTTON} ${BUTTON.secondary}`}
-						>
-							<LuListPlus className="size-3.5" aria-hidden />
-							Add existing tasks
-						</button>
-					</div>
-				) : (
-					<TaskTableHeader />
-				)}
-				<DndContext
-					sensors={sensors}
-					onDragStart={({ active }) =>
-						setDragging(
-							[...items, ...done].find((row) => row.key === active.id) ?? null,
-						)
-					}
-					onDragEnd={onDragEnd}
-					onDragCancel={() => setDragging(null)}
-				>
-					<DropZone id="open">
-						{items.map((item) => (
-							<DragRow key={item.key} id={item.key}>
-								<TaskRow item={item} rows={rows} now={now} />
-							</DragRow>
-						))}
-						{items.length === 0 && done.length > 0 && (
-							<div className="px-2 py-6 text-center text-xs text-muted-foreground">
-								Every task in this project is done.
-							</div>
-						)}
-					</DropZone>
-					<DropZone id="done">
-						{done.length === 0 && dragging && (
-							<div className="px-2 py-4 text-center text-xs text-muted-foreground">
-								Drop here to mark it done
-							</div>
-						)}
-						{done.length > 0 && (
+			<div className="flex min-h-0 flex-1">
+				<div className={TABLE_LIST}>
+					{items.length === 0 && done.length === 0 ? (
+						<div className="flex flex-col items-center gap-3 px-2 py-12 text-center text-xs text-muted-foreground">
+							No tasks in this project yet. Write a new one above, or pick from
+							the tasks already on your list.
 							<button
 								type="button"
-								aria-expanded={isDoneShown}
-								onClick={() => toggleFold("done")}
-								className={`${ROW_LINK_BUTTON} mt-2 self-start px-3.5`}
+								onClick={() => setIsAdding(true)}
+								className={`${HEADER_BUTTON} ${BUTTON.secondary}`}
 							>
-								{isDoneShown ? "Hide" : "Show"} {done.length} done
+								<LuListPlus className="size-3.5" aria-hidden />
+								Add existing tasks
 							</button>
-						)}
-						{isDoneShown &&
-							done.map((item) => (
+						</div>
+					) : (
+						<TaskTableHeader />
+					)}
+					<DndContext
+						sensors={sensors}
+						onDragStart={({ active }) =>
+							setDragging(
+								[...items, ...done].find((row) => row.key === active.id) ??
+									null,
+							)
+						}
+						onDragEnd={onDragEnd}
+						onDragCancel={() => setDragging(null)}
+					>
+						<DropZone id="open">
+							{items.map((item) => (
 								<DragRow key={item.key} id={item.key}>
-									<TaskRow item={item} rows={rows} now={now} done />
+									<TaskRow
+										item={item}
+										rows={rows}
+										now={now}
+										open={item.key === openKey}
+										onOpen={() => toggleOpen(item.key)}
+									/>
 								</DragRow>
 							))}
-					</DropZone>
-					<DragOverlay dropAnimation={null}>
-						{dragging && (
-							<div className="bg-background shadow-lg">
-								<TaskRow
-									item={dragging}
-									rows={rows}
-									now={now}
-									done={done.some((row) => row.key === dragging.key)}
-								/>
-							</div>
-						)}
-					</DragOverlay>
-				</DndContext>
-				<LibraryList
-					title="Resources"
-					hint="what this project's sessions published or named, and what you filed here"
-					items={resources}
-					loading={library.loading}
-					project={project}
-					empty="None yet. Artifacts and Notion pages from this project's sessions show here, and so does any link you add."
-				/>
+							{items.length === 0 && done.length > 0 && (
+								<div className="px-2 py-6 text-center text-xs text-muted-foreground">
+									Every task in this project is done.
+								</div>
+							)}
+						</DropZone>
+						<DropZone id="done">
+							{done.length === 0 && dragging && (
+								<div className="px-2 py-4 text-center text-xs text-muted-foreground">
+									Drop here to mark it done
+								</div>
+							)}
+							{done.length > 0 && (
+								<button
+									type="button"
+									aria-expanded={isDoneShown}
+									onClick={() => toggleFold("done")}
+									className={`${ROW_LINK_BUTTON} mt-2 self-start px-3.5`}
+								>
+									{isDoneShown ? "Hide" : "Show"} {done.length} done
+								</button>
+							)}
+							{isDoneShown &&
+								done.map((item) => (
+									<DragRow key={item.key} id={item.key}>
+										<TaskRow
+											item={item}
+											rows={rows}
+											now={now}
+											done
+											open={item.key === openKey}
+											onOpen={() => toggleOpen(item.key)}
+										/>
+									</DragRow>
+								))}
+						</DropZone>
+						<DragOverlay dropAnimation={null}>
+							{dragging && (
+								<div className="bg-background shadow-lg">
+									<TaskRow
+										item={dragging}
+										rows={rows}
+										now={now}
+										done={done.some((row) => row.key === dragging.key)}
+									/>
+								</div>
+							)}
+						</DragOverlay>
+					</DndContext>
+					<LibraryList
+						title="Resources"
+						hint="what this project's sessions published or named, and what you filed here"
+						items={resources}
+						loading={library.loading}
+						project={project}
+						empty="None yet. Artifacts and Notion pages from this project's sessions show here, and so does any link you add."
+					/>
+				</div>
+				{openItem && (
+					<TaskSidePanel
+						key={openItem.key}
+						item={openItem}
+						onGoTo={(paneId) => {
+							usePendingFocus.getState().focus(paneId);
+							void navigate({ to: "/board" });
+						}}
+						onClose={() => setOpenKey(null)}
+						onOpenFeed={() => void navigate({ to: openItem.to })}
+					/>
+				)}
 			</div>
 
 			{isAdding && (
