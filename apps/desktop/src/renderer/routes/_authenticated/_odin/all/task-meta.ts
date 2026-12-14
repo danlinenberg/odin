@@ -333,6 +333,10 @@ export const useTaskMeta = create<{
 	hiddenLibrary: string[];
 	/** Hide a Library or Resources row, or bring it back. */
 	hideLibrary: (key: string, hidden?: boolean) => void;
+	/** Library and Resources rows you starred, listed first. Capped at KEEP. */
+	starredLibrary: string[];
+	/** Star a Library or Resources row, or take its star off. */
+	starLibrary: (key: string, starred?: boolean) => void;
 	/** Sections folded away on every project's page; stays until unfolded. */
 	projectFolds: ProjectFold[];
 	toggleProjectFold: (fold: ProjectFold) => void;
@@ -397,6 +401,14 @@ export const useTaskMeta = create<{
 					const rest = s.hiddenLibrary.filter((k) => k !== key);
 					return {
 						hiddenLibrary: hidden ? [...rest, key].slice(-KEEP) : rest,
+					};
+				}),
+			starredLibrary: [],
+			starLibrary: (key, starred = true) =>
+				set((s) => {
+					const rest = s.starredLibrary.filter((k) => k !== key);
+					return {
+						starredLibrary: starred ? [...rest, key].slice(-KEEP) : rest,
 					};
 				}),
 			projectFolds: [],
