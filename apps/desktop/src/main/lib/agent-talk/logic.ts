@@ -211,7 +211,7 @@ export function pickPerson(
 	if (hits.length === 1 && hits[0]) return { id: hits[0].id };
 	if (!hits.length)
 		return {
-			error: `Nobody on your team in Odin is called "${query}". The user adds teammates with their team link in Settings > Advanced > Agent to agent.`,
+			error: `Nobody on your team in Odin is called "${query}". The user adds teammates with their team link in Settings > Remote > Agent to agent.`,
 		};
 	return {
 		error: `"${query}" could be ${hits

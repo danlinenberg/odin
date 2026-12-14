@@ -58,7 +58,7 @@ export function saveTeam() {
 	writeFileSync(statePath(), JSON.stringify(team()), { mode: 0o600 });
 }
 
-export const talkOn = () => readOdinConfig().agentTalk?.on === true;
+export const talkOn = () => readOdinConfig().agentTalk?.on !== false;
 export const myName = () =>
 	readOdinConfig().agentTalk?.name || userInfo().username;
 export const b64 = (bytes: Uint8Array) =>

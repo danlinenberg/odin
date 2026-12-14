@@ -310,7 +310,7 @@ export interface OdinFileConfig {
 	 */
 	slackSendAllowed?: boolean;
 	/**
-	 * Settings > Advanced > Agent to agent: sessions talk with teammates'
+	 * Settings > Remote > Agent to agent: sessions talk with teammates'
 	 * Odin sessions over the encrypted relay line (main/lib/agent-talk).
 	 * It also swaps session summaries with teammates' Odins to find the same
 	 * work. `name` is the name teammates see (default: the OS user).

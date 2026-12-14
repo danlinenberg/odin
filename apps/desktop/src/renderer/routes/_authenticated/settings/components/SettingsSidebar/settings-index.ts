@@ -43,7 +43,7 @@ export const SCREENS = [
 	{
 		to: "/settings/remote",
 		label: "Remote",
-		hint: "EC2 host, auto-start, phone app, Remote Control",
+		hint: "EC2 host, auto-start, phone app, agent to agent, Remote Control",
 		icon: BsCloud,
 	},
 	{
@@ -215,14 +215,13 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 	},
 	{
 		label: "Agent conversations",
-		to: "/settings/advanced",
-		section: "Experimental",
-		keywords:
-			"agent to agent teammates sessions talk conversations experimental beta",
+		to: "/settings/remote",
+		section: "Agent to agent",
+		keywords: "agent to agent teammates sessions talk conversations a2a",
 	},
 	{
 		label: "Your team link",
-		to: "/settings/advanced",
+		to: "/settings/remote",
 		section: "Agent to agent",
 		keywords: "team link add teammate invite connect agent to agent relay",
 	},
