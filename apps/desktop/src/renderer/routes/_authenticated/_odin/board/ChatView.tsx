@@ -30,6 +30,7 @@ import {
 	LuDownload,
 	LuFile,
 	LuGlobe,
+	LuKeyboard,
 	LuLaptop,
 	LuLink,
 	LuLoaderCircle,
@@ -6587,12 +6588,26 @@ function Composer({
 							Bash mode · Backspace on empty to exit
 						</span>
 					) : (
-						<span className="ml-auto min-w-0 truncate text-right text-[11px] text-faint-foreground">
-							Enter to send · {sendNowKeys} to send now · Shift+Enter for a new
-							line · ! for bash · / for skills
-							{fileCwd && " · @ for files"}
-							{canTalk && " · hold Space to talk"}
-						</span>
+						<Tooltip delayDuration={200}>
+							<TooltipTrigger asChild>
+								<button
+									type="button"
+									aria-label="Keyboard shortcuts"
+									className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-md text-faint-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+								>
+									<LuKeyboard className="size-3.5" />
+								</button>
+							</TooltipTrigger>
+							<TooltipContent side="top" align="end" className="text-left">
+								<div>Enter to send</div>
+								<div>{sendNowKeys} to send now</div>
+								<div>Shift+Enter for a new line</div>
+								<div>! for bash</div>
+								<div>/ for skills</div>
+								{fileCwd && <div>@ for files</div>}
+								{canTalk && <div>Hold Space to talk</div>}
+							</TooltipContent>
+						</Tooltip>
 					)}
 					{canTalk && (
 						<button

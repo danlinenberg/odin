@@ -161,7 +161,7 @@ Four columns: **Working** (blue), **Needs you** (amber), **Final Review** (green
 
 ## Chat view and terminal view
 Chat view is the default (Settings → Appearance, "Show sessions as a chat"; store sessionView). Switch with "Terminal View" in the composer or "Chat View" in the footer (while a ▣ View app covers the session, the footer button names the view under it, the one last used, and takes the app off screen). Same session behind both; a question or plan approval still opens the terminal.
-- Composer: Enter sends, Ctrl+Enter sends into a running turn, Shift+Enter new line, "!" bash mode, "/" skills, hold Space to talk.
+- Composer: Enter sends, Ctrl+Enter sends into a running turn, Shift+Enter new line, "!" bash mode, "/" skills, hold Space to talk. The keyboard icon at the right of the composer lists these on hover.
 - **Model** picker in the composer, beside "Terminal View": shows the model the session's latest reply ran on (Fable, Opus, Sonnet, Haiku, or the model's own name). Pick another and Odin sends "/model <name>" to the session; the next reply runs on it, and Claude Code also keeps it as the default for new sessions. Off while a turn runs, and on an ended session (resume it to change). Shown once the session has replied.
 - Reply to an ended session and it resumes with your message. While it resumes, the reply box stays and reads "Resuming session… keep typing, Enter sends once it is back": what you type is kept and shows in the box of the resumed session.
 - Claude's menus show as clickable cards.
