@@ -228,6 +228,18 @@ function DetailsPanel({
 }) {
 	const url = item.url;
 	const rename = useTitleOverrides((s) => s.rename);
+	// Esc closes the panel, unless a menu took it first or you're typing:
+	// there Esc cancels the edit, and the next Esc closes.
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			const target = event.target as HTMLElement | null;
+			if (target?.closest("input, textarea, select, [contenteditable]")) return;
+			onClose();
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [onClose]);
 	return (
 		<aside
 			data-task-panel
