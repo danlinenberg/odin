@@ -357,15 +357,24 @@ export function LibraryList({
 	const projectOf = useTaskMeta((s) => s.projects);
 	const setProject = useTaskMeta((s) => s.setProject);
 	const { set: keep } = useDone();
+	const hiddenKeys = useTaskMeta((s) => s.hiddenLibrary);
+	const hide = useTaskMeta((s) => s.hideLibrary);
+	const [showHidden, setShowHidden] = useState(false);
+	const hidden = new Set(hiddenKeys);
+	const hiddenCount = items.filter((item) => hidden.has(item.key)).length;
 	const [source, setSource] = useState<LibrarySource | "all">("all");
 	const [query, setQuery] = useState("");
 	const [adding, setAdding] = useState(false);
 
-	const counts: Record<string, number> = { all: items.length };
-	for (const item of items)
+	// Hidden rows leave the list and its counts until Show hidden.
+	const listed = showHidden
+		? items
+		: items.filter((item) => !hidden.has(item.key));
+	const counts: Record<string, number> = { all: listed.length };
+	for (const item of listed)
 		counts[item.source] = (counts[item.source] ?? 0) + 1;
 	const words = query.trim().toLowerCase();
-	const shown = items.filter(
+	const shown = listed.filter(
 		(item) =>
 			(source === "all" || item.source === source) &&
 			(!words || `${item.title} ${item.from}`.toLowerCase().includes(words)),
@@ -398,6 +407,16 @@ export function LibraryList({
 							onChange={setQuery}
 							placeholder={`Search ${title}`}
 						/>
+					)}
+					{hiddenCount > 0 && (
+						<button
+							type="button"
+							aria-pressed={showHidden}
+							onClick={() => setShowHidden((on) => !on)}
+							className="shrink-0 text-[12px] text-muted-foreground hover:text-foreground"
+						>
+							{showHidden ? "Leave hidden out" : `Show ${hiddenCount} hidden`}
+						</button>
 					)}
 					{!project && <RefreshArtifacts />}
 					<button
@@ -495,6 +514,13 @@ export function LibraryList({
 											))}
 										</select>
 									)}
+							<button
+								type="button"
+								onClick={() => hide(item.key, !hidden.has(item.key))}
+								className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
+							>
+								{hidden.has(item.key) ? "Unhide" : "Hide"}
+							</button>
 							{item.remove && (
 								<button
 									type="button"
