@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	askNote,
 	displayName,
+	matchIdFor,
 	overlapPrompt,
 	parseMatches,
 	plainLine,
@@ -82,5 +83,26 @@ describe("overlap", () => {
 		expect(displayName("dan-linenberg")).toBe("Dan Linenberg");
 		expect(displayName("alex")).toBe("Alex");
 		expect(displayName("Mary van Dyke")).toBe("Mary van Dyke");
+	});
+});
+
+describe("matchIdFor", () => {
+	const at = 0;
+	test("their id when I know it, from that teammate only", () => {
+		const matches = { abc: { peer: "alex", at } };
+		expect(matchIdFor(matches, "abc", "alex")).toBe("abc");
+		expect(matchIdFor(matches, "abc", "riley")).toBeUndefined();
+	});
+	test("both Odins compared at once: their yes finds my one open match with them", () => {
+		const matches = {
+			mine: { peer: "alex", at },
+			done: { peer: "alex", at, told: true },
+			other: { peer: "riley", at },
+		};
+		expect(matchIdFor(matches, "theirs", "alex")).toBe("mine");
+	});
+	test("two open matches with them: no guess", () => {
+		const matches = { one: { peer: "alex", at }, two: { peer: "alex", at } };
+		expect(matchIdFor(matches, "theirs", "alex")).toBeUndefined();
 	});
 });

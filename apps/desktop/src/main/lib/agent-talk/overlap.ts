@@ -13,6 +13,7 @@ import {
 import { claudePrint } from "main/lib/claude-sessions/summarize";
 import {
 	askNote,
+	matchIdFor,
 	overlapPrompt,
 	parseMatches,
 	plainLine,
@@ -250,7 +251,8 @@ handle("/sessions", async (key, body) => {
 
 handle("/yes", async (key, body) => {
 	const state = load();
-	const m = state.matches[String(body.id)];
+	const id = matchIdFor(state.matches, String(body.id), key);
+	const m = id ? state.matches[id] : undefined;
 	if (!m || m.peer !== key || typeof body.summary !== "string")
 		throw new Error("no such match");
 	m.theirs = body.summary.slice(0, 600);
@@ -274,7 +276,9 @@ async function progressOfPane(paneId: string): Promise<string> {
 
 /** A teammate's Odin asks what my side of a match works on, while the question waits. */
 handle("/about", async (key, body) => {
-	const m = load().matches[String(body.id)];
+	const matches = load().matches;
+	const id = matchIdFor(matches, String(body.id), key);
+	const m = id ? matches[id] : undefined;
 	if (!m || m.peer !== key) throw new Error("no such match");
 	const mine = mySessions().find((s) => s.paneId === m.paneId);
 	return {
