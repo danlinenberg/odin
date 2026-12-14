@@ -21,7 +21,7 @@ export const RAIL_ITEMS = [
 	{
 		to: "/projects" as const,
 		label: "Library",
-		Icon: LuFolderKanban,
+		Icon: LuLibrary,
 	},
 	// Its own entry, not a feed tab: an automation isn't waiting on you, it runs itself.
 	{
@@ -67,7 +67,7 @@ import {
 	LuChartColumn,
 	LuClipboardCheck,
 	LuColumns3,
-	LuFolderKanban,
+	LuLibrary,
 	LuMoon,
 	LuScale,
 	LuSettings,
