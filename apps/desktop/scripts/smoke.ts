@@ -975,7 +975,7 @@ await step("⌘K Search all finds a task and opens its details", async () => {
 	);
 	await sleep(300);
 	await fill(
-		'input[placeholder="Search feeds, the board and every past session"]',
+		'input[placeholder="Search feeds, the board, Library and every past session"]',
 		TASK,
 	);
 	// The board can show the task too: wait for it as the palette's picked hit.
