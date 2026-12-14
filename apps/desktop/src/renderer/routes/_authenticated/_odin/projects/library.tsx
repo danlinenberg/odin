@@ -630,49 +630,52 @@ export function LibraryList({
 							>
 								{when(item.at)}
 							</span>
-							{project
-								? projectOf[item.key] === project.id && (
-										<button
-											type="button"
-											onClick={() => setProject(item.key, null)}
-											className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
-										>
-											Take out
-										</button>
-									)
-								: projects.length > 0 && (
-										<select
-											aria-label={`Project for "${item.title}"`}
-											value={projectOf[item.key] ?? ""}
-											onChange={(event) =>
-												setProject(item.key, event.target.value || null)
-											}
-											className="shrink-0 rounded-[6px] border border-border bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground"
-										>
-											<option value="">Add to project</option>
-											{projects.map((option) => (
-												<option key={option.id} value={option.id}>
-													{option.label}
-												</option>
-											))}
-										</select>
-									)}
-							<button
-								type="button"
-								onClick={() => hide(item.key, !hidden.has(item.key))}
-								className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
-							>
-								{hidden.has(item.key) ? "Unhide" : "Hide"}
-							</button>
-							{item.remove && (
+							{/* Fixed width so the site and time columns line up whatever actions a row has. */}
+							<span className="flex w-[230px] shrink-0 items-center justify-end gap-3">
+								{project
+									? projectOf[item.key] === project.id && (
+											<button
+												type="button"
+												onClick={() => setProject(item.key, null)}
+												className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
+											>
+												Take out
+											</button>
+										)
+									: projects.length > 0 && (
+											<select
+												aria-label={`Project for "${item.title}"`}
+												value={projectOf[item.key] ?? ""}
+												onChange={(event) =>
+													setProject(item.key, event.target.value || null)
+												}
+												className="max-w-[130px] shrink-0 rounded-[6px] border border-border bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground"
+											>
+												<option value="">Add to project</option>
+												{projects.map((option) => (
+													<option key={option.id} value={option.id}>
+														{option.label}
+													</option>
+												))}
+											</select>
+										)}
 								<button
 									type="button"
-									onClick={item.remove}
+									onClick={() => hide(item.key, !hidden.has(item.key))}
 									className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
 								>
-									Remove
+									{hidden.has(item.key) ? "Unhide" : "Hide"}
 								</button>
-							)}
+								{item.remove && (
+									<button
+										type="button"
+										onClick={item.remove}
+										className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
+									>
+										Remove
+									</button>
+								)}
+							</span>
 						</li>
 					))}
 				</ul>
