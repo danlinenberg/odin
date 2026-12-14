@@ -23,6 +23,7 @@ import {
 	machineLoad,
 } from "shared/machine-load";
 import { useApplyDropRules } from "./all/drop-rules";
+import { RowPreview } from "./all/row-preview";
 import { useWakeWaiting } from "./all/use-wake-waiting";
 import { GsdBackground } from "./board/GsdBackground";
 import { ClaudeSignInBanner } from "./components/ClaudeSignInBanner";
@@ -683,8 +684,11 @@ function OdinShell() {
 				{/* `relative`: the page drawers anchor to this area, not the viewport,
 				    so they can't slide under the native traffic lights. */}
 				<div className="relative min-w-0 flex-1 overflow-hidden">
-					<div className="h-full">
-						<Outlet />
+					<div className="flex h-full">
+						<div className="h-full min-w-0 flex-1">
+							<Outlet />
+						</div>
+						<RowPreview />
 					</div>
 					<GettingStarted
 						onAddTask={() => setIsQuickAddOpen(true)}
