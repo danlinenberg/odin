@@ -29,6 +29,7 @@ const run = promisify(execFile);
  */
 const BROWSERS = [
 	{ name: "Arc", dir: "Arc/User Data", keychain: "Arc Safe Storage" },
+	{ name: "Dia", dir: "Dia/User Data", keychain: "Dia Safe Storage" },
 	{ name: "Chrome", dir: "Google/Chrome", keychain: "Chrome Safe Storage" },
 	{
 		name: "Brave",
@@ -242,7 +243,8 @@ export async function importBrowserCookies({ ask = true } = {}): Promise<{
 		throw new Error("Importing cookies works on macOS only.");
 	}
 	const source = newestCookieDb();
-	if (!source) throw new Error("No Chrome, Arc, Brave or Edge profile found.");
+	if (!source)
+		throw new Error("No Chrome, Arc, Dia, Brave or Edge profile found.");
 
 	const password =
 		savedKeychainPassword(source.browser) ??
