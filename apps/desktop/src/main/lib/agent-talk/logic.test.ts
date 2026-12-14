@@ -8,6 +8,7 @@ import {
 	mergeHostTeam,
 	ownerOf,
 	type Peer,
+	type StoredConversation,
 	parseTeamLink,
 	pickPerson,
 	secretIn,
@@ -272,7 +273,7 @@ describe("mergeHostConversations", () => {
 		...more,
 	});
 	test("turns the host kept come in once each, in order, as the host left them; mine keep my state", () => {
-		const mine = {
+		const mine: Record<string, StoredConversation> = {
 			a: {
 				peer: KEY,
 				at: 2,
@@ -282,7 +283,7 @@ describe("mergeHostConversations", () => {
 				],
 			},
 		};
-		const host = {
+		const host: Record<string, StoredConversation> = {
 			a: {
 				peer: KEY,
 				at: 5,
@@ -315,7 +316,9 @@ describe("mergeHostConversations", () => {
 		expect(mine.b?.messages[0]).toMatchObject({ unseen: true });
 	});
 	test("a pause on either side holds", () => {
-		const mine = { a: { peer: KEY, at: 1, messages: [] } };
+		const mine: Record<string, StoredConversation> = {
+			a: { peer: KEY, at: 1, messages: [] },
+		};
 		mergeHostConversations(mine, {
 			a: { peer: KEY, at: 1, paused: true, messages: [] },
 		});
