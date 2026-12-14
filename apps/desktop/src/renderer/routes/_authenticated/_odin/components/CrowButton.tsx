@@ -90,8 +90,10 @@ function useTeammateMatches() {
 	const panes = useTabsStore((s) => s.panes);
 	// One bubble at a time: the next match shows once this one is answered.
 	const shownKey = useRef<string | null>(null);
+	// Answered here: kept out until the list catches up, as the answer can take seconds.
+	const answered = useRef(new Set<string>());
 	useEffect(() => {
-		const m = data?.[0];
+		const m = data?.find((match) => !answered.current.has(match.id));
 		if (!m) {
 			if (shownKey.current) toast.dismiss("teammate-match");
 			shownKey.current = null;
@@ -100,12 +102,15 @@ function useTeammateMatches() {
 		const pane = panes[m.paneId];
 		const title =
 			pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name ?? "A session";
-		const more = (data?.length ?? 1) - 1;
+		const more =
+			(data?.filter((match) => !answered.current.has(match.id)).length ?? 1) -
+			1;
 		const key = `${m.id}|${title}|${more}|${m.about}|${m.progress}`;
 		if (shownKey.current === key) return;
 		shownKey.current = key;
 		const reply = (yes: boolean) => {
 			shownKey.current = null;
+			answered.current.add(m.id);
 			answer.mutate({ id: m.id, yes });
 		};
 		const theirs = m.about?.split("\n")[0];
