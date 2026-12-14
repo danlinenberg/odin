@@ -11,6 +11,7 @@ import { dialRelay, type Handler, serveChannel } from "../channel-host";
 import { createTrust } from "../trust";
 import { hostPhoneRouter } from "./router";
 import { hostPaths } from "./sessions";
+import { startTalkServer } from "./talk";
 
 /**
  * The phone server on a remote host (docs/phone-encryption.md, "the same
@@ -173,6 +174,7 @@ export function startHostServer(
 	const stop = () => {
 		serving = false;
 		stopRelay();
+		stopTalk();
 		if (runningServer(files.pid) === null)
 			try {
 				unlinkSync(files.pid);
@@ -191,6 +193,8 @@ export function startHostServer(
 			process.exit(0);
 		},
 	);
+	// Agent to agent for the user, with their computer closed (talk.ts).
+	const stopTalk = startTalkServer(config.relay, trust);
 	return { stop };
 }
 

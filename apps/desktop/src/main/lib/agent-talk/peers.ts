@@ -14,8 +14,11 @@ import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import { dialRelay } from "main/lib/phone/channel-host";
 import { identity } from "main/lib/phone/trust";
 import {
+	addressesOf,
+	cleanHostKeys,
 	cleanName,
 	mergeHostTeam,
+	ownerOf,
 	type Peer,
 	parseTeamLink,
 	type Teammate,
@@ -38,6 +41,8 @@ const MAX_REQUESTS = 20;
 interface TeamState {
 	peers: Record<string, Peer>;
 	requests: Record<string, Peer>;
+	/** My host keys as my last hellos named them: a change says hello again. */
+	hostKeysSent?: string[];
 }
 
 const statePath = () => join(ODIN_HOME_DIR, "agent-team.json");
@@ -69,11 +74,22 @@ async function relay(): Promise<string> {
 	return relayForPeers();
 }
 
+/**
+ * The phone servers on my remote hosts (this profile's, every cluster host):
+ * they answer teammates for me while this computer is closed.
+ */
+export async function myHostKeys(): Promise<string[]> {
+	const { hostKeysFor } = await import("main/lib/phone/host-link");
+	const { activeProfileId } = await import("lib/trpc/routers/odin-config");
+	return hostKeysFor(activeProfileId());
+}
+
 export async function myLink(): Promise<string> {
 	return teamLink({
 		key: b64(identity().publicKey),
 		relay: await relay(),
 		name: myName(),
+		hostKeys: await myHostKeys(),
 	});
 }
 
@@ -154,7 +170,11 @@ async function askHostsAgain() {
 async function sayHello(key: string) {
 	const peer = team().peers[key];
 	if (!peer) return;
-	await ask(key, "/hello", { name: myName(), relay: await relay() });
+	await ask(key, "/hello", {
+		name: myName(),
+		relay: await relay(),
+		hostKeys: await myHostKeys(),
+	});
 	peer.helloSent = true;
 	saveTeam();
 }
@@ -184,7 +204,7 @@ async function answer(
 		return json(400, {});
 	}
 	const state = team();
-	if (!state.peers[key]) await askHostsAgain();
+	if (!ownerOf(state.peers, key)) await askHostsAgain();
 	if (request.path === "/hello") {
 		const name = cleanName(body.name);
 		const relayUrl =
@@ -193,28 +213,39 @@ async function answer(
 				: "";
 		if (!name || !relayUrl) return json(400, {});
 		const known = state.peers[key];
-		if (known) Object.assign(known, { name, relay: relayUrl });
+		const hostKeys = cleanHostKeys(body.hostKeys).filter((k) => k !== key);
+		if (known) Object.assign(known, { name, relay: relayUrl, hostKeys });
 		else if (
 			state.requests[key] ||
 			Object.keys(state.requests).length < MAX_REQUESTS
 		)
-			state.requests[key] = { name, relay: relayUrl, at: Date.now() };
+			state.requests[key] = {
+				name,
+				relay: relayUrl,
+				at: Date.now(),
+				hostKeys,
+			};
 		saveTeam();
 		return json(200, { known: !!known });
 	}
-	// The key is proven by the handshake; only teammates I accepted get further.
-	if (!state.peers[key]) return json(403, {});
+	// The key is proven by the handshake; only teammates I accepted, or their
+	// remote hosts answering for them, get further.
+	const owner = ownerOf(state.peers, key);
+	if (!owner) return json(403, {});
 	const handler = handlers.get(request.path);
 	if (!handler) return json(404, {});
 	try {
-		return json(200, (await handler(key, body)) ?? {});
+		return json(200, (await handler(owner, body)) ?? {});
 	} catch (error) {
 		console.warn("[agent-talk]", request.path, error);
 		return json(400, {});
 	}
 }
 
-/** One request to a teammate's Odin; throws when it is closed or asleep. */
+/**
+ * One request to a teammate's Odin, or, with their computer closed, to a
+ * remote host of theirs that answers for them; throws when none answers.
+ */
 export async function ask(
 	key: string,
 	path: string,
@@ -222,9 +253,25 @@ export async function ask(
 ): Promise<Record<string, unknown>> {
 	const peer = team().peers[key];
 	if (!peer) throw new Error("Not a teammate");
+	let failed: unknown;
+	for (const address of addressesOf(key, peer))
+		try {
+			return await askAt(address, peer.relay, path, body);
+		} catch (error) {
+			failed = error;
+		}
+	throw failed;
+}
+
+async function askAt(
+	key: string,
+	relayUrl: string,
+	path: string,
+	body: unknown,
+): Promise<Record<string, unknown>> {
 	const publicKey = new Uint8Array(Buffer.from(key, "base64url"));
 	const socket = await connectSocket(
-		`${peer.relay}/connect/${peerAddress(publicKey)}`,
+		`${relayUrl}/connect/${peerAddress(publicKey)}`,
 	);
 	const channel = await connectChannel(websocketPipe(socket), {
 		me: identity(),
@@ -267,6 +314,14 @@ export async function keepLine(): Promise<void> {
 			}),
 		);
 	}
-	for (const [key, peer] of Object.entries(team().peers))
+	// A new host of mine: every teammate hears its key in a hello again.
+	const hostKeys = await myHostKeys();
+	const state = team();
+	if (JSON.stringify(hostKeys) !== JSON.stringify(state.hostKeysSent ?? [])) {
+		for (const peer of Object.values(state.peers)) peer.helloSent = false;
+		state.hostKeysSent = hostKeys;
+		saveTeam();
+	}
+	for (const [key, peer] of Object.entries(state.peers))
 		if (!peer.helloSent) await sayHello(key).catch(() => {});
 }

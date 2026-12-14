@@ -25,6 +25,7 @@ import {
 	phoneHostInfoScript,
 	phoneHostScript,
 	phoneHostStarsScript,
+	phoneHostTalkScript,
 	phoneHostUnpairScript,
 } from "./phone-host";
 import { connectHost, type HostLogin, runOnHost } from "./ssh";
@@ -111,6 +112,36 @@ async function takeStars(client: Client): Promise<Map<string, boolean>> {
 }
 
 /**
+ * Agent to agent for the host's server (phone/host/talk), or null while it is
+ * off: the turns it kept while this computer was closed come in here first,
+ * then my team and conversations go back. A turn that reaches the host
+ * between the two is lost to this computer's copy.
+ * shortcut: no lock across the read and the write; upgrade when a lost turn shows up.
+ */
+async function talkForHost(
+	client: Client,
+): Promise<{ team: unknown; conversations: unknown } | null> {
+	const { talkOn, team, myName } = await import("../agent-talk/peers");
+	if (!talkOn()) return null;
+	const { syncHostConversations } = await import("../agent-talk");
+	const { relayForPeers } = await import("main/lib/phone/server");
+	const hostLog = await runOnHost(client, phoneHostTalkScript).catch(() => "");
+	return {
+		team: {
+			name: myName(),
+			relay: relayForPeers(),
+			peers: Object.fromEntries(
+				Object.entries(team().peers).map(([key, p]) => [
+					key,
+					{ name: p.name, relay: p.relay, hostKeys: p.hostKeys ?? [] },
+				]),
+			),
+		},
+		conversations: syncHostConversations(hostLog),
+	};
+}
+
+/**
  * Installs or updates the server, sends the board and the paired phones,
  * starts it, and keeps its link for the phones. Throws when phone access is
  * off: there are no phones to send.
@@ -128,6 +159,7 @@ export async function sendPhoneHost(host: Host, client: Client): Promise<void> {
 			starsTaken: stars.size > 0,
 			phones: devices(),
 			owners: hostOwners(),
+			talk: await talkForHost(client),
 		}),
 		bundle(),
 	);

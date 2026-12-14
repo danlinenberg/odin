@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	hostKeysFor,
 	hostLinkFile,
 	hostLinkFor,
 	hostLinksFor,
@@ -44,4 +45,12 @@ test("each host in a cluster keeps its own link, whichever synced last", () => {
 		"odin://pair?k=three",
 	]);
 	expect(hostLinksFor(["i-2"], "personal")).toEqual([]);
+});
+
+test("a profile's host keys, one per host, for teammates to reach while this computer is closed", () => {
+	saveHostLink("i-a", "odin://pair?k=keyB&r=wss%3A%2F%2Fr&h=A", "keys");
+	saveHostLink("i-b", "odin://pair?k=keyA&r=wss%3A%2F%2Fr&h=B", "keys");
+	saveHostLink("i-c", "odin://pair?k=keyA&r=wss%3A%2F%2Fr&h=C", "keys");
+	expect(hostKeysFor("keys")).toEqual(["keyA", "keyB"]);
+	expect(hostKeysFor("nobody")).toEqual([]);
 });

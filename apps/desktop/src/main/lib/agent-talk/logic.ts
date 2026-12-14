@@ -8,8 +8,16 @@
 /** Turns both agents together may take in one conversation. */
 export const MAX_TURNS = 20;
 
-/** A teammate as the team link names them. */
-export type Teammate = { key: string; relay: string; name: string };
+/**
+ * A teammate as the team link names them. `hostKeys`: the phone servers on
+ * their remote hosts, which answer for them while their computer is closed.
+ */
+export type Teammate = {
+	key: string;
+	relay: string;
+	name: string;
+	hostKeys?: string[];
+};
 
 const KEY = /^[A-Za-z0-9_-]{43}$/;
 const RELAY = /^wss?:\/\/[^\s]+$/;
@@ -17,8 +25,24 @@ const RELAY = /^wss?:\/\/[^\s]+$/;
 /** What I give a teammate once, like the phone's QR code: my key, relay and name. */
 export function teamLink(me: Teammate): string {
 	return `odin-team:${Buffer.from(
-		JSON.stringify({ k: me.key, r: me.relay, n: me.name }),
+		JSON.stringify({
+			k: me.key,
+			r: me.relay,
+			n: me.name,
+			...(me.hostKeys?.length ? { h: me.hostKeys } : {}),
+		}),
 	).toString("base64url")}`;
+}
+
+/** Host keys another Odin sent: real keys only, a few at most. */
+export function cleanHostKeys(keys: unknown): string[] {
+	return Array.isArray(keys)
+		? [
+				...new Set(
+					keys.filter((k): k is string => typeof k === "string" && KEY.test(k)),
+				),
+			].slice(0, 8)
+		: [];
 }
 
 /** A teammate's link, or null when it isn't one. Pasted text, so checked field by field. */
@@ -26,11 +50,13 @@ export function parseTeamLink(text: string): Teammate | null {
 	const raw = /odin-team:([A-Za-z0-9_-]+)/.exec(text.trim())?.[1];
 	if (!raw) return null;
 	try {
-		const { k, r, n } = JSON.parse(Buffer.from(raw, "base64url").toString());
+		const { k, r, n, h } = JSON.parse(Buffer.from(raw, "base64url").toString());
 		if (typeof k !== "string" || !KEY.test(k)) return null;
 		if (typeof r !== "string" || !RELAY.test(r)) return null;
 		const name = cleanName(n);
-		return name ? { key: k, relay: r, name } : null;
+		if (!name) return null;
+		const hostKeys = cleanHostKeys(h).filter((key) => key !== k);
+		return { key: k, relay: r, name, ...(hostKeys.length ? { hostKeys } : {}) };
 	} catch {
 		return null;
 	}
@@ -46,7 +72,30 @@ export type Peer = {
 	hosts?: string[];
 	/** Added by their team link or my Accept: stays when no host lists them. */
 	linked?: boolean;
+	/** Their remote hosts' phone servers, which answer for them while their computer is closed. */
+	hostKeys?: string[];
 };
+
+/**
+ * The teammate a caller's key stands for: the teammate themself, or the one
+ * whose remote host it is. Null for anyone else.
+ */
+export function ownerOf(
+	peers: Record<string, { hostKeys?: string[] }>,
+	key: string,
+): string | null {
+	if (peers[key]) return key;
+	return (
+		Object.entries(peers).find(([, p]) => p.hostKeys?.includes(key))?.[0] ??
+		null
+	);
+}
+
+/** Where to reach a teammate, in order: their computer, then each of their hosts. */
+export const addressesOf = (key: string, peer?: { hostKeys?: string[] }) => [
+	key,
+	...(peer?.hostKeys ?? []).filter((k) => k !== key),
+];
 
 /**
  * One host's list of its other Odin users (teammates without an Accept: an
@@ -73,6 +122,7 @@ export function mergeHostTeam(
 				at: now,
 				helloSent: true,
 				hosts: [host],
+				...(mate.hostKeys ? { hostKeys: mate.hostKeys } : {}),
 			};
 			continue;
 		}
@@ -80,6 +130,7 @@ export function mergeHostTeam(
 		if (!known.hosts) known.linked = true;
 		known.name = mate.name;
 		known.relay = mate.relay;
+		if (mate.hostKeys) known.hostKeys = mate.hostKeys;
 		known.hosts = [...new Set([...(known.hosts ?? []), host])];
 	}
 	for (const [key, peer] of Object.entries(peers)) {
@@ -221,6 +272,13 @@ export function pickPerson(
 	};
 }
 
+/**
+ * The reply a session on a remote host sends with this computer closed: the
+ * host's phone server sends it with the host's own key.
+ */
+export const hostTalkCommand = (conversation: string) =>
+	`"$HOME/.odin/bin/bun" "$HOME/.odin/phone-host/phone-host.js" talk ${conversation} "<your reply>"`;
+
 export const talkCommand = (conversation: string) =>
 	`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode conversation=${conversation} --data-urlencode "text=<your reply>"`;
 
@@ -236,12 +294,13 @@ export function talkNote(
 	conversation: string,
 	name: string,
 	text: string,
+	command = talkCommand(conversation),
 ): string {
 	return [
 		`Odin: ${name}'s agent says (Agent to agent, conversation ${conversation}):`,
 		text,
 		"Reply with:",
-		talkCommand(conversation),
+		command,
 		RULES_NOTE,
 	].join("\n");
 }
@@ -251,13 +310,14 @@ export function talkTask(
 	conversation: string,
 	name: string,
 	text: string,
+	command = talkCommand(conversation),
 ): string {
 	return [
 		`Talk with ${name}'s agent`,
 		`${name}'s Odin session started a conversation with you (Agent to agent):`,
 		text,
 		"Reply with:",
-		talkCommand(conversation),
+		command,
 		RULES_NOTE,
 	].join("\n");
 }
@@ -291,4 +351,44 @@ export function contactNote(name: string): string {
 		`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<first line: the topic in a few words; then which message this is about, and your question>"`,
 		"Odin types their reply into this session. Don't send anything private, and skip it when the message already says enough.",
 	].join("\n");
+}
+
+/** A conversation as both this computer and its remote host keep it. */
+export type StoredConversation = {
+	peer: string;
+	messages: (OutgoingTurn & { at: number; unseen?: boolean })[];
+	paused?: boolean;
+	/** The session on the remote host that answers it while this computer is closed. */
+	hostSession?: string;
+	at: number;
+};
+
+const turnId = (t: { mine: boolean; at: number; text: string }) =>
+	`${t.mine ? 1 : 0}|${t.at}|${t.text}`;
+
+/**
+ * The remote host's conversations, kept while this computer was closed,
+ * merged into mine: turns either side has, once each, in order. A turn new
+ * to me comes as the host left it (sent or not, typed into a session or
+ * not); one I already have keeps my state, since the host's copy of it is
+ * the one I sent it, with nothing left to do.
+ */
+export function mergeHostConversations<C extends StoredConversation>(
+	mine: Record<string, C>,
+	host: Record<string, C>,
+): void {
+	for (const [id, theirs] of Object.entries(host)) {
+		const c = mine[id];
+		if (!c) {
+			mine[id] = theirs;
+			continue;
+		}
+		const known = new Set(c.messages.map(turnId));
+		for (const t of theirs.messages)
+			if (!known.has(turnId(t))) c.messages.push(t);
+		c.messages.sort((a, b) => a.at - b.at);
+		c.paused = !!(c.paused || theirs.paused);
+		c.hostSession ??= theirs.hostSession;
+		c.at = Math.max(c.at, theirs.at);
+	}
 }

@@ -60,6 +60,12 @@ export function phoneHostScript(config: {
 	starsTaken?: boolean;
 	/** This Odin's ids (owner.ts): another Odin user's Linux user never gets its board or phones. */
 	owners: string[];
+	/**
+	 * Agent to agent (phone/host/talk): my teammates and my conversations,
+	 * for the server to answer them while this computer is closed. Null
+	 * while it is off: the host forgets both.
+	 */
+	talk?: { team: unknown; conversations: unknown } | null;
 }): string {
 	// Keys and names only: a phone's push token stays on this computer.
 	const phones = config.phones.map(({ key, name, added }) => ({
@@ -80,6 +86,12 @@ export function phoneHostScript(config: {
 		),
 		`printf %s ${sh(Buffer.from(JSON.stringify(config.board)).toString("base64"))} | base64 -d > ${DIR}/board.json.new && mv -f ${DIR}/board.json.new ${DIR}/board.json${config.starsTaken ? ` && rm -f ${DIR}/stars.jsonl.taken` : ""}`,
 		`printf %s ${sh(Buffer.from(JSON.stringify(phones)).toString("base64"))} | base64 -d > ${DIR}/laptop-devices.json.new && mv -f ${DIR}/laptop-devices.json.new ${DIR}/laptop-devices.json`,
+		...(config.talk
+			? [
+					`printf %s ${sh(Buffer.from(JSON.stringify(config.talk.team)).toString("base64"))} | base64 -d > ${DIR}/agent-team.json.new && mv -f ${DIR}/agent-team.json.new ${DIR}/agent-team.json`,
+					`printf %s ${sh(Buffer.from(JSON.stringify(config.talk.conversations)).toString("base64"))} | base64 -d > ${DIR}/agent-talk.json.new && mv -f ${DIR}/agent-talk.json.new ${DIR}/agent-talk.json`,
+				]
+			: [`rm -f ${DIR}/agent-team.json ${DIR}/agent-talk.json`]),
 		// Every server of this user, not only the pid file's: two pushes that
 		// overlap can each start one, and the two then take the relay from each
 		// other every second or two for as long as they live.
@@ -111,6 +123,9 @@ export const phoneHostBoardScript = (board: BoardSnapshot, owners: string[]) =>
  * that has them drops what was set aside (phoneHostScript's `starsTaken`).
  */
 export const phoneHostStarsScript = `f=${DIR}/stars.jsonl; [ ! -f "$f" ] || { cat "$f" >> "$f.taken" && rm -f "$f"; }; cat "$f.taken" 2>/dev/null; true`;
+
+/** What the server kept of Agent to agent while this computer was closed (phone/host/talk). */
+export const phoneHostTalkScript = `cat ${DIR}/agent-talk.json 2>/dev/null; true`;
 
 /** The server's link with no code: its key, the relay, its name. This computer hands it to its phones. */
 export const phoneHostInfoScript = `${PHONE_HOST_BUN} ${SCRIPT} info`;

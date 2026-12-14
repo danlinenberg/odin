@@ -86,3 +86,20 @@ export function hostLinksFor(
 		return link ? [link] : [];
 	});
 }
+
+/**
+ * The keys of this profile's remote hosts' phone servers, from their links:
+ * Agent to agent's teammates reach them while this computer is closed.
+ */
+export function hostKeysFor(profileId: string): string[] {
+	const links = Object.values(readSaved().hosts?.[profileId] ?? {});
+	const keys = links.flatMap((link) => {
+		try {
+			const key = new URL(link).searchParams.get("k");
+			return key ? [key] : [];
+		} catch {
+			return [];
+		}
+	});
+	return [...new Set(keys)].sort();
+}

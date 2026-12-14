@@ -292,7 +292,7 @@ const typeKey = (target: string, key: string) =>
 	]);
 
 /** The runner's start of a task here, as the phone's answer. */
-async function startHere(id: string) {
+export async function startHere(id: string) {
 	const { code, out } = await shell.startTask(id);
 	if (code === 4)
 		throw new TRPCError({

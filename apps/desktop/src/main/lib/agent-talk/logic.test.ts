@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
+	addressesOf,
 	conversationWith,
+	hostTalkCommand,
 	MAX_TURNS,
+	mergeHostConversations,
 	mergeHostTeam,
+	ownerOf,
 	type Peer,
 	parseTeamLink,
 	pickPerson,
@@ -208,5 +212,113 @@ describe("conversationWith", () => {
 		expect(conversationWith(all, "p1", "riley")).toBe("new");
 		expect(conversationWith(all, "p2", "riley")).toBe("group");
 		expect(conversationWith(all, "p1", "alex")).toBeUndefined();
+	});
+});
+
+describe("a teammate's remote host answering for them", () => {
+	const HOST = "H".repeat(43);
+	const HOST2 = "I".repeat(43);
+	test("the team link carries the host keys, and drops bad ones and the person's own key", () => {
+		const me = {
+			key: KEY,
+			relay: "wss://relay.example.com",
+			name: "Alex",
+			hostKeys: [HOST, HOST2],
+		};
+		expect(parseTeamLink(teamLink(me))).toEqual(me);
+		const bad = `odin-team:${Buffer.from(
+			JSON.stringify({ k: KEY, r: "wss://r", n: "A", h: ["short", KEY, HOST] }),
+		).toString("base64url")}`;
+		expect(parseTeamLink(bad)?.hostKeys).toEqual([HOST]);
+		// A link from before hosts answered has none.
+		expect(
+			parseTeamLink(teamLink({ key: KEY, relay: "wss://r", name: "A" }))
+				?.hostKeys,
+		).toBeUndefined();
+	});
+	test("a host's key stands for its owner; anyone else's for nobody", () => {
+		const peers = { [KEY]: { hostKeys: [HOST] } };
+		expect(ownerOf(peers, KEY)).toBe(KEY);
+		expect(ownerOf(peers, HOST)).toBe(KEY);
+		expect(ownerOf(peers, HOST2)).toBeNull();
+	});
+	test("their computer is tried first, then each host", () => {
+		expect(addressesOf(KEY, { hostKeys: [HOST, HOST2] })).toEqual([
+			KEY,
+			HOST,
+			HOST2,
+		]);
+		expect(addressesOf(KEY)).toEqual([KEY]);
+	});
+	test("a host that lists a teammate passes on their host keys", () => {
+		const peers: Record<string, Peer> = {};
+		const mate = { key: KEY, relay: "wss://r", name: "Alex", hostKeys: [HOST] };
+		mergeHostTeam(peers, "i-a", [mate], "me", 1);
+		expect(peers[KEY].hostKeys).toEqual([HOST]);
+	});
+	test("the session on a host replies through the host's server", () => {
+		expect(hostTalkCommand("abc")).toContain('phone-host.js" talk abc');
+		expect(talkNote("abc", "Alex", "hi", hostTalkCommand("abc"))).toContain(
+			hostTalkCommand("abc"),
+		);
+	});
+});
+
+describe("mergeHostConversations", () => {
+	const turn = (mine: boolean, at: number, text: string, more = {}) => ({
+		mine,
+		at,
+		text,
+		...more,
+	});
+	test("turns the host kept come in once each, in order, as the host left them; mine keep my state", () => {
+		const mine = {
+			a: {
+				peer: KEY,
+				at: 2,
+				messages: [
+					turn(true, 1, "hi", { pending: true, to: [KEY] }),
+					turn(false, 2, "hello"),
+				],
+			},
+		};
+		const host = {
+			a: {
+				peer: KEY,
+				at: 5,
+				hostSession: "s1",
+				messages: [
+					// The copy I sent it: nothing left to send there.
+					turn(true, 1, "hi", { pending: false, to: [] }),
+					turn(false, 2, "hello"),
+					turn(false, 3, "anyone?", { unseen: false }),
+					turn(true, 4, "yes", { pending: true, to: [KEY] }),
+				],
+			},
+			b: {
+				peer: KEY,
+				at: 6,
+				messages: [turn(false, 6, "new one", { unseen: true })],
+			},
+		};
+		mergeHostConversations(mine, host);
+		expect(mine.a.messages.map((t) => t.text)).toEqual([
+			"hi",
+			"hello",
+			"anyone?",
+			"yes",
+		]);
+		// Still mine to send: the host's copy doesn't clear it.
+		expect(mine.a.messages[0]).toMatchObject({ pending: true });
+		expect(mine.a.messages[3]).toMatchObject({ pending: true });
+		expect(mine.a).toMatchObject({ hostSession: "s1", at: 5 });
+		expect(mine.b?.messages[0]).toMatchObject({ unseen: true });
+	});
+	test("a pause on either side holds", () => {
+		const mine = { a: { peer: KEY, at: 1, messages: [] } };
+		mergeHostConversations(mine, {
+			a: { peer: KEY, at: 1, paused: true, messages: [] },
+		});
+		expect(mine.a).toMatchObject({ paused: true });
 	});
 });

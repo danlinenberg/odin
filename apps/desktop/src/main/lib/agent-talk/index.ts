@@ -6,6 +6,7 @@ import {
 	cleanName,
 	contactNote,
 	conversationWith,
+	mergeHostConversations,
 	pickPerson,
 	sendTurns,
 	talkNote,
@@ -59,6 +60,8 @@ export type Conversation = {
 	tasked?: boolean;
 	/** Odin already looked for a session of mine on the same thing. */
 	routed?: boolean;
+	/** The session my remote host started for it while this computer was closed. */
+	hostSession?: string;
 	at: number;
 };
 
@@ -164,6 +167,14 @@ const deliverUnseen = (id: string) =>
 		const c = conversations()[id];
 		if (!c) return;
 		const name = peerName(c.peer);
+		if (!c.paneId && c.hostSession) {
+			// The host's session for it is on my board now: it answers here too.
+			const { appState } = await import("main/lib/app-state");
+			c.paneId = Object.values(appState.data.tabsState.panes ?? {}).find(
+				(pane) => pane.claudeSessionId === c.hostSession,
+			)?.id;
+			if (c.paneId) save();
+		}
 		if (!c.paneId && !c.tasked && !c.routed) {
 			const first = c.messages.find((t) => !t.mine)?.text ?? "";
 			const { paneForTurn } = await import("./overlap");
@@ -443,6 +454,37 @@ async function tellContacts(): Promise<void> {
 		await deliver(pane.id, contactNote(peerName(key))).catch(() => {});
 	}
 	save();
+}
+
+/**
+ * What my remote host keeps while this computer is closed (phone-host-sync):
+ * first its log of turns since, merged in here, then my conversations
+ * back to it. This computer sends and delivers while it is open, so the
+ * host's copy has nothing left to send or type in.
+ */
+export function syncHostConversations(
+	hostLog: string,
+): Record<string, Conversation> {
+	try {
+		const theirs = JSON.parse(hostLog || "{}");
+		if (theirs && typeof theirs === "object")
+			mergeHostConversations(conversations(), theirs);
+	} catch {}
+	save();
+	return Object.fromEntries(
+		Object.entries(conversations()).map(([id, c]) => [
+			id,
+			{
+				...c,
+				messages: c.messages.map((t) => ({
+					...t,
+					pending: false,
+					to: [],
+					unseen: false,
+				})),
+			},
+		]),
+	);
 }
 
 let running = false;
