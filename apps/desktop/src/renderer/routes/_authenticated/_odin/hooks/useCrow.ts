@@ -938,7 +938,7 @@ function runOdinAction(
 						: undefined))
 				: undefined;
 		if (project === null)
-			return `No room for a new project (${MAX_CUSTOM_OPTIONS} at most). Use one that exists, or remove one on the Projects page.`;
+			return `No room for a new project (${MAX_CUSTOM_OPTIONS} at most). Use one that exists, or remove one on the Library page.`;
 		const twin = retriedAdd(useOdinTasks.getState().tasks, args.text);
 		if (twin) {
 			const running = started(twin.paneId) || !!queued(twin.paneId);

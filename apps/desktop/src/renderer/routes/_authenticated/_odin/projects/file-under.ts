@@ -110,7 +110,7 @@ export function deleteProject(id: string): string | undefined {
 		),
 	});
 	toast.success(`Deleted project "${label}"`, {
-		description: `Its tasks stay on your list. Restore it from Projects for ${RESTORE_DAYS} days`,
+		description: `Its tasks stay on your list. Restore it from Library for ${RESTORE_DAYS} days`,
 		action: { label: "Undo", onClick: () => restoreProject(gone.deletedAt) },
 	});
 	return label;

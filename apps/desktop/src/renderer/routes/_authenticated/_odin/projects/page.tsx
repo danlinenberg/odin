@@ -23,7 +23,7 @@ export const Route = createFileRoute("/_authenticated/_odin/projects/")({
 const PREVIEW = 3;
 
 /**
- * Projects - work that takes several tasks. One card per project: how far
+ * Library - projects, work that takes several tasks. One card per project: how far
  * along it is and its next few tasks. A card opens the project's own page,
  * where its tasks are listed, added and taken out.
  */
@@ -58,7 +58,7 @@ function ProjectsPage() {
 		<div className="flex h-full flex-col">
 			<div className="flex items-center gap-2.5 border-b border-border px-[18px] py-2.5">
 				<span className="text-[13px] font-semibold text-foreground">
-					Projects
+					Library
 				</span>
 				<span className="text-[12px] text-muted-foreground">
 					work that takes several tasks, from any feed
@@ -151,7 +151,7 @@ function ProjectsPage() {
 				)}
 				<RecentlyDeleted />
 				<LibraryList
-					title="Library"
+					title="Not in a project"
 					hint="docs, saved sessions, Read later, :bookmark: Slack messages, artifacts, Notion pages and links in no project yet"
 					items={unfiled}
 					loading={library.loading}

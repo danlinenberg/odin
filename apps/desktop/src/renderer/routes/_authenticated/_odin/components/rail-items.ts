@@ -20,7 +20,7 @@ export const RAIL_ITEMS = [
 	// Its own entry, not a feed tab: it cuts every feed's tasks by project.
 	{
 		to: "/projects" as const,
-		label: "Projects",
+		label: "Library",
 		Icon: LuFolderKanban,
 	},
 	// Its own entry, not a feed tab: an automation isn't waiting on you, it runs itself.
