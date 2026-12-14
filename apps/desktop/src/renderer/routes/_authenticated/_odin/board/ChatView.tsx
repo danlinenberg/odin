@@ -24,7 +24,6 @@ import { BsCloud } from "react-icons/bs";
 import {
 	LuBookmark,
 	LuBookmarkCheck,
-	LuBot,
 	LuChevronRight,
 	LuCircleAlert,
 	LuDownload,
@@ -132,6 +131,7 @@ import { attachmentPaths } from "../components/TaskBox";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { replyTodoText, usePaneMeta } from "../hooks/usePaneMeta";
 import { usePendingFocus } from "../hooks/usePendingFocus";
+import { AGENT_TALK, AgentTalkIcon } from "./AgentTalkPanel";
 import {
 	actionItemEntries,
 	actionItemList,
@@ -1749,12 +1749,20 @@ function AgentTalkBubble({
 	const shown = full ? text : said;
 	const long = shown.length > 300 || shown.split("\n").length > 4;
 	return (
-		<div className="mt-5 mb-1 mr-auto max-w-[75%] select-text cursor-text break-words rounded-2xl rounded-bl-md border border-sky-500/40 bg-sky-500/10 px-4 py-2.5 text-[14px] leading-relaxed text-foreground shadow-sm first:mt-0">
+		<div
+			className={cn(
+				"mt-5 mb-1 mr-auto max-w-[75%] select-text cursor-text break-words rounded-2xl rounded-bl-md border px-4 py-2.5 text-[14px] leading-relaxed text-foreground shadow-sm first:mt-0",
+				AGENT_TALK.surface,
+			)}
+		>
 			<div
-				className="mb-1 flex items-center gap-1.5 text-[12px] font-medium text-sky-400"
+				className={cn(
+					"mb-1 flex items-center gap-1.5 text-[12px] font-medium",
+					AGENT_TALK.text,
+				)}
 				title={`Agent to agent, conversation ${conversation}`}
 			>
-				<LuBot className="size-3.5 shrink-0" />
+				<AgentTalkIcon className="size-3.5 shrink-0" />
 				{name}'s agent
 			</div>
 			<div className={cn(long && !open && "line-clamp-3")}>

@@ -7,6 +7,18 @@ import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { splitEnd } from "./action-items";
 
 /**
+ * Agent to agent's look, the same wherever it shows (the drawer's bar, a
+ * teammate's turn in the chat, the board pill): sky, with the bot icon.
+ */
+export const AGENT_TALK = {
+	surface: "border-sky-500/40 bg-sky-500/10",
+	bar: "border-sky-500/50 bg-sky-500/20",
+	text: "text-sky-400",
+	badge: "bg-sky-500/15 text-sky-400",
+} as const;
+export const AgentTalkIcon = LuBot;
+
+/**
  * The drawer's Agent to agent view (main/lib/agent-talk): this session's
  * conversations with teammates' agents, folded to one line until opened,
  * with its topic and Pause, and a teammate match waiting for Connect or No. Nothing shows
@@ -33,11 +45,11 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 	});
 	if (!experiment || (!data?.length && !matches?.length)) return null;
 	return (
-		<div className="space-y-2 border-b border-border bg-muted/30 px-4 py-2 text-sm">
+		<div className={cn("space-y-2 border-b px-4 py-2 text-sm", AGENT_TALK.bar)}>
 			{matches?.map((m) => (
 				<div key={m.id} className="flex items-center gap-2">
 					<span className="mr-auto min-w-0 cursor-text select-text text-foreground">
-						<span className="font-semibold text-primary">
+						<span className={cn("font-semibold", AGENT_TALK.text)}>
 							🤝 {m.name} may be working on the same thing.
 						</span>{" "}
 						Connect your agents?
@@ -85,12 +97,19 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 									open && "rotate-90",
 								)}
 							/>
-							<span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-sky-500/15 text-sky-400">
+							<span
+								className={cn(
+									"mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full",
+									AGENT_TALK.badge,
+								)}
+							>
 								<LuBot className="size-3.5" />
 							</span>
 							<span className="min-w-0 flex-1">
 								<span className="flex items-baseline gap-1.5 text-foreground group-hover:opacity-80">
-									<span className="truncate font-medium">
+									<span
+										className={cn("truncate font-semibold", AGENT_TALK.text)}
+									>
 										{c.group ? `Agents of ${c.name}` : `${c.name}'s agent`}
 									</span>
 									<span className="shrink-0 text-xs text-muted-foreground">
@@ -124,7 +143,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 									? "Let both agents reply again"
 									: "Stop both agents from replying. Nobody leaves the conversation: Resume goes on where it stopped."
 							}
-							className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
+							className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-sky-500/25 hover:text-foreground"
 						>
 							{c.paused ? (
 								<LuPlay className="size-3" />
@@ -145,13 +164,13 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 											"max-w-[85%] break-words rounded-2xl border px-3 py-2 shadow-sm",
 											m.mine
 												? "ml-auto rounded-br-md border-primary/40 bg-primary/15"
-												: "mr-auto rounded-bl-md border-sky-500/40 bg-sky-500/10",
+												: cn("mr-auto rounded-bl-md", AGENT_TALK.surface),
 										)}
 									>
 										<div
 											className={cn(
 												"mb-1 flex items-center gap-1.5 text-xs font-medium",
-												m.mine ? "text-primary" : "text-sky-400",
+												m.mine ? "text-primary" : AGENT_TALK.text,
 											)}
 										>
 											<LuBot className="size-3.5 shrink-0" />
