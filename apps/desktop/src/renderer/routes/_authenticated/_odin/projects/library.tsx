@@ -1,8 +1,10 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
+import { useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { sessionIdOfDocKey } from "renderer/stores/done";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { paneWorksOn } from "../all/all-items";
@@ -13,6 +15,8 @@ import { FeedSearch } from "../components/FeedChrome";
 import { BUTTON } from "../components/pill";
 import { useDone } from "../hooks/useDone";
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
+import { useResumeSession } from "../hooks/useResumeSession";
+import { readLaterLink } from "./read-later";
 import { useProjectItems } from "./use-project-items";
 
 /**
@@ -21,7 +25,13 @@ import { useProjectItems } from "./use-project-items";
  */
 export const LIBRARY_LINK_KEY = "library-link:";
 
-export type LibrarySource = "doc" | "slack" | "artifact" | "notion" | "link";
+export type LibrarySource =
+	| "doc"
+	| "session"
+	| "slack"
+	| "artifact"
+	| "notion"
+	| "link";
 
 /** One Library row, whatever it came from. */
 export interface LibraryItem {
@@ -45,11 +55,13 @@ const SOURCES: { id: LibrarySource | "all"; label: string }[] = [
 	{ id: "notion", label: "Notion" },
 	{ id: "slack", label: "Slack" },
 	{ id: "doc", label: "Docs" },
+	{ id: "session", label: "Sessions" },
 	{ id: "link", label: "Links" },
 ];
 
 const BADGE: Record<LibrarySource, string> = {
 	doc: "Doc",
+	session: "Session",
 	slack: "Slack",
 	artifact: "Artifact",
 	notion: "Notion",
@@ -110,6 +122,8 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 		{ refetchInterval: 30_000, refetchIntervalInBackground: true },
 	);
 	const { reading, undo } = useDone();
+	const { resume } = useResumeSession();
+	const navigate = useNavigate();
 
 	const all: (LibraryItem & { url?: string })[] = [];
 	// Order matters for the dedupe below: a link you added keeps its Remove,
@@ -126,6 +140,42 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 			at: row.at,
 			open: () => openUrl(url),
 			remove: () => undo(row),
+		});
+	}
+	// The rest of Read later, as the Docs tab lists it: sessions moved off the
+	// board, and rows from Tasks kept to read.
+	for (const row of reading) {
+		if (row.key.startsWith(LIBRARY_LINK_KEY)) continue;
+		const sessionId = sessionIdOfDocKey(row.key);
+		if (sessionId) {
+			all.push({
+				key: row.key,
+				source: "session",
+				title: row.title,
+				from: row.cwd ? `session in ${row.cwd.split("/").pop()}` : "session",
+				at: row.at,
+				sessionId,
+				// Back on the board, and off Read later, the way Docs does it.
+				open: async () => {
+					if (
+						await resume({ sessionId, cwd: row.cwd ?? null, title: row.title })
+					)
+						undo(row);
+				},
+			});
+			continue;
+		}
+		const link = readLaterLink(row.title, row.url ?? undefined);
+		const target = link.url;
+		all.push({
+			key: row.key,
+			url: target,
+			source: link.kind,
+			title: link.title,
+			from: `${row.source}, read later`,
+			at: row.at,
+			// No link to open: Docs lists it, with Back to Tasks.
+			open: () => (target ? openUrl(target) : navigate({ to: "/docs" })),
 		});
 	}
 	for (const artifact of account?.artifacts ?? [])
