@@ -43,6 +43,8 @@ const MAX_SESSIONS = 20;
 type MatchState = {
 	peer: string;
 	paneId: string;
+	/** Their session's id on their Odin, so their yes finds this match among several. */
+	theirSession?: string;
 	/** Filled once they said yes: their summary. */
 	theirs?: string;
 	/** Their session while the question waits: what it works on, and its latest reply. */
@@ -238,6 +240,7 @@ handle("/sessions", async (key, body) => {
 		state.matches[id] = {
 			peer: key,
 			paneId: pair.mine,
+			theirSession: pair.theirs,
 			about: theirs.find((s: Summary) => s.id === pair.theirs)?.summary,
 			at: Date.now(),
 		};
@@ -251,7 +254,12 @@ handle("/sessions", async (key, body) => {
 
 handle("/yes", async (key, body) => {
 	const state = load();
-	const id = matchIdFor(state.matches, String(body.id), key);
+	const id = matchIdFor(
+		state.matches,
+		String(body.id),
+		key,
+		typeof body.session === "string" ? body.session : undefined,
+	);
 	const m = id ? state.matches[id] : undefined;
 	if (!m || m.peer !== key || typeof body.summary !== "string")
 		throw new Error("no such match");
@@ -277,7 +285,12 @@ async function progressOfPane(paneId: string): Promise<string> {
 /** A teammate's Odin asks what my side of a match works on, while the question waits. */
 handle("/about", async (key, body) => {
 	const matches = load().matches;
-	const id = matchIdFor(matches, String(body.id), key);
+	const id = matchIdFor(
+		matches,
+		String(body.id),
+		key,
+		typeof body.session === "string" ? body.session : undefined,
+	);
 	const m = id ? matches[id] : undefined;
 	if (!m || m.peer !== key) throw new Error("no such match");
 	const mine = mySessions().find((s) => s.paneId === m.paneId);
@@ -346,6 +359,7 @@ async function sendYes(id: string) {
 	const mineHosts = !!(await hosted(m.paneId));
 	const reply = await ask(m.peer, "/yes", {
 		id,
+		session: m.paneId,
 		summary: mine.summary,
 		hosts: mineHosts,
 	});
@@ -392,7 +406,12 @@ export async function overlapTick(): Promise<void> {
 				)
 					continue;
 				state.pairs[pairKey] = Date.now();
-				state.matches[id] = { peer: key, paneId, at: Date.now() };
+				state.matches[id] = {
+					peer: key,
+					paneId,
+					theirSession: String(found.mine ?? "") || undefined,
+					at: Date.now(),
+				};
 				await deliver(paneId, askNote(peerName(key)));
 			}
 		} catch {
@@ -405,7 +424,7 @@ export async function overlapTick(): Promise<void> {
 	for (const [id, m] of Object.entries(state.matches)) {
 		if (m.myYes || !team().peers[m.peer]) continue;
 		try {
-			const reply = await ask(m.peer, "/about", { id });
+			const reply = await ask(m.peer, "/about", { id, session: m.paneId });
 			if (typeof reply.summary === "string" && reply.summary)
 				m.about = reply.summary.slice(0, 600);
 			if (typeof reply.progress === "string")
