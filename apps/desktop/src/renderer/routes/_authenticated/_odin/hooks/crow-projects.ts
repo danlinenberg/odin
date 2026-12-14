@@ -1,6 +1,12 @@
 import type { AllItem } from "../all/all-items";
 import { MAX_CUSTOM_OPTIONS, useTaskMeta } from "../all/task-meta";
-import { deleteProject, fileUnder } from "../projects/file-under";
+import {
+	deleteProject,
+	fileUnder,
+	RESTORE_DAYS,
+	recentlyDeleted,
+	restoreProject,
+} from "../projects/file-under";
 
 /**
  * The raven's calls for the Projects page: list projects, make, rename and
@@ -106,7 +112,7 @@ function file(raw: string, rows: readonly Row[], id: string | null) {
 }
 
 /**
- * action=project op=create|rename|delete|file|unfile. `name` is the project's
+ * action=project op=create|rename|delete|restore|file|unfile. `name` is the project's
  * name or id, `to` the new name, `keys` the rows to file or take out.
  */
 export function projectAction(
@@ -137,6 +143,21 @@ export function projectAction(
 		const { filed, missed } = file(args.keys, rows, null);
 		return `Took ${count(filed.length)} out of their project.${missed}`;
 	}
+	if (op === "restore") {
+		const deleted = recentlyDeleted();
+		const label = name.toLowerCase();
+		const gone = deleted.find(
+			(p) => p.id === name || p.label.toLowerCase() === label,
+		);
+		if (!gone)
+			return deleted.length
+				? `No deleted project "${name}". Deleted in the last ${RESTORE_DAYS} days: ${deleted.map((p) => `"${p.label}"`).join(", ")}.`
+				: `No project was deleted in the last ${RESTORE_DAYS} days.`;
+		const done = restoreProject(gone.deletedAt);
+		return "error" in done
+			? done.error
+			: `Restored project "${done.label}" with the tasks it had that are in no other project now.`;
+	}
 	const project = projectFor(name);
 	if (!project) return `No project "${name}" - list them with action=projects.`;
 	if (op === "rename") {
@@ -149,12 +170,12 @@ export function projectAction(
 	}
 	if (op === "delete") {
 		deleteProject(project.id);
-		return `Deleted project "${project.label}"; its tasks stay on the list, in no project. The toast in Odin has Undo.`;
+		return `Deleted project "${project.label}"; its tasks stay on the list, in no project. It waits ${RESTORE_DAYS} days under Recently deleted; op=restore brings it back.`;
 	}
 	if (op === "file") {
 		if (!args.keys) return "Need keys.";
 		const { filed, missed } = file(args.keys, rows, project.id);
 		return `Filed ${count(filed.length)} under "${project.label}": ${filed.join(", ")}.${missed}`;
 	}
-	return "op must be create, rename, delete, file or unfile.";
+	return "op must be create, rename, delete, restore, file or unfile.";
 }
