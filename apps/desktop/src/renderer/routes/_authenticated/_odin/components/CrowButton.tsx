@@ -114,6 +114,14 @@ function useTeammateMatches() {
 			shownKey.current = null;
 			answered.current.add(m.id);
 			answer.mutate({ id: m.id, yes });
+			if (yes) {
+				toast("Connecting your agent with your teammate's", {
+					id: "teammate-connected",
+					...huginnToast(),
+					icon: <ConnectedCheck />,
+					duration: 3_000,
+				});
+			}
 		};
 		const theirs = m.about?.split("\n")[0];
 		toast(
@@ -155,6 +163,30 @@ function useTeammateMatches() {
 			},
 		);
 	}, [data, panes, answer.mutate]);
+}
+
+/** Connect's answer: a sky check that pops in and draws itself (check-draw in globals.css). */
+function ConnectedCheck() {
+	return (
+		<svg
+			viewBox="0 0 24 24"
+			aria-hidden="true"
+			className="size-5 animate-in zoom-in-50 duration-300 text-sky-400"
+		>
+			<circle cx="12" cy="12" r="10" fill="currentColor" opacity="0.2" />
+			<path
+				d="M7 12.5l3.5 3.5L17 9"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="2.5"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				strokeDasharray="26"
+				strokeDashoffset="26"
+				style={{ animation: "check-draw 400ms 150ms ease-out forwards" }}
+			/>
+		</svg>
+	);
 }
 
 /** A rail icon's size, so it sits in the rail like one. */
