@@ -1,5 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import {
+	Fragment,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { openUrl } from "renderer/stores/in-app-browser";
@@ -57,6 +64,60 @@ function Heading({ title, note }: { title: string; note?: string }) {
 	);
 }
 
+/** Panels hidden from the page, by title - a per-viewer preference, so localStorage. */
+const HIDDEN_KEY = "odin.insights.hiddenPanels";
+const hiddenListeners = new Set<() => void>();
+let hiddenPanels: string[] = (() => {
+	try {
+		const saved = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]");
+		return Array.isArray(saved) ? saved.map(String) : [];
+	} catch {
+		return [];
+	}
+})();
+
+function toggleHidden(title: string) {
+	hiddenPanels = hiddenPanels.includes(title)
+		? hiddenPanels.filter((name) => name !== title)
+		: [...hiddenPanels, title];
+	try {
+		localStorage.setItem(HIDDEN_KEY, JSON.stringify(hiddenPanels));
+	} catch {}
+	for (const listener of hiddenListeners) listener();
+}
+
+function useHiddenPanels(): string[] {
+	return useSyncExternalStore(
+		(listener) => {
+			hiddenListeners.add(listener);
+			return () => hiddenListeners.delete(listener);
+		},
+		() => hiddenPanels,
+	);
+}
+
+/** The hidden panels, struck through, each a click away from coming back. */
+function HiddenPanels() {
+	const hidden = useHiddenPanels();
+	if (hidden.length === 0) return null;
+	return (
+		<div className="flex flex-wrap items-center gap-1.5">
+			<span className="text-[11px] text-faint-foreground">Hidden panels</span>
+			{hidden.map((title) => (
+				<button
+					key={title}
+					type="button"
+					title="Hidden - click to show again"
+					onClick={() => toggleHidden(title)}
+					className="rounded-[6px] border border-dashed border-border px-2 py-[2px] text-[11px] text-faint-foreground line-through hover:text-muted-foreground"
+				>
+					{title}
+				</button>
+			))}
+		</div>
+	);
+}
+
 function Section({
 	title,
 	note,
@@ -68,11 +129,24 @@ function Section({
 	aside?: React.ReactNode;
 	children: React.ReactNode;
 }) {
+	const hidden = useHiddenPanels();
+	if (hidden.includes(title)) return null;
 	return (
-		<div className="flex min-w-0 flex-col gap-2">
+		<div className="group/section flex min-w-0 flex-col gap-2">
 			<div className="flex items-center justify-between gap-2">
 				<Heading title={title} note={note} />
-				{aside}
+				<div className="flex items-center gap-3">
+					{aside}
+					<button
+						type="button"
+						aria-label={`Hide ${title}`}
+						title="Hide this panel"
+						onClick={() => toggleHidden(title)}
+						className="text-[13px] leading-none text-faint-foreground opacity-0 hover:text-soft-foreground focus-visible:opacity-100 group-hover/section:opacity-100"
+					>
+						×
+					</button>
+				</div>
 			</div>
 			{children}
 		</div>
@@ -1623,6 +1697,7 @@ function InsightsPage() {
 					<Workload />
 					<div className="h-px bg-secondary" />
 					<Queue />
+					<HiddenPanels />
 				</div>
 			</div>
 		</div>
