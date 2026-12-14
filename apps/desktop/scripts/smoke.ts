@@ -1268,9 +1268,9 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 });
 
 await step(
-	"Projects: a card opens the project's page, which takes existing tasks",
+	"Library: a project card opens the project's page, which takes existing tasks",
 	async () => {
-		await rail("Projects");
+		await rail("Library");
 		await waitForText("smoke project");
 		await click("button", "New project");
 		await fill('[role="dialog"] input[aria-label="Project name"]', "Picked");
@@ -1293,7 +1293,7 @@ await step(
 		if (!ticked) throw new Error("no open task to pick");
 		await click('[role="dialog"] button', "Add 1 task");
 		await waitForText("2 open · 0 done");
-		await click("a", "Projects");
+		await click("a", "Library");
 		const cards = await page<string[]>(
 			`[...document.querySelectorAll("[data-project-card]")].map((e) => e.dataset.projectCard)`,
 		);

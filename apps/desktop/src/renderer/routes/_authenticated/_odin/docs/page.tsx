@@ -42,7 +42,7 @@ function DocsPage() {
 		const sessions: SessionRow[] = [];
 		const tasks: typeof reading = [];
 		for (const row of reading) {
-			// A link added in Projects → Library is kept as reading material too.
+			// A link added in Library is kept as reading material too.
 			if (row.key.startsWith(LIBRARY_LINK_KEY)) continue;
 			const sessionId = sessionIdOfDocKey(row.key);
 			if (sessionId) sessions.push({ ...row, sessionId });
