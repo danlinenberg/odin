@@ -1,6 +1,12 @@
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
-import { LuBot, LuChevronRight, LuPause, LuPlay } from "react-icons/lu";
+import {
+	LuBot,
+	LuChevronRight,
+	LuLoaderCircle,
+	LuPause,
+	LuPlay,
+} from "react-icons/lu";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
@@ -21,7 +27,8 @@ export const AgentTalkIcon = LuBot;
 /**
  * The drawer's Agent to agent view (main/lib/agent-talk): this session's
  * conversations with teammates' agents, folded to one line until opened
- * (no message text until then), with Pause, and a teammate match waiting for Connect or No. Nothing shows
+ * (no message text until then), with Pause, a teammate match waiting for Connect or No,
+ * and one I said yes to that waits for the teammate's yes. Nothing shows
  * for a session that never talked with one and has no match waiting.
  */
 export function AgentTalkPanel({ paneId }: { paneId: string }) {
@@ -46,42 +53,58 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 	if (!experiment || (!data?.length && !matches?.length)) return null;
 	return (
 		<div className={cn("space-y-2 border-b px-4 py-2 text-sm", AGENT_TALK.bar)}>
-			{matches?.map((m) => (
-				<div key={m.id} className="flex items-center gap-2">
-					<span className="mr-auto min-w-0 cursor-text select-text text-foreground">
-						<span className={cn("font-semibold", AGENT_TALK.text)}>
-							🤝 {m.name} may be working on the same thing.
-						</span>{" "}
-						Connect your agents?
-						{m.about && (
-							<span className="block truncate text-xs text-muted-foreground">
-								Their session: {m.about.replace(/\s+/g, " ")}
+			{matches?.map((m) =>
+				m.waiting ? (
+					<div key={m.id} className="flex items-center gap-2">
+						<LuLoaderCircle
+							className={cn("size-3.5 shrink-0 animate-spin", AGENT_TALK.text)}
+						/>
+						<span className="min-w-0 cursor-text select-text text-foreground">
+							<span className={cn("font-semibold", AGENT_TALK.text)}>
+								Waiting to connect to {m.name}'s agent.
+							</span>{" "}
+							<span className="text-muted-foreground">
+								Your agents talk once they say yes too.
 							</span>
-						)}
-						{m.progress && (
-							<span className="block truncate text-xs text-muted-foreground">
-								So far: {m.progress}
-							</span>
-						)}
-					</span>
-					<button
-						type="button"
-						disabled={answer.isPending}
-						onClick={() => answer.mutate({ id: m.id, yes: true })}
-						className="shrink-0 rounded-md bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground hover:opacity-80"
-					>
-						Connect
-					</button>
-					<button
-						type="button"
-						disabled={answer.isPending}
-						onClick={() => answer.mutate({ id: m.id, yes: false })}
-						className="shrink-0 rounded-md bg-secondary px-2 py-0.5 text-xs font-semibold text-foreground hover:opacity-80"
-					>
-						No
-					</button>
-				</div>
-			))}
+						</span>
+					</div>
+				) : (
+					<div key={m.id} className="flex items-center gap-2">
+						<span className="mr-auto min-w-0 cursor-text select-text text-foreground">
+							<span className={cn("font-semibold", AGENT_TALK.text)}>
+								🤝 {m.name} may be working on the same thing.
+							</span>{" "}
+							Connect your agents?
+							{m.about && (
+								<span className="block truncate text-xs text-muted-foreground">
+									Their session: {m.about.replace(/\s+/g, " ")}
+								</span>
+							)}
+							{m.progress && (
+								<span className="block truncate text-xs text-muted-foreground">
+									So far: {m.progress}
+								</span>
+							)}
+						</span>
+						<button
+							type="button"
+							disabled={answer.isPending}
+							onClick={() => answer.mutate({ id: m.id, yes: true })}
+							className="shrink-0 rounded-md bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground hover:opacity-80"
+						>
+							Connect
+						</button>
+						<button
+							type="button"
+							disabled={answer.isPending}
+							onClick={() => answer.mutate({ id: m.id, yes: false })}
+							className="shrink-0 rounded-md bg-secondary px-2 py-0.5 text-xs font-semibold text-foreground hover:opacity-80"
+						>
+							No
+						</button>
+					</div>
+				),
+			)}
 			{data?.map((c) => (
 				<div key={c.id}>
 					<div className="flex items-center gap-2">

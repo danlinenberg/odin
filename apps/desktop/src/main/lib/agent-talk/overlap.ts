@@ -300,21 +300,27 @@ handle("/about", async (key, body) => {
 	};
 });
 
-/** Questions waiting for the user: Huginn's bubble and the session's bar show each until it's answered. */
+/**
+ * Questions waiting for the user: Huginn's bubble and the session's bar show
+ * each until it's answered. `waiting`: the user said yes and the teammate
+ * hasn't yet, so the bar says it waits for them (the bubble skips it).
+ */
 export function pendingMatches(): {
 	id: string;
 	paneId: string;
 	name: string;
 	about?: string;
 	progress?: string;
+	waiting: boolean;
 }[] {
 	const panes = appState.data.tabsState.panes ?? {};
 	return Object.entries(load().matches)
-		.filter(([, m]) => !m.myYes && panes[m.paneId])
+		.filter(([, m]) => !m.told && panes[m.paneId])
 		.map(([id, m]) => ({
 			id,
 			paneId: m.paneId,
 			name: peerName(m.peer),
+			waiting: m.myYes === true,
 			about: m.about,
 			// Also tidies what an older teammate's Odin sent before it did this itself.
 			progress: m.progress && plainLine(m.progress),

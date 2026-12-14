@@ -93,7 +93,9 @@ function useTeammateMatches() {
 	// Answered here: kept out until the list catches up, as the answer can take seconds.
 	const answered = useRef(new Set<string>());
 	useEffect(() => {
-		const m = data?.find((match) => !answered.current.has(match.id));
+		const m = data?.find(
+			(match) => !match.waiting && !answered.current.has(match.id),
+		);
 		if (!m) {
 			if (shownKey.current) toast.dismiss("teammate-match");
 			shownKey.current = null;
