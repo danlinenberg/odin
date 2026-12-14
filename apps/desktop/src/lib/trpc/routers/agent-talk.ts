@@ -77,11 +77,18 @@ export const createAgentTalkRouter = () =>
 			(await import("main/lib/agent-talk/overlap")).pendingMatches(),
 		),
 		answerMatch: publicProcedure
-			.input(z.object({ id: z.string(), yes: z.boolean() }))
+			.input(
+				z.object({
+					id: z.string(),
+					yes: z.boolean(),
+					reason: z.string().max(1000).optional(),
+				}),
+			)
 			.mutation(async ({ input }) =>
 				(await import("main/lib/agent-talk/overlap")).answerMatch(
 					input.id,
 					input.yes,
+					input.reason,
 				),
 			),
 		pause: publicProcedure
