@@ -126,3 +126,21 @@ export function revealNote(
 				: `${name}'s agent starts a conversation with this session; Odin types it in when it comes.`,
 	].join("\n");
 }
+
+/**
+ * The match a teammate's yes or question is about. Their Odin may know it by
+ * another id: when both Odins compare sessions at the same time, each makes a
+ * match of its own and skips the one the other returns. Then it is my one open
+ * match with that teammate; with several, none is a safe guess.
+ */
+export function matchIdFor<M extends { peer: string; told?: boolean }>(
+	matches: Record<string, M>,
+	id: string,
+	peer: string,
+): string | undefined {
+	if (matches[id]?.peer === peer) return id;
+	const open = Object.keys(matches).filter(
+		(k) => matches[k].peer === peer && !matches[k].told,
+	);
+	return open.length === 1 ? open[0] : undefined;
+}
