@@ -15,6 +15,7 @@ import {
 } from "renderer/stores/crow-chats";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import type { Pane } from "renderer/stores/tabs/types";
+import { useMatchBar } from "../board/AgentTalkPanel";
 import { ChatView, interruptClaude } from "../board/ChatView";
 import { targetOwnsEsc } from "../board/drawer-esc";
 import { endSession } from "../hooks/useDone";
@@ -76,14 +77,15 @@ function useCheer() {
  * A teammate may be working on the same thing as one of your sessions: Huginn
  * asks in one bubble at a time that stays, whichever session is open, until
  * you say Connect or No (the session's bar asks too). Back after a restart.
+ * While that session's drawer is open its bar asks alone, so it isn't asked twice.
  */
 function useTeammateMatches() {
 	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
 	const utils = electronTrpc.useUtils();
-	const { data } = electronTrpc.agentTalk.matches.useQuery(undefined, {
-		enabled: on,
-		refetchInterval: 15_000,
-	});
+	const barPane = useMatchBar((s) => s.paneId);
+	const data = electronTrpc.agentTalk.matches
+		.useQuery(undefined, { enabled: on, refetchInterval: 15_000 })
+		.data?.filter((m) => m.paneId !== barPane);
 	const answer = electronTrpc.agentTalk.answerMatch.useMutation({
 		onSettled: () => void utils.agentTalk.matches.invalidate(),
 	});

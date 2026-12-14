@@ -1,10 +1,16 @@
 import { cn } from "@odin/ui/utils";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LuBot, LuChevronRight, LuPause, LuPlay } from "react-icons/lu";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { create } from "zustand";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { splitEnd } from "./action-items";
+
+/** The session whose drawer bar is asking about a match: Huginn's bubble leaves that one to the bar. */
+export const useMatchBar = create<{ paneId: string | null }>(() => ({
+	paneId: null,
+}));
 
 /**
  * Agent to agent's look, the same wherever it shows (the drawer's bar, a
@@ -43,6 +49,15 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 	const answer = electronTrpc.agentTalk.answerMatch.useMutation({
 		onSettled: () => void utils.agentTalk.matches.invalidate(),
 	});
+	const asking = experiment && !!matches?.length;
+	useEffect(() => {
+		if (!asking) return;
+		useMatchBar.setState({ paneId });
+		return () => {
+			if (useMatchBar.getState().paneId === paneId)
+				useMatchBar.setState({ paneId: null });
+		};
+	}, [asking, paneId]);
 	if (!experiment || (!data?.length && !matches?.length)) return null;
 	return (
 		<div className={cn("space-y-2 border-b px-4 py-2 text-sm", AGENT_TALK.bar)}>
