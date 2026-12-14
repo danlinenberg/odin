@@ -1141,16 +1141,19 @@ function AgentTalkPill({ card }: { card: BoardCard }) {
 		refetchInterval: 15_000,
 	}).data?.[card.pane.id];
 	if (!on || !talk) return null;
+	// The outer span takes the row's "·" separator, so it sits before the chip, not inside it.
 	return (
-		<span
-			title={`Talking with ${talk.name}'s agent${talk.paused ? " (paused)" : ""} - open the session to read it`}
-			className={cn(
-				"inline-flex min-w-0 items-center gap-1 rounded-[5px] px-[7px] text-[11px] font-medium",
-				talk.paused ? PILL.neutral : AGENT_TALK.badge,
-			)}
-		>
-			<AgentTalkIcon className="size-3 shrink-0" aria-hidden />
-			<span className="truncate">Agent to agent · {talk.name}</span>
+		<span className="inline-flex min-w-0 items-center">
+			<span
+				title={`Talking with ${talk.name}'s agent${talk.paused ? " (paused)" : ""} - open the session to read it`}
+				className={cn(
+					"inline-flex min-w-0 items-center gap-1 rounded-[5px] px-[7px] text-[11px] font-medium",
+					talk.paused ? PILL.neutral : AGENT_TALK.badge,
+				)}
+			>
+				<AgentTalkIcon className="size-3 shrink-0" aria-hidden />
+				<span className="truncate">Agent to agent · {talk.name}</span>
+			</span>
 		</span>
 	);
 }

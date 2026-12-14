@@ -20,8 +20,8 @@ export const AgentTalkIcon = LuBot;
 
 /**
  * The drawer's Agent to agent view (main/lib/agent-talk): this session's
- * conversations with teammates' agents, folded to one line until opened,
- * with its topic and Pause, and a teammate match waiting for Connect or No. Nothing shows
+ * conversations with teammates' agents, folded to one line until opened
+ * (no message text until then), with Pause, and a teammate match waiting for Connect or No. Nothing shows
  * for a session that never talked with one and has no match waiting.
  */
 export function AgentTalkPanel({ paneId }: { paneId: string }) {
@@ -117,22 +117,6 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 										{c.paused && " · replies paused, still connected"}
 									</span>
 								</span>
-								{topic(c.messages) && (
-									<span className="block truncate text-xs text-foreground/80">
-										{topic(c.messages)}
-									</span>
-								)}
-								{!open && c.messages.length > 0 && (
-									<span className="block truncate text-xs text-muted-foreground">
-										<span className="font-medium">
-											{c.messages.at(-1)?.mine
-												? "My agent"
-												: `${c.messages.at(-1)?.from ?? c.name}'s agent`}
-											:
-										</span>{" "}
-										{c.messages.at(-1)?.text}
-									</span>
-								)}
 							</span>
 						</button>
 						<button
@@ -204,16 +188,4 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 			))}
 		</div>
 	);
-}
-
-/** The conversation's first line, past Odin's "[... joined]" note: what the agents talk about. */
-export function topic(messages: { text: string }[]): string {
-	return (
-		messages[0]?.text
-			.split("\n")
-			.map((line) => line.trim())
-			.find((line) => line && !line.startsWith("[")) ?? ""
-	)
-		.replace(/[*_`#>]/g, "")
-		.slice(0, 160);
 }

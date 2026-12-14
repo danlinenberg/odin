@@ -26,7 +26,13 @@ const rows = [
 	row("task:aaaa0000-0000-4000-8000-000000000000", "Old work", true),
 ];
 
-beforeEach(() => useTaskMeta.setState({ customProjects: [], projects: {} }));
+beforeEach(() =>
+	useTaskMeta.setState({
+		customProjects: [],
+		projects: {},
+		deletedProjects: [],
+	}),
+);
 
 test("keys resolve by full key, a task id's start and a bare Jira key", () => {
 	expect(
@@ -89,6 +95,55 @@ test("unfile, rename and delete act on the project by name or id", () => {
 	expect(
 		projectAction({ op: "file", name: "Platform", keys: "x" }, rows),
 	).toStartWith('No project "Platform"');
+});
+
+test("restore brings a deleted project back with its tasks, within 30 days", () => {
+	projectAction({ op: "create", name: "Docs", keys: "ACME-12,6b9bfd5f" }, rows);
+	projectAction({ op: "create", name: "Infra" }, rows);
+	projectAction({ op: "delete", name: "Docs" }, rows);
+	// Filed elsewhere since: it stays where it is now.
+	projectAction({ op: "file", name: "Infra", keys: "ACME-12" }, rows);
+	expect(projectAction({ op: "restore", name: "docs" }, rows)).toStartWith(
+		'Restored project "Docs"',
+	);
+	const { customProjects, projects, deletedProjects } = useTaskMeta.getState();
+	expect(customProjects.map((p) => p.label)).toEqual(["Docs", "Infra"]);
+	expect(projects["jira:ACME-12"]).toBe("custom:infra");
+	expect(projects["task:6b9bfd5f-1111-4222-8333-444455556666"]).toBe(
+		"custom:docs",
+	);
+	expect(deletedProjects).toEqual([]);
+	expect(projectAction({ op: "restore", name: "Docs" }, rows)).toBe(
+		"No project was deleted in the last 30 days.",
+	);
+});
+
+test("restore renames around a project made since with the same name", () => {
+	projectAction({ op: "create", name: "Docs", keys: "ACME-12" }, rows);
+	projectAction({ op: "delete", name: "Docs" }, rows);
+	projectAction({ op: "create", name: "Docs" }, rows);
+	projectAction({ op: "restore", name: "Docs" }, rows);
+	const { customProjects, projects } = useTaskMeta.getState();
+	expect(customProjects).toEqual([
+		{ id: "custom:docs#2", label: "Docs (2)" },
+		{ id: "custom:docs", label: "Docs" },
+	]);
+	expect(projects["jira:ACME-12"]).toBe("custom:docs#2");
+});
+
+test("a project deleted over 30 days ago can't be restored", () => {
+	projectAction({ op: "create", name: "Old" }, rows);
+	projectAction({ op: "create", name: "New" }, rows);
+	projectAction({ op: "delete", name: "Old" }, rows);
+	projectAction({ op: "delete", name: "New" }, rows);
+	useTaskMeta.setState((s) => ({
+		deletedProjects: s.deletedProjects.map((p) =>
+			p.label === "Old" ? { ...p, deletedAt: Date.now() - 31 * 86_400_000 } : p,
+		),
+	}));
+	expect(projectAction({ op: "restore", name: "Old" }, rows)).toBe(
+		'No deleted project "Old". Deleted in the last 30 days: "New".',
+	);
 });
 
 test("items lists only open rows from every feed, filtered by q", () => {

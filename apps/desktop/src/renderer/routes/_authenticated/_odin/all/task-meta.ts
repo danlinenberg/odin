@@ -110,6 +110,13 @@ export function renameOption(
 	return custom.map((o) => (o.id === id ? { id, label: name } : o));
 }
 
+/** A deleted project as it was: its place in the list and the rows filed under it. */
+export type DeletedProject = MetaOption & {
+	index: number;
+	keys: string[];
+	deletedAt: number;
+};
+
 /** Each dropdown's built-in values, and where the store keeps yours and the rows'. */
 export const META_KINDS = {
 	status: { builtIn: TASK_STATUSES, list: "customStatuses", map: "statuses" },
@@ -351,6 +358,8 @@ export const useTaskMeta = create<{
 	customTypes: MetaOption[];
 	/** Your projects, in the order you added them. */
 	customProjects: MetaOption[];
+	/** Projects you deleted, with the rows they had: Restore brings one back for 30 days. */
+	deletedProjects: DeletedProject[];
 	/** Add a value to the Status, Type or Project dropdown. Returns its id, or null when it isn't added. */
 	addCustomOption: (kind: MetaKind, label: string) => string | null;
 	/** Give a value you added another name. False when the name is empty or taken. */
@@ -400,6 +409,7 @@ export const useTaskMeta = create<{
 			customStatuses: [],
 			customTypes: [],
 			customProjects: [],
+			deletedProjects: [],
 			setStatus: (key, status) =>
 				set((s) => ({ statuses: put(s.statuses, key, status) })),
 			setType: (key, type) => set((s) => ({ types: put(s.types, key, type) })),
