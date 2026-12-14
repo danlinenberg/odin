@@ -18,6 +18,7 @@ import { useTabsStore } from "renderer/stores/tabs/store";
 import { paneWorksOn } from "../all/all-items";
 import { useMetaOptions } from "../all/MetaOptionSelect";
 import { useTaskMeta } from "../all/task-meta";
+import { useTitleOverrides } from "../all/title-overrides";
 import { linkKind, linkLabel } from "../board/brief";
 import { FeedSearch } from "../components/FeedChrome";
 import { BUTTON } from "../components/pill";
@@ -50,6 +51,8 @@ export interface LibraryItem {
 	/** Where it came from: a channel, a file, the session that published it. */
 	from: string;
 	at: number;
+	/** The page it opens, for the site column and the row's tooltip. */
+	url?: string;
 	/** The session that published or named it: a project's sessions bring theirs. */
 	sessionId?: string;
 	open: () => void;
@@ -116,6 +119,16 @@ export function cleanUrl(input: string): string | null {
 /** "-Users-me-dev-app" (a Claude project folder) as "app". */
 const projectName = (project: string) => project.split("-").pop() || project;
 
+/** "https://www.notion.so/x" as "notion.so"; empty for no url. */
+export function siteOf(url: string | undefined): string {
+	if (!url) return "";
+	try {
+		return new URL(url).hostname.replace(/^www\./, "");
+	} catch {
+		return "";
+	}
+}
+
 const when = (at: number) =>
 	at
 		? new Date(at).toLocaleDateString(undefined, {
@@ -151,7 +164,7 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 	const { resume } = useResumeSession();
 	const navigate = useNavigate();
 
-	const all: (LibraryItem & { url?: string })[] = [];
+	const all: LibraryItem[] = [];
 	// Order matters for the dedupe below: a link you added keeps its Remove,
 	// and claude.ai's title wins over the line a session wrote about it.
 	for (const row of reading) {
@@ -220,7 +233,9 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 			url: link.url,
 			source: link.kind,
 			title: link.title,
-			from: `from a session in ${projectName(link.project)}`,
+			from: link.session
+				? `from "${link.session}"`
+				: `from a session in ${projectName(link.project)}`,
 			at: link.at,
 			sessionId: link.sessionId,
 			open: () => openUrl(link.url),
@@ -246,7 +261,7 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 			open: () => openFile.mutate({ path: doc.path }),
 		});
 
-	const seen = new Map<string, LibraryItem & { url?: string }>();
+	const seen = new Map<string, LibraryItem>();
 	for (const item of all) {
 		const id = item.url ?? item.key;
 		const first = seen.get(id);
@@ -359,6 +374,33 @@ function AddLinkForm({
 	);
 }
 
+/** A row's name being edited: Enter or leaving it saves, Escape cancels (null). */
+function RenameField({
+	title,
+	onDone,
+}: {
+	title: string;
+	onDone: (name: string | null) => void;
+}) {
+	const [name, setName] = useState(title);
+	return (
+		<input
+			// biome-ignore lint/a11y/noAutofocus: Rename opens the field to type in
+			autoFocus
+			aria-label="New name"
+			value={name}
+			onChange={(event) => setName(event.target.value)}
+			onFocus={(event) => event.target.select()}
+			onBlur={() => onDone(name.trim())}
+			onKeyDown={(event) => {
+				if (event.key === "Enter") onDone(name.trim());
+				if (event.key === "Escape") onDone(null);
+			}}
+			className="min-w-[240px] flex-1 rounded-[6px] border border-primary bg-secondary px-2 py-0.5 text-[13px] font-semibold text-foreground outline-none"
+		/>
+	);
+}
+
 /**
  * A Library list: source chips, search, + Add link, and one row per item.
  * Inside a project (`project`), a link added here is filed under it and a row
@@ -394,6 +436,10 @@ export function LibraryList({
 	const [source, setSource] = useState<LibrarySource | "all">("all");
 	const [query, setQuery] = useState("");
 	const [adding, setAdding] = useState(false);
+	const titles = useTitleOverrides((s) => s.titles);
+	const rename = useTitleOverrides((s) => s.rename);
+	const [renaming, setRenaming] = useState<string | null>(null);
+	const titleOf = (item: LibraryItem) => titles[item.key] || item.title;
 
 	// Hidden rows leave the list and its counts until Show hidden.
 	const listed = showHidden
@@ -408,7 +454,10 @@ export function LibraryList({
 		.filter(
 			(item) =>
 				(source === "all" || item.source === source) &&
-				(!words || `${item.title} ${item.from}`.toLowerCase().includes(words)),
+				(!words ||
+					`${titleOf(item)} ${item.title} ${item.from} ${siteOf(item.url)}`
+						.toLowerCase()
+						.includes(words)),
 		)
 		.sort((a, b) => Number(starred.has(b.key)) - Number(starred.has(a.key)));
 
@@ -501,8 +550,8 @@ export function LibraryList({
 					{shown.map((item) => (
 						<li
 							key={item.key}
-							data-library-item={item.title}
-							className="flex items-center gap-3 border-b border-border py-1.5"
+							data-library-item={titleOf(item)}
+							className="group flex items-center gap-3 border-b border-border py-1.5"
 						>
 							<button
 								type="button"
@@ -533,17 +582,51 @@ export function LibraryList({
 								<SourceIcon id={item.source} />
 								{BADGE[item.source]}
 							</span>
-							<button
-								type="button"
-								onClick={item.open}
-								className="min-w-0 truncate text-left text-[13px] font-semibold text-foreground hover:text-primary"
+							{renaming === item.key ? (
+								<RenameField
+									title={titleOf(item)}
+									onDone={(name) => {
+										// Its own name again, or nothing, clears the rename.
+										if (name !== null)
+											rename(item.key, name === item.title ? "" : name);
+										setRenaming(null);
+									}}
+								/>
+							) : (
+								<button
+									type="button"
+									onClick={item.open}
+									title={item.url ?? titleOf(item)}
+									className="min-w-0 truncate text-left text-[13px] font-semibold text-foreground hover:text-primary"
+								>
+									{titleOf(item)}
+								</button>
+							)}
+							{renaming !== item.key && (
+								<button
+									type="button"
+									aria-label={`Rename "${titleOf(item)}"`}
+									onClick={() => setRenaming(item.key)}
+									className="shrink-0 text-[11px] text-muted-foreground opacity-0 hover:text-foreground focus:opacity-100 group-hover:opacity-100"
+								>
+									Rename
+								</button>
+							)}
+							<span
+								title={
+									titles[item.key] ? `${item.title} - ${item.from}` : item.from
+								}
+								className="min-w-0 truncate text-[12px] text-muted-foreground"
 							>
-								{item.title}
-							</button>
-							<span className="min-w-0 truncate text-[12px] text-muted-foreground">
 								{item.from}
 							</span>
-							<span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+							<span className="ml-auto w-[110px] shrink-0 truncate text-right text-[11px] text-muted-foreground">
+								{siteOf(item.url)}
+							</span>
+							<span
+								title={item.at ? new Date(item.at).toLocaleString() : undefined}
+								className="w-[48px] shrink-0 text-right text-[11px] text-muted-foreground"
+							>
 								{when(item.at)}
 							</span>
 							{project

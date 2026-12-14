@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
+	firstPrompt,
 	listTranscripts,
 	projectsRoot,
 	type TranscriptMessage,
@@ -14,6 +15,8 @@ export interface LibraryLink {
 	title: string;
 	sessionId: string;
 	project: string;
+	/** What the session that published it was about: its opening ask, as a title. */
+	session?: string;
 	/** When the session last quoted it, ms. */
 	at: number;
 }
@@ -133,7 +136,14 @@ export async function libraryLinks({
 			} catch {
 				continue;
 			}
-			links = { key, links: libraryLinksIn(transcriptLinks(jsonl), file) };
+			const session = firstPrompt(jsonl) ?? undefined;
+			links = {
+				key,
+				links: libraryLinksIn(transcriptLinks(jsonl), file).map((link) => ({
+					...link,
+					session,
+				})),
+			};
 			cache.set(file.path, links);
 		}
 		for (const link of links.links) {
