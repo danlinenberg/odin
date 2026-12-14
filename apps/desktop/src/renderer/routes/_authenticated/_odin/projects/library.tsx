@@ -2,7 +2,13 @@ import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { type ComponentType, useMemo, useState } from "react";
-import { LuFileText, LuLayers, LuLink, LuTerminal } from "react-icons/lu";
+import {
+	LuFileText,
+	LuLayers,
+	LuLink,
+	LuStar,
+	LuTerminal,
+} from "react-icons/lu";
 import { SiClaude, SiNotion, SiSlack } from "react-icons/si";
 import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
@@ -381,6 +387,9 @@ export function LibraryList({
 	const hide = useTaskMeta((s) => s.hideLibrary);
 	const [showHidden, setShowHidden] = useState(false);
 	const hidden = new Set(hiddenKeys);
+	const starredKeys = useTaskMeta((s) => s.starredLibrary);
+	const star = useTaskMeta((s) => s.starLibrary);
+	const starred = new Set(starredKeys);
 	const hiddenCount = items.filter((item) => hidden.has(item.key)).length;
 	const [source, setSource] = useState<LibrarySource | "all">("all");
 	const [query, setQuery] = useState("");
@@ -394,11 +403,14 @@ export function LibraryList({
 	for (const item of listed)
 		counts[item.source] = (counts[item.source] ?? 0) + 1;
 	const words = query.trim().toLowerCase();
-	const shown = listed.filter(
-		(item) =>
-			(source === "all" || item.source === source) &&
-			(!words || `${item.title} ${item.from}`.toLowerCase().includes(words)),
-	);
+	// Starred rows first; the sort is stable, so each group stays newest first.
+	const shown = listed
+		.filter(
+			(item) =>
+				(source === "all" || item.source === source) &&
+				(!words || `${item.title} ${item.from}`.toLowerCase().includes(words)),
+		)
+		.sort((a, b) => Number(starred.has(b.key)) - Number(starred.has(a.key)));
 
 	const add = (url: string, name: string) => {
 		const key = `${LIBRARY_LINK_KEY}${url}`;
@@ -492,6 +504,31 @@ export function LibraryList({
 							data-library-item={item.title}
 							className="flex items-center gap-3 border-b border-border py-1.5"
 						>
+							<button
+								type="button"
+								aria-pressed={starred.has(item.key)}
+								aria-label={
+									starred.has(item.key)
+										? `Unstar "${item.title}"`
+										: `Star "${item.title}"`
+								}
+								title={starred.has(item.key) ? "Unstar" : "Star: list it first"}
+								onClick={() => star(item.key, !starred.has(item.key))}
+								className={cn(
+									"shrink-0",
+									starred.has(item.key)
+										? "text-amber-400"
+										: "text-muted-foreground/50 hover:text-foreground",
+								)}
+							>
+								<LuStar
+									className={cn(
+										"size-3.5",
+										starred.has(item.key) && "fill-current",
+									)}
+									aria-hidden
+								/>
+							</button>
 							<span className="inline-flex w-[76px] shrink-0 items-center gap-1 rounded bg-secondary px-1.5 text-[11px] font-semibold text-muted-foreground">
 								<SourceIcon id={item.source} />
 								{BADGE[item.source]}
