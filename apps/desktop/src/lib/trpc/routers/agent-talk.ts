@@ -6,7 +6,7 @@ const talk = () => import("main/lib/agent-talk");
 const peers = () => import("main/lib/agent-talk/peers");
 
 /**
- * Settings > Advanced > Agent to agent, and the drawer's Agent to agent view
+ * Settings > Remote > Agent to agent, and the drawer's Agent to agent view
  * (main/lib/agent-talk).
  */
 export const createAgentTalkRouter = () =>
@@ -22,7 +22,7 @@ export const createAgentTalkRouter = () =>
 					onHost: !!p.hosts?.length,
 				}));
 			return {
-				on: readOdinConfig().agentTalk?.on === true,
+				on: readOdinConfig().agentTalk?.on !== false,
 				name: myName(),
 				link: await myLink(),
 				teammates: list(state.peers),
@@ -43,14 +43,11 @@ export const createAgentTalkRouter = () =>
 						? readOdinConfig().agentTalk?.name
 						: input.name.trim();
 				updateOdinConfig({
-					// Off turns everything under it off.
-					agentTalk:
-						input.on || name
-							? {
-									on: input.on || undefined,
-									name: name || undefined,
-								}
-							: undefined,
+					// On by default: only an explicit off is saved. Off turns everything under it off.
+					agentTalk: {
+						on: input.on ? undefined : false,
+						name: name || undefined,
+					},
 				});
 				// Teammates on my hosts find me now, and lose me when it's off.
 				void import("./remote-host")

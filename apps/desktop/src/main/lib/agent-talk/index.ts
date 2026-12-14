@@ -18,7 +18,7 @@ import { displayName } from "./overlap-logic";
 import { ask, handle, keepLine, myName, peerName, talkOn, team } from "./peers";
 
 /**
- * Agent to agent (Settings > Advanced > Agent to agent): a session talks with
+ * Agent to agent (Settings > Remote > Agent to agent): a session talks with
  * a teammate's Odin session, turn by turn, over the encrypted line in
  * ./peers.ts. Every turn is kept here, so both people watch and pause the
  * conversation in the session's drawer. A turn to a teammate whose Odin is
@@ -249,7 +249,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	const invite = String(args.invite ?? "").trim();
 	const text = String(args.text ?? "").trim();
 	if (!talkOn())
-		return "Agent to agent is off. The user turns it on in Settings > Advanced > Agent to agent.";
+		return "Agent to agent is off. The user turns it on in Settings > Remote > Agent to agent.";
 	if (!paneId) return "Need paneId: pass $ODIN_PANE_ID.";
 	const all = conversations();
 	let id = String(args.conversation ?? "");

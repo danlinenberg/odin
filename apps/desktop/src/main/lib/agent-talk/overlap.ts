@@ -26,7 +26,7 @@ import {
 import { ask, handle, peerName, team } from "./peers";
 
 /**
- * Find teammates working on the same thing (Settings > Advanced > Agent to
+ * Find teammates working on the same thing (Settings > Remote > Agent to
  * agent): Odins on one team swap a few lines about each open session over
  * the encrypted line (./peers.ts). The Odin that gets them asks Claude
  * whether one of its own sessions works on the same thing, and answers with
@@ -95,7 +95,7 @@ function save(state: OverlapState) {
 	writeFileSync(statePath(), JSON.stringify(state), { mode: 0o600 });
 }
 
-export const overlapOn = () => readOdinConfig().agentTalk?.on === true;
+export const overlapOn = () => readOdinConfig().agentTalk?.on !== false;
 
 function mySessions(): (Summary & { paneId: string })[] {
 	const panes = appState.data.tabsState.panes ?? {};
