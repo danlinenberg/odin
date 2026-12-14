@@ -1,7 +1,9 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { type ComponentType, useMemo, useState } from "react";
+import { LuFileText, LuLayers, LuLink, LuTerminal } from "react-icons/lu";
+import { SiClaude, SiNotion, SiSlack } from "react-icons/si";
 import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { sessionIdOfDocKey } from "renderer/stores/done";
@@ -47,6 +49,24 @@ export interface LibraryItem {
 	open: () => void;
 	/** Takes a link you added off Library. */
 	remove?: () => void;
+}
+
+const ICON: Record<
+	LibrarySource | "all",
+	ComponentType<{ className?: string }>
+> = {
+	all: LuLayers,
+	artifact: SiClaude,
+	notion: SiNotion,
+	slack: SiSlack,
+	doc: LuFileText,
+	session: LuTerminal,
+	link: LuLink,
+};
+
+function SourceIcon({ id }: { id: LibrarySource | "all" }) {
+	const Icon = ICON[id];
+	return <Icon className="size-3 shrink-0" aria-hidden />;
 }
 
 const SOURCES: { id: LibrarySource | "all"; label: string }[] = [
@@ -424,13 +444,14 @@ export function LibraryList({
 							aria-pressed={source === option.id}
 							onClick={() => setSource(option.id)}
 							className={cn(
-								"rounded-full px-2.5 py-0.5 text-[12px]",
+								"inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px]",
 								source === option.id
 									? "bg-secondary text-foreground"
 									: "text-muted-foreground hover:text-foreground",
 							)}
 						>
-							{option.label}{" "}
+							<SourceIcon id={option.id} />
+							{option.label}
 							<span className="opacity-70">{counts[option.id] ?? 0}</span>
 						</button>
 					))}
@@ -452,7 +473,8 @@ export function LibraryList({
 							data-library-item={item.title}
 							className="flex items-center gap-3 border-b border-border py-1.5"
 						>
-							<span className="w-[60px] shrink-0 rounded bg-secondary px-1.5 text-center text-[11px] font-semibold text-muted-foreground">
+							<span className="inline-flex w-[76px] shrink-0 items-center gap-1 rounded bg-secondary px-1.5 text-[11px] font-semibold text-muted-foreground">
+								<SourceIcon id={item.source} />
 								{BADGE[item.source]}
 							</span>
 							<button
