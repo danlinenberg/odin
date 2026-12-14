@@ -3,7 +3,13 @@ import { useClaudeCommand } from "renderer/stores/claude-command";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import type { Pane } from "renderer/stores/tabs/types";
 import { DEFAULT_PROFILE_ID } from "shared/odin-profile";
-import { awayProfile, crowCli, crowScreenRepair, retriedAdd } from "./useCrow";
+import {
+	awayProfile,
+	crowCli,
+	crowScreenRepair,
+	retriedAdd,
+	startedTwin,
+} from "./useCrow";
 
 test("crowCli: the raven runs on the picked model, Opus by default", () => {
 	useClaudeCommand.setState({ commands: [], active: "" });
@@ -78,4 +84,32 @@ test("retriedAdd: the same add again within half an hour is the task it made", (
 	expect(
 		retriedAdd([{ ...task, cron: "0 9 * * *" }], text, now),
 	).toBeUndefined();
+});
+
+test("startedTwin: work already started under the same opening words is found, done or not", () => {
+	const now = 2_000_000_000_000;
+	const task = {
+		id: "a",
+		title: "Green Invoice backfill: list every charge that took VAT",
+		notes: "",
+		priority: 2,
+		createdAt: now - 4 * 24 * 60 * 60_000,
+		paneId: "pane-1",
+	};
+	const text =
+		"Green Invoice backfill for Nir (item 1)\nIssue the missing documents";
+	expect(startedTwin([task], text, now)?.id).toBe("a");
+	// Never started, a month old, a schedule, or other opening words: new work.
+	expect(
+		startedTwin([{ ...task, paneId: undefined }], text, now),
+	).toBeUndefined();
+	expect(
+		startedTwin([task], text, now + 30 * 24 * 60 * 60_000),
+	).toBeUndefined();
+	expect(startedTwin([{ ...task, cron: "@daily" }], text, now)).toBeUndefined();
+	expect(
+		startedTwin([task], "Green Invoice refunds report", now),
+	).toBeUndefined();
+	// Under three words: nothing to match on.
+	expect(startedTwin([task], "Green Invoice", now)).toBeUndefined();
 });
