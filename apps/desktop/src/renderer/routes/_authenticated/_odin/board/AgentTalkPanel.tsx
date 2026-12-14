@@ -163,6 +163,18 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 													· waiting for their Odin
 												</span>
 											)}
+											<time
+												dateTime={new Date(m.at).toISOString()}
+												title={new Date(m.at).toLocaleString()}
+												className="ml-auto pl-2 font-normal text-muted-foreground"
+											>
+												{new Date(m.at).toLocaleString(undefined, {
+													month: "short",
+													day: "numeric",
+													hour: "2-digit",
+													minute: "2-digit",
+												})}
+											</time>
 										</div>
 										<MarkdownRenderer
 											content={body}
