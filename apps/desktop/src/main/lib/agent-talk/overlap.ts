@@ -31,7 +31,7 @@ import { ask, handle, peerName, team } from "./peers";
  * the encrypted line (./peers.ts). The Odin that gets them asks Claude
  * whether one of its own sessions works on the same thing, and answers with
  * an opaque match id only. Both people are asked, in Huginn's bubble and the
- * session's bar, with the teammate's name, what their session works on and
+ * session's bar, with what their session works on and
  * its latest reply, and the question stays until they answer. The agents
  * talk only after both say yes. A "no" is never sent.
  */
@@ -246,7 +246,7 @@ handle("/sessions", async (key, body) => {
 		};
 		// `mine` is opaque: it only keeps them from asking about this pair again.
 		found.push({ id, session: pair.theirs, mine: pair.mine });
-		await deliver(pair.mine, askNote(peerName(key)));
+		await deliver(pair.mine, askNote());
 	}
 	save(state);
 	return { matches: found };
@@ -308,7 +308,6 @@ handle("/about", async (key, body) => {
 export function pendingMatches(): {
 	id: string;
 	paneId: string;
-	name: string;
 	about?: string;
 	progress?: string;
 	waiting: boolean;
@@ -319,7 +318,7 @@ export function pendingMatches(): {
 		.map(([id, m]) => ({
 			id,
 			paneId: m.paneId,
-			name: peerName(m.peer),
+			// No name: who it is shows only once both said yes.
 			waiting: m.myYes === true,
 			about: m.about,
 			// Also tidies what an older teammate's Odin sent before it did this itself.
@@ -418,7 +417,7 @@ export async function overlapTick(): Promise<void> {
 					theirSession: String(found.mine ?? "") || undefined,
 					at: Date.now(),
 				};
-				await deliver(paneId, askNote(peerName(key)));
+				await deliver(paneId, askNote());
 			}
 		} catch {
 			// Their Odin is closed, asleep or has this off: try again next minute.

@@ -119,7 +119,7 @@ function useTeammateMatches() {
 		toast(
 			<>
 				<span className="font-serif text-[15px] italic text-violet-300">
-					{m.name}
+					Someone on your team
 				</span>{" "}
 				may be working on the same thing as "{title}". Connect your agents?
 			</>,
