@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import {
-	firstPrompt,
 	listTranscripts,
 	projectsRoot,
+	sessionName,
 	type TranscriptMessage,
 	transcriptLinks,
 } from "./claude-sessions";
@@ -136,7 +136,7 @@ export async function libraryLinks({
 			} catch {
 				continue;
 			}
-			const session = firstPrompt(jsonl) ?? undefined;
+			const session = sessionName(jsonl) ?? undefined;
 			links = {
 				key,
 				links: libraryLinksIn(transcriptLinks(jsonl), file).map((link) => ({
