@@ -70,12 +70,9 @@ export function TranscriptView({
 		electronTrpc.terminal.readClaudeTranscript.useQuery({ project, sessionId });
 	const turns = useMemo(() => mergeTurns(data?.messages ?? []), [data]);
 	const ref = useRef<HTMLDivElement>(null);
-	// Jump to the first hit when arriving from a search, else the latest turn.
+	// Open on the latest turn, also from a search: the hits stay highlighted.
 	useEffect(() => {
-		if (!data) return;
-		const target = ref.current?.querySelector("mark");
-		if (target) target.scrollIntoView({ block: "center" });
-		else if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+		if (data && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
 	}, [data]);
 
 	if (error) {
