@@ -5704,11 +5704,59 @@ function DevBoardPage() {
 			localStorage.setItem("odin:drawer-sessions-idle", next ? "1" : "0");
 		} catch {}
 	};
+	// Minimized to a rail of status dots; remembered per machine.
+	const [isSwitchListMin, setIsSwitchListMin] = useState(() => {
+		try {
+			return localStorage.getItem("odin:drawer-sessions-min") === "1";
+		} catch {
+			return false;
+		}
+	});
+	const toggleSwitchList = () => {
+		const next = !isSwitchListMin;
+		setIsSwitchListMin(next);
+		try {
+			localStorage.setItem("odin:drawer-sessions-min", next ? "1" : "0");
+		} catch {}
+	};
+	// A click on a group's heading folds its rows to that line; remembered per
+	// machine. Only groups still on the board are kept, so the list stays small.
+	const [foldedGroups, setFoldedGroups] = useState<string[]>(() => {
+		try {
+			const saved = JSON.parse(
+				localStorage.getItem("odin:drawer-sessions-folded-groups") ?? "[]",
+			);
+			return Array.isArray(saved) ? saved : [];
+		} catch {
+			return [];
+		}
+	});
+	const toggleGroupFold = (name: string) => {
+		const live = new Set(
+			Object.values(panes).flatMap((pane) => pane.odinGroup?.name ?? []),
+		);
+		const next = foldedGroups.includes(name)
+			? foldedGroups.filter((n) => n !== name)
+			: [...foldedGroups, name];
+		const kept = next.filter((n) => live.has(n));
+		setFoldedGroups(kept);
+		try {
+			localStorage.setItem(
+				"odin:drawer-sessions-folded-groups",
+				JSON.stringify(kept),
+			);
+		} catch {}
+	};
+	// The open session's row stays in sight inside a folded group.
+	const isFoldedAway = (card: BoardCard) =>
+		!isSwitchListMin &&
+		card.pane.id !== drawerCard?.pane.id &&
+		foldedGroups.includes(card.pane.odinGroup?.name ?? "");
 	// The rows as shown, top to bottom: ⌘⌥↑/↓ walk them, and a shift-click
 	// ticks a run of them.
-	const switchRows = isIdleSwitchOpen
-		? [...switchCards, ...idleSwitchCards]
-		: switchCards;
+	const switchRows = (
+		isIdleSwitchOpen ? [...switchCards, ...idleSwitchCards] : switchCards
+	).filter((card) => !isFoldedAway(card));
 	const switchRowIds = switchRows.map((card) => card.pane.id);
 	const pickedRowIds = visibleSelection(pickedIds, switchRowIds);
 	pickedCountRef.current = pickedRowIds.length;
@@ -5725,21 +5773,6 @@ function DevBoardPage() {
 	};
 	// ⌘-click ticks a row outside select mode too, so a tick shows the boxes.
 	const showTicks = selecting || pickedRowIds.length > 0;
-	// Minimized to a rail of status dots; remembered per machine.
-	const [isSwitchListMin, setIsSwitchListMin] = useState(() => {
-		try {
-			return localStorage.getItem("odin:drawer-sessions-min") === "1";
-		} catch {
-			return false;
-		}
-	});
-	const toggleSwitchList = () => {
-		const next = !isSwitchListMin;
-		setIsSwitchListMin(next);
-		try {
-			localStorage.setItem("odin:drawer-sessions-min", next ? "1" : "0");
-		} catch {}
-	};
 	// Drag the list's right edge to widen it; remembered per machine. It never
 	// takes more than half the panel: a saved width a narrow panel can't fit
 	// shows clamped and comes back when the panel widens.
@@ -9465,16 +9498,35 @@ function DevBoardPage() {
 															</div>
 														))}
 													{groupStarts && (
-														<div
+														<button
+															type="button"
 															data-group-head={group.name}
+															onClick={() => toggleGroupFold(group.name)}
+															aria-expanded={!foldedGroups.includes(group.name)}
+															title={
+																foldedGroups.includes(group.name)
+																	? `Show ${group.name}`
+																	: `Hide ${group.name}`
+															}
 															// Sentence case and lighter than the status header above, so a
 															// group reads as a part of that status, not a status itself.
-															className="mt-1 flex items-center gap-1.5 border-l-[3px] pt-1 pr-3 pl-[9px] text-[11px] font-medium"
+															className="mt-1 flex w-full items-center gap-1.5 border-l-[3px] pt-1 pr-3 pl-[9px] text-left text-[11px] font-medium hover:brightness-125"
 															style={{
 																color: GROUP_HEX[group.color],
 																borderColor: GROUP_HEX[group.color],
 															}}
 														>
+															{foldedGroups.includes(group.name) ? (
+																<LuChevronRight
+																	className="size-3 shrink-0"
+																	aria-hidden
+																/>
+															) : (
+																<LuChevronDown
+																	className="size-3 shrink-0"
+																	aria-hidden
+																/>
+															)}
 															<span className="truncate">{group.name}</span>
 															<span className="opacity-70">
 																{
@@ -9486,9 +9538,9 @@ function DevBoardPage() {
 																	).length
 																}
 															</span>
-														</div>
+														</button>
 													)}
-													{switchRow(card)}
+													{!isFoldedAway(card) && switchRow(card)}
 												</Fragment>
 											);
 										})}
