@@ -378,7 +378,7 @@
 		css($("link"), win(t, CONNECT[1], S.talk[1], 0.4));
 
 		// The packet between the Odins.
-		const flying = TURNS.findIndex(([], i) => t >= TURN(i) && t < TURN(i) + FLY);
+		const flying = TURNS.findIndex((_, i) => t >= TURN(i) && t < TURN(i) + FLY);
 		if (flying >= 0) {
 			const who = TURNS[flying][0];
 			const p = inOutCubic(seg(t, TURN(flying), TURN(flying) + FLY));
