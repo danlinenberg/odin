@@ -41,7 +41,7 @@ export function pickGmailProfiles(
 /** All the bodies of one answer together; odin-api's clip cuts a reply at 30,000. */
 const BODY_BUDGET = 24_000;
 
-const plainText = (body: string) =>
+export const plainText = (body: string) =>
 	/<(html|body|div|p|table|br)\b/i.test(body)
 		? body
 				.replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, " ")

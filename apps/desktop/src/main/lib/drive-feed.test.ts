@@ -76,6 +76,7 @@ describe("gmail-imap", () => {
 		]);
 		expect(found).toEqual({
 			uid: "42",
+			msgId: null,
 			internalDate: "17-Mar-2026 05:52:34 +0000",
 			sections: { "1": "hello" },
 		});

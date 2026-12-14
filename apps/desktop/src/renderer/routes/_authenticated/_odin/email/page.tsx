@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { ConnectNotice } from "renderer/components/ConnectProvider/ConnectProvider";
+import { useDebouncedValue } from "renderer/hooks/useDebouncedValue";
+import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useBulkTicks } from "../all/BulkBar";
 import {
 	TABLE_LIST,
@@ -12,6 +14,7 @@ import { useFeedItems } from "../all/use-all-items";
 import {
 	FeedDivider,
 	FeedHeader,
+	FeedSearch,
 	FilterPill,
 	SyncButton,
 } from "../components/FeedChrome";
@@ -26,17 +29,35 @@ export const Route = createFileRoute("/_authenticated/_odin/email/")({
 /**
  * Gmail inbox mail (unread when first seen; it stays after you open it until Done), junk (the model's call, and every invite, RSVP or cancellation) hidden until "All". Read-only:
  * Open takes you to the thread, Done takes the row out of Odin (not Gmail).
+ * The search runs Gmail's own search words (from:x, older_than:1y, ...) over
+ * All Mail - read and archived too - and lists what it finds instead.
  */
 function EmailPage() {
 	const { emails, workConfig, syncAll, isSyncing } = useOdinFeeds();
 	const { isDone } = useDone();
 	const [showJunk, setShowJunk] = useState(false);
+	const [search, setSearch] = useState("");
+	const query = useDebouncedValue(search.trim(), 400);
+	const searching = search.trim() !== "";
+	const found = electronTrpc.work.searchEmails.useQuery(
+		{ query },
+		{
+			enabled: workConfig?.hasGmail === true && query !== "",
+			staleTime: 60_000,
+			retry: false,
+		},
+	);
 	const open = (emails.data?.emails ?? []).filter(
 		(email) => !isDone({ key: `email:${email.id}`, url: email.url }),
 	);
 	const junkCount = open.filter((email) => email.junk === true).length;
-	const rows = showJunk ? open : open.filter((email) => email.junk !== true);
-	const items = useFeedItems({ emails: open });
+	const hits = searching && query !== "" ? (found.data?.emails ?? []) : [];
+	const rows = searching
+		? hits
+		: showJunk
+			? open
+			: open.filter((email) => email.junk !== true);
+	const items = useFeedItems({ emails: searching ? hits : open });
 	const taskRows = useTaskRows();
 	const now = Date.now();
 
@@ -64,7 +85,18 @@ function EmailPage() {
 					All
 				</FilterPill>
 				<div className="ml-auto flex items-center gap-2.5">
-					<SyncButton isSyncing={isSyncing} onClick={() => void syncAll()} />
+					<FeedSearch
+						value={search}
+						onChange={setSearch}
+						placeholder="Search mail"
+					/>
+					<SyncButton
+						isSyncing={isSyncing || found.isFetching}
+						onClick={() => {
+							void syncAll();
+							if (query) void found.refetch();
+						}}
+					/>
 				</div>
 			</FeedHeader>
 
@@ -85,7 +117,24 @@ function EmailPage() {
 				) : (
 					<FeedError error={emails.error} />
 				)}
-				{emails.data && rows.length === 0 && (
+				{searching && <FeedError error={found.error} />}
+				{searching &&
+					(found.isFetching || query !== search.trim()) &&
+					rows.length === 0 && (
+						<div className="px-2 py-8 text-center text-xs text-muted-foreground">
+							Searching Gmail…
+						</div>
+					)}
+				{searching &&
+					found.data &&
+					!found.isFetching &&
+					query === search.trim() &&
+					rows.length === 0 && (
+						<div className="px-2 py-8 text-center text-xs text-muted-foreground">
+							No mail matches your search
+						</div>
+					)}
+				{!searching && emails.data && rows.length === 0 && (
 					<div className="px-2 py-8 text-center text-xs text-muted-foreground">
 						{junkCount > 0 && !showJunk
 							? `Nothing interesting - ${junkCount} junk hidden`

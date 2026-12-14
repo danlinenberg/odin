@@ -322,6 +322,10 @@ export const useTaskMeta = create<{
 	hiddenSuggested: string[];
 	/** Hide a suggestion on its project's page, or bring it back. */
 	hideSuggested: (entry: string, hidden?: boolean) => void;
+	/** Library and Resources rows you hid, by their Library key. Capped at KEEP. */
+	hiddenLibrary: string[];
+	/** Hide a Library or Resources row, or bring it back. */
+	hideLibrary: (key: string, hidden?: boolean) => void;
 	/** Sections folded away on every project's page; stays until unfolded. */
 	projectFolds: ProjectFold[];
 	toggleProjectFold: (fold: ProjectFold) => void;
@@ -376,6 +380,14 @@ export const useTaskMeta = create<{
 					const rest = s.hiddenSuggested.filter((e) => e !== entry);
 					return {
 						hiddenSuggested: hidden ? [...rest, entry].slice(-KEEP) : rest,
+					};
+				}),
+			hiddenLibrary: [],
+			hideLibrary: (key, hidden = true) =>
+				set((s) => {
+					const rest = s.hiddenLibrary.filter((k) => k !== key);
+					return {
+						hiddenLibrary: hidden ? [...rest, key].slice(-KEEP) : rest,
 					};
 				}),
 			projectFolds: [],
