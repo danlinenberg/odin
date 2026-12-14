@@ -55,7 +55,7 @@ import {
 	projectNamed,
 	useTaskMeta,
 } from "../all/task-meta";
-import { useSearchableItems } from "../all/use-all-items";
+import { useAllItems, useSearchableItems } from "../all/use-all-items";
 import { paneWorksOn } from "../all/use-start-item";
 import { useCardFlags } from "../board/card-flags";
 import { useNextInLineQueue } from "../board/NextInLine";
@@ -551,12 +551,11 @@ export function useCrow() {
 	const { todos, add, setPane } = useMyTasks();
 	const { isDone, set: setRowDone } = useDone();
 	const rows = useSearchableItems();
-	// What the phone's Tasks lists beside my own: Next in line as its column
-	// shows it, less a row that repeats one already taken.
+	// What the phone's Tasks lists beside my own: Tasks > All's rows (every
+	// source, not Done, duplicates merged), less those with a live session,
+	// which the phone's Board shows.
 	const queue = useNextInLineQueue();
-	const waiting = [...queue.pinned, ...queue.unpinned].filter(
-		(row) => !queue.duplicateFor(row),
-	);
+	const waiting = useAllItems().filter((row) => !queue.livePaneFor(row));
 	const { syncStale } = useOdinFeeds();
 	const { launch } = useLaunchTaskSession();
 	const odinReply = electronTrpc.notifications.odinReply.useMutation();
