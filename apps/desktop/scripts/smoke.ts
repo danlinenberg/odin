@@ -44,9 +44,7 @@ const WIN = process.platform === "win32";
 // stays the terminal's find (hotkeys/registry.ts).
 const MOD = WIN ? "ctrlKey" : "metaKey";
 const SEARCH = WIN ? "ctrlKey: true, shiftKey: true" : "metaKey: true";
-const SEARCH_ALL = WIN
-	? "ctrlKey: true, shiftKey: true, altKey: true"
-	: "metaKey: true, shiftKey: true";
+const SEARCH_ALL = WIN ? "ctrlKey: true" : "metaKey: true";
 // Short root: Darwin caps a unix socket path at 104 bytes.
 const home = mkdtempSync(join(WIN ? tmpdir() : "/tmp", "odin-smoke-"));
 const env: Record<string, string | undefined> = {
@@ -968,12 +966,12 @@ await step("A task's title opens its details beside the list", async () => {
 	await waitForText("Tasks feed →", false);
 });
 
-await step("⌘⇧F Search all finds a task and opens its details", async () => {
+await step("⌘K Search all finds a task and opens its details", async () => {
 	await rail("Dev Board");
 	await waitForText("next in line");
 	await page(`document.activeElement?.blur()`);
 	await page(
-		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", ${SEARCH_ALL}, bubbles: true }))`,
+		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ${SEARCH_ALL}, bubbles: true }))`,
 	);
 	await sleep(300);
 	await fill(
@@ -1009,7 +1007,7 @@ await step("the rail takes a click while a dialog is open", async () => {
 	await waitForText("next in line");
 	await page(`document.activeElement?.blur()`);
 	await page(
-		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", ${SEARCH_ALL}, bubbles: true }))`,
+		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ${SEARCH_ALL}, bubbles: true }))`,
 	);
 	const open = `!!document.querySelector('[role="dialog"]')`;
 	for (const end = Date.now() + 5_000; !(await page<boolean>(open)); ) {

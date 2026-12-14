@@ -110,7 +110,7 @@ function useDebounced(value: string, ms: number): string {
 }
 
 /**
- * Search all (⌘⇧F by default): one palette over every row any feed holds
+ * Search all (⌘K by default): one palette over every row any feed holds
  * (Done'd and closed ones too, ranked after the open ones), every card on the
  * Dev Board, the automations, and - from two characters - what was said in
  * every session Task History knows. One header per source, best source
