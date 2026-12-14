@@ -155,7 +155,7 @@ function ProjectPage() {
 			className="flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground"
 		>
 			<LuArrowLeft className="size-3.5" aria-hidden />
-			Projects
+			Library
 		</Link>
 	);
 	if (!project)
