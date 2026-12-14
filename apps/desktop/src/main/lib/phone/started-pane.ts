@@ -22,13 +22,11 @@ export function startedPane(text: string, saved = ""): { paneId?: string } {
 }
 
 /**
- * The phone's Backlog: tasks no session was ever started on, as the desktop's
- * Next in line counts them. `started` alone is a session open now, so a task
- * whose session ended came back as waiting, weeks after it ran. A window from
- * before `ran` sends none: then `started` decides, as it did.
+ * The phone's Tasks: my own tasks as the desktop's Tasks > All lists them,
+ * every one not Done, less those with a session open now (those are on the
+ * Board). A task whose session ended and was never marked Done is still open
+ * on the desktop, so it is listed here too.
  */
-export function waitingTasks<T extends { started: boolean; ran?: boolean }>(
-	tasks: T[],
-): T[] {
-	return tasks.filter((task) => !task.started && !task.ran);
+export function waitingTasks<T extends { started: boolean }>(tasks: T[]): T[] {
+	return tasks.filter((task) => !task.started);
 }
