@@ -119,7 +119,13 @@ import {
 	announceClaudeSignedIn,
 	useClaudeSignIn,
 } from "../components/ClaudeSignInBanner";
-import { fileToken, insertFile, matchFiles } from "../components/file-picker";
+import {
+	fileToken,
+	insertFile,
+	insertMention,
+	matchFiles,
+	matchLibrary,
+} from "../components/file-picker";
 import { huginnToast } from "../components/huginn-toast";
 import {
 	BUILT_IN_COMMANDS,
@@ -132,6 +138,7 @@ import { attachmentPaths } from "../components/TaskBox";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { replyTodoText, usePaneMeta } from "../hooks/usePaneMeta";
 import { usePendingFocus } from "../hooks/usePendingFocus";
+import { LIBRARY_BADGE, siteOf, useLibraryItems } from "../projects/library";
 import { AGENT_TALK, AgentTalkIcon } from "./AgentTalkPanel";
 import {
 	actionItemEntries,
@@ -6228,27 +6235,39 @@ function Composer({
 		() => (token === undefined || menuClosed ? [] : matchSkills(skills, token)),
 		[skills, token, menuClosed],
 	);
-	// Type `@` and the checkout's files are searchable; picking one fills in
-	// `@path `, which Claude Code reads as "look at this file". A session on
-	// the remote host has its files there, so it gets no list.
+	// Type `@` and Library's rows (artifacts, Notion pages, links, saved docs)
+	// and the checkout's files are searchable. A file fills in `@path `, which
+	// Claude Code reads as "look at this file"; a Library row fills in its
+	// link. A session on the remote host has its files there, so it gets
+	// Library's links only.
 	const remote = useTabsStore((s) => !!s.panes[paneId]?.odinRemote);
 	const fileCwd = remote ? undefined : (filesCwd ?? undefined);
-	const atToken = bash || !fileCwd ? undefined : fileToken(draft);
+	const atToken = bash ? undefined : fileToken(draft);
 	const { data: files = [], isFetched: filesFetched } =
 		electronTrpc.sessionFiles.list.useQuery(
 			{ cwd: fileCwd ?? "" },
-			{ enabled: atToken !== undefined, staleTime: 30_000 },
+			{ enabled: atToken !== undefined && !!fileCwd, staleTime: 30_000 },
 		);
+	const { items: library } = useLibraryItems();
 	const options = useMemo(() => {
 		if (menuClosed) return [];
 		if (atToken !== undefined)
-			return matchFiles(files, atToken).map((path) => ({
-				key: path,
-				label: path.slice(path.lastIndexOf("/") + 1),
-				detail: path.slice(0, path.lastIndexOf("/") + 1),
-				insert: (text: string) => insertFile(text, path),
-				enterPicks: true,
-			}));
+			return [
+				...matchLibrary(library, atToken, !remote).map(({ item, mention }) => ({
+					key: `library:${item.key}`,
+					label: item.title,
+					detail: `${LIBRARY_BADGE[item.source]} · ${siteOf(item.url) || item.from}`,
+					insert: (text: string) => insertMention(text, mention),
+					enterPicks: true,
+				})),
+				...(fileCwd ? matchFiles(files, atToken) : []).map((path) => ({
+					key: path,
+					label: path.slice(path.lastIndexOf("/") + 1),
+					detail: path.slice(0, path.lastIndexOf("/") + 1),
+					insert: (text: string) => insertFile(text, path),
+					enterPicks: true,
+				})),
+			];
 		return matches.map((skill) => ({
 			key: skill.name,
 			label: `/${skill.name}`,
@@ -6257,13 +6276,16 @@ function Composer({
 			// Enter only picks a name you were typing.
 			enterPicks: enterPicks(skill.name, token ?? ""),
 		}));
-	}, [menuClosed, atToken, files, matches, token]);
+	}, [menuClosed, atToken, files, matches, token, library, remote, fileCwd]);
 	// An `@` with nothing to pick says so, rather than showing no list at all.
 	const noFiles =
-		!menuClosed && atToken !== undefined && filesFetched && !options.length
-			? files.length
-				? `No files match @${atToken}`
-				: "No files to pick in this folder"
+		!menuClosed &&
+		atToken !== undefined &&
+		(filesFetched || !fileCwd) &&
+		!options.length
+			? files.length || library.length
+				? `Nothing in Library or files matches @${atToken}`
+				: "Nothing to pick: no files here and Library is empty"
 			: null;
 	const activeIndex = Math.min(selected, Math.max(options.length - 1, 0));
 	const pick = (option: (typeof options)[number]) => {
@@ -6413,7 +6435,7 @@ function Composer({
 											"bg-primary/15 shadow-[inset_2px_0_0_var(--primary)]",
 									)}
 								>
-									<span className="shrink-0 font-mono text-[13px] font-semibold text-foreground">
+									<span className="max-w-[70%] shrink-0 truncate font-mono text-[13px] font-semibold text-foreground">
 										{option.label}
 									</span>
 									<span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">
@@ -6612,7 +6634,7 @@ function Composer({
 								<div>Shift+Enter for a new line</div>
 								<div>! for bash</div>
 								<div>/ for skills</div>
-								{fileCwd && <div>@ for files</div>}
+								<div>@ for Library and files</div>
 								{canTalk && <div>Hold Space to talk</div>}
 							</TooltipContent>
 						</Tooltip>

@@ -82,7 +82,7 @@ const SOURCES: { id: LibrarySource | "all"; label: string }[] = [
 	{ id: "link", label: "Links" },
 ];
 
-const BADGE: Record<LibrarySource, string> = {
+export const LIBRARY_BADGE: Record<LibrarySource, string> = {
 	doc: "Doc",
 	session: "Session",
 	slack: "Slack",
@@ -237,6 +237,7 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 	for (const row of bookmarks?.rows ?? [])
 		all.push({
 			key: `bookmark:${row.id}`,
+			url: row.permalink || undefined,
 			source: "slack",
 			title: row.text.split("\n")[0] || "(no text)",
 			from: [row.channelName && `#${row.channelName}`, row.authorName]
@@ -543,7 +544,7 @@ export function LibraryList({
 						>
 							<span className="inline-flex w-[76px] shrink-0 items-center gap-1 rounded bg-secondary px-1.5 text-[11px] font-semibold text-muted-foreground">
 								<SourceIcon id={item.source} />
-								{BADGE[item.source]}
+								{LIBRARY_BADGE[item.source]}
 							</span>
 							{renaming === item.key ? (
 								<RenameField

@@ -78,3 +78,54 @@ export function insertFile(text: string, path: string): string {
 	const mention = /\s/.test(path) ? `@"${path}"` : `@${path}`;
 	return text.replace(/@[^\s@"]*$/, `${mention} `);
 }
+
+/** The part of a Library row the `@` list needs. */
+export interface LinkableItem {
+	key: string;
+	source: string;
+	title: string;
+	url?: string;
+}
+
+/**
+ * What a picked Library row puts in the reply: a saved doc as `@path`, which
+ * Claude Code reads, anything else as its link. Undefined for a row with
+ * neither (a session), or a doc when the session can't read this computer.
+ */
+export function libraryMention(
+	item: LinkableItem,
+	localFiles: boolean,
+): string | undefined {
+	if (item.source === "doc")
+		return localFiles
+			? /\s/.test(item.key)
+				? `@"${item.key}"`
+				: `@${item.key}`
+			: undefined;
+	return item.url;
+}
+
+/** Library rows whose title holds the typed text, in the order given. */
+export function matchLibrary<T extends LinkableItem>(
+	items: T[],
+	token: string,
+	localFiles: boolean,
+	limit = 5,
+): { item: T; mention: string }[] {
+	const query = token.toLowerCase();
+	const found: { item: T; mention: string }[] = [];
+	for (const item of items) {
+		if (found.length >= limit) break;
+		const mention = libraryMention(item, localFiles);
+		if (!mention) continue;
+		const title = item.title.toLowerCase();
+		if (!query || title.includes(query) || inOrder(title, query))
+			found.push({ item, mention });
+	}
+	return found;
+}
+
+/** Replace the `@` token being typed with `mention` and a space. */
+export function insertMention(text: string, mention: string): string {
+	return text.replace(/@[^\s@"]*$/, `${mention} `);
+}
