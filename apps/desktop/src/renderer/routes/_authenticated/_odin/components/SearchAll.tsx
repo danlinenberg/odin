@@ -28,6 +28,12 @@ import { useMyTasks } from "../hooks/useOdinTasks";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { PANE_STATUS } from "../pane-status";
+import {
+	LIBRARY_BADGE,
+	type LibraryItem,
+	SourceIcon,
+	useLibraryItems,
+} from "../projects/library";
 import { boardConversationIds } from "../sessions/live-sessions";
 import { agoLabel, repoLabel } from "../sessions/row-labels";
 import { ROW_META } from "./FeedChrome";
@@ -50,6 +56,9 @@ import {
 /** A row from a feed or the automations list - where it lives, and its mark. */
 type PaletteRow = SearchableRow & { key: string; to: string; done: boolean };
 
+/** A Library row (artifact, Notion page, doc, bookmark, link) as Search all ranks it. */
+type LibraryRow = SearchableRow & { item: LibraryItem };
+
 /** What Task History's search hands back, as far as the palette reads it. */
 interface PastSession {
 	sessionId: string;
@@ -63,6 +72,7 @@ interface PastSession {
 type Hit =
 	| { kind: "board"; session: SessionHit }
 	| { kind: "row"; row: PaletteRow }
+	| { kind: "library"; row: LibraryRow }
 	| { kind: "history"; row: PastSession };
 
 const wrapHits = <T,>(
@@ -77,6 +87,7 @@ const SOURCES: { label: string; Icon: IconType }[] = [
 const SOURCE_ICON = new Map(SOURCES.map(({ label, Icon }) => [label, Icon]));
 const BOARD = "Dev Board";
 const HISTORY = "Done";
+const LIBRARY = "Library";
 
 /** Hits shown per source before "show more". */
 const CAP = 8;
@@ -94,10 +105,21 @@ const hitValue = (hit: Hit): string =>
 		? `board:${hit.session.paneId}`
 		: hit.kind === "history"
 			? `history:${hit.row.sessionId}`
-			: hit.row.key;
+			: hit.kind === "library"
+				? `library:${hit.row.item.key}`
+				: hit.row.key;
 
 const hitTitle = (hit: Hit): string =>
 	hit.kind === "board" ? hit.session.title : hit.row.title;
+
+const libraryRow = (item: LibraryItem): LibraryRow => ({
+	item,
+	title: item.title,
+	source: LIBRARY_BADGE[item.source],
+	person: null,
+	context: [item.from, item.url].filter(Boolean).join(" "),
+	status: null,
+});
 
 /** Typing shouldn't fire a full transcript scan per keystroke. */
 function useDebounced(value: string, ms: number): string {
@@ -112,10 +134,11 @@ function useDebounced(value: string, ms: number): string {
 /**
  * Search all (⌘K by default): one palette over every row any feed holds
  * (Done'd and closed ones too, ranked after the open ones), every card on the
- * Dev Board, the automations, and - from two characters - what was said in
+ * Dev Board, the automations, everything Library keeps (artifacts, Notion
+ * pages, docs, bookmarks, links), and - from two characters - what was said in
  * every session Task History knows. One header per source, best source
  * first. A row opens its details on All, a card its drawer on the board, a
- * past session its transcript in Task History.
+ * past session its transcript in Task History, a Library row its page.
  */
 export function SearchAll({ onClose }: { onClose: () => void }) {
 	const actionKeys = useHotkeyDisplay("ODIN_SEARCH_ROW_MENU").text;
@@ -130,6 +153,11 @@ export function SearchAll({ onClose }: { onClose: () => void }) {
 
 	const feedRows = useSearchableItems();
 	const { automations } = useMyTasks();
+	const { items: libraryItems } = useLibraryItems();
+	const libraryRows = useMemo(
+		() => libraryItems.map(libraryRow),
+		[libraryItems],
+	);
 	const rows = useMemo<PaletteRow[]>(
 		() => [
 			...feedRows,
@@ -242,6 +270,13 @@ export function SearchAll({ onClose }: { onClose: () => void }) {
 					hits: wrapHits(hits, (row) => ({ kind: "row", row })),
 				})),
 				{
+					id: LIBRARY,
+					hits: wrapHits(rankRows(query, libraryRows), (row) => ({
+						kind: "library",
+						row,
+					})),
+				},
+				{
 					id: HISTORY,
 					hits: wrapHits(pastSessions, (row) => ({ kind: "history", row })),
 				},
@@ -250,7 +285,7 @@ export function SearchAll({ onClose }: { onClose: () => void }) {
 			expanded,
 			[BOARD, HISTORY],
 		);
-	}, [query, rows, sessions, viewedAt, pastSessions, expanded]);
+	}, [query, rows, libraryRows, sessions, viewedAt, pastSessions, expanded]);
 
 	const go = (to: () => void) => {
 		onClose();
@@ -299,6 +334,14 @@ export function SearchAll({ onClose }: { onClose: () => void }) {
 		if (hit.kind === "history")
 			return [
 				{ label: "Open transcript", run: () => openHistory(hit.row.sessionId) },
+			];
+		if (hit.kind === "library")
+			return [
+				{ label: "Open", run: () => go(hit.row.item.open) },
+				{
+					label: "Show in Library",
+					run: () => go(() => navigate({ to: "/projects" })),
+				},
 			];
 		const item = feedItems.get(hit.row.key);
 		if (!item)
@@ -393,6 +436,23 @@ export function SearchAll({ onClose }: { onClose: () => void }) {
 				</CommandItem>
 			);
 		}
+		if (hit.kind === "library") {
+			const { item } = hit.row;
+			return (
+				<CommandItem
+					key={item.key}
+					value={`library:${item.key}`}
+					className={ITEM}
+					onSelect={() => go(item.open)}
+				>
+					<SourceIcon id={item.source} />
+					<span className="min-w-0 flex-1 truncate">{emojify(item.title)}</span>
+					<span className={cn(ROW_META, "max-w-[220px] shrink-0 truncate")}>
+						{item.from}
+					</span>
+				</CommandItem>
+			);
+		}
 		const { row } = hit;
 		const Icon = SOURCE_ICON.get(row.source);
 		return (
@@ -450,7 +510,7 @@ export function SearchAll({ onClose }: { onClose: () => void }) {
 							setExpanded(new Set());
 							setMenuFor(null);
 						}}
-						placeholder="Search feeds, the board and every past session"
+						placeholder="Search feeds, the board, Library and every past session"
 						className="text-[13px]"
 					/>
 					<CommandList className="max-h-[64vh] p-1">

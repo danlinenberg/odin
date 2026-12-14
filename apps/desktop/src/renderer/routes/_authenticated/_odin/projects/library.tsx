@@ -73,7 +73,7 @@ const ICON: Record<
 	link: LuLink,
 };
 
-function SourceIcon({ id }: { id: LibrarySource | "all" }) {
+export function SourceIcon({ id }: { id: LibrarySource | "all" }) {
 	const Icon = ICON[id];
 	return <Icon className="size-3 shrink-0" aria-hidden />;
 }
