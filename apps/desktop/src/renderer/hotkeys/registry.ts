@@ -126,12 +126,12 @@ export const HOTKEYS_REGISTRY = {
 		description: "Focus the current screen's search box",
 	},
 	// ⌘F's wider sibling: every feed row and every session, not just this
-	// screen. Not ⌘K - that's Clear Terminal. A chord, so it works from a terminal.
+	// screen. ⌘K / Ctrl+K, as in most apps' search. A chord, so it works from a terminal.
 	ODIN_SEARCH_ALL: {
 		key: {
-			mac: L("meta+shift+f"),
-			windows: L("ctrl+shift+alt+f"),
-			linux: L("ctrl+shift+alt+f"),
+			mac: L("meta+k"),
+			windows: L("ctrl+k"),
+			linux: L("ctrl+k"),
 		},
 		label: "Search All",
 		category: "Navigation",
@@ -692,9 +692,10 @@ export const HOTKEYS_REGISTRY = {
 		category: "Terminal",
 		description: "Close the current tab",
 	},
+	// Not ⌘K: that opens Search All, from a terminal too.
 	CLEAR_TERMINAL: {
 		key: {
-			mac: L("meta+k"),
+			mac: L("meta+shift+k"),
 			windows: L("ctrl+shift+k"),
 			linux: L("ctrl+shift+k"),
 		},
