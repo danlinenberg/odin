@@ -143,4 +143,9 @@ describe("cookieDomains", () => {
 		expect(isConnectionCookie("github.com", slackOnly)).toBe(false);
 		expect(isConnectionCookie("www.notion.so", slackOnly)).toBe(false);
 	});
+
+	test("keeps claude.ai, where artifacts open, with no connection", () => {
+		expect(isConnectionCookie(".claude.ai", cookieDomains([]))).toBe(true);
+		expect(isConnectionCookie("notclaude.ai", cookieDomains([]))).toBe(false);
+	});
 });

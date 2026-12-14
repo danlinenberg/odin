@@ -42,3 +42,11 @@ export function linkSite(url: string): LinkSiteId | null {
 export function opensInOdin(url: string): boolean {
 	return linkSite(url) !== null;
 }
+
+/**
+ * A claude.ai artifact (claude.ai/artifact/<id>, claude.ai/code/artifact/<id>):
+ * it opens in the in-app browser too, which keeps your claude.ai sign-in.
+ */
+export function isClaudeArtifact(url: string): boolean {
+	return /^https:\/\/claude\.ai\/(?:code\/)?artifact\/[\w-]+/i.test(url);
+}
