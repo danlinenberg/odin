@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { fileToken, insertFile, matchFiles } from "./file-picker";
+import {
+	fileToken,
+	insertFile,
+	insertMention,
+	matchFiles,
+	matchLibrary,
+} from "./file-picker";
 
 const FILES = [
 	"README.md",
@@ -87,6 +93,49 @@ describe("insertFile", () => {
 	test("keeps what was typed before", () => {
 		expect(insertFile("compare @a with @pack", "package.json")).toBe(
 			"compare @a with @package.json ",
+		);
+	});
+});
+
+describe("matchLibrary", () => {
+	const ITEMS = [
+		{
+			key: "a",
+			source: "artifact",
+			title: "Q3 roadmap",
+			url: "https://claude.ai/a",
+		},
+		{ key: "s", source: "session", title: "Roadmap session" },
+		{
+			key: "/Users/me/.odin/docs/road map.md",
+			source: "doc",
+			title: "Road map notes",
+		},
+		{
+			key: "n",
+			source: "notion",
+			title: "Hiring plan",
+			url: "https://notion.so/n",
+		},
+	];
+
+	test("matches titles, skips rows with nothing to link", () => {
+		expect(matchLibrary(ITEMS, "road", true).map((m) => m.mention)).toEqual([
+			"https://claude.ai/a",
+			'@"/Users/me/.odin/docs/road map.md"',
+		]);
+	});
+
+	test("a session that can't read local files gets no docs", () => {
+		expect(matchLibrary(ITEMS, "", false).map((m) => m.item.key)).toEqual([
+			"a",
+			"n",
+		]);
+	});
+
+	test("inserts the mention in place of the token", () => {
+		expect(insertMention("see @road", "https://claude.ai/a")).toBe(
+			"see https://claude.ai/a ",
 		);
 	});
 });
