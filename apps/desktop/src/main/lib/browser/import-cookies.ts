@@ -70,17 +70,21 @@ export function connectedSites(): LinkSiteId[] {
 }
 
 /**
- * The only sites whose cookies the in-app browser keeps: the connections
- * you are signed in to. Gmail's sign-in is Google's, which covers every
+ * The only sites whose cookies the in-app browser keeps: claude.ai and the
+ * connections you are signed in to. Gmail's sign-in is Google's, which covers every
  * Google app. Cookies sit in the in-app browser where any process running as
  * you can read them - none for your bank, your mail or anything else.
  */
 export function cookieDomains(connected = connectedSites()): string[] {
-	return connected.flatMap((id) =>
-		id === "gmail"
-			? ["google.com"]
-			: [...LINK_HOSTS[id], ...(SIGN_IN_HOSTS[id] ?? [])],
-	);
+	return [
+		// claude.ai artifacts open in the in-app browser, so its sign-in stays.
+		"claude.ai",
+		...connected.flatMap((id) =>
+			id === "gmail"
+				? ["google.com"]
+				: [...LINK_HOSTS[id], ...(SIGN_IN_HOSTS[id] ?? [])],
+		),
+	];
 }
 
 export function isConnectionCookie(hostKey: string, domains: string[]) {
