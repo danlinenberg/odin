@@ -115,7 +115,7 @@ function useTeammateMatches() {
 			answered.current.add(m.id);
 			answer.mutate({ id: m.id, yes });
 			if (yes) {
-				toast(`Connecting your agent with ${m.name}'s`, {
+				toast("Connecting your agent with theirs", {
 					id: "teammate-connected",
 					...huginnToast(),
 					icon: <ConnectedCheck />,
@@ -127,7 +127,7 @@ function useTeammateMatches() {
 		toast(
 			<>
 				<span className="font-serif text-[15px] italic text-violet-300">
-					{m.name}
+					Someone on your team
 				</span>{" "}
 				may be working on the same thing as "{title}". Connect your agents?
 			</>,
