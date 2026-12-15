@@ -3435,8 +3435,21 @@ export function needsAwsSsoLogin(text: string): boolean {
 /** Commands you ran yourself with their Run button (`paneId:command`): your approval, so Autopilot runs the same one from then on. */
 const gsdApproved = new Set<string>();
 
-/** Replies Autopilot already ran (`paneId:replyId`), so a remount doesn't run them twice. */
-const dangerRan = new Set<string>();
+/**
+ * Replies Autopilot already ran (`paneId:replyId`), so a remount doesn't run
+ * them twice. Kept across restarts: a reply whose `!local` restarts Odin ran
+ * again on every boot, restarting Odin forever.
+ */
+const dangerRan = new Set<string>(
+	JSON.parse(globalThis.localStorage?.getItem("odin.autopilot-ran") ?? "[]"),
+);
+function markDangerRan(key: string): void {
+	dangerRan.add(key);
+	globalThis.localStorage?.setItem(
+		"odin.autopilot-ran",
+		JSON.stringify([...dangerRan].slice(-500)),
+	);
+}
 
 /**
  * Sessions Odin sent something to since Autopilot was last turned on. What Autopilot
@@ -4612,7 +4625,7 @@ export function ChatView({
 		if (lastItemId !== lastText.id) return;
 		const key = `${paneId}:${lastText.id}`;
 		if (dangerRan.has(key)) return;
-		dangerRan.add(key);
+		markDangerRan(key);
 		// What the settings don't let Autopilot do is never run: those commands
 		// keep their buttons, and Claude is told to leave them to you.
 		const allow = gsdAllow();
@@ -4871,7 +4884,7 @@ export function ChatView({
 		if (dangerRan.has(key)) return;
 		const timer = setTimeout(() => {
 			if (!useDangerMode.getState().on[paneId]) return;
-			dangerRan.add(key);
+			markDangerRan(key);
 			const pushes = gsdPushes.get(paneId) ?? 0;
 			if (pushes >= GSD_PUSH_MAX) {
 				setDangerStep({
