@@ -191,6 +191,52 @@ export function commandDescription(command: string): string {
 	return `${shown.charAt(0).toUpperCase()}${shown.slice(1)}${more}`;
 }
 
+/** Each verb phrase() starts with, as an ask: "searched" -> "search". */
+const INTENT: Record<string, string> = {
+	looked: "look",
+	checked: "check",
+	fetched: "fetch",
+	pulled: "pull",
+	pushed: "push",
+	committed: "commit",
+	staged: "stage",
+	switched: "switch",
+	set: "set",
+	rebased: "rebase",
+	merged: "merge",
+	cloned: "clone",
+	searched: "search",
+	listed: "list",
+	opened: "open",
+	commented: "comment",
+	edited: "edit",
+	called: "call",
+	ran: "run",
+	read: "read",
+	installed: "install",
+	made: "make",
+	deleted: "delete",
+	moved: "move",
+	copied: "copy",
+	waited: "wait",
+	"type-checked": "type-check",
+};
+
+/**
+ * A command Claude gave no description, as what it is about to do ("Search
+ * the files and read app.ts"), for a question asked before it runs.
+ */
+export function commandIntent(command: string): string {
+	return commandDescription(command).replace(
+		/(^|and )([\w-]+)/g,
+		(match, lead: string, verb: string) => {
+			const base = INTENT[verb.toLowerCase()];
+			if (!base) return match;
+			return lead + (lead ? base : base[0].toUpperCase() + base.slice(1));
+		},
+	);
+}
+
 /** "840", "2.1k", "12k". */
 export function tokenLabel(n: number): string {
 	if (n < 1000) return String(n);

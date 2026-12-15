@@ -141,7 +141,15 @@ test("a held call is put in words for the Allow question", () => {
 			tool_name: "Bash",
 			tool_input: { command: "mail a@b.c" },
 		}),
-	).toEqual({ what: "mail a@b.c" });
+	).toEqual({ what: "Run mail" });
+	expect(
+		gsdCallSummary({
+			tool_name: "Bash",
+			tool_input: {
+				command: 'grep -rnE "open -a|osascript" src | head; cat src/app.ts',
+			},
+		}),
+	).toEqual({ what: "Search the files and read app.ts" });
 	expect(
 		gsdCallSummary({
 			tool_name: "Bash",
