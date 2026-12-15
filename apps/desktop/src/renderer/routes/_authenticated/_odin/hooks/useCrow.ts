@@ -814,6 +814,45 @@ export function retriedAdd(
 	);
 }
 
+const TWIN_WINDOW_MS = 30 * 24 * 60 * 60_000;
+
+/** A title's first three words, lowercased, punctuation dropped. */
+function titleHead(title: string): string | undefined {
+	const words = title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+	return words.length >= 3 ? words.slice(0, 3).join(" ") : undefined;
+}
+
+/**
+ * A session already started, in the last 30 days, on work whose title opens
+ * with the same three words, done or not: a second start would redo it.
+ * The tasks and sessions lists hide finished ones, so a session that looks
+ * there finds nothing and starts the same work again.
+ */
+export function startedTwin(
+	tasks: OdinTask[],
+	text: string,
+	now = Date.now(),
+): OdinTask | undefined {
+	const head = titleHead(parseTask(text).title);
+	if (!head) return undefined;
+	return tasks.find(
+		(task) =>
+			!task.cron &&
+			!!task.paneId &&
+			now - task.createdAt < TWIN_WINDOW_MS &&
+			titleHead(task.title) === head,
+	);
+}
+
+/** Why a start was refused: the earlier session, and how to go on anyway. */
+function twinNote(earlier: OdinTask, open: boolean): string {
+	const when = new Date(earlier.createdAt).toISOString().slice(0, 10);
+	const where = open
+		? "its session is still on the board"
+		: "its session has finished";
+	return `a session already ran on "${earlier.title}" (added ${when}; ${where}). Check what it left (its PRs, files and replies) before redoing that work. If this really is other work, ask again with --data-urlencode again=true.`;
+}
+
 /** Sessions asked for from another profile: each starts once Odin is on its profile. */
 const heldStarts: { taskId: string; profileId: string; from: string }[] = [];
 
@@ -952,6 +991,12 @@ function runOdinAction(
 			}
 			return `"${twin.title}" was already added a moment ago${running ? " and its session is on the board" : ""}, so it wasn't added${args.start === "true" ? " or started" : ""} again.`;
 		}
+		const earlier =
+			args.start === "true" && args.open !== "true" && args.again !== "true"
+				? startedTwin(useOdinTasks.getState().tasks, args.text)
+				: undefined;
+		if (earlier)
+			return `Not added: ${twinNote(earlier, started(earlier.paneId))}`;
 		const before = useOdinTasks.getState().tasks[0];
 		// Asked by a session of another profile: the task goes on that
 		// profile's list, not the one on screen.
@@ -1097,6 +1142,16 @@ function runOdinAction(
 						pane.odinTaskTitle === task.title ||
 						pane.odinBrief === taskPrompt(task)),
 			);
+		// A session asking to start work it, or another session, already ran.
+		if (args.from && args.again !== "true")
+			for (const task of tasks) {
+				const earlier = startedTwin(
+					useOdinTasks.getState().tasks.filter((other) => other.id !== task.id),
+					task.title,
+				);
+				if (earlier)
+					return `Not started: ${twinNote(earlier, started(earlier.paneId))}`;
+			}
 		const todo = tasks.filter((task) => !running(task));
 		const skipped = tasks.filter(running);
 		// Not awaited: a launch can sit behind the machine's capacity gate.
