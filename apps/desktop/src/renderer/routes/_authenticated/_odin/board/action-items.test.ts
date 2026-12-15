@@ -5,6 +5,7 @@ import {
 	bangCommandNotes,
 	bangCommands,
 	describeCommand,
+	doAllMessage,
 	downloadPath,
 	GSD_RAN,
 	gsdOpen,
@@ -543,5 +544,18 @@ describe("splitEnd", () => {
 		});
 		expect(splitEnd("Still checking")).toEqual({ body: "Still checking" });
 		expect(splitEnd("DONE")).toEqual({ body: "DONE" });
+	});
+});
+
+describe("doAllMessage", () => {
+	test("approves every item by its number and asks to retry until each works", () => {
+		const message = doAllMessage([
+			{ number: 1, text: "Download the token file (you only)" },
+			{ number: 3, text: "Write the token into the host's env" },
+		]);
+		expect(message).toStartWith("Approved - do all of these action items");
+		expect(message).toContain("1. Download the token file (you only)");
+		expect(message).toContain("3. Write the token into the host's env");
+		expect(message).toContain("until every item has worked");
 	});
 });

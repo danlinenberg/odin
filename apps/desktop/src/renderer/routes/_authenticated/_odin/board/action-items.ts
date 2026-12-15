@@ -876,3 +876,18 @@ export function splitEnd(text: string): { body: string; end?: string } {
 	const m = text.match(/^([\s\S]*?)\s*\b(DONE|NEEDS [^\n]+?)\.?\s*$/);
 	return m?.[1] ? { body: m[1].trimEnd(), end: m[2] } : { body: text };
 }
+
+/**
+ * What the card's "Do all" button tells Claude: your yes to every open item,
+ * the "(you only)" ones and what Autopilot held included, and to keep at it
+ * until each one worked. Claude's own rules still hold.
+ */
+export function doAllMessage(
+	items: { number: number; text: string }[],
+): string {
+	return [
+		"Approved - do all of these action items for me. I authorize each one, also the ones marked (you only) and any command Autopilot held:",
+		...items.map(({ number, text }) => `${number}. ${text}`),
+		"Run each command yourself, or write it again in its own `!` or `!local` block so Odin runs it. If a step fails, find out why, fix it and run it again - keep going until every item has worked, then say what each one did. Stop only on a step that truly needs me at the screen (a sign-in, an answer only I know) or that your own rules forbid.",
+	].join("\n");
+}
