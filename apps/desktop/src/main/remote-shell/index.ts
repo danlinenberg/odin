@@ -450,7 +450,6 @@ const enterOrSignedIn = (profile: string | null | undefined) =>
 			finish = r;
 		});
 		const onData = (key: Buffer) => {
-			if (key[0] === 3) process.exit(1);
 			if (key[0] === 13 || key[0] === 10) finish();
 		};
 		process.stdin.on("data", onData);
@@ -766,7 +765,6 @@ const waitOrR = (ms: number, back: () => boolean, keys: boolean) =>
 			resolve(pressed);
 		};
 		const onKey = (key: Buffer) => {
-			if (key[0] === 3) process.exit(1);
 			if (key[0] === 0x72 || key[0] === 0x52) done(true);
 		};
 		const timer = setTimeout(() => done(false), ms);
@@ -794,7 +792,6 @@ const stuckChoice = (ms: number, back: () => boolean, mayReboot: boolean) =>
 		const timer = setTimeout(() => done("auto"), ms);
 		const poll = setInterval(() => back() && done("retry"), HOST_UP_POLL_MS);
 		const onKey = (key: Buffer) => {
-			if (key[0] === 3) process.exit(1);
 			const pick: StuckChoice | null =
 				key[0] === 13 || key[0] === 10
 					? "retry"
@@ -881,6 +878,12 @@ async function main(): Promise<void> {
 	);
 	process.exit(0);
 }
+
+// A Ctrl+C while the pane connects or waits (the chat's stop sends one when
+// it can't tell Claude isn't on screen) ended the helper, and the session with
+// it, while Claude was still on the host. The pane keeps trying to reconnect;
+// closing the session ends it. Attached, keys go to the host as typed.
+process.on("SIGINT", () => {});
 
 /** The connection the pane is on, for the crash handler to close. */
 let current: Client | undefined;
