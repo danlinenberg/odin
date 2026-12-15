@@ -267,7 +267,7 @@ handle("/yes", async (key, body) => {
 	const session = typeof body.session === "string" ? body.session : undefined;
 	const id =
 		matchIdFor(state.matches, String(body.id), key, session) ??
-		(await adoptYes(state, key, String(body.id), session));
+		(await adoptYes(state, key, String(body.id), session, body.summary));
 	const m = id ? state.matches[id] : undefined;
 	if (!m || m.peer !== key || typeof body.summary !== "string")
 		throw new Error("no such match");
@@ -286,19 +286,24 @@ handle("/yes", async (key, body) => {
 
 /**
  * Their yes for a match my Odin never kept: it skipped the pair while my
- * session already talked with them. With exactly one such session, that
- * conversation was my yes, so the match is that session's.
+ * session already talked with them. When exactly one such session works on
+ * the same thing as theirs, that conversation was my yes, so the match is
+ * that session's. Their Odin may be resending yeses for other sessions too.
  */
 async function adoptYes(
 	state: OverlapState,
 	peer: string,
 	id: string,
 	session?: string,
+	summary?: unknown,
 ): Promise<string | undefined> {
-	if (!session || !/^[0-9a-f]{24}$/.test(id) || state.matches[id]) return;
+	if (!session || typeof summary !== "string") return;
+	if (!/^[0-9a-f]{24}$/.test(id) || state.matches[id]) return;
 	const { talksWith } = await import("./index");
 	const talking = mySessions().filter((s) => talksWith(s.paneId, peer));
 	if (talking.length !== 1) return;
+	const theirs = [{ id: session, summary: summary.slice(0, 600) }];
+	if (!(await compare(theirs, talking)).length) return;
 	state.matches[id] = {
 		peer,
 		paneId: talking[0].paneId,
