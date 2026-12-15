@@ -69,7 +69,6 @@ import {
 	useGroupUpdates,
 } from "renderer/stores/group-updates";
 import { gsdAllow } from "renderer/stores/gsd-limits";
-import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { type HostEvent, useHostEvents } from "renderer/stores/host-connection";
 import {
 	currentHostScreen,
@@ -4546,8 +4545,7 @@ export function ChatView({
 	const doAll = useCallback(
 		(message: string, commands: string[]) => {
 			for (const command of commands) gsdApproved.add(`${paneId}:${command}`);
-			if (useGsdModeEnabled.getState().enabled)
-				useDangerMode.getState().toggle(paneId, true);
+			useDangerMode.getState().toggle(paneId, true);
 			sendToClaude(message);
 		},
 		[paneId, sendToClaude],
@@ -6134,13 +6132,11 @@ export async function hostPathsOf(
 /** The composer's Autopilot switch: on, the session's `!` commands run without a click. */
 function DangerModeToggle({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
-	// An experiment, off until Settings > Advanced turns it on.
-	const enabled = useGsdModeEnabled((s) => s.enabled);
 	// Huginn's own session, shown on the board: no Autopilot for him.
 	const crow = useTabsStore(
 		(s) => !!s.panes[paneId]?.odinTags?.includes(CROW_TAG),
 	);
-	if (!enabled || crow) return null;
+	if (crow) return null;
 	return (
 		<button
 			type="button"

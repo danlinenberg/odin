@@ -207,13 +207,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 			"install library cli agent reach agent-reach internet web search read youtube subtitles github reddit twitter x bilibili",
 	},
 	{
-		label: "Autopilot",
-		to: "/settings/advanced",
-		section: "Experimental",
-		keywords:
-			"autopilot auto pilot gsd get shit done mode experimental beta auto run",
-	},
-	{
 		label: "Agent conversations",
 		to: "/settings/remote",
 		section: "Agent to agent",

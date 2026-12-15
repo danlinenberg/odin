@@ -61,7 +61,7 @@ export function GsdBackground() {
  * except the ones you switched off by hand.
  */
 function useGsdForEverySession() {
-	const global = useGsdModeEnabled((s) => s.enabled && s.global);
+	const global = useGsdModeEnabled((s) => s.global);
 	const panes = useTabsStore((state) => state.panes);
 	const metaIds = usePaneMeta((state) => state.sessionIdByPane);
 	const on = useDangerMode((state) => state.on);
