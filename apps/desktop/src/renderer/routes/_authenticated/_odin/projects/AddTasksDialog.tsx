@@ -221,10 +221,13 @@ export function AddTasksDialog({
 										aria-label={item.source}
 									/>
 								)}
-								<span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
+								<span
+									dir="auto"
+									className="min-w-0 flex-1 truncate text-[13px] text-foreground"
+								>
 									{item.title}
 									{session && session !== item.title && (
-										<span className="ml-2 text-muted-foreground">
+										<span className="ms-2 text-muted-foreground">
 											{session}
 										</span>
 									)}
@@ -253,7 +256,9 @@ export function AddTasksDialog({
 							data-in-project={row.title}
 							className="flex items-center gap-2.5 px-2 py-1.5 text-[13px] text-muted-foreground"
 						>
-							<span className="min-w-0 flex-1 truncate">{row.title}</span>
+							<span dir="auto" className="min-w-0 flex-1 truncate">
+								{row.title}
+							</span>
 							<span className="shrink-0 text-[11px]">
 								{row.done ? "Done, in this project" : "In this project"}
 							</span>
