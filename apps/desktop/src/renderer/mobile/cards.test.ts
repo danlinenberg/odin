@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { boardSections, launchNotes, remoteCloud } from "./cards";
+import { boardSections, launchNotes, remoteCloud, statusLine } from "./cards";
 
 test("a column lists starred first, then by last activity", () => {
 	const row = (paneId: string, statusAt: number | null, starred = false) =>
@@ -56,4 +56,11 @@ test("a session blocked on an expired AWS sign-in says so first", () => {
 	const notes = launchNotes({ remote: "i-0abc", awsSignIn: true, queued: "x" });
 	expect(notes[0]).toContain("your AWS sign-in expired");
 	expect(notes[1]).toBe("Waiting to start: x");
+});
+
+test("a session screen the Mac stopped answering doesn't read as live", () => {
+	expect(statusLine("working", false).label).toBe("Working");
+	const stale = statusLine("working", true);
+	expect(stale.label).toBe("Not connected - last seen Working");
+	expect(stale.color).toBe(statusLine("idle", false).color);
 });
