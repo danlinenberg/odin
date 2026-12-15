@@ -76,7 +76,6 @@ const gsdLimit = (
 	read: () => useGsdLimits.getState()[kind],
 	write: (value) => useGsdLimits.getState().set(kind, value as boolean),
 	asksFirst: true,
-	shown: () => useGsdModeEnabled.getState().enabled,
 });
 
 const gsdGlobal: HuginnSetting = {
@@ -85,7 +84,6 @@ const gsdGlobal: HuginnSetting = {
 	read: () => useGsdModeEnabled.getState().global,
 	write: (value) => useGsdModeEnabled.getState().setGlobal(value as boolean),
 	asksFirst: true,
-	shown: () => useGsdModeEnabled.getState().enabled,
 };
 
 /**

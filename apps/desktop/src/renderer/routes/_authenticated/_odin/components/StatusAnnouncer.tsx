@@ -36,6 +36,8 @@ export function statusAnnouncements(
 export function StatusAnnouncer() {
 	const [message, setMessage] = useState("");
 	const prev = useRef<Map<string, PaneStatus | undefined> | null>(null);
+	// The panes the message names: it goes once one of them leaves the board.
+	const named = useRef<string[]>([]);
 
 	useEffect(() => {
 		const snapshot = (panes: Record<string, Pane>) =>
@@ -46,7 +48,21 @@ export function StatusAnnouncer() {
 			prev.current = snapshot(state.panes);
 			if (!before) return;
 			const lines = statusAnnouncements(before, state.panes);
-			if (lines.length) setMessage(lines.join(". "));
+			if (lines.length) {
+				named.current = Object.keys(state.panes).filter((id) => {
+					const status = state.panes[id]?.status;
+					return (
+						before.has(id) &&
+						before.get(id) !== status &&
+						!!status &&
+						ANNOUNCED.has(status)
+					);
+				});
+				setMessage(lines.join(". "));
+			} else if (named.current.some((id) => !state.panes[id])) {
+				named.current = [];
+				setMessage("");
+			}
 		});
 	}, []);
 

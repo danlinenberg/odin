@@ -1,5 +1,4 @@
 import { Button } from "@odin/ui/button";
-import { Switch } from "@odin/ui/switch";
 import { Textarea } from "@odin/ui/textarea";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
@@ -7,7 +6,6 @@ import { ClaudeCommandPicker } from "renderer/components/ClaudeCommandPicker";
 import { DEFAULT_SESSION_INSTRUCTIONS } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useClaudeCommand } from "renderer/stores/claude-command";
-import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useSessionInstructions } from "renderer/stores/session-instructions";
 import {
 	SettingRow,
@@ -48,12 +46,6 @@ function AdvancedSettingsPage() {
 				description="Tools from other projects that Odin installs for your sessions, in its own folder. Nothing else to install."
 			>
 				<OssToolRows />
-			</SettingsSection>
-			<SettingsSection
-				title="Experimental"
-				description="Early features, off until you turn them on."
-			>
-				<GsdModeRow />
 			</SettingsSection>
 		</SettingsPage>
 	);
@@ -155,21 +147,6 @@ function OssToolRows() {
 				</SettingRow>
 			))}
 		</>
-	);
-}
-
-/** Autopilot: off by default, no switch under the reply box until it is on. */
-function GsdModeRow() {
-	const enabled = useGsdModeEnabled((s) => s.enabled);
-	const setEnabled = useGsdModeEnabled((s) => s.setEnabled);
-	return (
-		<SettingRow
-			label="Autopilot"
-			htmlFor="gsd-mode"
-			description="Adds the Autopilot switch under a session's reply box, and its limits to Settings → Running tasks. Turning it off ends Autopilot in every session."
-		>
-			<Switch id="gsd-mode" checked={enabled} onCheckedChange={setEnabled} />
-		</SettingRow>
 	);
 }
 

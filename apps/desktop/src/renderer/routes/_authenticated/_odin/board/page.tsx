@@ -1117,7 +1117,7 @@ function PrPill({ card, live }: { card: BoardCard; live: boolean }) {
  */
 function GsdPill({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
-	const global = useGsdModeEnabled((s) => s.enabled && s.global);
+	const global = useGsdModeEnabled((s) => s.global);
 	if (!on || global) return null;
 	return (
 		<span
