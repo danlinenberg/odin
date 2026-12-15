@@ -1,3 +1,4 @@
+import { commandIntent } from "renderer/routes/_authenticated/_odin/board/tool-description";
 import { OPENS_WINDOW } from "./gsd-policy";
 
 /**
@@ -83,13 +84,13 @@ export function gsdCallSummary({ tool_name, tool_input }: GsdToolCall): {
 	what: string;
 } {
 	const input = (tool_input ?? {}) as Record<string, unknown>;
-	// A shell command in Claude's own words ("Post the ask to #devops"), not the raw curl.
+	// A shell command in Claude's own words ("Post the ask to #devops"), else what it does in words, never the raw command.
 	if (typeof input.command === "string" && !tool_name.startsWith("mcp__"))
 		return {
 			what:
 				typeof input.description === "string" && input.description.trim()
 					? input.description.trim()
-					: short(input.command.replace(/\s+/g, " ").trim(), 160),
+					: commandIntent(input.command),
 		};
 	const [, server, ...rest] = tool_name.split("__");
 	const words = (name: string) => name.replace(/_/g, " ").trim();
