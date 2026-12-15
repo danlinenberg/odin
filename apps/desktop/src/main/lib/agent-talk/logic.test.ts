@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
 	conversationWith,
+	deliveredNote,
+	landedNote,
 	MAX_TURNS,
 	mergeHostTeam,
 	type Peer,
@@ -208,5 +210,24 @@ describe("conversationWith", () => {
 		expect(conversationWith(all, "p1", "riley")).toBe("new");
 		expect(conversationWith(all, "p2", "riley")).toBe("group");
 		expect(conversationWith(all, "p1", "alex")).toBeUndefined();
+	});
+});
+
+describe("delivery notes", () => {
+	test("a turn in their session says their agent has it", () => {
+		expect(landedNote("Meirav", true)).toBe(
+			"Meirav's agent has it in their session.",
+		);
+	});
+
+	test("a turn not in a session says what their agent waits on", () => {
+		expect(landedNote("Meirav", false)).toContain('start the "Talk with" task');
+	});
+
+	test("a delivered waiting turn names the conversation and where it landed", () => {
+		const note = deliveredNote("97c1f76ed854aff165ff8778", "Meirav", false);
+		expect(note).toContain("reached Meirav's Odin");
+		expect(note).toContain("conversation 97c1f76ed854aff165ff8778");
+		expect(note).toContain("sees it once they let it into one");
 	});
 });
