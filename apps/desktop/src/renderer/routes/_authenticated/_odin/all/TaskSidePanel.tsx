@@ -35,6 +35,12 @@ import {
 	WAIT_DAYS,
 	type Waiting,
 } from "./task-meta";
+import {
+	clampTaskPanelWidth,
+	DEFAULT_TASK_PANEL_W,
+	loadTaskPanelWidth,
+	saveTaskPanelWidth,
+} from "./task-panel-width";
 import { useTitleOverrides } from "./title-overrides";
 import { START_ANOTHER_TIP, START_SESSION_TIP } from "./use-start-item";
 
@@ -240,11 +246,44 @@ function DetailsPanel({
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [onClose]);
+	const [width, setWidth] = useState(() => loadTaskPanelWidth(localStorage));
+	// Drag the left edge to resize; the width sticks for every list it opens beside.
+	const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
+		event.preventDefault();
+		const startX = event.clientX;
+		const startWidth = width;
+		let next = startWidth;
+		const onMove = (move: PointerEvent) => {
+			next = clampTaskPanelWidth(
+				startWidth + startX - move.clientX,
+				window.innerWidth,
+			);
+			setWidth(next);
+		};
+		const onUp = () => {
+			window.removeEventListener("pointermove", onMove);
+			window.removeEventListener("pointerup", onUp);
+			saveTaskPanelWidth(localStorage, next);
+		};
+		window.addEventListener("pointermove", onMove);
+		window.addEventListener("pointerup", onUp);
+	};
 	return (
 		<aside
 			data-task-panel
-			className="flex w-[380px] shrink-0 flex-col border-l border-border"
+			className="relative flex shrink-0 flex-col border-l border-border"
+			style={{ width: clampTaskPanelWidth(width, window.innerWidth) }}
 		>
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: a mouse-only resize edge, like the session list's */}
+			<div
+				title="Drag to resize, double-click to reset"
+				onPointerDown={startResize}
+				onDoubleClick={() => {
+					setWidth(DEFAULT_TASK_PANEL_W);
+					saveTaskPanelWidth(localStorage, DEFAULT_TASK_PANEL_W);
+				}}
+				className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1/2 cursor-col-resize hover:bg-primary/40"
+			/>
 			<div className="flex shrink-0 items-center gap-2 px-3.5 pt-2 pb-1.5">
 				<button
 					type="button"
