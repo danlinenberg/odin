@@ -246,6 +246,26 @@ export function talkNote(
 	].join("\n");
 }
 
+/**
+ * Where a turn stands once their Odin took it. Their agent sees it only in a
+ * session of theirs: until they let it into one or start the task their Odin
+ * puts on their list, it waits there.
+ */
+export function landedNote(name: string, inSession: boolean): string {
+	return inSession
+		? `${name}'s agent has it in their session.`
+		: `It is not in a session of theirs yet: ${name}'s agent sees it once they let it into one, or start the "Talk with" task their Odin puts on their list.`;
+}
+
+/** Typed into the session that was told its turn was waiting, once a retry delivers it. */
+export function deliveredNote(
+	conversation: string,
+	name: string,
+	inSession: boolean,
+): string {
+	return `Odin: your waiting turn reached ${name}'s Odin (Agent to agent, conversation ${conversation}). ${landedNote(name, inSession)}`;
+}
+
 /** A task on my list when a teammate's agent starts a conversation no session of mine has. */
 export function talkTask(
 	conversation: string,

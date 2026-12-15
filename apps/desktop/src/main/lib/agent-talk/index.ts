@@ -7,6 +7,8 @@ import {
 	connectNote,
 	contactNote,
 	conversationWith,
+	deliveredNote,
+	landedNote,
 	pickPerson,
 	sendTurns,
 	talkNote,
@@ -55,6 +57,8 @@ export type Turn = {
 	from?: string;
 	/** Their turn, not yet typed into a session or put on my list. */
 	unseen?: boolean;
+	/** Mine: the session was told it waits, so it hears when a retry delivers it. */
+	waiting?: boolean;
 };
 export type Conversation = {
 	peer: string;
@@ -69,6 +73,8 @@ export type Conversation = {
 	tasked?: boolean;
 	/** Odin already looked for a session of mine on the same thing. */
 	routed?: boolean;
+	/** Their Odin's last answer: my turn went into a session of theirs. */
+	inSession?: boolean;
 	at: number;
 };
 
@@ -145,18 +151,31 @@ const flush = (id: string) =>
 	inTurn(id, async () => {
 		const c = conversations()[id];
 		if (!c) return;
+		let inSession = true;
 		const { paused } = await sendTurns(
 			c.messages,
 			c.peer,
-			async (key, turn) =>
-				(
-					await ask(key, "/talk", {
-						conversation: id,
-						text: turn.text,
-						from: turn.mine ? undefined : turn.from,
-					})
-				).paused === true,
+			async (key, turn) => {
+				const answer = await ask(key, "/talk", {
+					conversation: id,
+					text: turn.text,
+					from: turn.mine ? undefined : turn.from,
+				});
+				// Older Odins don't say: count it as in a session, as before.
+				if (answer.inSession === false) inSession = false;
+				return answer.paused === true;
+			},
 		);
+		c.inSession = inSession;
+		for (const turn of c.messages) {
+			if (!turn.waiting || turn.pending) continue;
+			turn.waiting = false;
+			if (c.paneId)
+				await deliver(
+					c.paneId,
+					deliveredNote(id, peerName(c.peer), inSession),
+				).catch(() => {});
+		}
 		if (paused) {
 			c.paused = true;
 			// My turn that hit the pause never went: it isn't part of the conversation.
@@ -233,7 +252,8 @@ handle("/talk", async (key, body) => {
 		void flush(id).catch((error) =>
 			console.warn("[agent-talk] relay", error?.message ?? error),
 		);
-	return {};
+	// Their Odin tells its session whether my agent has the turn yet.
+	return { inSession: !!c.paneId };
 });
 
 handle("/pause", async (key, body) => {
@@ -344,9 +364,12 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	);
 	if (c.paused) return "Not sent: someone in it paused this conversation.";
 	const agents = `${names(who)}${who.length > 1 ? " (each one's agent)" : "'s agent"}`;
-	return sent
-		? `Sent to ${agents} (conversation ${id}). Odin types their replies into this session when they come.`
-		: `Not every Odin in it is open right now: the turn waits and goes to ${agents} once each one is (conversation ${id}). Odin types their replies into this session when they come.`;
+	if (sent)
+		return `Sent to ${agents} (conversation ${id}). ${c.inSession === false ? `${landedNote(names(who), false)} ` : ""}Odin types their replies into this session when they come.`;
+	for (const turn of c.messages)
+		if (turn.mine && turn.pending) turn.waiting = true;
+	save();
+	return `Not every Odin in it is open right now: the turn waits and goes to ${agents} once each one is (conversation ${id}); Odin tells this session when it does. Odin types their replies into this session when they come.`;
 }
 
 /** This session already talks with that teammate: no overlap ask for them. */
