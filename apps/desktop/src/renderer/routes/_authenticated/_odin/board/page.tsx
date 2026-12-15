@@ -9171,6 +9171,8 @@ function DevBoardPage() {
 										{groupBlocks.map(([name, members]) => {
 											const color = members[0]?.pane.odinGroup?.color;
 											const hex = color ? GROUP_HEX[color] : undefined;
+											// Folded in the drawer's session list folds it here too.
+											const folded = foldedGroups.includes(name);
 											return (
 												<div
 													key={`group:${name}`}
@@ -9178,15 +9180,31 @@ function DevBoardPage() {
 													className="flex flex-col gap-2 rounded-lg border-l-2 pl-1.5"
 													style={{ borderColor: hex }}
 												>
-													<div
-														className="flex items-center gap-1.5 px-1 pt-1 text-[10px] font-semibold uppercase tracking-[.5px]"
+													<button
+														type="button"
+														data-group-head={name}
+														onClick={() => toggleGroupFold(name)}
+														aria-expanded={!folded}
+														title={folded ? `Show ${name}` : `Hide ${name}`}
+														className="flex items-center gap-1.5 px-1 pt-1 text-left text-[10px] font-semibold uppercase tracking-[.5px] hover:brightness-125"
 														style={{ color: hex }}
 													>
+														{folded ? (
+															<LuChevronRight
+																className="size-3 shrink-0"
+																aria-hidden
+															/>
+														) : (
+															<LuChevronDown
+																className="size-3 shrink-0"
+																aria-hidden
+															/>
+														)}
 														<span className="truncate">{name}</span>
 														<span className="opacity-70">{members.length}</span>
 														<span className="ml-1 h-px flex-1 bg-accent" />
-													</div>
-													{members.map(tile)}
+													</button>
+													{!folded && members.map(tile)}
 												</div>
 											);
 										})}
