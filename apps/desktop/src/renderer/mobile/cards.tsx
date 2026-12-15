@@ -185,6 +185,24 @@ export function Dot({ status }: { status: PaneStatus }) {
 
 export { STATUS };
 
+/**
+ * A session screen's status line. While the Mac doesn't answer, the screen
+ * still holds its last answer, which can be hours old: that status is not
+ * shown as live, so a session that finished (or was Done'd) meanwhile doesn't
+ * read as Working.
+ */
+export function statusLine(
+	status: PaneStatus,
+	offline: boolean,
+): { color: string; label: string } {
+	return offline
+		? {
+				color: STATUS.idle.color,
+				label: `Not connected - last seen ${STATUS[status].label}`,
+			}
+		: STATUS[status];
+}
+
 /** A source the card names: the feed it came from. */
 const SOURCES: Partial<Record<string, { icon: IconType; label: string }>> = {
 	slack: { icon: LuHash, label: "Slack" },

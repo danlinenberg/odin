@@ -75,7 +75,7 @@ import {
 	Dot,
 	LaunchNotes,
 	SessionCard,
-	STATUS,
+	statusLine,
 } from "./cards";
 import { useConnectStep } from "./connect-step";
 import { demoAnswer } from "./demo";
@@ -1462,6 +1462,9 @@ function Session({ paneId }: { paneId: string }) {
 	useEffect(stick);
 	const data = session.data;
 	const status = (data?.status ?? "idle") as PaneStatus;
+	// The last poll failed: what's on screen is the last answer, not now.
+	const offline = session.isError && !!data;
+	const line = statusLine(status, offline);
 	// Needs you is often a question asked in prose. The screen box and its keys
 	// are for a prompt drawn on the screen - a numbered menu, Enter to confirm -
 	// read the way the desktop board reads it.
@@ -1585,10 +1588,10 @@ function Session({ paneId }: { paneId: string }) {
 				<div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
 					<div
 						className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold uppercase"
-						style={{ color: STATUS[status].color }}
+						style={{ color: line.color }}
 					>
-						<Dot status={status} />
-						{STATUS[status].label}
+						<Dot status={offline ? "idle" : status} />
+						{line.label}
 					</div>
 					{data && "details" in data && (
 						<Chips details={data.details as Details} />
@@ -1693,7 +1696,7 @@ function Session({ paneId }: { paneId: string }) {
 						</div>
 					))}
 				</div>
-				{status === "working" && (
+				{status === "working" && !offline && (
 					<WorkingCard
 						activity={odinActivity(data?.screen ?? "")}
 						turn={data && "turn" in data ? data.turn : null}
