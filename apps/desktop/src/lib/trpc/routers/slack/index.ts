@@ -32,8 +32,11 @@ import {
 	pickEyedMessages,
 	QUEUE_REACTION,
 	type ReactionStatus,
+	reactionId,
 	reactionStatus,
+	releaseLaunch,
 	replaceMentions,
+	reReacted,
 	rowsToVerify,
 	SAVE_REACTION,
 	type SlackAttachment,
@@ -381,13 +384,38 @@ async function syncReactions(token: string, reaction: string): Promise<void> {
 			.map((row) => [row.id, row]),
 	);
 
+	// Every sync stamps the rows it sees, so the newest stamp is the last sync.
+	const lastSyncAt = Math.max(
+		0,
+		...[...existing.values()].map((row) => row.lastSeenAt),
+	);
+	const pageIndex = new Map(
+		items.map((item, i) => [
+			reactionId(item.channel ?? "", item.message?.ts ?? ""),
+			i,
+		]),
+	);
+
 	for (const message of eyed) {
 		const text = await resolveMentions(message.text, token);
-		if (existing.has(message.id)) {
-			// Re-reacting after un-reacting puts the row back in the queue.
+		const row = existing.get(message.id);
+		if (row) {
+			// Re-reacting after un-reacting puts the row back in the queue, and
+			// out of Done or In progress when the reaction is a fresh one.
+			const back = reReacted(
+				row,
+				lastSyncAt,
+				pageIndex.get(message.id) ?? items.length,
+			);
+			if (back) releaseLaunch(message.id);
 			localDb
 				.update(slackReactions)
-				.set({ lastSeenAt: now, unreactedAt: null, text })
+				.set({
+					lastSeenAt: now,
+					unreactedAt: null,
+					text,
+					...(back && { doneAt: null, startedAt: null }),
+				})
 				.where(eq(slackReactions.id, message.id))
 				.run();
 			continue;

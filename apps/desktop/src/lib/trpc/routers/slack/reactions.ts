@@ -216,6 +216,32 @@ export function rowsToVerify<
 		.slice(0, budget);
 }
 
+/**
+ * How near the top of `reactions.list` a message must sit to count as freshly
+ * reacted. The page is newest reaction first and the queue syncs every few
+ * minutes, so a reaction I just put back is within the first few items. A
+ * message far down the page only slid back in because a newer reaction was
+ * taken off somewhere else.
+ */
+export const FRESH_REACTION_INDEX = 20;
+
+/**
+ * I took the queue reaction off this message and put it back: ask for it again.
+ *
+ * Slack keeps the :eyes: on a row marked Done in Odin, so a row being on the
+ * page says nothing. But every sync stamps the rows it sees, so a row whose
+ * last sighting is older than the last sync was missing from it, and showing
+ * up again near the top means a fresh reaction. Without this a row once Done
+ * or started never came back, however often it was re-reacted.
+ */
+export function reReacted(
+	row: { lastSeenAt: number },
+	lastSyncAt: number,
+	pageIndex: number,
+): boolean {
+	return row.lastSeenAt < lastSyncAt && pageIndex < FRESH_REACTION_INDEX;
+}
+
 const ENTITIES: Record<string, string> = {
 	"&amp;": "&",
 	"&lt;": "<",
@@ -390,6 +416,11 @@ export function claimLaunch(id: string): boolean {
 
 export function isLaunchClaimed(id: string): boolean {
 	return launchClaimed.has(id);
+}
+
+/** A re-reacted row may auto-start again: its old claim is spent. */
+export function releaseLaunch(id: string): void {
+	launchClaimed.delete(id);
 }
 
 /**
