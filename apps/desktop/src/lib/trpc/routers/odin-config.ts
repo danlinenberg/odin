@@ -314,8 +314,9 @@ export interface OdinFileConfig {
 	 * Odin sessions over the encrypted relay line (main/lib/agent-talk).
 	 * It also swaps session summaries with teammates' Odins to find the same
 	 * work. `name` is the name teammates see (default: the OS user).
+	 * Only sessions on a remote host take part unless `localSessions`.
 	 */
-	agentTalk?: { on?: boolean; name?: string };
+	agentTalk?: { on?: boolean; name?: string; localSessions?: boolean };
 	/**
 	 * Settings > Remote > Auto-start: the sources (AUTO_START_SOURCES) whose
 	 * new tasks start a session on their own while the remote host is on.

@@ -23,7 +23,7 @@ import {
 	type Summary,
 	summaryOf,
 } from "./overlap-logic";
-import { ask, handle, peerName, team } from "./peers";
+import { ask, handle, peerName, talkSession, team } from "./peers";
 
 /**
  * Find teammates working on the same thing (Settings > Remote > Agent to
@@ -112,7 +112,9 @@ export const overlapOn = () => readOdinConfig().agentTalk?.on !== false;
 function mySessions(): (Summary & { paneId: string })[] {
 	const panes = appState.data.tabsState.panes ?? {};
 	return recentSessions(
-		Object.values(panes).filter((p) => p.odinTaskTitle && !p.completed),
+		Object.values(panes).filter(
+			(p) => p.odinTaskTitle && !p.completed && talkSession(p),
+		),
 		MAX_SESSIONS,
 	).map((p) => ({
 		id: p.id,
