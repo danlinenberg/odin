@@ -1007,6 +1007,12 @@ describe("interruptClaude", () => {
 	test("mid-turn: Ctrl+C, never Esc", async () => {
 		expect(await run([busy])).toEqual({ sent: true, writes: ["\x03"] });
 	});
+	test("a host session still connecting: no Ctrl+C - it kills the connect helper", async () => {
+		expect(await run(["\nOdin: connecting to i-0abc123...\n"])).toEqual({
+			sent: false,
+			writes: [],
+		});
+	});
 	test("at the prompt: no Ctrl+C - it would stop the background agents", async () => {
 		expect(await run([idle, idle])).toEqual({ sent: false, writes: [] });
 	});
