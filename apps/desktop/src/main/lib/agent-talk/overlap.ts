@@ -241,24 +241,22 @@ handle("/sessions", async (key, body) => {
 	const { talksWith } = await import("./index");
 	for (const pair of await compare(theirs, mySessions())) {
 		const pairKey = `${key} ${pair.mine} ${pair.theirs}`;
-		if (
-			state.pairs[pairKey] ||
-			talksWith(pair.mine, key) ||
-			asked(state, key, pair.mine)
-		)
-			continue;
+		if (state.pairs[pairKey] || asked(state, key, pair.mine)) continue;
 		state.pairs[pairKey] = Date.now();
 		const id = randomBytes(12).toString("hex");
+		// A session already talking with them chose them: that counts as my yes.
+		const talking = talksWith(pair.mine, key);
 		state.matches[id] = {
 			peer: key,
 			paneId: pair.mine,
 			theirSession: pair.theirs,
 			about: theirs.find((s: Summary) => s.id === pair.theirs)?.summary,
 			at: Date.now(),
+			myYes: talking || undefined,
 		};
 		// `mine` is opaque: it only keeps them from asking about this pair again.
 		found.push({ id, session: pair.theirs, mine: pair.mine });
-		await deliver(pair.mine, askNote());
+		if (!talking) await deliver(pair.mine, askNote());
 	}
 	save(state);
 	return { matches: found };
@@ -469,20 +467,17 @@ export async function overlapTick(): Promise<void> {
 				)
 					continue;
 				const pairKey = `${key} ${paneId} ${String(found.mine ?? "")}`;
-				if (
-					state.pairs[pairKey] ||
-					talksWith(paneId, key) ||
-					asked(state, key, paneId)
-				)
-					continue;
+				if (state.pairs[pairKey] || asked(state, key, paneId)) continue;
 				state.pairs[pairKey] = Date.now();
+				const talking = talksWith(paneId, key);
 				state.matches[id] = {
 					peer: key,
 					paneId,
 					theirSession: String(found.mine ?? "") || undefined,
 					at: Date.now(),
+					myYes: talking || undefined,
 				};
-				await deliver(paneId, askNote());
+				if (!talking) await deliver(paneId, askNote());
 			}
 		} catch {
 			// Their Odin is closed, asleep or has this off: try again next minute.
