@@ -17,6 +17,7 @@ import {
 import { type CrowChat, useCrowChats } from "renderer/stores/crow-chats";
 import { useDismissedActions } from "renderer/stores/dismissed-actions";
 import { useDoneStore } from "renderer/stores/done";
+import { showHostScreen } from "renderer/stores/host-view";
 import {
 	inOffHours,
 	useNextInLinePrompt,
@@ -1286,6 +1287,18 @@ function runOdinAction(
 		if (blocked) return blocked;
 		void deps.router.navigate({ to: args.to });
 		return `Opened ${args.to}.`;
+	}
+	// `electron-run view` on a remote host: the app's screen opens in the
+	// session's drawer whichever view shows it. A `!view` block opens it only
+	// from the chat view, and in the terminal view `!` is bash mode.
+	if (action === "view") {
+		const port = Number(args.port);
+		if (!args.paneId || !panes[args.paneId])
+			return "No session with that paneId.";
+		if (!Number.isInteger(port) || port < 1 || port > 65535 || !args.password)
+			return "Need paneId, port and password.";
+		showHostScreen(args.paneId, { port, password: args.password });
+		return "Opened the app's screen in the session's View tab in Odin.";
 	}
 	// The phone's reply: resume an exited session with it, or "live".
 	if (action === "phone-reply")
