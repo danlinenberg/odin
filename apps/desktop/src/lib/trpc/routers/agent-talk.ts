@@ -94,6 +94,12 @@ export const createAgentTalkRouter = () =>
 					input.reason,
 				),
 			),
+		/** The session menu's Talk with a teammate's agent: the session starts the conversation. */
+		connect: publicProcedure
+			.input(z.object({ paneId: z.string(), key: z.string() }))
+			.mutation(async ({ input }) =>
+				(await talk()).askToTalk(input.paneId, input.key),
+			),
 		pause: publicProcedure
 			.input(z.object({ id: z.string(), paused: z.boolean() }))
 			.mutation(async ({ input }) =>

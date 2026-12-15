@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import {
 	cleanName,
+	connectNote,
 	contactNote,
 	conversationWith,
 	pickPerson,
@@ -349,6 +350,24 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 }
 
 /** This session already talks with that teammate: no overlap ask for them. */
+/**
+ * The user picked a teammate from the session's menu (Talk with a teammate's
+ * agent): the session is told to start the conversation itself, so it writes
+ * the first turn from what it knows. Throws what the user should read.
+ */
+export async function askToTalk(paneId: string, key: string): Promise<string> {
+	if (!talkOn()) throw new Error("Agent to agent is off.");
+	const { appState } = await import("main/lib/app-state");
+	if (!talkSession(appState.data.tabsState.panes?.[paneId]))
+		throw new Error(
+			"Only sessions on a remote host talk with teammates' agents. Settings > Remote > Agent to agent > Sessions on this computer too lets this one in.",
+		);
+	const peer = team().peers[key];
+	if (!peer) throw new Error("Not on your team any more.");
+	await deliver(paneId, connectNote(peer.name));
+	return peerName(key);
+}
+
 export const talksWith = (paneId: string, peer: string) =>
 	Object.values(conversations()).some(
 		(c) => c.paneId === paneId && everyone(c).includes(peer),

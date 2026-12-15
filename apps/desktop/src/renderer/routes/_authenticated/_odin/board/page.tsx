@@ -284,7 +284,12 @@ import { BoardProjectSection } from "../projects/BoardProjectSection";
 import { groupTaskKeys } from "../projects/project-sections";
 import { type SweptRow, sessionFor } from "../review/verdicts";
 import { AgentsView, SubagentsButton, SubagentsPill } from "./AgentsView";
-import { AGENT_TALK, AgentTalkIcon, AgentTalkPanel } from "./AgentTalkPanel";
+import {
+	AGENT_TALK,
+	AgentTalkIcon,
+	AgentTalkPanel,
+	TalkWithTeammate,
+} from "./AgentTalkPanel";
 import type { BriefMessage } from "./brief";
 import {
 	actionItemPullRequests,
@@ -2852,6 +2857,13 @@ function TagMenu({
 							)}
 							Let this session send Slack messages
 						</button>
+					)}
+					{session && (
+						<TalkWithTeammate
+							paneId={session.id}
+							remote={!!session.odinRemote}
+							onDone={onClose}
+						/>
 					)}
 					{onSaveDoc && (
 						<button
