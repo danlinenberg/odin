@@ -57,6 +57,7 @@ export function useStartTask() {
 		// isn't finishing it, so it's still yours to ✕ when it's actually done.
 		setPane(task.id, result.paneId);
 		toast.success("Started in the background", {
+			description: task.title,
 			action: {
 				label: "Open on board",
 				onClick: () => {
