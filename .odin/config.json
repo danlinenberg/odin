@@ -1,5 +1,0 @@
-{
-	"setup": ["./.odin/setup.sh"],
-	"teardown": ["./.odin/teardown.sh"],
-	"run": ["bun dev"]
-}
