@@ -4,10 +4,14 @@ import {
 	type TranscriptMessage,
 	transcriptLinksOfFile,
 } from "./claude-sessions";
+import type { LineReader } from "./lines";
 
-/** A link Library lists: an artifact a session published, or a Notion page it named. */
+/**
+ * A link Library lists: an artifact a session published, a Notion page it
+ * named, or a link in what a connector showed it (a Slack message, a ticket).
+ */
 export interface LibraryLink {
-	kind: "artifact" | "notion";
+	kind: "artifact" | "notion" | "link";
 	url: string;
 	/** What the session called it: the line around the link, else the page title in a Notion url. */
 	title: string;
@@ -17,6 +21,8 @@ export interface LibraryLink {
 	session?: string;
 	/** When the session last quoted it, ms. */
 	at: number;
+	/** The connector it was seen through ("Slack", "Jira"); none when a turn quoted it. */
+	via?: string;
 }
 
 const ARTIFACT_URL = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[\w-]+/g;
@@ -104,6 +110,183 @@ export function libraryLinksIn(
 	return [...found.values()].sort((a, b) => b.at - a.at);
 }
 
+/** A link in what a connector returned, before it is a LibraryLink. */
+export interface ViewedLink {
+	url: string;
+	title: string;
+	via: string;
+	at: string | null;
+}
+
+/** "mcp__claude_ai_Slack__slack_read_thread" as "Slack", "mcp__plugin_x_slack__…" as "slack". */
+function connectorOfTool(name: string): string | null {
+	const server = name.match(/^mcp__(.+?)__/)?.[1];
+	if (!server || server === "claude-artifacts") return null;
+	const plain = server.startsWith("plugin_")
+		? (server.split("_").pop() ?? server)
+		: server.replace(/^claude_ai_/, "");
+	return plain.replace(/_/g, " ");
+}
+
+/** Odin's own connection (`action=service --data-urlencode service=slack`) as "Slack". */
+function connectorOfCommand(command: string): string | null {
+	if (!command.includes("action=service")) return null;
+	const service = command.match(/service=(\w+)/)?.[1];
+	return service ? service[0]?.toUpperCase() + service.slice(1) : null;
+}
+
+/**
+ * Lookups, not reads: a search or a listing names dozens of pages nobody
+ * opened, and a write echoes back what the session itself sent.
+ */
+const NOT_VIEWED =
+	/search|list|create|send|update|delete|remove|add_|post|upload|draft|comment|react|auth/i;
+
+const VIEWED_URL = /https:\/\/[^\s)>\]"'`|\\<]+/g;
+
+/** Links that are plumbing, not something to go back to. */
+function isResource(url: string): boolean {
+	let parsed: URL;
+	try {
+		parsed = new URL(url);
+	} catch {
+		return false;
+	}
+	const host = parsed.hostname;
+	if (
+		/^api[.-]|^avatars?\.|gravatar|slack-edge|slack-files|googleusercontent|atl-paas|^tel\.|^meet\.google/.test(
+			host,
+		)
+	)
+		return false;
+	// The message itself: Slack bookmarks already list the ones you keep.
+	if (/\.slack\.com$/.test(host)) return false;
+	if (/\/(?:rest|api)\//.test(parsed.pathname)) return false;
+	if (/google\.com$/.test(host) && parsed.pathname.startsWith("/calendar"))
+		return false;
+	return !/\.(?:png|jpe?g|gif|svg|webp|ico)$/i.test(parsed.pathname);
+}
+
+/** What the text around a link calls it: Slack's <url|label>, or a markdown [label](url). */
+function viewedLabel(text: string, index: number, url: string): string {
+	const after = text.slice(index + url.length, index + url.length + 200);
+	const before = text.slice(Math.max(0, index - 200), index);
+	const label = (
+		after.match(/^\|([^>]+)>/)?.[1] ??
+		before.match(/\[([^\]]+)\]\(\s*$/)?.[1] ??
+		""
+	).trim();
+	// A label that only spells the address out says less than Library's own name for it.
+	const bare = url.replace(/^https:\/\/(?:www\.)?/, "");
+	return label.includes("://") || bare.startsWith(label.replace(/^www\./, ""))
+		? ""
+		: label;
+}
+
+/** Most links one connector result adds: past it, the result is a listing. */
+const MAX_PER_RESULT = 20;
+
+/**
+ * The links in what connectors showed a session: Slack messages it read, a
+ * Jira ticket, a Notion page, an email. Each Claude.ai or plugin MCP tool
+ * counts, and so does Odin's own connection run from a shell.
+ */
+export function viewedLinksReader(): LineReader & { links: ViewedLink[] } {
+	const links: ViewedLink[] = [];
+	const pending = new Map<string, string>();
+	return {
+		links,
+		line(raw, entry) {
+			if (!raw.includes('"tool_')) return;
+			const parsed = entry() as Record<string, unknown> | undefined;
+			if (!parsed || parsed.isSidechain) return;
+			const content = (parsed.message as { content?: unknown } | undefined)
+				?.content;
+			if (!Array.isArray(content)) return;
+			const at = typeof parsed.timestamp === "string" ? parsed.timestamp : null;
+			for (const block of content) {
+				if (block?.type === "tool_use") {
+					const name = String(block.name ?? "");
+					const command = String(block.input?.command ?? "");
+					const via = name.startsWith("mcp__")
+						? connectorOfTool(name)
+						: name === "Bash"
+							? connectorOfCommand(command)
+							: null;
+					const what = name.startsWith("mcp__")
+						? (name.split("__").pop() ?? "")
+						: (command.match(/path=([^"'\s&?]+)/)?.[1] ?? "");
+					if (via && !NOT_VIEWED.test(what)) pending.set(block.id, via);
+				} else if (block?.type === "tool_result") {
+					const via = pending.get(block.tool_use_id);
+					if (!via) continue;
+					pending.delete(block.tool_use_id);
+					if (block.is_error) continue;
+					const text =
+						typeof block.content === "string"
+							? block.content
+							: Array.isArray(block.content)
+								? block.content
+										.map((part: { text?: unknown }) =>
+											typeof part?.text === "string" ? part.text : "",
+										)
+										.join("\n")
+								: "";
+					let kept = 0;
+					for (const match of text.matchAll(VIEWED_URL)) {
+						const url = match[0].replace(/[.,;:!?]+$/, "");
+						if (!isResource(url)) continue;
+						links.push({
+							url,
+							title: viewedLabel(text, match.index ?? 0, match[0]),
+							via,
+							at,
+						});
+						if (++kept >= MAX_PER_RESULT) break;
+					}
+				}
+			}
+		},
+	};
+}
+
+/**
+ * Viewed links as Library rows, one per page, named by the first label any
+ * mention gave it, else a Notion url's title, else left for Library to name.
+ */
+export function viewedLibraryLinks(
+	viewed: ViewedLink[],
+	session: { sessionId: string; project: string; updatedAt: number },
+): LibraryLink[] {
+	const found = new Map<string, LibraryLink>();
+	for (const link of viewed) {
+		const notion = NOTION_ID.exec(link.url)?.[0];
+		const isNotion = /notion\.(?:so|com|site)\//.test(link.url) && notion;
+		const key = isNotion ? notion : link.url;
+		const seen = found.get(key);
+		const title =
+			seen?.title ||
+			link.title ||
+			(isNotion ? (notionTitle(link.url) ?? "") : "");
+		// A database's rows come as bare /p/<id> links that say nothing of what they are.
+		if (isNotion && !title) continue;
+		found.set(key, {
+			kind: isNotion
+				? "notion"
+				: /claude\.ai\/(?:code\/)?artifact\//.test(link.url)
+					? "artifact"
+					: "link",
+			url: link.url,
+			title,
+			sessionId: session.sessionId,
+			project: session.project,
+			at: (link.at && Date.parse(link.at)) || session.updatedAt,
+			via: link.via,
+		});
+	}
+	return [...found.values()];
+}
+
 /** Per transcript, kept while its size and mtime hold. */
 const cache = new Map<string, { key: string; links: LibraryLink[] }>();
 
@@ -129,15 +312,19 @@ export async function libraryLinks({
 		let links = cache.get(file.path);
 		if (links?.key !== key) {
 			let read: Awaited<ReturnType<typeof transcriptLinksOfFile>>;
+			const viewed = viewedLinksReader();
 			try {
-				read = await transcriptLinksOfFile(file.path);
+				read = await transcriptLinksOfFile(file.path, [viewed]);
 			} catch {
 				continue;
 			}
 			const session = read.name ?? undefined;
 			links = {
 				key,
-				links: libraryLinksIn(read.links, file).map((link) => ({
+				links: [
+					...libraryLinksIn(read.links, file),
+					...viewedLibraryLinks(viewed.links, file),
+				].map((link) => ({
 					...link,
 					session,
 				})),
@@ -150,7 +337,12 @@ export async function libraryLinks({
 					? (NOTION_ID.exec(link.url)?.[0] ?? link.url)
 					: link.url;
 			const seen = byUrl.get(id);
-			if (!seen || seen.at < link.at) byUrl.set(id, link);
+			// What a session said a link is outranks what a connector showed it.
+			const outranks =
+				!seen ||
+				(seen.via && !link.via) ||
+				(!seen.via === !link.via && seen.at < link.at);
+			if (outranks) byUrl.set(id, link);
 		}
 	}
 	return [...byUrl.values()].sort((a, b) => b.at - a.at);

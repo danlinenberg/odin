@@ -968,6 +968,7 @@ const ANY_URL = /https:\/\/[^\s)>\]"'`|]+/g;
  */
 export async function transcriptLinksOfFile(
 	path: string,
+	extra: LineReader[] = [],
 ): Promise<{ links: TranscriptMessage[]; name: string | null }> {
 	const reader = messagesReader(Number.POSITIVE_INFINITY, false, false);
 	const links: TranscriptMessage[] = [];
@@ -982,7 +983,7 @@ export async function transcriptLinksOfFile(
 				aiTitle = JSON.parse(match[1] as string) as string;
 		},
 	};
-	await feedFile(path, [reader, named], () => {
+	await feedFile(path, [reader, named, ...extra], () => {
 		for (const message of reader.messages.splice(0)) {
 			const link = linkOf(message);
 			if (link) links.push(link);
