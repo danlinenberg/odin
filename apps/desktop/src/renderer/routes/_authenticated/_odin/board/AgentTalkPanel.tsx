@@ -1,3 +1,4 @@
+import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
 import {
@@ -331,6 +332,62 @@ function MatchRow({
 				)}
 			</div>
 			{reasonBox}
+		</div>
+	);
+}
+
+/**
+ * The session menu's "Talk with a teammate's agent": pick a teammate and the
+ * session starts a conversation with their agent now, instead of waiting for
+ * Odin to find a match. Shows only while Agent to agent is on, this session
+ * may take part and there is a teammate to pick.
+ */
+export function TalkWithTeammate({
+	paneId,
+	remote,
+	onDone,
+}: {
+	paneId: string;
+	/** The session runs on a remote host. */
+	remote: boolean;
+	onDone: () => void;
+}) {
+	const [open, setOpen] = useState(false);
+	const { data } = electronTrpc.agentTalk.settings.useQuery();
+	const connect = electronTrpc.agentTalk.connect.useMutation({
+		onSuccess: (name) =>
+			toast.success(`Asked the session to talk with ${name}'s agent`),
+		onError: (error) => toast.error(error.message),
+	});
+	if (!data?.on || !(remote || data.localSessions) || !data.teammates.length)
+		return null;
+	return (
+		<div>
+			<button
+				type="button"
+				aria-expanded={open}
+				title="Start a conversation between this session and a teammate's session now, without waiting for Odin to find you work on the same thing"
+				onClick={() => setOpen((o) => !o)}
+				className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-primary"
+			>
+				<LuBot className="size-3" aria-hidden />
+				Talk with a teammate's agent
+			</button>
+			{open &&
+				data.teammates.map((t) => (
+					<button
+						key={t.key}
+						type="button"
+						disabled={connect.isPending}
+						onClick={() => {
+							connect.mutate({ paneId, key: t.key });
+							onDone();
+						}}
+						className="flex w-full items-center gap-2 rounded-md py-1 pr-1.5 pl-6 text-left text-[12px] text-muted-foreground transition-colors hover:text-primary"
+					>
+						{t.name}
+					</button>
+				))}
 		</div>
 	);
 }
