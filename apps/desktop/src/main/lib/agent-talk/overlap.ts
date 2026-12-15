@@ -372,7 +372,9 @@ export function pendingMatches(): {
 /**
  * The user's Connect or No, from Huginn's bubble or the session's bar. A no
  * stays in the bar, so Connect still works later; it reaches them only with
- * a reason (a second no adds or changes the reason).
+ * a reason (a second no adds or changes the reason). A no while my yes waits
+ * for theirs cancels it: their later yes then gets no summary back, so
+ * nothing is revealed.
  */
 export async function answerMatch(
 	id: string,
@@ -381,8 +383,16 @@ export async function answerMatch(
 ): Promise<void> {
 	const state = load();
 	const m = state.matches[id];
-	if (!m || m.myYes) return;
+	if (!m || (yes && m.myYes)) return;
 	if (!yes) {
+		if (m.myYes) {
+			m.myYes = undefined;
+			m.sent = undefined;
+			await deliver(
+				m.paneId,
+				"Odin: the user cancelled their yes to connecting with the teammate who may be working on the same thing. Nobody learns anything unless they say yes again.",
+			);
+		}
 		m.myNo = true;
 		const why = reason && plainLine(reason).slice(0, MAX_REASON);
 		if (why && why !== m.noReason) {

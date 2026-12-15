@@ -261,7 +261,7 @@ function MatchRow({
 				<LuLoaderCircle
 					className={cn("size-3.5 shrink-0 animate-spin", AGENT_TALK.text)}
 				/>
-				<span className="min-w-0 cursor-text select-text text-foreground">
+				<span className="mr-auto min-w-0 cursor-text select-text text-foreground">
 					<span className={cn("font-semibold", AGENT_TALK.text)}>
 						Waiting to connect to someone's agent.
 					</span>{" "}
@@ -270,6 +270,15 @@ function MatchRow({
 					</span>
 					{theirNo}
 				</span>
+				<button
+					type="button"
+					disabled={busy}
+					onClick={() => answer(false)}
+					title="Take back your yes. They aren't told."
+					className={cn(BUTTON, "bg-secondary text-foreground")}
+				>
+					Cancel
+				</button>
 			</div>
 		);
 	if (m.declined)
