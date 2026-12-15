@@ -125,9 +125,10 @@ export const voiceRuleWith = (guide: string) =>
  * What a session's own schedule does not survive - delivered with SHELL_RULE
  * at SessionStart and in a remote host session's prompt, so a restarted
  * session (Odin restarts and closes sessions by itself) sets its checks
- * again instead of going quiet.
+ * again instead of going quiet. Also how to wait: one background command
+ * instead of polls that fill the chat with check-sleep-check steps.
  */
-export const SCHEDULE_RULE = `What you schedule inside this Claude process (a CronCreate job, /loop, a wakeup) stops when the process ends, and Odin can restart or close this session by itself. You get this text at every start, also after a restart: if you scheduled something earlier in this conversation, check that it still runs (CronList) and schedule it again when it does not. When I ask for a check that must survive restarts, also tell me to right-click this session's card in Odin and pick "Ping me when…": Odin sets that watch again after a restart.`;
+export const SCHEDULE_RULE = `What you schedule inside this Claude process (a CronCreate job, /loop, a wakeup) stops when the process ends, and Odin can restart or close this session by itself. You get this text at every start, also after a restart: if you scheduled something earlier in this conversation, check that it still runs (CronList) and schedule it again when it does not. When I ask for a check that must survive restarts, also tell me to right-click this session's card in Odin and pick "Ping me when…": Odin sets that watch again after a restart. To wait on something - CI checks, a review or a bot's reply, a deploy - don't poll it in the chat with a check, a sleep and another check: every poll is a step I have to scroll past. Start one Bash with run_in_background that loops until the state changes and exits with the result (for CI, \`gh pr checks <n> --watch\`), then go on with other work or end your turn: you are woken when it exits. This holds when a skill tells you to poll, too: run its poll as that one background command.`;
 
 /** How every Claude session in Odin writes its replies - delivered with SHELL_RULE at SessionStart. */
 /** How a session sees a video: Odin's /frames (main/lib/video-frames.ts), not an ffmpeg it may not have. */
