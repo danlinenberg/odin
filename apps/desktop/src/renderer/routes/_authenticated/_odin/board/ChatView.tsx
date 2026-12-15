@@ -151,6 +151,7 @@ import {
 	commandLabel,
 	commandScore,
 	describeCommand,
+	doAllMessage,
 	downloadPath,
 	GSD_RAN,
 	gsdOpen,
@@ -1358,6 +1359,8 @@ interface ItemViewProps {
 	/** Changes only when a new ref appears - the memo's cue to re-link. */
 	refsKey: string;
 	onDo?: DoItem;
+	/** The card's "Do all": approves its commands and hands every item back at once. */
+	onDoAll?: DoAll;
 	/** Types a message into the session - the AWS sign-in retries with it. */
 	onSend?: (text: string) => void;
 	/** Quits Claude and reopens the conversation - the Claude sign-in card's last step. */
@@ -1379,6 +1382,7 @@ function sameItemView(prev: ItemViewProps, next: ItemViewProps): boolean {
 		prev.workspaceId === next.workspaceId &&
 		prev.paneId === next.paneId &&
 		prev.onDo === next.onDo &&
+		prev.onDoAll === next.onDoAll &&
 		prev.onSend === next.onSend &&
 		prev.onRestart === next.onRestart &&
 		prev.onRun === next.onRun &&
@@ -2543,6 +2547,9 @@ type DoItem = (
 	answer?: string,
 ) => void;
 
+/** Sends Claude the go for every item, its `!` commands counted as approved. */
+type DoAll = (message: string, commands: string[]) => void;
+
 const ACTION_BUTTON =
 	"shrink-0 rounded-md border border-attention/40 px-2 py-0.5 text-[11px] font-medium text-attention hover:bg-attention/15 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent";
 
@@ -2798,6 +2805,7 @@ export function ActionItems({
 	text,
 	body = "",
 	onDo,
+	onDoAll,
 	paneId,
 	tldr,
 	commands = [],
@@ -2813,6 +2821,8 @@ export function ActionItems({
 	/** The reply above the items, where each one's explanation is looked up. */
 	body?: string;
 	onDo?: DoItem;
+	/** Shows "Do all" in the header when two or more items are still open. */
+	onDoAll?: DoAll;
 	/** Where dismissed items are kept; no X without it. */
 	paneId?: string;
 	/** The latest reply's TL;DR, which leads this card instead of a box of its own. */
@@ -2866,9 +2876,27 @@ export function ActionItems({
 		...earlier.filter((_, i) => earlierHomes[i] === index),
 	];
 	const footCommands = onDo && entries.length > 0 ? commandsAt(-1) : commands;
-	const count = onDo
-		? items.filter(({ item }) => !settled(item)).length
-		: actionItemList(text).length;
+	const open = items.filter(({ item }) => !settled(item));
+	const count = onDo ? open.length : actionItemList(text).length;
+	const [allSent, setAllSent] = useState(false);
+	const doAll =
+		onDoAll && open.length > 1 && !folded
+			? () => {
+					setAllSent(true);
+					onDoAll(
+						doAllMessage(
+							open.map(({ item, number }) => ({
+								number,
+								text: itemOptions(item).text,
+							})),
+						),
+						[
+							...open.flatMap(({ number }) => commandsAt(number - 1)),
+							...footCommands,
+						],
+					);
+				}
+			: undefined;
 	return (
 		<div
 			data-action-items
@@ -2876,6 +2904,17 @@ export function ActionItems({
 		>
 			<div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.08em] text-attention">
 				Action items
+				{doAll && (
+					<button
+						type="button"
+						title="Approve every item and its commands, also the ones marked (you only) or held by Autopilot, and have Odin do them all - fixing and retrying a step that fails until each one works. Turns on Autopilot for this session, so the commands run without a click."
+						disabled={allSent}
+						onClick={doAll}
+						className={cn(ACTION_BUTTON, "normal-case tracking-normal")}
+					>
+						{allSent ? "Sent" : "Do all"}
+					</button>
+				)}
 				{count > 0 && (
 					<button
 						type="button"
@@ -3726,6 +3765,7 @@ const ItemView = memo(function ItemView({
 	item,
 	refs,
 	onDo,
+	onDoAll,
 	onSend,
 	onRestart,
 	onRun,
@@ -3853,6 +3893,7 @@ const ItemView = memo(function ItemView({
 							text={cardActions}
 							body={body}
 							onDo={onDo}
+							onDoAll={onDoAll}
 							paneId={paneId}
 							tldr={placement === "action-items" ? shown : null}
 							commands={commands}
@@ -4499,6 +4540,17 @@ export function ChatView({
 			);
 		},
 		[sendToClaude],
+	);
+	// "Do all" is your click on every Run button of the card at once, and
+	// Autopilot then runs them, and Claude's retries, without waiting on you.
+	const doAll = useCallback(
+		(message: string, commands: string[]) => {
+			for (const command of commands) gsdApproved.add(`${paneId}:${command}`);
+			if (useGsdModeEnabled.getState().enabled)
+				useDangerMode.getState().toggle(paneId, true);
+			sendToClaude(message);
+		},
+		[paneId, sendToClaude],
 	);
 	const lastText = items.findLast(
 		(item): item is Extract<Item, { kind: "text" }> => item.kind === "text",
@@ -5314,6 +5366,9 @@ export function ChatView({
 											workspaceId={workspaceId}
 											paneId={paneId}
 											onDo={onShowTerminal || onResumeWith ? doItem : undefined}
+											onDoAll={
+												onShowTerminal || onResumeWith ? doAll : undefined
+											}
 											hideActions={segment.id !== actionsId}
 											earlierText={
 												segment.id === actionsId ? earlierText : undefined
