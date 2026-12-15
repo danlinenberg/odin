@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { libraryLinksIn } from "./library";
+import {
+	libraryLinksIn,
+	viewedLibraryLinks,
+	viewedLinksReader,
+} from "./library";
 
 const session = { sessionId: "s1", project: "-Users-me-dev-app", updatedAt: 1 };
 
@@ -68,6 +72,95 @@ describe("libraryLinksIn", () => {
 		expect([first?.title, first?.at]).toEqual([
 			"Pricing plan",
 			Date.parse("2026-01-03T00:00:00Z"),
+		]);
+	});
+});
+
+describe("viewedLinksReader", () => {
+	const feed = (lines: unknown[]) => {
+		const reader = viewedLinksReader();
+		for (const line of lines) {
+			const raw = JSON.stringify(line);
+			reader.line(raw, () => JSON.parse(raw));
+		}
+		return reader.links;
+	};
+	const use = (id: string, name: string, input: unknown = {}) => ({
+		type: "assistant",
+		message: { content: [{ type: "tool_use", id, name, input }] },
+	});
+	const result = (id: string, content: unknown) => ({
+		type: "user",
+		timestamp: "2026-01-03T00:00:00Z",
+		message: { content: [{ type: "tool_result", tool_use_id: id, content }] },
+	});
+
+	it("keeps the links a read Slack message shared, named by its label", () => {
+		const links = feed([
+			use("t1", "mcp__claude_ai_Slack__slack_read_thread"),
+			result("t1", [
+				{
+					type: "text",
+					text: "Alex: plan is in <https://docs.google.com/document/d/abc/edit|Q3 plan> and <https://github.com/acme/app/pull/7|github.com/acme/app/pull/7> see <https://acme.slack.com/archives/C0123/p1> and https://avatars.example.com/a.png",
+				},
+			]),
+		]);
+		expect(links).toEqual([
+			{
+				url: "https://docs.google.com/document/d/abc/edit",
+				title: "Q3 plan",
+				via: "Slack",
+				at: "2026-01-03T00:00:00Z",
+			},
+			{
+				url: "https://github.com/acme/app/pull/7",
+				title: "",
+				via: "Slack",
+				at: "2026-01-03T00:00:00Z",
+			},
+		]);
+	});
+
+	it("reads Odin's own connection, and skips searches and non-connector tools", () => {
+		const links = feed([
+			use("t1", "Bash", {
+				command:
+					"curl -s http://127.0.0.1:1/odin --data-urlencode action=service --data-urlencode service=jira --data-urlencode path=rest/api/3/issue/X-1",
+			}),
+			result("t1", "see https://example.com/spec"),
+			use("t2", "mcp__claude_ai_Notion__notion-search"),
+			result("t2", "https://example.com/found"),
+			use("t3", "WebFetch"),
+			result("t3", "https://example.com/fetched"),
+		]);
+		expect(links.map((l) => [l.url, l.via])).toEqual([
+			["https://example.com/spec", "Jira"],
+		]);
+	});
+
+	it("lists them as rows, a Notion page by its title", () => {
+		const id = "0123456789abcdef0123456789abcdef";
+		const rows = viewedLibraryLinks(
+			[
+				{ url: "https://example.com/x", title: "", via: "Gmail", at: null },
+				{
+					url: `https://www.notion.so/p/${"f".repeat(32)}`,
+					title: "",
+					via: "Notion",
+					at: null,
+				},
+				{
+					url: `https://www.notion.so/acme/Roadmap-${id}`,
+					title: "",
+					via: "Slack",
+					at: null,
+				},
+			],
+			session,
+		);
+		expect(rows.map((r) => [r.kind, r.title, r.via])).toEqual([
+			["link", "", "Gmail"],
+			["notion", "Roadmap", "Slack"],
 		]);
 	});
 });

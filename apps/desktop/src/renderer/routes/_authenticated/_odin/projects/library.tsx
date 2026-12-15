@@ -140,7 +140,8 @@ const when = (at: number) =>
 /**
  * Everything Library lists, newest first, one row per link: saved docs
  * (~/.odin/docs), Slack messages you reacted :bookmark: on, the artifacts
- * and Notion pages your sessions published or named,
+ * and Notion pages your sessions published or named, the links in what
+ * their connectors showed them (a Slack message, a ticket, an email),
  * and links you added. Each source is read where it already lives.
  */
 export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
@@ -232,10 +233,12 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 			key: link.url,
 			url: link.url,
 			source: link.kind,
-			title: link.title,
-			from: link.session
-				? `from "${link.session}"`
-				: `from a session in ${projectName(link.project)}`,
+			title: link.title || linkLabel(link.url),
+			from: `${link.via ? `in ${link.via}, ` : ""}${
+				link.session
+					? `from "${link.session}"`
+					: `from a session in ${projectName(link.project)}`
+			}`,
 			at: link.at,
 			sessionId: link.sessionId,
 			open: () => openUrl(link.url),
