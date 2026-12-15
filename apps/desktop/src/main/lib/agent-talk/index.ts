@@ -15,7 +15,16 @@ import {
 	turnRefusal,
 } from "./logic";
 import { displayName } from "./overlap-logic";
-import { ask, handle, keepLine, myName, peerName, talkOn, team } from "./peers";
+import {
+	ask,
+	handle,
+	keepLine,
+	myName,
+	peerName,
+	talkOn,
+	talkSession,
+	team,
+} from "./peers";
 
 /**
  * Agent to agent (Settings > Remote > Agent to agent): a session talks with
@@ -251,6 +260,9 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	if (!talkOn())
 		return "Agent to agent is off. The user turns it on in Settings > Remote > Agent to agent.";
 	if (!paneId) return "Need paneId: pass $ODIN_PANE_ID.";
+	const { appState } = await import("main/lib/app-state");
+	if (!talkSession(appState.data.tabsState.panes?.[paneId]))
+		return "Agent to agent is for sessions on a remote host. The user lets sessions on this computer in with Settings > Remote > Agent to agent > Sessions on this computer too.";
 	const all = conversations();
 	let id = String(args.conversation ?? "");
 	let c = all[id];
@@ -434,6 +446,7 @@ async function tellContacts(): Promise<void> {
 	if (!people.length) return;
 	for (const pane of Object.values(appState.data.tabsState.panes ?? {})) {
 		if (!pane.odinContact || !pane.odinTaskTitle || pane.completed) continue;
+		if (!talkSession(pane)) continue;
 		if (state.told[pane.id]) continue;
 		if ((Number(pane.id.split("-")[1]) || 0) < state.since) continue;
 		const key = teammateFor(people, pane.odinContact);

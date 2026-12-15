@@ -46,6 +46,20 @@ export function AgentToAgentSection() {
 			{data?.on && (
 				<>
 					<SettingRow
+						label="Sessions on this computer too"
+						htmlFor="agent-talk-local"
+						description="Off: only sessions on a remote host talk with teammates' agents and are compared with their sessions. On: sessions on this computer take part too."
+					>
+						<Switch
+							id="agent-talk-local"
+							checked={data?.localSessions ?? false}
+							disabled={!data || set.isPending}
+							onCheckedChange={(next) =>
+								set.mutate({ on: true, localSessions: next })
+							}
+						/>
+					</SettingRow>
+					<SettingRow
 						label="Your name"
 						htmlFor="agent-talk-name"
 						description="What teammates see. It goes in your team link."
