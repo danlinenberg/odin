@@ -204,7 +204,7 @@ export function replyToOdinAction(id: string, text: string): void {
  * Changes the board, so browsers are refused like /shell/run.
  */
 const ODIN_ACTIONS =
-	"Need action: guide, tasks, items, projects, project, start, add, schedule, sessions, night, settings, setting, state, set, run, open, done, api, call, service, talk or worktree.\n";
+	"Need action: guide, tasks, items, projects, project, start, add, schedule, sessions, night, settings, setting, state, set, run, open, view, done, api, call, service, talk or worktree.\n";
 
 // Autopilot's guard: the PreToolUse hook (GSD_GUARD_HOOK_COMMAND) posts each
 // Bash, WebFetch and MCP call here and prints the answer. An empty answer
