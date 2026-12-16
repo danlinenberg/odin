@@ -6216,9 +6216,8 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 									sign-ins, and can change or delete things, push code or send
 									messages. By default Autopilot refuses merges, destructive
 									operations and anything that handles secrets or credentials:
-									allow them in Settings &gt; Sessions. Use it only
-									on a session you trust, and turn it off any time from this
-									switch.
+									allow them in Settings &gt; Sessions. Use it only on a session
+									you trust, and turn it off any time from this switch.
 								</p>
 							</div>
 						</AlertDialogDescription>
