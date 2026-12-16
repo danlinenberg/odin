@@ -58,8 +58,11 @@ describe("Session.holdKey", () => {
 		child.stdout.emit("data", createFrameHeader(PtySubprocessIpcType.Ready, 0));
 		const before = ptyWrites(child);
 		session.holdKey(" ", 20);
-		// A slow CI box fires fewer ticks; 300ms at 20ms leaves room for that.
-		await sleep(300);
+		// Wait for the ticks instead of counting them in a fixed window: a slow CI box fires fewer.
+		const deadline = Date.now() + 3000;
+		while (ptyWrites(child) - before < 5 && Date.now() < deadline) {
+			await sleep(20);
+		}
 		const held = ptyWrites(child) - before;
 		expect(held).toBeGreaterThanOrEqual(5);
 		session.releaseKey();
