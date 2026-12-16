@@ -19,7 +19,8 @@ import { resolveNotificationTarget } from "./utils/resolve-notification-target";
  *
  * STATUS MAPPING:
  * - Start → "working" (amber pulsing indicator)
- * - Compacting (PreCompact) → "working", and the chat view says "Compacting"
+ * - Compacting (PreCompact) → "working", and the chat view says "Compacting";
+ *   a card parked in Idle stays there (see compactingStatus)
  * - Stop → "review" (green static) if pane's tab not active, "idle" if tab is active
  * - Failed (StopFailure) → "failed" (red) - the turn died on an API error
  * - PermissionRequest → "permission" (red pulsing indicator)
@@ -96,6 +97,20 @@ export function compactedAtAfter(
 	if (eventType === "Compacting") return now;
 	if (eventType === "Start") return undefined;
 	return current;
+}
+
+/**
+ * The status a compaction writes: Working, except on a card you parked in
+ * Idle. The board types /compact into every card you park, and a compaction
+ * is housekeeping, not a turn. Working dropped the park, no Stop follows a
+ * compaction, and when the board's watch missed the end the screen scan moved
+ * the card out of Idle into Needs you. Undefined = leave the status alone.
+ */
+export function compactingStatus(
+	pane: { status?: PaneStatus; odinParked?: boolean } | undefined,
+): PaneStatus | undefined {
+	if (pane?.odinParked && (pane.status ?? "idle") === "idle") return undefined;
+	return "working";
 }
 
 /**
@@ -214,8 +229,11 @@ export function useAgentHookListener() {
 					);
 				}
 
-				if (eventType === "Start" || eventType === "Compacting") {
+				if (eventType === "Start") {
 					state.setPaneStatus(paneId, "working");
+				} else if (eventType === "Compacting") {
+					const status = compactingStatus(state.panes[paneId]);
+					if (status) state.setPaneStatus(paneId, status);
 				} else if (
 					eventType === "PermissionRequest" ||
 					eventType === "PendingQuestion"
