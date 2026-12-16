@@ -25,6 +25,7 @@ import { BUTTON } from "../components/pill";
 import { useDone } from "../hooks/useDone";
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
 import { useResumeSession } from "../hooks/useResumeSession";
+import { findLibraryItems } from "./library-search";
 import { readLaterLink } from "./read-later";
 import { useProjectItems } from "./use-project-items";
 
@@ -319,61 +320,120 @@ function RefreshArtifacts() {
 	);
 }
 
-/** + Add link: a url and an optional name; Enter adds it. */
+/**
+ * + Add link: a url and an optional name; Enter adds it. Given a `pool`
+ * (a project's Resources), typing words instead of a url searches it, and
+ * Add on a match files that item here.
+ */
 function AddLinkForm({
 	onAdd,
 	onCancel,
+	pool,
+	titleOf,
+	onPick,
 }: {
 	onAdd: (url: string, name: string) => void;
 	onCancel: () => void;
+	pool?: LibraryItem[];
+	titleOf: (item: LibraryItem) => string;
+	onPick: (item: LibraryItem) => void;
 }) {
 	const [url, setUrl] = useState("");
 	const [name, setName] = useState("");
 	const valid = cleanUrl(url);
+	const matches =
+		pool && !valid
+			? findLibraryItems(
+					pool,
+					url,
+					(item) =>
+						`${titleOf(item)} ${item.title} ${item.from} ${siteOf(item.url)}`,
+				)
+			: [];
 	const field =
 		"rounded-[7px] border border-border bg-secondary px-2.5 py-1.5 text-[13px] text-foreground outline-none focus:border-primary";
 	return (
 		<form
-			className="flex flex-wrap items-center gap-2 py-2"
+			className="py-2"
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (valid) onAdd(valid, name.trim());
+				else if (matches[0]) onPick(matches[0]);
 			}}
 			onKeyDown={(event) => event.key === "Escape" && onCancel()}
 		>
-			<input
-				// biome-ignore lint/a11y/noAutofocus: the form opens on purpose to type a link
-				autoFocus
-				aria-label="Link"
-				placeholder="Paste a link"
-				value={url}
-				onChange={(event) => setUrl(event.target.value)}
-				className={cn(field, "min-w-[280px] flex-[2]")}
-			/>
-			<input
-				aria-label="Name"
-				placeholder="Name (optional)"
-				value={name}
-				onChange={(event) => setName(event.target.value)}
-				className={cn(field, "min-w-[180px] flex-1")}
-			/>
-			<button
-				type="submit"
-				disabled={!valid}
-				className={cn(
-					"rounded-[7px] px-3 py-1.5 text-xs font-semibold disabled:opacity-50",
-					BUTTON.primary,
-				)}
-			>
-				Add
-			</button>
-			<button
-				type="button"
-				onClick={onCancel}
-				className="rounded-[7px] bg-secondary px-3 py-1.5 text-xs font-semibold text-muted-foreground"
-			>
-				Cancel
-			</button>
+			<div className="flex flex-wrap items-center gap-2">
+				<input
+					// biome-ignore lint/a11y/noAutofocus: the form opens on purpose to type a link
+					autoFocus
+					aria-label="Link"
+					placeholder={pool ? "Paste a link or search Library" : "Paste a link"}
+					value={url}
+					onChange={(event) => setUrl(event.target.value)}
+					className={cn(field, "min-w-[280px] flex-[2]")}
+				/>
+				<input
+					aria-label="Name"
+					placeholder="Name (optional)"
+					value={name}
+					onChange={(event) => setName(event.target.value)}
+					className={cn(field, "min-w-[180px] flex-1")}
+				/>
+				<button
+					type="submit"
+					disabled={!valid}
+					className={cn(
+						"rounded-[7px] px-3 py-1.5 text-xs font-semibold disabled:opacity-50",
+						BUTTON.primary,
+					)}
+				>
+					Add
+				</button>
+				<button
+					type="button"
+					onClick={onCancel}
+					className="rounded-[7px] bg-secondary px-3 py-1.5 text-xs font-semibold text-muted-foreground"
+				>
+					Cancel
+				</button>
+			</div>
+			{pool && url.trim() && !valid && (
+				<ul aria-label="Library matches" className="mt-1">
+					{matches.length === 0 ? (
+						<li className="py-2 text-[12px] text-muted-foreground">
+							Nothing in Library matches.
+						</li>
+					) : (
+						matches.map((item) => (
+							<li
+								key={item.key}
+								className="-mx-2 flex items-center gap-3 rounded-sm px-2 py-1 hover:bg-accent/60"
+							>
+								<span className="inline-flex w-[76px] shrink-0 items-center gap-1 rounded bg-secondary px-1.5 text-[11px] font-semibold text-muted-foreground">
+									<SourceIcon id={item.source} />
+									{LIBRARY_BADGE[item.source]}
+								</span>
+								<span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
+									{titleOf(item)}
+								</span>
+								<span className="min-w-0 max-w-[30%] truncate text-[12px] text-muted-foreground">
+									{item.from}
+								</span>
+								<button
+									type="button"
+									onClick={() => onPick(item)}
+									className={cn(
+										"shrink-0 rounded-[7px] px-2.5 py-0.5 text-[12px] font-semibold",
+										BUTTON.primary,
+									)}
+								>
+									Add
+								</button>
+							</li>
+						))
+					)}
+				</ul>
+			)}
 		</form>
 	);
 }
@@ -417,6 +477,7 @@ export function LibraryList({
 	loading = false,
 	project,
 	empty,
+	pool,
 }: {
 	title: string;
 	hint?: string;
@@ -424,6 +485,8 @@ export function LibraryList({
 	loading?: boolean;
 	project?: { id: string; label: string };
 	empty: string;
+	/** Every Library item: inside a project, + Add searches it for one to file here. */
+	pool?: LibraryItem[];
 }) {
 	const projects = useMetaOptions("project");
 	const projectOf = useTaskMeta((s) => s.projects);
@@ -512,11 +575,27 @@ export function LibraryList({
 							BUTTON.secondary,
 						)}
 					>
-						+ Add link
+						{project ? "+ Add" : "+ Add link"}
 					</button>
 				</div>
 			</div>
-			{adding && <AddLinkForm onAdd={add} onCancel={() => setAdding(false)} />}
+			{adding && (
+				<AddLinkForm
+					onAdd={add}
+					onCancel={() => setAdding(false)}
+					pool={
+						project &&
+						pool?.filter((item) => !items.some((own) => own.key === item.key))
+					}
+					titleOf={titleOf}
+					onPick={(item) => {
+						if (!project) return;
+						setProject(item.key, project.id);
+						toast.success(`Added "${titleOf(item)}" to ${project.label}`);
+						setAdding(false);
+					}}
+				/>
+			)}
 			{items.length > 0 && (
 				<div className="mt-2 flex flex-wrap gap-1">
 					{SOURCES.filter(
