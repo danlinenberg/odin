@@ -936,7 +936,8 @@ export function mergeCheckUrls(messages: BriefMessage[]): string[] {
  * Finished, bar a click: every PR of yours the session linked (a teammate's
  * isn't yours to merge) is approved with no red check and no merge conflict,
  * merged, or closed - and at least one is still open waiting on that
- * click. That card is Done, not Needs you, whatever else its action items say.
+ * click. That card is Done, not Needs you, whatever else its action items say -
+ * except a "(you only)" item that isn't the merge.
  * With all of them merged it takes a merge-only item list to say the same
  * thing; otherwise the items are what's left. Unknown state (gh can't see the
  * PR, not fetched yet) is not approved, and a reply after the items means you
@@ -1097,6 +1098,13 @@ export function mergeReady(
 	states: PrStates,
 ): boolean {
 	if (messages[messages.length - 1]?.role !== "assistant") return false;
+	// A "(you only)" item that isn't the merge is work only you can do: not Done.
+	if (
+		actionItems(messages).some(
+			(item) => /\(you only\)\W*$/i.test(item) && !MERGE_ITEM.test(item),
+		)
+	)
+		return false;
 	const prs = mergeCheckUrls(messages)
 		.map((url) => states[url])
 		.filter((pr) => pr?.mine !== false);
