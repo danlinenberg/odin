@@ -7,6 +7,7 @@ import {
 	useLaunchTaskSession,
 } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { emojify } from "renderer/lib/emoji";
 import * as terminalCache from "renderer/screens/main/components/WorkspaceView/ContentView/TabsContent/Terminal/v1-terminal-cache";
 import {
 	claudeWithFlags,
@@ -692,7 +693,7 @@ async function launchTask(
 	const ran = await startedOnHost(taskPrompt(task));
 	if (ran) {
 		const why = `Not started: the remote host already ran a session on this task's Slack thread ("${ran.title}").`;
-		toast.info(`${task.title}: ${why}`);
+		toast.info(`${emojify(task.title)}: ${why}`);
 		onFailed?.(why);
 		return null;
 	}
@@ -722,7 +723,7 @@ async function launchTask(
 		},
 	});
 	if (!result.ok) {
-		toast.error(`${task.title}: ${result.error}`);
+		toast.error(`${emojify(task.title)}: ${result.error}`);
 		onFailed?.(result.error);
 		return null;
 	}
