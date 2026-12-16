@@ -149,6 +149,8 @@ export interface OdinFileConfig {
 	claudeToken?: string;
 	/** An Anthropic API key host sessions move to at the plan limit, in place of ANTHROPIC_API_KEY, encrypted with safeStorage. */
 	fallbackApiKey?: string;
+	/** Settings > Advanced > Secrets: env var name to its value, encrypted with safeStorage (main/lib/session-secrets). */
+	secrets?: Record<string, string>;
 	/** Double-tap this modifier to show or hide Odin (main/lib/double-tap). */
 	doubleTapModifier?: string;
 	/** Settings → Appearance → Text size (shared/text-size). */

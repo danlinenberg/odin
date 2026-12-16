@@ -15,6 +15,10 @@ import {
 	SLACK_SEND_HOOK_MARKER,
 	SLACK_SEND_HOOK_MATCHER,
 } from "../agent-setup/slack-tools";
+import {
+	SECRET_SCRUB_SCRIPT,
+	SECRET_SCRUB_SCRIPT_NAME,
+} from "../session-secrets/scrub";
 import { anySessionMaySendSlack } from "../slack-send-panes";
 import { HOST_PORT_SH } from "./host-service";
 import { LOCAL_ENV_SCRIPT } from "./local-credentials";
@@ -850,6 +854,9 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 		SESSION_CLEANUP,
 		`if [ -f ${sh(secretsDir)}/env ]; then set -a; . ${sh(secretsDir)}/env; set +a; fi`,
 		`rm -rf ${sh(secretsDir)}`,
+		// Settings > Advanced > Secrets: Claude's Bash output scrubbed of their
+		// values, or no secrets at all when the scrub can't be set up.
+		`if [ -n "\${ODIN_SECRET_NAMES:-}" ]; then mkdir -p "$HOME/.odin" && printf %s ${sh(Buffer.from(SECRET_SCRUB_SCRIPT).toString("base64"))} | base64 -d > "$HOME/.odin/${SECRET_SCRUB_SCRIPT_NAME}.$$" && chmod 755 "$HOME/.odin/${SECRET_SCRUB_SCRIPT_NAME}.$$" && mv -f "$HOME/.odin/${SECRET_SCRUB_SCRIPT_NAME}.$$" "$HOME/.odin/${SECRET_SCRUB_SCRIPT_NAME}" && export CLAUDE_CODE_SHELL_PREFIX="$HOME/.odin/${SECRET_SCRUB_SCRIPT_NAME}" || unset $ODIN_SECRET_NAMES ODIN_SECRET_NAMES; fi`,
 		// Sessions starting together take turns at setup: clone, fetch and
 		// worktree add on one repo, the Claude login and turn-end.py all
 		// break when two runs write them at once. Waits 2 min at most.

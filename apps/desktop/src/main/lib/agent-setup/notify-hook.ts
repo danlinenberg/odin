@@ -12,6 +12,10 @@ import {
 	voiceRuleWith,
 } from "shared/constants";
 import { env } from "shared/env.shared";
+import {
+	SECRET_SCRUB_SCRIPT,
+	SECRET_SCRUB_SCRIPT_NAME,
+} from "../session-secrets/scrub";
 import { HOOKS_DIR } from "./paths";
 
 export const NOTIFY_SCRIPT_NAME = "notify.sh";
@@ -118,6 +122,11 @@ export function createNotifyScript(): void {
 	writeFileIfChanged(
 		path.join(HOOKS_DIR, SHELL_RULE_SCRIPT_NAME),
 		getShellRuleScriptContent(),
+		0o755,
+	);
+	writeFileIfChanged(
+		path.join(HOOKS_DIR, SECRET_SCRUB_SCRIPT_NAME),
+		SECRET_SCRUB_SCRIPT,
 		0o755,
 	);
 }

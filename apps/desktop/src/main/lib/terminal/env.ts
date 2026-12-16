@@ -1,14 +1,18 @@
 import { exec } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import {
 	TERMINAL_TERM_PROGRAM,
 	TERMINAL_TERM_PROGRAM_VERSION,
 } from "@odin/shared/constants";
 import defaultShell from "default-shell";
 import { env } from "shared/env.shared";
+import { HOOKS_DIR } from "../agent-setup/paths";
 import { getShellEnv } from "../agent-setup/shell-wrappers";
 import { getNotificationsPort } from "../notifications/listen";
+import { secretEnv } from "../session-secrets";
+import { SECRET_SCRUB_SCRIPT_NAME } from "../session-secrets/scrub";
 
 const MACOS_SYSTEM_CERT_FILE = "/etc/ssl/cert.pem";
 let cachedUtf8Locale: string | null = null;
@@ -450,6 +454,16 @@ export function removeAppEnvVars(
 	return buildSafeEnv(env);
 }
 
+/** Settings > Advanced > Secrets, with Claude's Bash output scrubbed of their values. */
+function sessionSecretEnv(): Record<string, string> {
+	const secrets = secretEnv();
+	if (!secrets.ODIN_SECRET_NAMES) return {};
+	return {
+		...secrets,
+		CLAUDE_CODE_SHELL_PREFIX: path.join(HOOKS_DIR, SECRET_SCRUB_SCRIPT_NAME),
+	};
+}
+
 export function buildTerminalEnv(params: {
 	shell: string;
 	paneId: string;
@@ -514,6 +528,7 @@ export function buildTerminalEnv(params: {
 		// Hook protocol version for forward compatibility
 		ODIN_HOOK_VERSION: HOOK_PROTOCOL_VERSION,
 		...(githubToken ? { GH_TOKEN: githubToken } : {}),
+		...sessionSecretEnv(),
 	};
 
 	delete terminalEnv.GOOGLE_API_KEY;

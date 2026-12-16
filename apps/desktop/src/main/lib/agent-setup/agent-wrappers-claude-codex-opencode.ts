@@ -6,6 +6,7 @@ import {
 	GSD_BRIEF_HOOK_COMMAND,
 	GSD_GUARD_HOOK_COMMAND,
 } from "shared/gsd-guard";
+import { SECRETS_HINT_HOOK_COMMAND } from "../session-secrets/scrub";
 import { anySessionMaySendSlack } from "../slack-send-panes";
 import {
 	buildWrapperScript,
@@ -108,7 +109,8 @@ function isManagedClaudeHookCommand(
 		!!command?.includes(`/hooks/${SHELL_RULE_SCRIPT_NAME}`) ||
 		!!command?.includes("/gsd/guard?pane=") ||
 		!!command?.includes("/gsd/brief?pane=") ||
-		!!command?.includes(SLACK_SEND_HOOK_MARKER)
+		!!command?.includes(SLACK_SEND_HOOK_MARKER) ||
+		command === SECRETS_HINT_HOOK_COMMAND
 	);
 }
 
@@ -220,6 +222,13 @@ export function getClaudeGlobalSettingsJsonContent(
 			eventName: "SessionStart",
 			definition: {
 				hooks: [{ type: "command", command: SHELL_RULE_HOOK_COMMAND }],
+			},
+		},
+		// The secrets a session has (Settings > Advanced > Secrets), by name.
+		{
+			eventName: "SessionStart",
+			definition: {
+				hooks: [{ type: "command", command: SECRETS_HINT_HOOK_COMMAND }],
 			},
 		},
 		{
