@@ -1,3 +1,4 @@
+import { Popover, PopoverContent, PopoverTrigger } from "@odin/ui/popover";
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
@@ -348,6 +349,72 @@ function MatchRow({
 }
 
 /**
+ * The teammates a session may start a conversation with, and the call that
+ * asks it to. No teammates while Agent to agent is off or this session may not
+ * take part.
+ */
+function useTalkWithTeammate(remote: boolean) {
+	const { data } = electronTrpc.agentTalk.settings.useQuery();
+	const connect = electronTrpc.agentTalk.connect.useMutation({
+		onSuccess: (name) =>
+			toast.success(`Asked the session to talk with ${name}'s agent`),
+		onError: (error) => toast.error(error.message),
+	});
+	const teammates =
+		data?.on && (remote || data.localSessions) ? data.teammates : [];
+	return { teammates, connect };
+}
+
+/**
+ * The drawer footer's "Talk with a teammate" button: the same as the session
+ * menu's item, one click away while the session is open.
+ */
+export function TalkWithTeammateButton({
+	paneId,
+	remote,
+	className,
+}: {
+	paneId: string;
+	/** The session runs on a remote host. */
+	remote: boolean;
+	className: string;
+}) {
+	const [open, setOpen] = useState(false);
+	const { teammates, connect } = useTalkWithTeammate(remote);
+	if (!teammates.length) return null;
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger asChild>
+				<button
+					type="button"
+					title="Start a conversation between this session and a teammate's session now, without waiting for Odin to find you work on the same thing"
+					className={className}
+				>
+					<LuBot className="inline size-3 align-[-2px]" aria-hidden /> Talk with
+					a teammate
+				</button>
+			</PopoverTrigger>
+			<PopoverContent align="start" className="z-[70] w-48 p-1">
+				{teammates.map((t) => (
+					<button
+						key={t.key}
+						type="button"
+						disabled={connect.isPending}
+						onClick={() => {
+							connect.mutate({ paneId, key: t.key });
+							setOpen(false);
+						}}
+						className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-muted-foreground transition-colors hover:bg-accent hover:text-primary"
+					>
+						{t.name}
+					</button>
+				))}
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+/**
  * The session menu's "Talk with a teammate's agent": pick a teammate and the
  * session starts a conversation with their agent now, instead of waiting for
  * Odin to find a match. Shows only while Agent to agent is on, this session
@@ -364,14 +431,8 @@ export function TalkWithTeammate({
 	onDone: () => void;
 }) {
 	const [open, setOpen] = useState(false);
-	const { data } = electronTrpc.agentTalk.settings.useQuery();
-	const connect = electronTrpc.agentTalk.connect.useMutation({
-		onSuccess: (name) =>
-			toast.success(`Asked the session to talk with ${name}'s agent`),
-		onError: (error) => toast.error(error.message),
-	});
-	if (!data?.on || !(remote || data.localSessions) || !data.teammates.length)
-		return null;
+	const { teammates, connect } = useTalkWithTeammate(remote);
+	if (!teammates.length) return null;
 	return (
 		<div>
 			<button
@@ -385,7 +446,7 @@ export function TalkWithTeammate({
 				Talk with a teammate's agent
 			</button>
 			{open &&
-				data.teammates.map((t) => (
+				teammates.map((t) => (
 					<button
 						key={t.key}
 						type="button"
