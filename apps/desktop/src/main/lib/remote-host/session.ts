@@ -605,21 +605,72 @@ const notify = (matcher?: string) => ({
 	],
 });
 
+/**
+ * Claude Code saves a hook's added context past 10,000 characters to a file
+ * and shows the agent a 2 KB preview, so a long host note goes out in parts,
+ * one SessionStart hook each. Part 0 is $ODIN_RULES_START, part i
+ * ${ODIN_RULES_START%.json}-i.json.
+ */
+export const START_NOTE_PART_CHARS = 9000;
+export const START_NOTE_PARTS = 8;
+const startNotePart = (i: number) =>
+	i === 0 ? '"$ODIN_RULES_START"' : `"\${ODIN_RULES_START%.json}-${i}.json"`;
+
+/** The note split on line ends into parts of at most START_NOTE_PART_CHARS. */
+export function splitStartNote(note: string): string[] {
+	const parts: string[] = [];
+	let part = "";
+	for (const line of note.trim().split("\n")) {
+		for (let rest = line; ; ) {
+			const room = START_NOTE_PART_CHARS - (part ? part.length + 1 : 0);
+			if (rest.length <= room) {
+				part = part ? `${part}\n${rest}` : rest;
+				break;
+			}
+			if (part) {
+				parts.push(part);
+				part = "";
+				continue;
+			}
+			parts.push(rest.slice(0, START_NOTE_PART_CHARS));
+			rest = rest.slice(START_NOTE_PART_CHARS);
+		}
+	}
+	if (part) parts.push(part);
+	return parts.slice(0, START_NOTE_PARTS);
+}
+
+const startNoteHooks = Array.from({ length: START_NOTE_PARTS }, (_, i) => ({
+	type: "command",
+	command: `[ -s ${startNotePart(i)} ] && ! grep -qE '"source" *: *"startup"' && cat ${startNotePart(i)}; exit 0`,
+}));
+
+/** Writes the note's parts, and removes the parts a longer note left. */
+const startNoteFiles = (note: string | null | undefined) => {
+	const parts = note ? splitStartNote(note) : [];
+	return [
+		`rm -f "$ODIN_RULES_START" "\${ODIN_RULES_START%.json}"-*.json`,
+		...parts.map(
+			(additionalContext, i) =>
+				`printf %s ${sh(
+					Buffer.from(
+						JSON.stringify({
+							hookSpecificOutput: {
+								hookEventName: "SessionStart",
+								additionalContext,
+							},
+						}),
+					).toString("base64"),
+				)} | base64 -d > ${startNotePart(i)}`,
+		),
+	];
+};
+
 export const hostSettings = JSON.stringify({
 	hooks: {
 		// The launch prompt has the host note; a resume, /clear or compaction
 		// gets it again here (the laptop's shell-rule.sh needs ODIN_HOME_DIR).
-		SessionStart: [
-			{
-				hooks: [
-					{
-						type: "command",
-						command:
-							'[ -s "$ODIN_RULES_START" ] && ! grep -qE \'"source" *: *"startup"\' && cat "$ODIN_RULES_START"; exit 0',
-					},
-				],
-			},
-		],
+		SessionStart: [{ hooks: startNoteHooks }],
 		UserPromptSubmit: [
 			notify(),
 			{
@@ -911,16 +962,7 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 		`export ODIN_RULES="$HOME/.odin/rules-"${sh(spec.pane)}.json ODIN_RULES_TURN="$HOME/.odin/rules-"${sh(spec.pane)}-turn.json ODIN_RULES_START="$HOME/.odin/rules-"${sh(spec.pane)}-start.json`,
 		ruleFile("ODIN_RULES", spec.rules?.pr),
 		ruleFile("ODIN_RULES_TURN", spec.rules?.turn),
-		ruleFile(
-			"ODIN_RULES_START",
-			spec.startNote &&
-				JSON.stringify({
-					hookSpecificOutput: {
-						hookEventName: "SessionStart",
-						additionalContext: spec.startNote.trim(),
-					},
-				}),
-		),
+		...startNoteFiles(spec.startNote),
 		`rm -f ${idleMarker(spec.pane)}`,
 		'[ -n "$TMUX_PANE" ] && command -v pgrep >/dev/null && ' +
 			idleWatcher(spec.pane),

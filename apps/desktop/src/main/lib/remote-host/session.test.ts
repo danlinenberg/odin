@@ -62,10 +62,12 @@ import {
 	runScript,
 	SESSION_CLEANUP,
 	SKIP_FIRST_RUN,
+	START_NOTE_PART_CHARS,
 	secretsFile,
 	sendsConversation,
 	sentConversation,
 	sh,
+	splitStartNote,
 	tmuxSession,
 } from "./session";
 
@@ -1391,6 +1393,53 @@ test("a host session gets the host note back after a compaction, a resume or /cl
 	expect(runScript({ ...spec, pane: "abc" }, "/s")).toContain(
 		'rm -f "$ODIN_RULES_START"',
 	);
+});
+
+test("a host note too long for one hook goes back in parts, each under Claude Code's cap", () => {
+	const line = (i: number) => `rule ${i}: ${"x".repeat(80)}`;
+	const note = Array.from({ length: 300 }, (_, i) => line(i)).join("\n");
+	const dir = mkdtempSync(join(tmpdir(), "start-"));
+	const vars = {
+		PATH: process.env.PATH,
+		ODIN_RULES_START: join(dir, "start.json"),
+	};
+	const launch = (startNote: string) => {
+		const run = runScript({ ...spec, pane: "abc", startNote }, "/s");
+		const writes = run.match(
+			/rm -f "\$ODIN_RULES_START" [^\n;]*|printf %s '[^']+' \| base64 -d > "\$\{?ODIN_RULES_START[^"]*"/g,
+		);
+		execFileSync("bash", ["-c", (writes ?? []).join("\n")], { env: vars });
+	};
+	const fireAll = (): string[] =>
+		JSON.parse(hostSettings)
+			.hooks.SessionStart[0].hooks.map((h: { command: string }) =>
+				execFileSync("bash", ["-c", h.command], {
+					input: JSON.stringify({ session_id: "abc", source: "compact" }),
+					env: vars,
+				}).toString(),
+			)
+			.filter(Boolean)
+			.map(
+				(out: string) => JSON.parse(out).hookSpecificOutput.additionalContext,
+			);
+	launch(note);
+	const parts = fireAll();
+	expect(parts.length).toBe(splitStartNote(note).length);
+	expect(parts.length).toBeGreaterThan(2);
+	for (const part of parts)
+		expect(part.length).toBeLessThanOrEqual(START_NOTE_PART_CHARS);
+	expect(parts.join("\n")).toBe(note);
+	launch("short rules");
+	expect(fireAll()).toEqual(["short rules"]);
+});
+
+test("splitStartNote cuts a line longer than a part", () => {
+	const parts = splitStartNote("a".repeat(START_NOTE_PART_CHARS * 2 + 5));
+	expect(parts.map((p) => p.length)).toEqual([
+		START_NOTE_PART_CHARS,
+		START_NOTE_PART_CHARS,
+		5,
+	]);
 });
 
 /** A bin folder whose node says `version` and whose curl logs its call and writes `body`. */
