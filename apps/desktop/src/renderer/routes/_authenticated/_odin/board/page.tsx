@@ -289,6 +289,7 @@ import {
 	AgentTalkIcon,
 	AgentTalkPanel,
 	TalkWithTeammate,
+	TalkWithTeammateButton,
 } from "./AgentTalkPanel";
 import type { BriefMessage } from "./brief";
 import {
@@ -9965,6 +9966,14 @@ function DevBoardPage() {
 									{viewSwitch === "chat" ? "Chat View" : "Terminal View"}
 								</button>
 							)}
+							<TalkWithTeammateButton
+								paneId={drawerCard.pane.id}
+								remote={!!drawerCard.pane.odinRemote}
+								className={cn(
+									"rounded-[7px] px-3 py-1.5 text-xs font-semibold",
+									BUTTON.secondary,
+								)}
+							/>
 							{/* Done, Remind and Minimize sit right; RemindButton wraps its button
 							    in a span, so the gap is a spacer rather than ml-auto. */}
 							<div className="flex-1" />
