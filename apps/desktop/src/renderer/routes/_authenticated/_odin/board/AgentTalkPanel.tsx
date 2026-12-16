@@ -91,7 +91,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 							</span>
 							<span
 								className={cn(
-									"truncate font-semibold leading-none group-hover:opacity-80",
+									"truncate text-xs font-semibold leading-none group-hover:opacity-80",
 									AGENT_TALK.text,
 								)}
 							>
