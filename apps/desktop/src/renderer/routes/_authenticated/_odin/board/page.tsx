@@ -95,7 +95,7 @@ import {
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { canClaimKeyboard } from "renderer/lib/keyboard";
-import { SlackEmoji } from "renderer/lib/SlackEmoji";
+import { SlackEmoji, SlackText } from "renderer/lib/SlackEmoji";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { coldRestoreState } from "renderer/screens/main/components/WorkspaceView/ContentView/TabsContent/Terminal/state";
 import { Terminal } from "renderer/screens/main/components/WorkspaceView/ContentView/TabsContent/Terminal/Terminal";
@@ -1712,7 +1712,7 @@ function CardHoverContent({
 	return (
 		<div className="flex flex-col gap-2">
 			<div className="whitespace-pre-wrap break-words text-[13px] font-semibold text-foreground">
-				{title}
+				<SlackText text={title} />
 			</div>
 			{contact && <PersonChip name={contact} />}
 			{summary && (
@@ -3230,7 +3230,7 @@ const SwitchRow = memo(function SwitchRow({
 							<WatchMark paneId={card.pane.id} />
 							<RemoteMark paneId={card.pane.id} />
 							<HostMark paneId={card.pane.id} state={hostState} />
-							{title}
+							<SlackText text={title} />
 						</span>
 					</span>
 					<LedBy paneId={card.pane.id} actions={actions} />
@@ -3359,7 +3359,7 @@ const BoardCardTile = memo(
 								<WatchMark paneId={card.pane.id} />
 								<RemoteMark paneId={card.pane.id} />
 								<HostMark paneId={card.pane.id} state={hostState} />
-								{title}
+								<SlackText text={title} />
 								{card.place && card.place !== card.status && (
 									// Shown with its group, under another status: say its own.
 									<span
