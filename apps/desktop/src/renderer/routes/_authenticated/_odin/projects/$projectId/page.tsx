@@ -424,7 +424,8 @@ function ProjectPage() {
 						items={resources}
 						loading={library.loading}
 						project={project}
-						empty="None yet. Artifacts and Notion pages from this project's sessions show here, and so does any link you add."
+						pool={library.items}
+						empty="None yet. Artifacts and Notion pages from this project's sessions show here, and so does anything you add: a link, or a search of Library."
 					/>
 				</div>
 				{openItem && (
