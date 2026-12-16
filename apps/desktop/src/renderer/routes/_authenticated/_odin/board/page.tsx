@@ -110,6 +110,7 @@ import { useDangerMode } from "renderer/stores/danger-mode";
 import { sessionDocKey, useDoneStore } from "renderer/stores/done";
 import {
 	setGroupUpdateSender,
+	setParentMessageSender,
 	useGroupUpdates,
 } from "renderer/stores/group-updates";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
@@ -170,6 +171,7 @@ import {
 	leaderNote,
 	leaderNoteTargets,
 	listGroups,
+	memberMessage,
 	memberNote,
 	memberNoteTarget,
 	noteDelivery,
@@ -7050,17 +7052,24 @@ function DevBoardPage() {
 		);
 		return () => setGroupUpdateSender(null);
 	}, []);
+	useEffect(() => {
+		setParentMessageSender((memberId, leaderId, message) =>
+			noteLeaderRef.current(memberId, leaderId, message),
+		);
+		return () => setParentMessageSender(null);
+	}, []);
 	// A member's turn ended: its group's leader gets a note with what the
 	// member's last reply said. A closed leader is resumed with the note as its
 	// opening message; a live one gets it typed once it is at its prompt (a
 	// minute at most). A member turn that only answered the leader's own note
 	// is not reported, so the two never bounce notes back and forth. Notes go
 	// one at a time, so two members finishing together don't race one resume.
+	// `message` is one the member sends now (action=tell-parent), the same way.
 	const noteLeaderChainRef = useRef<Promise<void>>(Promise.resolve());
-	const noteLeaderRef = useRef<(memberId: string, leaderId: string) => void>(
-		() => undefined,
-	);
-	noteLeaderRef.current = (memberId, leaderId) => {
+	const noteLeaderRef = useRef<
+		(memberId: string, leaderId: string, message?: string) => void
+	>(() => undefined);
+	noteLeaderRef.current = (memberId, leaderId, message) => {
 		const member = panes[memberId];
 		const group = member?.odinGroup;
 		if (!member || !group) return;
@@ -7075,22 +7084,31 @@ function DevBoardPage() {
 		const sameMachine = panes[leaderId]?.odinRemote === member.odinRemote;
 		noteLeaderChainRef.current = noteLeaderChainRef.current
 			.then(async () => {
-				const messages = sessionId
-					? ((
-							await utils.client.terminal.readClaudeTranscript
-								.query({ sessionId })
-								.catch(() => null)
-						)?.messages ?? [])
-					: [];
+				const messages =
+					sessionId && !message
+						? ((
+								await utils.client.terminal.readClaudeTranscript
+									.query({ sessionId })
+									.catch(() => null)
+							)?.messages ?? [])
+						: [];
 				if (answeredLeaderNote(messages)) return;
 				// Parked while this note waited its turn in the chain.
 				if (useTabsStore.getState().panes[leaderId]?.odinParked) return;
-				const note = memberNote({
-					group: group.name,
-					memberTitle,
-					reply: latestReply(messages)?.text,
-					sessionId: sameMachine ? sessionId : undefined,
-				});
+				const where = sameMachine ? sessionId : undefined;
+				const note = message
+					? memberMessage({
+							group: group.name,
+							memberTitle,
+							text: message,
+							sessionId: where,
+						})
+					: memberNote({
+							group: group.name,
+							memberTitle,
+							reply: latestReply(messages)?.text,
+							sessionId: where,
+						});
 				if (!agentPaneIdsRef.current.has(leaderId)) {
 					const card = [...cardsRef.current.values()]
 						.flat()

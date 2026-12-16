@@ -342,6 +342,27 @@ export function memberNote({
 	return `[Odin] "${memberTitle}", a session in the group "${group}" you are the parent of, just finished a turn.${said}${where} If it needs a next step from you, take it; if not, carry on.`;
 }
 
+/**
+ * The note typed into the parent when a member sends it a message on demand
+ * (`/odin` action=tell-parent), not waiting for its turn to end.
+ */
+export function memberMessage({
+	group,
+	memberTitle,
+	text,
+	sessionId,
+}: {
+	group: string;
+	memberTitle: string;
+	text: string;
+	sessionId?: string;
+}): string {
+	const where = sessionId
+		? ` Its transcript is ~/.claude/projects/*/${sessionId}.jsonl.`
+		: "";
+	return `[Odin] "${memberTitle}", a session in the group "${group}" you are the parent of, sends you this message: "${text.trim()}"${where}`;
+}
+
 /** A free group name for a session's own group: its title, or the title and a number. */
 function freeGroupName(panes: Record<string, Grouped>, title: string): string {
 	const base = groupName(title) || "Group";
@@ -388,7 +409,7 @@ export function withStartedBy<T extends Grouped & { odinTaskTitle?: string }>(
 
 /** The line a started session's prompt gets: who leads its group, and how it reports. */
 export function ledByLine(leaderTitle: string, group: string): string {
-	return `The Odin session "${leaderTitle}" started this session and leads its session group "${group}". Report to it: when your turn ends, Odin types your last reply into that session for you. To reach it sooner, use SendMessage to it if your agent list shows it.`;
+	return `The Odin session "${leaderTitle}" started this session and leads its session group "${group}". Report to it: when your turn ends, Odin types your last reply into that session for you. To send it something now (when I ask you to tell or send the parent something), run \`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=tell-parent --data-urlencode from=$ODIN_PANE_ID --data-urlencode "text=<message>"\`.`;
 }
 
 /**
