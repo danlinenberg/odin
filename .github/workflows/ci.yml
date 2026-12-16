@@ -43,7 +43,7 @@ jobs:
 
   # macOS, like Release: much of the suite drives real PTYs, ps and codesign.
   test:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 30
     env:
       SKIP_ENV_VALIDATION: "true"
@@ -55,7 +55,7 @@ jobs:
 
   # The smoke test needs a window server to boot Electron.
   app:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 30
     env:
       SKIP_ENV_VALIDATION: "true"
