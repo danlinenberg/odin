@@ -66,6 +66,7 @@ import { remindSession } from "../board/SessionReminders";
 import { type PromptImage, sessionTitle } from "../components/OdinPromptDialog";
 import { useReminders } from "../components/Reminders";
 import { unreadPing, useReplyWatch } from "../components/ReplyWatch";
+import { askSecret } from "../components/SecretPrompt";
 import { phoneNights } from "../night-agent/night-log";
 import { sessionProject } from "../projects/project-sections";
 import { listProjects, openItems, projectAction } from "./crow-projects";
@@ -1252,6 +1253,26 @@ function runOdinAction(
 			startedTonight: offHoursStarted,
 			nights: phoneNights(nightLog, offHours, paneOf),
 		});
+	}
+	// A session needs a secret: you type the value, it goes to Odin's main
+	// process for that session, and the session hears only whether you gave it.
+	if (action === "secret") {
+		const pane = panes[args.paneId ?? ""];
+		const title =
+			pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name ?? "A session";
+		const name = args.name ?? "";
+		return askSecret(
+			title,
+			name,
+			args.why ?? "",
+			(value) =>
+				deps.utils.client.secrets.give.mutate({
+					pane: args.paneId ?? "",
+					name,
+					value,
+				}),
+			10 * 60_000,
+		);
 	}
 	// Autopilot's guard held one of a session's own calls: you decide, here and now.
 	if (action === "gsd-approve") {

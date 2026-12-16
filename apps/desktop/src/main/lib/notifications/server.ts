@@ -298,6 +298,31 @@ app.post("/odin", express.urlencoded({ extended: false }), async (req, res) => {
 				.then(({ overlapAnswer }) => overlapAnswer(rest))
 				.catch((error) => `Failed: ${error.message ?? error}`)}\n`,
 		);
+	// A secret the session needs: you type its value in Odin; the session gets
+	// only the answer, its commands the value (session-secrets/scrub.ts).
+	if (action === "secret") {
+		const { secretNameProblem } = await import("../session-secrets");
+		const name = String(rest.name ?? "");
+		const pane = String(rest.paneId ?? "");
+		if (!pane)
+			return res.status(400).send("Need paneId: pass $ODIN_PANE_ID.\n");
+		const problem = secretNameProblem(name);
+		if (problem) return res.status(400).send(`${problem}\n`);
+		const answer = await askRenderer(
+			"secret",
+			{ paneId: pane, name, why: String(rest.why ?? "") },
+			SECRET_WAIT_MS,
+		);
+		if (answer === undefined)
+			return res.status(503).send("Odin's window isn't open.\n");
+		return answer === "given"
+			? res.send(
+					`${name} is set for this session. Use "$${name}" in your commands; its value shows as [secret ${name}] in their output.\n`,
+				)
+			: res.send(
+					`The user didn't give ${name}. Don't ask again in this turn: say what you need it for and continue without it.\n`,
+				);
+	}
 	if (action === "worktree") {
 		if (typeof rest.repo !== "string" || !rest.repo)
 			return res.status(400).send("Need repo: the main checkout's path.\n");
@@ -703,6 +728,20 @@ app.post(
 		}
 	},
 );
+
+/** How long a session's secret request waits for you to type the value. */
+const SECRET_WAIT_MS = 10 * 60_000;
+
+/**
+ * A session's secrets, for its own commands' wrapper (session-secrets/scrub.ts)
+ * only: never to a browser. Empty when it has none.
+ */
+app.get("/secret/env", async (req, res) => {
+	if (req.headers.origin) return res.status(403).send("");
+	const { secretEnvLines } = await import("../session-secrets");
+	const pane = typeof req.query.pane === "string" ? req.query.pane : "";
+	res.type("text/plain").send(secretEnvLines(pane));
+});
 
 /** A remote session's tokens, for its pane's helper. Single use; never to a browser. */
 app.get("/remote-host/env", (req, res) => {
