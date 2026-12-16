@@ -2697,12 +2697,7 @@ function TagMenu({
 			</button>
 			{isMoreOpen && (
 				<div className="mb-1 ml-3 border-l border-border pl-1">
-					{session && (
-						<TalkWithTeammate
-							paneId={session.id}
-							onDone={onClose}
-						/>
-					)}
+					{session && <TalkWithTeammate paneId={session.id} onDone={onClose} />}
 					{nameDraft === null ? (
 						<button
 							type="button"
