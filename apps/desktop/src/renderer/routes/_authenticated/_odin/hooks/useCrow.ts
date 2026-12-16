@@ -7,6 +7,7 @@ import {
 	useLaunchTaskSession,
 } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { emojify } from "renderer/lib/emoji";
 import * as terminalCache from "renderer/screens/main/components/WorkspaceView/ContentView/TabsContent/Terminal/v1-terminal-cache";
 import {
 	claudeWithFlags,
@@ -65,6 +66,7 @@ import { remindSession } from "../board/SessionReminders";
 import { type PromptImage, sessionTitle } from "../components/OdinPromptDialog";
 import { useReminders } from "../components/Reminders";
 import { unreadPing, useReplyWatch } from "../components/ReplyWatch";
+import { askSecret } from "../components/SecretPrompt";
 import { phoneNights } from "../night-agent/night-log";
 import { sessionProject } from "../projects/project-sections";
 import { listProjects, openItems, projectAction } from "./crow-projects";
@@ -692,7 +694,7 @@ async function launchTask(
 	const ran = await startedOnHost(taskPrompt(task));
 	if (ran) {
 		const why = `Not started: the remote host already ran a session on this task's Slack thread ("${ran.title}").`;
-		toast.info(`${task.title}: ${why}`);
+		toast.info(`${emojify(task.title)}: ${why}`);
 		onFailed?.(why);
 		return null;
 	}
@@ -722,7 +724,7 @@ async function launchTask(
 		},
 	});
 	if (!result.ok) {
-		toast.error(`${task.title}: ${result.error}`);
+		toast.error(`${emojify(task.title)}: ${result.error}`);
 		onFailed?.(result.error);
 		return null;
 	}
@@ -1251,6 +1253,26 @@ function runOdinAction(
 			startedTonight: offHoursStarted,
 			nights: phoneNights(nightLog, offHours, paneOf),
 		});
+	}
+	// A session needs a secret: you type the value, it goes to Odin's main
+	// process for that session, and the session hears only whether you gave it.
+	if (action === "secret") {
+		const pane = panes[args.paneId ?? ""];
+		const title =
+			pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name ?? "A session";
+		const name = args.name ?? "";
+		return askSecret(
+			title,
+			name,
+			args.why ?? "",
+			(value) =>
+				deps.utils.client.secrets.give.mutate({
+					pane: args.paneId ?? "",
+					name,
+					value,
+				}),
+			10 * 60_000,
+		);
 	}
 	// Autopilot's guard held one of a session's own calls: you decide, here and now.
 	if (action === "gsd-approve") {

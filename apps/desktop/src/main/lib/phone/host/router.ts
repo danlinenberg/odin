@@ -427,7 +427,7 @@ export const hostPhoneRouter = t.router({
 		.input(
 			paneInput.extend({
 				text: z.string().max(20_000),
-				paths: z.array(z.string()).max(10).default([]),
+				paths: z.array(z.string()).max(100).default([]),
 				now: z.boolean().default(false),
 			}),
 		)
@@ -532,7 +532,7 @@ export const hostPhoneRouter = t.router({
 		.input(
 			z.object({
 				text: z.string().max(20_000),
-				paths: z.array(z.string()).max(10).default([]),
+				paths: z.array(z.string()).max(100).default([]),
 				repo: z.string().optional(),
 				start: z.boolean().default(false),
 				onHost: z.boolean().optional(),

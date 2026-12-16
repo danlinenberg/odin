@@ -1,5 +1,6 @@
 import { toast } from "@odin/ui/sonner";
 import { useMemo } from "react";
+import { emojify } from "renderer/lib/emoji";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useClaudeCommand } from "renderer/stores/claude-command";
 import {
@@ -125,13 +126,13 @@ export function useDone() {
 		reading: useMemo(() => rows.filter((row) => row.reading), [rows]),
 		markReading: (item: Doable) => {
 			mark(item, true, true);
-			toast.success(`Reading material - ${item.title.slice(0, 60)}`, {
+			toast.success(`Reading material - ${emojify(item.title).slice(0, 60)}`, {
 				action: { label: "Undo", onClick: () => mark(item, false) },
 			});
 		},
 		markDone: (item: Doable) => {
 			mark(item, true);
-			toast.success(`Done - ${item.title.slice(0, 60)}`, {
+			toast.success(`Done - ${emojify(item.title).slice(0, 60)}`, {
 				action: { label: "Undo", onClick: () => mark(item, false) },
 			});
 		},

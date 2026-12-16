@@ -154,7 +154,7 @@ function isResource(url: string): boolean {
 	}
 	const host = parsed.hostname;
 	if (
-		/^api[.-]|^avatars?\.|gravatar|slack-edge|slack-files|googleusercontent|atl-paas|^tel\.|^meet\.google/.test(
+		/^api[.-]|^graph\.|^avatars?\.|gravatar|slack-edge|slack-files|googleusercontent|atl-paas|^tel\.|^meet\.google/.test(
 			host,
 		)
 	)
@@ -287,8 +287,90 @@ export function viewedLibraryLinks(
 	return [...found.values()];
 }
 
+/** "https://claude.ai/code/artifact/abc" as "abc": one artifact, whichever url names it. */
+function artifactId(url: string): string | null {
+	return url.match(/claude\.ai\/(?:code\/)?artifact\/([\w-]+)/)?.[1] ?? null;
+}
+
+/** Text of a tool result, whether a string or a list of text blocks. */
+function resultText(content: unknown): string[] {
+	if (typeof content === "string") return [content];
+	if (!Array.isArray(content)) return [];
+	return content
+		.map((part: { text?: unknown }) =>
+			typeof part?.text === "string" ? part.text : "",
+		)
+		.filter(Boolean);
+}
+
+/**
+ * Artifact names from the artifacts tool's own calls: the title a publish
+ * gave it, and the title beside each url a listing or read returned. These
+ * are the names claude.ai shows, where the line a session wrote is not.
+ */
+export function artifactTitlesReader(): LineReader & {
+	titles: Map<string, string>;
+} {
+	const titles = new Map<string, string>();
+	const pending = new Map<string, string>();
+	const clean = (title: string) =>
+		title.replace(/<\/?untrusted-document-[\w-]*>/g, "").trim();
+	const walk = (value: unknown, given: string, top: boolean) => {
+		if (Array.isArray(value)) {
+			for (const item of value) walk(item, given, false);
+			return;
+		}
+		if (!value || typeof value !== "object") return;
+		const record = value as Record<string, unknown>;
+		const id = typeof record.url === "string" ? artifactId(record.url) : null;
+		if (id) {
+			// A publish's own title is the newest name; a listing's is claude.ai's.
+			const named =
+				(top && given) ||
+				(typeof record.title === "string" ? clean(record.title) : "");
+			if (named) titles.set(id, named);
+		}
+		for (const child of Object.values(record))
+			if (child && typeof child === "object") walk(child, given, false);
+	};
+	return {
+		titles,
+		line(raw, entry) {
+			if (!raw.includes("claude-artifacts") && !raw.includes('"tool_result"'))
+				return;
+			const parsed = entry() as Record<string, unknown> | undefined;
+			const content = (parsed?.message as { content?: unknown } | undefined)
+				?.content;
+			if (!Array.isArray(content)) return;
+			for (const block of content) {
+				if (block?.type === "tool_use") {
+					if (!String(block.name ?? "").startsWith("mcp__claude-artifacts__"))
+						continue;
+					const title = block.input?.title;
+					pending.set(block.id, typeof title === "string" ? title.trim() : "");
+				} else if (block?.type === "tool_result") {
+					const given = pending.get(block.tool_use_id);
+					if (given === undefined) continue;
+					pending.delete(block.tool_use_id);
+					if (block.is_error) continue;
+					for (const text of resultText(block.content)) {
+						try {
+							walk(JSON.parse(text), given, true);
+						} catch {
+							// Not JSON: a notice or the artifact's own document.
+						}
+					}
+				}
+			}
+		},
+	};
+}
+
 /** Per transcript, kept while its size and mtime hold. */
-const cache = new Map<string, { key: string; links: LibraryLink[] }>();
+const cache = new Map<
+	string,
+	{ key: string; links: LibraryLink[]; titles: Map<string, string> }
+>();
 
 /**
  * Library's artifacts and Notion pages, across the newest `maxFiles` sessions,
@@ -307,14 +389,16 @@ export async function libraryLinks({
 		.filter((file) => includes(file.sessionId))
 		.slice(0, maxFiles);
 	const byUrl = new Map<string, LibraryLink>();
+	const artifactTitles = new Map<string, string>();
 	for (const file of files) {
 		const key = `${file.bytes}:${file.updatedAt}`;
 		let links = cache.get(file.path);
 		if (links?.key !== key) {
 			let read: Awaited<ReturnType<typeof transcriptLinksOfFile>>;
 			const viewed = viewedLinksReader();
+			const named = artifactTitlesReader();
 			try {
-				read = await transcriptLinksOfFile(file.path, [viewed]);
+				read = await transcriptLinksOfFile(file.path, [viewed, named]);
 			} catch {
 				continue;
 			}
@@ -328,14 +412,20 @@ export async function libraryLinks({
 					...link,
 					session,
 				})),
+				titles: named.titles,
 			};
 			cache.set(file.path, links);
 		}
+		// Files come newest first, so the newest name of an artifact wins.
+		for (const [id, title] of links.titles)
+			if (!artifactTitles.has(id)) artifactTitles.set(id, title);
 		for (const link of links.links) {
 			const id =
 				link.kind === "notion"
 					? (NOTION_ID.exec(link.url)?.[0] ?? link.url)
-					: link.url;
+					: link.kind === "artifact"
+						? (artifactId(link.url) ?? link.url)
+						: link.url;
 			const seen = byUrl.get(id);
 			// What a session said a link is outranks what a connector showed it.
 			const outranks =
@@ -345,5 +435,11 @@ export async function libraryLinks({
 			if (outranks) byUrl.set(id, link);
 		}
 	}
-	return [...byUrl.values()].sort((a, b) => b.at - a.at);
+	return [...byUrl.values()]
+		.map((link) => {
+			const id = link.kind === "artifact" ? artifactId(link.url) : null;
+			const title = id && artifactTitles.get(id);
+			return title ? { ...link, title } : link;
+		})
+		.sort((a, b) => b.at - a.at);
 }

@@ -3,6 +3,7 @@ import type { ReactionRow } from "lib/trpc/routers/slack";
 import { useEffect, useRef } from "react";
 import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { emojify } from "renderer/lib/emoji";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { sentryRefs } from "shared/sentry-refs";
 import { askSessionContext } from "../components/SessionContextDialog";
@@ -105,7 +106,7 @@ export function useSlackAutoLaunch(): void {
 					continue;
 				}
 				if (await start(row, true))
-					toast.success(`Started from Slack: ${row.title}`);
+					toast.success(`Started from Slack: ${emojify(row.title)}`);
 			}
 		})();
 	}, [rows]);

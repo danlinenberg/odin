@@ -403,6 +403,26 @@ describe("hooks on the host", () => {
 		},
 	);
 
+	test("a synced plugin version loses the host's orphaned mark", () => {
+		const home = mkdtempSync(join(tmpdir(), "claude-host-"));
+		const plugins = join(home, ".claude", "plugins");
+		const used = join(plugins, "cache", "m", "p", "1");
+		const old = join(plugins, "cache", "m", "p", "0");
+		for (const dir of [used, old]) {
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(join(dir, ".orphaned_at"), "1");
+		}
+		writeFileSync(
+			join(plugins, "installed_plugins.json"),
+			JSON.stringify({ plugins: { "p@m": [{ installPath: used }] } }),
+		);
+		spawnSync("python3", ["-c", PRUNE_HOOKS_PY], {
+			env: { PATH: process.env.PATH, HOME: home },
+		});
+		expect(existsSync(join(used, ".orphaned_at"))).toBe(false);
+		expect(existsSync(join(old, ".orphaned_at"))).toBe(true);
+	});
+
 	test("the status line's script in ~/.claude comes along with the settings", () => {
 		const root = mkdtempSync(join(tmpdir(), "claude-sync-"));
 		const settings = join(root, "settings.json");

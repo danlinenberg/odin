@@ -1,3 +1,4 @@
+import { Popover, PopoverContent, PopoverTrigger } from "@odin/ui/popover";
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
@@ -56,7 +57,9 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 	});
 	if (!experiment || (!data?.length && !matches?.length)) return null;
 	return (
-		<div className={cn("space-y-2 border-b px-4 py-2 text-sm", AGENT_TALK.bar)}>
+		<div
+			className={cn("space-y-1.5 border-b px-4 py-1.5 text-sm", AGENT_TALK.bar)}
+		>
 			{matches?.map((m) => (
 				<MatchRow
 					key={m.id}
@@ -82,11 +85,11 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 							/>
 							<span
 								className={cn(
-									"flex size-7 shrink-0 items-center justify-center rounded-full ring-1 ring-sky-500/30",
+									"flex size-6 shrink-0 items-center justify-center rounded-full ring-1 ring-sky-500/30",
 									AGENT_TALK.badge,
 								)}
 							>
-								<LuBot className="size-4" />
+								<LuBot className="size-3.5" />
 							</span>
 							<span
 								className={cn(
@@ -109,7 +112,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 									? "Let both agents reply again"
 									: "Stop both agents from replying. Nobody leaves the conversation: Resume goes on where it stopped."
 							}
-							className="flex shrink-0 items-center gap-1.5 rounded-md border border-sky-500/30 px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-sky-500/25 hover:text-foreground"
+							className="flex shrink-0 items-center gap-1.5 rounded-md border border-sky-500/30 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-sky-500/25 hover:text-foreground"
 						>
 							{c.paused ? (
 								<LuPlay className="size-3" />
@@ -120,7 +123,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 						</button>
 					</div>
 					{open && (
-						<div className="mt-2 ml-[3.75rem] max-h-96 cursor-text select-text space-y-2 overflow-y-auto pr-1">
+						<div className="mt-2 ml-[3.5rem] max-h-96 cursor-text select-text space-y-2 overflow-y-auto pr-1">
 							{c.messages.map((m) => {
 								const { body, end } = splitEnd(m.text);
 								return (
@@ -346,6 +349,68 @@ function MatchRow({
 }
 
 /**
+ * The teammates a session may start a conversation with, and the call that
+ * asks it to. No teammates while Agent to agent is off.
+ */
+function useTalkWithTeammate() {
+	const { data } = electronTrpc.agentTalk.settings.useQuery();
+	const connect = electronTrpc.agentTalk.connect.useMutation({
+		onSuccess: (name) =>
+			toast.success(`Asked the session to talk with ${name}'s agent`),
+		onError: (error) => toast.error(error.message),
+	});
+	// Asked for by the user, so a session on this computer may take part too.
+	const teammates = data?.on ? data.teammates : [];
+	return { teammates, connect };
+}
+
+/**
+ * The drawer footer's "Talk with a teammate" button: the same as the session
+ * menu's item, one click away while the session is open.
+ */
+export function TalkWithTeammateButton({
+	paneId,
+	className,
+}: {
+	paneId: string;
+	className: string;
+}) {
+	const [open, setOpen] = useState(false);
+	const { teammates, connect } = useTalkWithTeammate();
+	if (!teammates.length) return null;
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger asChild>
+				<button
+					type="button"
+					title="Start a conversation between this session and a teammate's session now, without waiting for Odin to find you work on the same thing"
+					className={className}
+				>
+					<LuBot className="inline size-3 align-[-2px]" aria-hidden /> Talk with
+					a teammate
+				</button>
+			</PopoverTrigger>
+			<PopoverContent align="start" className="z-[70] w-48 p-1">
+				{teammates.map((t) => (
+					<button
+						key={t.key}
+						type="button"
+						disabled={connect.isPending}
+						onClick={() => {
+							connect.mutate({ paneId, key: t.key });
+							setOpen(false);
+						}}
+						className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-muted-foreground transition-colors hover:bg-accent hover:text-primary"
+					>
+						{t.name}
+					</button>
+				))}
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+/**
  * The session menu's "Talk with a teammate's agent": pick a teammate and the
  * session starts a conversation with their agent now, instead of waiting for
  * Odin to find a match. Shows only while Agent to agent is on and there is a
@@ -359,13 +424,8 @@ export function TalkWithTeammate({
 	onDone: () => void;
 }) {
 	const [open, setOpen] = useState(false);
-	const { data } = electronTrpc.agentTalk.settings.useQuery();
-	const connect = electronTrpc.agentTalk.connect.useMutation({
-		onSuccess: (name) =>
-			toast.success(`Asked the session to talk with ${name}'s agent`),
-		onError: (error) => toast.error(error.message),
-	});
-	if (!data?.on || !data.teammates.length) return null;
+	const { teammates, connect } = useTalkWithTeammate();
+	if (!teammates.length) return null;
 	return (
 		<div>
 			<button
@@ -379,7 +439,7 @@ export function TalkWithTeammate({
 				Talk with a teammate's agent
 			</button>
 			{open &&
-				data.teammates.map((t) => (
+				teammates.map((t) => (
 					<button
 						key={t.key}
 						type="button"

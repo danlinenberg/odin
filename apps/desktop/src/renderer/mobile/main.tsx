@@ -38,6 +38,7 @@ import {
 	LuUser,
 	LuX,
 } from "react-icons/lu";
+import { emojify } from "renderer/lib/emoji";
 import { LIMIT_HIT_RE } from "shared/limit-hit";
 import { odinActivity, odinScreenStatus } from "shared/odin-screen-status";
 import { recentlyEnded } from "shared/recently-ended";
@@ -2017,7 +2018,7 @@ function Tasks() {
 				)
 				.finally(() => void utils.board.invalidate());
 		}, UNDO_MS);
-		toast.success(`Done - ${task.title.slice(0, 60)}`, {
+		toast.success(`Done - ${emojify(task.title).slice(0, 60)}`, {
 			duration: UNDO_MS,
 			action: {
 				label: "Undo",
