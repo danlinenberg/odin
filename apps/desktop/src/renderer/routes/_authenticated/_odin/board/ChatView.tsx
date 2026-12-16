@@ -6171,6 +6171,11 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 					<button
 						type="button"
 						aria-pressed={on}
+						aria-label={
+							on
+								? "Autopilot is on. Click to turn it off."
+								: "Autopilot: off. Click to turn it on."
+						}
 						onClick={() => {
 							if (on) useDangerMode.getState().toggle(paneId, false);
 							else if (localStorage.getItem(AUTOPILOT_AGREED_KEY)) turnOn();
