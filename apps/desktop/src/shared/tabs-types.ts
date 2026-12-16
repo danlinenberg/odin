@@ -249,6 +249,8 @@ export interface Pane {
 			repoPath: string | null;
 			claudeArgs: string;
 			prompt: string | null;
+			/** A Restart: end the host's Claude and start it again, not reattach. */
+			fresh?: boolean;
 		};
 		/** You picked This computer: the queue never moves it to the host. */
 		here?: true;

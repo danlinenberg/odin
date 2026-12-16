@@ -6576,6 +6576,9 @@ function DevBoardPage() {
 							repoPath: cwd ?? null,
 							claudeArgs: `--resume ${sessionId}`,
 							prompt: prompt ?? null,
+							// A Restart that had to wait still restarts: without it the
+							// queue reattached to the old Claude.
+							...(restart ? { fresh: true } : {}),
 						}
 					: undefined,
 			);
