@@ -502,6 +502,9 @@ async function readyTasks(
 	for (const task of planned) {
 		const spec = await buildSessionSpec(host, {
 			pane: task.sessionId,
+			// Its card's pane is its session id: without it the session can't
+			// name itself to Odin (ODIN_PANE_ID), so asking for a secret failed.
+			odinPane: task.sessionId,
 			repoPath: task.repoPath,
 			claudeArgs: `--session-id ${task.sessionId}`,
 			prompt: task.prompt,
@@ -530,6 +533,7 @@ async function sessionTemplate(
 ) {
 	const spec = await buildSessionSpec(host, {
 		pane: NIGHT_PANE_PLACEHOLDER,
+		odinPane: NIGHT_PANE_PLACEHOLDER,
 		repoPath,
 		claudeArgs: `--session-id ${NIGHT_PANE_PLACEHOLDER}`,
 		prompt,
