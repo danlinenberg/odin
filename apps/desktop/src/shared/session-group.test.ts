@@ -280,6 +280,23 @@ describe("keepGroupsTogether", () => {
 		]);
 	});
 
+	it("keeps a group's idle members in idle, together", () => {
+		const out = keepGroupsTogether(
+			[
+				card("m1", "idle", "G"),
+				card("lead", "permission", "G", true),
+				card("m2", "idle", "G"),
+			],
+			rank,
+			"idle",
+		);
+		expect(out.map((c) => [c.pane.id, c.place])).toEqual([
+			["m1", "idle"],
+			["m2", "idle"],
+			["lead", "permission"],
+		]);
+	});
+
 	it("leaves a board with no groups as it was", () => {
 		const cards = [card("a", "idle"), card("b", "working")];
 		expect(keepGroupsTogether(cards, rank)).toEqual(
