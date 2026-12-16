@@ -12,7 +12,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { digest, parseBrief, warmBriefs, writeBrief } from "./summarize";
+import {
+	claudePrint,
+	digest,
+	parseBrief,
+	warmBriefs,
+	writeBrief,
+} from "./summarize";
 
 /**
  * A fresh session id per fixture. The queue, the in-flight map and the loaded
@@ -695,5 +701,23 @@ describe("digest", () => {
 		const text = digest({ title: null, prompt: null, messages: [] });
 		expect(text).not.toContain("TITLE");
 		expect(text).not.toContain("OPENING REQUEST");
+	});
+});
+
+describe("claudePrint", () => {
+	test("turns hooks off together with tools", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "claude-print-"));
+		const bin = join(dir, "args.sh");
+		writeFileSync(bin, '#!/bin/sh\nfor a in "$@"; do echo "[$a]"; done\n');
+		chmodSync(bin, 0o755);
+		const { stdout } = await claudePrint(bin, ["-p", "hi"], {});
+		expect(stdout.trim().split("\n")).toEqual([
+			"[-p]",
+			"[hi]",
+			"[--settings]",
+			'[{"disableAllHooks":true}]',
+			"[--tools]",
+			"[]",
+		]);
 	});
 });
