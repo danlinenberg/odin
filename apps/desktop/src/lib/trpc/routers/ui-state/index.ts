@@ -121,6 +121,7 @@ export const paneSchema = z.object({
 					repoPath: z.string().nullable(),
 					claudeArgs: z.string(),
 					prompt: z.string().nullable(),
+					fresh: z.boolean().optional(),
 				})
 				.optional(),
 		})

@@ -35,7 +35,17 @@ describe("paneSchema", () => {
 			odinSlackSend: true,
 			odinPriority: "high",
 			odinGroup: { name: "Release", color: "blue", leader: true, notify: true },
-			odinQueued: { command: "claude", reason: "busy" },
+			odinQueued: {
+				command: "claude",
+				reason: "busy",
+				remote: {
+					pane: "s1",
+					repoPath: null,
+					claudeArgs: "--resume s1",
+					prompt: null,
+					fresh: true,
+				},
+			},
 			odinAutoTagged: true,
 			odinAutoTitled: true,
 			odinProfile: "1d14929a-66cb-4664-b2b1-a655fd00677f",
