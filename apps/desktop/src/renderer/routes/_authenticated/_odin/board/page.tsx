@@ -2671,13 +2671,6 @@ function TagMenu({
 							</button>
 						</form>
 					))}
-				{session && (
-					<TalkWithTeammate
-						paneId={session.id}
-						remote={!!session.odinRemote}
-						onDone={onClose}
-					/>
-				)}
 			</div>
 			{onKeep && (
 				<button
@@ -2704,6 +2697,13 @@ function TagMenu({
 			</button>
 			{isMoreOpen && (
 				<div className="mb-1 ml-3 border-l border-border pl-1">
+					{session && (
+						<TalkWithTeammate
+							paneId={session.id}
+							remote={!!session.odinRemote}
+							onDone={onClose}
+						/>
+					)}
 					{nameDraft === null ? (
 						<button
 							type="button"

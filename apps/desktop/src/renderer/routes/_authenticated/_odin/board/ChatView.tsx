@@ -6151,23 +6151,18 @@ export async function hostPathsOf(
  * attachment and a video stays a path (Claude takes no video). Any other
  * file goes into the draft as its path, as the terminal does with a drop.
  */
-const AUTOPILOT_AGREED = "odin-autopilot-agreed";
+/** Set once you agree to Autopilot's warning, so it shows only the first time. */
+const AUTOPILOT_AGREED_KEY = "odin.autopilot-agreed";
 
-/**
- * The composer's Autopilot switch: on, the session's `!` commands run without
- * a click. The first time you turn it on, a warning asks you to agree.
- */
+/** The composer's Autopilot switch: on, the session's `!` commands run without a click. */
 function DangerModeToggle({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
-	const [asking, setAsking] = useState(false);
+	const [warn, setWarn] = useState(false);
 	// Huginn's own session, shown on the board: no Autopilot for him.
 	const crow = useTabsStore(
 		(s) => !!s.panes[paneId]?.odinTags?.includes(CROW_TAG),
 	);
 	if (crow) return null;
-	const tip = on
-		? "Autopilot is on: Odin makes the calls itself and runs every command this session writes, without asking. Click to turn it off."
-		: "Autopilot: Odin stops waiting for you. It answers its own questions, approves its plans, hands open action items back to the session, and runs every command the session writes (Run, Run on my computer, Download) without a click, until you turn it off or the session ends.";
 	const turnOn = () => useDangerMode.getState().toggle(paneId, true);
 	return (
 		<>
@@ -6176,11 +6171,15 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 					<button
 						type="button"
 						aria-pressed={on}
-						aria-label={tip}
+						aria-label={
+							on
+								? "Autopilot is on. Click to turn it off."
+								: "Autopilot: off. Click to turn it on."
+						}
 						onClick={() => {
 							if (on) useDangerMode.getState().toggle(paneId, false);
-							else if (localStorage.getItem(AUTOPILOT_AGREED)) turnOn();
-							else setAsking(true);
+							else if (localStorage.getItem(AUTOPILOT_AGREED_KEY)) turnOn();
+							else setWarn(true);
 						}}
 						className={cn(
 							"flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px]",
@@ -6194,46 +6193,44 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 					</button>
 				</TooltipTrigger>
 				<TooltipContent side="top" className="max-w-[320px] text-left">
-					{tip}
+					{on
+						? "Autopilot is on: Odin makes the calls and runs this session’s commands without asking. Click to turn it off."
+						: "Autopilot: Odin stops waiting for you. It answers the session’s questions, approves its plans, hands its action items back to it, and runs every command it writes (Run, Run on my computer, Download) without asking, until you turn it off or the session ends."}
 				</TooltipContent>
 			</Tooltip>
-			<AlertDialog open={asking} onOpenChange={setAsking}>
+			<AlertDialog open={warn} onOpenChange={setWarn}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
 						<AlertDialogTitle>Turn on Autopilot?</AlertDialogTitle>
 						<AlertDialogDescription asChild>
 							<div className="space-y-2">
 								<p>
-									<span className="font-medium text-foreground">
-										What you get:
-									</span>{" "}
-									the session keeps working without you. Odin answers its
-									questions, approves its plans and does its action items, so
-									work that would wait for your click finishes on its own.
+									<strong>What you get:</strong> the session works to the end
+									without you. Odin answers its questions, approves its plans,
+									hands its action items back to it, and runs its commands, so
+									you come back to finished work instead of a waiting card.
 								</p>
 								<p>
-									<span className="font-medium text-foreground">The risk:</span>{" "}
-									every command the session writes runs without asking, also on
-									your computer. A wrong command (a delete, a push, a production
-									change) runs before you can stop it. Merges, destructive and
-									sensitive actions stay held unless you allow them in Settings
-									&gt; Sessions.
-								</p>
-								<p>
-									Use it only on a session you trust. You can turn it off any
-									time.
+									<strong>The risk:</strong> nobody checks a command before it
+									runs. Commands can run on your computer, with your files and
+									sign-ins, and can change or delete things, push code or send
+									messages. Merges, destructive and sensitive actions stay held
+									unless you allow them in Settings &gt; Sessions. Use it only
+									on a session you trust, and turn it off any time from this
+									switch.
 								</p>
 							</div>
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
-						<Button variant="outline" onClick={() => setAsking(false)}>
+						<Button variant="outline" onClick={() => setWarn(false)}>
 							Cancel
 						</Button>
 						<Button
+							variant="destructive"
 							onClick={() => {
-								localStorage.setItem(AUTOPILOT_AGREED, "1");
-								setAsking(false);
+								localStorage.setItem(AUTOPILOT_AGREED_KEY, "1");
+								setWarn(false);
 								turnOn();
 							}}
 						>
