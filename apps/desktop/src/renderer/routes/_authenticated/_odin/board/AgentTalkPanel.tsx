@@ -57,9 +57,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 	});
 	if (!experiment || (!data?.length && !matches?.length)) return null;
 	return (
-		<div
-			className={cn("space-y-1.5 border-b px-4 py-1.5 text-sm", AGENT_TALK.bar)}
-		>
+		<div className={cn("space-y-1 border-b px-4 py-1 text-sm", AGENT_TALK.bar)}>
 			{matches?.map((m) => (
 				<MatchRow
 					key={m.id}
@@ -85,11 +83,11 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 							/>
 							<span
 								className={cn(
-									"flex size-6 shrink-0 items-center justify-center rounded-full ring-1 ring-sky-500/30",
+									"flex size-5 shrink-0 items-center justify-center rounded-full ring-1 ring-sky-500/30",
 									AGENT_TALK.badge,
 								)}
 							>
-								<LuBot className="size-3.5" />
+								<LuBot className="size-3" />
 							</span>
 							<span
 								className={cn(
@@ -112,7 +110,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 									? "Let both agents reply again"
 									: "Stop both agents from replying. Nobody leaves the conversation: Resume goes on where it stopped."
 							}
-							className="flex shrink-0 items-center gap-1.5 rounded-md border border-sky-500/30 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-sky-500/25 hover:text-foreground"
+							className="flex shrink-0 items-center gap-1.5 rounded-md border border-sky-500/30 px-2 py-px text-xs font-medium text-muted-foreground transition-colors hover:bg-sky-500/25 hover:text-foreground"
 						>
 							{c.paused ? (
 								<LuPlay className="size-3" />
@@ -123,7 +121,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 						</button>
 					</div>
 					{open && (
-						<div className="mt-2 ml-[3.5rem] max-h-96 cursor-text select-text space-y-2 overflow-y-auto pr-1">
+						<div className="mt-2 ml-[3.25rem] max-h-96 cursor-text select-text space-y-2 overflow-y-auto pr-1">
 							{c.messages.map((m) => {
 								const { body, end } = splitEnd(m.text);
 								return (
