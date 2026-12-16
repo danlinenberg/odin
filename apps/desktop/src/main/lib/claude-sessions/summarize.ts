@@ -225,12 +225,23 @@ export function briefError(error: unknown, doing = "writing the brief"): Error {
  * wins over the plan, and a stale one fails every call with "Invalid API key",
  * so the first run leaves it out. Only when that run fails while claude-auto
  * has the plan out at its limit does it go again with the key.
+ * Runs with no hooks and no tools.
  */
 export async function claudePrint(
 	claudeBin: string,
-	args: string[],
+	promptArgs: string[],
 	options: Omit<Parameters<typeof execWithShellEnv>[2], "unsetEnv">,
 ): Promise<{ stdout: string; stderr: string }> {
+	// Text in, text out: the user's hooks (SessionStart and the rest) cost ~20s a
+	// call and can eat the timeout. Hooks go off only with tools off, since some
+	// hooks guard tools.
+	const args = [
+		...promptArgs,
+		"--settings",
+		'{"disableAllHooks":true}',
+		"--tools",
+		"",
+	];
 	try {
 		return await execWithShellEnv(claudeBin, args, {
 			...options,

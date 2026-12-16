@@ -240,8 +240,6 @@ export async function meetingPrep(
 					"sonnet",
 					"--effort",
 					"low",
-					"--tools",
-					"",
 					"--system-prompt",
 					"You write short meeting prep briefs from the notes given. Reply with only the brief.",
 					"--session-id",
