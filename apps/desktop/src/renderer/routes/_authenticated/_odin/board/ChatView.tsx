@@ -4739,6 +4739,12 @@ export function ChatView({
 					since: Date.now(),
 					stopped: true,
 				});
+			else if (hasOpenItems(lastText.text))
+				setDangerStep({
+					text: GSD_LEFT_FOR_YOU,
+					since: Date.now(),
+					stopped: true,
+				});
 			return;
 		}
 		gsdPushes.delete(paneId);
@@ -4886,6 +4892,16 @@ export function ChatView({
 	const lastKind = items.at(-1)?.kind;
 	const waitingOnMenu = !!prompt || !!screenMenu || !!screenDialog;
 	const sending = pending.some((sent) => !sent.lost);
+	// A reply Autopilot already went through and left items on says so, also
+	// in a chat opened after the background runner handled it.
+	const leftForYou =
+		danger &&
+		!working &&
+		!sending &&
+		!!lastText &&
+		lastItemId === lastText.id &&
+		dangerRan.has(`${paneId}:${lastText.id}`) &&
+		hasOpenItems(lastText.text);
 	useEffect(() => {
 		if (!danger || parked || working || !onShowTerminal || !lastItemId) return;
 		if (lastKind === "text" || waitingOnMenu || sending) return;
@@ -5808,6 +5824,7 @@ export function ChatView({
 								working={working}
 								waits={gsdWaits}
 								stillSince={screenMovedAt}
+								leftForYou={leftForYou}
 							/>
 						)}
 						{/* While a menu, /btw or a sign-in waits, typed text would land in it - the card answers. */}
@@ -6833,13 +6850,23 @@ function Composer({
 
 type DangerStep = { text: string; since: number; stopped?: boolean };
 
+/** Why Autopilot stopped on a reply whose every open item waits for you. */
+const GSD_LEFT_FOR_YOU =
+	"nothing left it may do on its own. The action items above wait for you: a held command, a send, a merge or a choice only you make.";
+
+/** The reply ends with action items other than "none". */
+function hasOpenItems(text: string): boolean {
+	const { actions } = splitActionItems(text);
+	return !!actions && !noActionItems(actions);
+}
+
 /**
  * The Autopilot line, shown only when it has something to say: the command
  * running now and for how long, what the terminal asks, a screen that stopped
  * moving, or where it stopped. A run past 30 seconds says when Odin gives up
  * on it. While Claude just works, a message is on its way to it, or it finished
  * with nothing left to run, there is no line: the switch under the reply box
- * says it is on.
+ * says it is on. A reply whose items all wait for you says so.
  */
 function DangerStatus({
 	paneId,
@@ -6847,6 +6874,7 @@ function DangerStatus({
 	working,
 	waits,
 	stillSince,
+	leftForYou,
 }: {
 	paneId: string;
 	step: DangerStep | null;
@@ -6855,6 +6883,8 @@ function DangerStatus({
 	waits: string | null;
 	/** When Claude's screen last changed. */
 	stillSince: number;
+	/** The reply's action items are all ones Autopilot may not do. */
+	leftForYou: boolean;
 }) {
 	const running = step && !step.stopped ? step : null;
 	const [now, setNow] = useState(Date.now());
@@ -6875,6 +6905,7 @@ function DangerStatus({
 				? `Autopilot: the session's screen has not changed for ${still} minutes. It may be waiting on something - look in Terminal View.`
 				: null;
 	else if (step?.stopped) text = `Autopilot: ${step.text}`;
+	else if (leftForYou) text = `Autopilot: ${GSD_LEFT_FOR_YOU}`;
 	else text = null;
 	if (!text) return null;
 	return (
