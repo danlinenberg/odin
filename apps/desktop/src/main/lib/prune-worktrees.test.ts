@@ -3,6 +3,7 @@ import { execFileSync, spawn } from "node:child_process";
 import {
 	copyFileSync,
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
@@ -11,11 +12,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { app } from "electron";
 import {
 	DONE_GRACE_MS,
 	markSessionDone,
 	parseVerdicts,
 	prunedRef,
+	pruneScript,
 	removeDoneWorktrees,
 	reviveDoneWorktree,
 } from "./prune-worktrees";
@@ -276,5 +279,31 @@ test("Done never removes the main checkout or a worktree made outside .worktrees
 		});
 		expect(removed).toEqual([]);
 		expect(existsSync(dir)).toBe(true);
+	}
+});
+
+test("a packaged install with no checkout prunes with the script it ships", () => {
+	const resources = mkdtempSync(path.join(tmpdir(), "resources-"));
+	const shipped = path.join(resources, "resources/scripts/prune-worktrees.sh");
+	mkdirSync(path.dirname(shipped), { recursive: true });
+	copyFileSync(SCRIPT, shipped);
+	const saved = {
+		packaged: app.isPackaged,
+		resources: process.resourcesPath,
+		repo: process.env.ODIN_REPO_DIR,
+		config: process.env.ODIN_CONFIG_PATH,
+	};
+	Object.assign(app, { isPackaged: true });
+	Object.assign(process, { resourcesPath: resources });
+	delete process.env.ODIN_REPO_DIR;
+	process.env.ODIN_CONFIG_PATH = path.join(resources, "none.json");
+	try {
+		expect(pruneScript()).toBe(shipped);
+	} finally {
+		Object.assign(app, { isPackaged: saved.packaged });
+		Object.assign(process, { resourcesPath: saved.resources });
+		if (saved.repo !== undefined) process.env.ODIN_REPO_DIR = saved.repo;
+		if (saved.config === undefined) delete process.env.ODIN_CONFIG_PATH;
+		else process.env.ODIN_CONFIG_PATH = saved.config;
 	}
 });
