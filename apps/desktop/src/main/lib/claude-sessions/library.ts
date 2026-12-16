@@ -161,11 +161,34 @@ function isResource(url: string): boolean {
 		return false;
 	// The message itself: Slack bookmarks already list the ones you keep.
 	if (/\.slack\.com$/.test(host)) return false;
+	// A newsletter's plumbing: its mailing-list host or an unsubscribe page.
+	if (
+		/list-manage|kmail-lists|klaviyo|mailchimp|sendgrid|mailgun|hubspotemail|unsubscribe/i.test(
+			`${host}${parsed.pathname}`,
+		)
+	)
+		return false;
+	// A brand's social profile from an email's footer: one path segment at most.
+	if (
+		/(?:^|\.)(?:facebook|instagram|twitter|x|tiktok|pinterest|youtube)\.com$/.test(
+			host,
+		) &&
+		parsed.pathname.split("/").filter(Boolean).length <= 1
+	)
+		return false;
 	if (/\/(?:rest|api)\//.test(parsed.pathname)) return false;
 	if (/google\.com$/.test(host) && parsed.pathname.startsWith("/calendar"))
 		return false;
 	return !/\.(?:png|jpe?g|gif|svg|webp|ico)$/i.test(parsed.pathname);
 }
+
+/** An email footer's link: nothing anyone goes back to. */
+const FOOTER =
+	/^(?:unsubscribe|manage (?:your )?(?:preferences|subscription)|view (?:it )?in (?:your )?browser|privacy policy|terms(?: of (?:service|use))?|follow us\b)/i;
+
+/** Labels that say nothing of the page: the page's own name says more. */
+const VAGUE =
+	/^(?:here|click here|this|this link|link|read more|learn more|see more|more|view|open|custom|download|download (?:our|the) app|website|facebook|instagram|twitter|x|linkedin|youtube|tiktok)$/i;
 
 /** What the text around a link calls it: Slack's <url|label>, or a markdown [label](url). */
 function viewedLabel(text: string, index: number, url: string): string {
@@ -178,7 +201,9 @@ function viewedLabel(text: string, index: number, url: string): string {
 	).trim();
 	// A label that only spells the address out says less than Library's own name for it.
 	const bare = url.replace(/^https:\/\/(?:www\.)?/, "");
-	return label.includes("://") || bare.startsWith(label.replace(/^www\./, ""))
+	return label.includes("://") ||
+		bare.startsWith(label.replace(/^www\./, "")) ||
+		VAGUE.test(label)
 		? ""
 		: label;
 }
@@ -236,9 +261,11 @@ export function viewedLinksReader(): LineReader & { links: ViewedLink[] } {
 					for (const match of text.matchAll(VIEWED_URL)) {
 						const url = match[0].replace(/[.,;:!?]+$/, "");
 						if (!isResource(url)) continue;
+						const title = viewedLabel(text, match.index ?? 0, match[0]);
+						if (FOOTER.test(title)) continue;
 						links.push({
 							url,
-							title: viewedLabel(text, match.index ?? 0, match[0]),
+							title,
 							via,
 							at,
 						});
