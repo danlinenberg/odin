@@ -418,15 +418,26 @@ export function ledByLine(leaderTitle: string, group: string): string {
  * then the other members in their order. `place` is the status a card sits
  * under; its own `status` is left as it is, so the card still says what it
  * is doing. Ungrouped cards keep their place; a group takes the place of its
- * first card in that status.
+ * first card in that status. A card in `apart` (Idle, on the board) stays
+ * there, with its group's other cards in `apart`: a session put down is not
+ * pulled into a busier column, where Idle would read empty.
  */
 export function keepGroupsTogether<
 	C extends { pane: { id: string; odinGroup?: SessionGroup }; status: S },
 	S extends string,
->(cards: C[], rank: (status: S) => number): (C & { place: S })[] {
+>(
+	cards: C[],
+	rank: (status: S) => number,
+	apart?: NoInfer<S>,
+): (C & { place: S })[] {
+	// The group's cards in `apart` keep together as a block of their own there.
+	const groupOf = (card: C) => {
+		const name = card.pane.odinGroup?.name;
+		return name && card.status === apart ? `${name}\0${apart}` : name;
+	};
 	const groups = new Map<string, C[]>();
 	for (const card of cards) {
-		const name = card.pane.odinGroup?.name;
+		const name = groupOf(card);
 		if (name) groups.set(name, [...(groups.get(name) ?? []), card]);
 	}
 	const target = new Map<string, S>();
@@ -439,13 +450,13 @@ export function keepGroupsTogether<
 	// Where each group lands: its first card already in its target status.
 	const firstAt = new Map<string, number>();
 	cards.forEach((card, index) => {
-		const name = card.pane.odinGroup?.name;
+		const name = groupOf(card);
 		if (name && !firstAt.has(name) && card.status === target.get(name))
 			firstAt.set(name, index);
 	});
 	const out: (C & { place: S })[] = [];
 	cards.forEach((card, index) => {
-		const name = card.pane.odinGroup?.name;
+		const name = groupOf(card);
 		if (!name) {
 			out.push({ ...card, place: card.status });
 			return;

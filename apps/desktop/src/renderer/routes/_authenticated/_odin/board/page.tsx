@@ -5545,7 +5545,8 @@ function DevBoardPage() {
 		customTags,
 	]);
 	// What the columns show: each group kept together under its most urgent
-	// member's status, leader first. Only the view: everything that acts on a
+	// member's status, leader first; its Idle members stay in Idle, as in the
+	// drawer's session list. Only the view: everything that acts on a
 	// column (Idle close, compaction, the sweeps) reads cardsByStatus.
 	const shownByStatus = useMemo(() => {
 		const all = COLUMNS.flatMap(
@@ -5555,7 +5556,7 @@ function DevBoardPage() {
 		const map = new Map<PaneStatus, BoardCard[]>(
 			COLUMNS.map((column) => [column.status, []]),
 		);
-		for (const card of keepGroupsTogether(all, groupPlace))
+		for (const card of keepGroupsTogether(all, groupPlace, "idle"))
 			map.get(card.place)?.push(card);
 		return map;
 	}, [cardsByStatus]);
