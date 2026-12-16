@@ -6165,6 +6165,9 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 		(s) => !!s.panes[paneId]?.odinTags?.includes(CROW_TAG),
 	);
 	if (crow) return null;
+	const tip = on
+		? "Autopilot is on: Odin makes the calls itself and runs every command this session writes, without asking. Click to turn it off."
+		: "Autopilot: Odin stops waiting for you. It answers its own questions, approves its plans, hands open action items back to the session, and runs every command the session writes (Run, Run on my computer, Download) without a click, until you turn it off or the session ends.";
 	const turnOn = () => useDangerMode.getState().toggle(paneId, true);
 	return (
 		<>
@@ -6173,6 +6176,7 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 					<button
 						type="button"
 						aria-pressed={on}
+						aria-label={tip}
 						onClick={() => {
 							if (on) useDangerMode.getState().toggle(paneId, false);
 							else if (localStorage.getItem(AUTOPILOT_AGREED)) turnOn();
@@ -6190,9 +6194,7 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 					</button>
 				</TooltipTrigger>
 				<TooltipContent side="top" className="max-w-[320px] text-left">
-					{on
-						? "Autopilot is on: Odin makes the calls itself and runs every command this session writes, without asking. Click to turn it off."
-						: "Autopilot: Odin stops waiting for you. It answers its own questions, approves its plans, hands open action items back to the session, and runs every command the session writes (Run, Run on my computer, Download) without a click, until you turn it off or the session ends."}
+					{tip}
 				</TooltipContent>
 			</Tooltip>
 			<AlertDialog open={asking} onOpenChange={setAsking}>

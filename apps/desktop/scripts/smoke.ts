@@ -1386,6 +1386,8 @@ await step(
 		// The switch shows once the board has read the session as live.
 		await waitForText("autopilot", true, 30_000);
 		await click("button", "Autopilot:");
+		// The first turn-on asks you to agree to the risk.
+		await click("button", "I agree");
 		// The item Claude can decide goes back, and the one it left for you is
 		// questioned: is it needed, is there a way around it.
 		// Odin's own message is one quiet line in the chat; opened, it reads in full.
