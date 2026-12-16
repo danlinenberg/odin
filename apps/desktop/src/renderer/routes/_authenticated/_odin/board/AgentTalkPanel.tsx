@@ -56,7 +56,9 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 	});
 	if (!experiment || (!data?.length && !matches?.length)) return null;
 	return (
-		<div className={cn("space-y-1.5 border-b px-4 py-1.5 text-sm", AGENT_TALK.bar)}>
+		<div
+			className={cn("space-y-1.5 border-b px-4 py-1.5 text-sm", AGENT_TALK.bar)}
+		>
 			{matches?.map((m) => (
 				<MatchRow
 					key={m.id}
