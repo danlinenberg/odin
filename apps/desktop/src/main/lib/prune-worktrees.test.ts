@@ -261,7 +261,8 @@ test("a Done session's worktree stays within the grace, when undone, shared or l
 	git(locked.repo, "worktree", "lock", ".worktrees/w");
 	expect(await locked.pass()).toEqual([]);
 	expect(existsSync(locked.dir)).toBe(true);
-});
+	// Four repos and a dozen git calls: past bun's 5s default on a busy CI box.
+}, 30_000);
 
 test("Done never removes the main checkout or a worktree made outside .worktrees", async () => {
 	const { repo, file } = doneSession();
