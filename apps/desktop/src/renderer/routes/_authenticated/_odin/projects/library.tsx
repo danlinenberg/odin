@@ -153,6 +153,8 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 	const { data: links = [], isLoading } =
 		electronTrpc.terminal.libraryLinks.useQuery(undefined, {
 			staleTime: 60_000,
+			// Page names are looked up in the background: the next read shows them.
+			refetchInterval: 60_000,
 		});
 	const openFile = electronTrpc.external.openFileInEditor.useMutation({
 		onError: (error) => toast.error(`Couldn't open the doc: ${error.message}`),

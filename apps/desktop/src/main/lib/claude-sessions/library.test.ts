@@ -139,6 +139,20 @@ describe("viewedLinksReader", () => {
 		]);
 	});
 
+	it("drops an email's footer and social links, and forgets vague labels", () => {
+		const links = feed([
+			use("t1", "mcp__claude_ai_Gmail__get_message"),
+			result(
+				"t1",
+				"[Unsubscribe](https://manage.example-lists.com/u?id=1) [Privacy policy](https://example.com/privacy) [Facebook](https://facebook.com/acme) [here](https://example.com/report) [Q3 report](https://example.com/q3) https://acme.list-manage.com/track",
+			),
+		]);
+		expect(links.map((l) => [l.url, l.title])).toEqual([
+			["https://example.com/report", ""],
+			["https://example.com/q3", "Q3 report"],
+		]);
+	});
+
 	it("lists them as rows, a Notion page by its title", () => {
 		const id = "0123456789abcdef0123456789abcdef";
 		const rows = viewedLibraryLinks(
