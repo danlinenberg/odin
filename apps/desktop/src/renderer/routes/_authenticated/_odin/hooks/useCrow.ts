@@ -18,6 +18,7 @@ import {
 import { type CrowChat, useCrowChats } from "renderer/stores/crow-chats";
 import { useDismissedActions } from "renderer/stores/dismissed-actions";
 import { useDoneStore } from "renderer/stores/done";
+import { sendToParent } from "renderer/stores/group-updates";
 import { showHostScreen } from "renderer/stores/host-view";
 import {
 	inOffHours,
@@ -894,6 +895,32 @@ function endSessionAndRow(pane: Pane, deps: CrowDeps) {
 	endSession(pane.id);
 }
 
+/**
+ * A child session's message to its group's parent, sent now instead of at the
+ * end of its turn: typed into the parent like the end-of-turn note, and a
+ * closed parent is resumed with it. A parent parked in Idle gets nothing.
+ */
+export function tellParent(
+	args: Record<string, string | undefined>,
+	panes: Record<string, Pane>,
+	send = sendToParent,
+): string {
+	const from = args.from ?? "";
+	const text = args.text?.trim();
+	if (!panes[from]) return "Need from=$ODIN_PANE_ID: the session sending it.";
+	if (!text) return "Need text: the message for the parent.";
+	const parentId = memberNoteTarget(panes, from);
+	const parent = parentId ? panes[parentId] : undefined;
+	if (!parentId || !parent)
+		return "This session has no parent: it is in no session group, its group has no parent, or it is the parent.";
+	const title = parent.userTitle ?? parent.odinTaskTitle ?? parent.name;
+	if (parent.odinParked)
+		return `Not sent: the parent "${title}" is parked in Idle by the user.`;
+	if (!send(from, parentId, text))
+		return "Not sent: Odin's board isn't open to type it.";
+	return `Sent to the parent "${title}". Odin types it in when its prompt is free, or resumes it with it if it is closed.`;
+}
+
 /** One `/odin` call, answered as the text the crow reads back. */
 function runOdinAction(
 	{ action, args }: OdinActionRequest,
@@ -953,6 +980,7 @@ function runOdinAction(
 					queued: pane.odinQueued?.reason,
 				})),
 		);
+	if (action === "tell-parent") return tellParent(args, panes);
 	if (action === "add") {
 		if (!args.text?.trim()) return "Need text.";
 		const place = parseQueuePlace(args.up_next);
@@ -1433,5 +1461,5 @@ function runOdinAction(
 		endSessionAndRow(pane, deps);
 		return `Reminding you ${args.day} - ${title}.`;
 	}
-	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, star, sessions, night, done, remind, resume, settings, setting, state, set, open, api or call.`;
+	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, star, sessions, tell-parent, night, done, remind, resume, settings, setting, state, set, open, api or call.`;
 }

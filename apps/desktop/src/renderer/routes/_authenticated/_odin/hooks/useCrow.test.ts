@@ -9,6 +9,7 @@ import {
 	crowScreenRepair,
 	retriedAdd,
 	startedTwin,
+	tellParent,
 } from "./useCrow";
 
 test("crowCli: the raven runs on the picked model, Opus by default", () => {
@@ -112,4 +113,39 @@ test("startedTwin: work already started under the same opening words is found, d
 	).toBeUndefined();
 	// Under three words: nothing to match on.
 	expect(startedTwin([task], "Green Invoice", now)).toBeUndefined();
+});
+
+test("tellParent: a child's message goes to its group's parent, now", () => {
+	const group = (leader?: boolean) => ({ name: "G", color: "blue", leader });
+	const panes = {
+		lead: { id: "lead", name: "Lead", odinGroup: group(true) },
+		kid: { id: "kid", name: "Kid", odinGroup: group() },
+		solo: { id: "solo", name: "Solo" },
+	} as unknown as Record<string, Pane>;
+	const sent: string[][] = [];
+	const send = (from: string, to: string, text: string) => {
+		sent.push([from, to, text]);
+		return true;
+	};
+	expect(tellParent({ from: "kid", text: " hi " }, panes, send)).toContain(
+		'Sent to the parent "Lead"',
+	);
+	expect(sent).toEqual([["kid", "lead", "hi"]]);
+	expect(tellParent({ from: "kid", text: " " }, panes, send)).toStartWith(
+		"Need text",
+	);
+	expect(tellParent({ from: "solo", text: "x" }, panes, send)).toContain(
+		"no parent",
+	);
+	expect(tellParent({ from: "lead", text: "x" }, panes, send)).toContain(
+		"no parent",
+	);
+	const parked = { ...panes, lead: { ...panes.lead, odinParked: true } };
+	expect(
+		tellParent({ from: "kid", text: "x" }, parked as typeof panes, send),
+	).toContain("parked in Idle");
+	expect(tellParent({ from: "kid", text: "x" }, panes, () => false)).toContain(
+		"board isn't open",
+	);
+	expect(sent).toHaveLength(1);
 });
