@@ -6214,10 +6214,10 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 									<strong>The risk:</strong> nobody checks a command before it
 									runs. Commands can run on your computer, with your files and
 									sign-ins, and can change or delete things, push code or send
-									messages. Merges, destructive and sensitive actions stay held
-									unless you allow them in Settings &gt; Sessions. Use it only
-									on a session you trust, and turn it off any time from this
-									switch.
+									messages. By default Autopilot refuses merges, destructive
+									operations and anything that handles secrets or credentials:
+									allow them in Settings &gt; Sessions. Use it only on a session
+									you trust, and turn it off any time from this switch.
 								</p>
 							</div>
 						</AlertDialogDescription>
