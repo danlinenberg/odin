@@ -1,5 +1,6 @@
 import { toast } from "@odin/ui/sonner";
 import { useEffect, useRef } from "react";
+import { emojify } from "renderer/lib/emoji";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { AUTO_START_SOURCES } from "shared/auto-start";
@@ -89,7 +90,9 @@ export function useRemoteAutoStart(): void {
 					: {}),
 			});
 			if (result.ok)
-				toast.success(`Auto-started from ${item.source}: ${item.title}`);
+				toast.success(
+					`Auto-started from ${item.source}: ${emojify(item.title)}`,
+				);
 		};
 		const timer = setInterval(() => void look(), LOOK_EVERY_MS);
 		return () => clearInterval(timer);
