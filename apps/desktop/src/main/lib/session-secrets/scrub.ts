@@ -1,10 +1,12 @@
 /**
- * Settings > Advanced > Secrets: values a session uses without seeing them.
- * Each secret is an env var in the session; Claude Code runs every Bash
- * command through SECRET_SCRUB_SCRIPT (CLAUDE_CODE_SHELL_PREFIX), which puts
- * `[secret NAME]` in place of the value in what the command prints. The value
- * so never reaches the transcript or the model, only the command's own
- * process. ODIN_SECRET_NAMES lists the names, space-separated.
+ * Secrets a session uses without seeing them. A session asks Odin for one by
+ * name (action=secret); you type its value in Odin, which keeps it in memory
+ * for that session only. Claude Code runs every shell command through
+ * SECRET_SCRUB_SCRIPT (CLAUDE_CODE_SHELL_PREFIX): it loads the session's
+ * secrets into that one command's environment and puts `[secret NAME]` in
+ * place of each value in what the command prints. The value so never reaches
+ * the transcript or the model, and exists only inside the wrapped command: a
+ * session that runs without the script has no secrets at all.
  */
 
 /** Where Odin writes the script: its hooks folder here, ~/.odin on a host. */
@@ -14,15 +16,27 @@ export const SECRET_SCRUB_SCRIPT_NAME = "secret-scrub.sh";
 export const SECRET_MIN_LENGTH = 6;
 
 /**
- * Runs the command it is given with stdout and stderr each passed through
- * perl (on every Mac, and on every Linux host with git), which replaces each
- * secret's value, longest first, line by line. A multi-line value (a private
- * key) is matched one line at a time. A value the command transforms first
- * (base64, URL-encoding) is not caught.
+ * With no secrets it only runs the command. A session that has asked for a
+ * secret (the command that asked passed through here, and left a marker) gets
+ * its secrets from Odin before each command, and stdout and stderr each go
+ * through perl (on every Mac, and on every Linux host with git), which
+ * replaces each value, longest first, line by line. A multi-line value (a
+ * private key) is matched one line at a time. A value the command transforms
+ * first (base64, URL-encoding) is not caught.
  */
 export const SECRET_SCRUB_SCRIPT = `#!/bin/bash
-# Odin secret scrub (CLAUDE_CODE_SHELL_PREFIX): runs the command, and puts
-# [secret NAME] in place of each Odin secret's value in what it prints.
+# Odin secret scrub (CLAUDE_CODE_SHELL_PREFIX): runs the command, with this
+# session's Odin secrets once it asked for one, and puts [secret NAME] in
+# place of each value in what the command prints.
+# One argument: a whole command line, as a shell runs it.
+[ "$#" -eq 1 ] && set -- /bin/bash -c "$1"
+[ -n "\${ODIN_PANE_ID:-}" ] && [ -n "\${ODIN_PORT:-}" ] || exec "$@"
+marker="$HOME/.odin/secret-panes/$(printf %s "$ODIN_PANE_ID" | tr -c 'A-Za-z0-9_.-' _)"
+case "$*" in *action=secret*) mkdir -p "\${marker%/*}" && : > "$marker" ;; esac
+[ -e "$marker" ] || exec "$@"
+s=$(curl -sfG -m 3 "http://127.0.0.1:$ODIN_PORT/secret/env" --data-urlencode "pane=$ODIN_PANE_ID" 2>/dev/null)
+[ -n "$s" ] || exec "$@"
+set -a; eval "$s"; set +a
 scrub() {
   perl -e '
     $| = 1;
@@ -41,14 +55,17 @@ scrub() {
       print $line;
     }'
 }
-# One argument: a whole command line, as a shell runs it.
-[ "$#" -eq 1 ] && set -- /bin/bash -c "$1"
 "$@" 2> >(scrub >&2) | scrub
 exit "\${PIPESTATUS[0]}"
 `;
 
+/** What every session is told at its start (SessionStart context). */
+export const SECRET_RULE =
+	'When a command needs a secret you don\'t have (an API key, a token, a password), ask me for it through Odin, never in the chat: `curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=secret --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode name=<ENV_VAR_NAME> --data-urlencode "why=<what it is for, in a few words>"` with a Bash timeout of 600000: I type the value in Odin, and the call returns once I did. Then use it as "$<ENV_VAR_NAME>" in your commands. You never see the value: Odin puts [secret <ENV_VAR_NAME>] in its place in command output. Never try to print, decode or copy a value, and never put one in a file, commit, message or reply.';
+
 /**
- * SessionStart hook: tells a session which secrets it has and how to use
- * them. Names only; nothing when the session has none.
+ * SessionStart hook: SECRET_RULE for a session inside Odin. A hook of its own:
+ * the shared rules (notify-hook sessionStartOutput) sit near Claude Code's
+ * 10,000-character cap for one hook's context.
  */
-export const SECRETS_HINT_HOOK_COMMAND = `[ -n "$ODIN_SECRET_NAMES" ] && printf 'Odin gave this session these secrets as env vars: %s. Use them in Bash by name, e.g. curl -H "Authorization: Bearer $NAME". You never see their values: Odin puts [secret NAME] in place of a value in command output, so seeing that means it worked. Never try to print, decode or copy a value, and never put one in a file, commit, message or reply.\\n' "$ODIN_SECRET_NAMES"; true`;
+export const SECRET_RULE_HOOK_COMMAND = `[ -n "$ODIN_PANE_ID" ] && [ -n "$ODIN_PORT" ] && printf '%s\\n' '${SECRET_RULE.replaceAll("'", "'\\''")}'; true`;

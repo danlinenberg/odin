@@ -81,27 +81,17 @@ const spec: RemoteSessionSpec = {
 };
 
 describe("remote session scripts", () => {
-	test("secrets reach Claude only behind the output scrub", () => {
+	test("every command a session's Claude runs goes through the secret scrub", () => {
 		const line = runScript(spec, "/dev/shm/odin.X")
 			.split("\n")
-			.find((l) => l.includes("ODIN_SECRET_NAMES"));
+			.find((l) => l.includes("CLAUDE_CODE_SHELL_PREFIX"));
 		const home = mkdtempSync(join(tmpdir(), "scrub-home-"));
-		const run = (env: Record<string, string>) =>
-			execFileSync(
-				"/bin/bash",
-				[
-					"-c",
-					`${line}\n"\${CLAUDE_CODE_SHELL_PREFIX:-env}" /bin/bash -c 'echo "got=\${TOKEN_A:-none}"'`,
-				],
-				{
-					env: { PATH: process.env.PATH, HOME: home, ...env },
-					encoding: "utf8",
-				},
-			);
-		expect(run({ ODIN_SECRET_NAMES: "TOKEN_A", TOKEN_A: "zz-secret-zz" })).toBe(
-			"got=[secret TOKEN_A]\n",
+		const out = execFileSync(
+			"/bin/bash",
+			["-c", `${line}\n"$CLAUDE_CODE_SHELL_PREFIX" 'echo ran'`],
+			{ env: { PATH: process.env.PATH, HOME: home }, encoding: "utf8" },
 		);
-		expect(run({})).toBe("got=none\n");
+		expect(out).toBe("ran\n");
 	});
 
 	test("every Claude the host starts skips permission prompts, like a session on this computer", () => {

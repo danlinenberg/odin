@@ -11,7 +11,6 @@ import { env } from "shared/env.shared";
 import { HOOKS_DIR } from "../agent-setup/paths";
 import { getShellEnv } from "../agent-setup/shell-wrappers";
 import { getNotificationsPort } from "../notifications/listen";
-import { secretEnv } from "../session-secrets";
 import { SECRET_SCRUB_SCRIPT_NAME } from "../session-secrets/scrub";
 
 const MACOS_SYSTEM_CERT_FILE = "/etc/ssl/cert.pem";
@@ -454,14 +453,19 @@ export function removeAppEnvVars(
 	return buildSafeEnv(env);
 }
 
-/** Settings > Advanced > Secrets, with Claude's Bash output scrubbed of their values. */
-function sessionSecretEnv(): Record<string, string> {
-	const secrets = secretEnv();
-	if (!secrets.ODIN_SECRET_NAMES) return {};
-	return {
-		...secrets,
-		CLAUDE_CODE_SHELL_PREFIX: path.join(HOOKS_DIR, SECRET_SCRUB_SCRIPT_NAME),
-	};
+/**
+ * Every shell command a session's Claude runs goes through the secret scrub
+ * (session-secrets/scrub.ts), which only runs the command until the session
+ * asks for a secret. Left out when the script isn't there (every command
+ * would fail) or you set your own prefix.
+ */
+function secretScrubPrefix(
+	baseEnv: Record<string, string>,
+): Record<string, string> {
+	const script = path.join(HOOKS_DIR, SECRET_SCRUB_SCRIPT_NAME);
+	return baseEnv.CLAUDE_CODE_SHELL_PREFIX || !fs.existsSync(script)
+		? {}
+		: { CLAUDE_CODE_SHELL_PREFIX: script };
 }
 
 export function buildTerminalEnv(params: {
@@ -528,7 +532,7 @@ export function buildTerminalEnv(params: {
 		// Hook protocol version for forward compatibility
 		ODIN_HOOK_VERSION: HOOK_PROTOCOL_VERSION,
 		...(githubToken ? { GH_TOKEN: githubToken } : {}),
-		...sessionSecretEnv(),
+		...secretScrubPrefix(baseEnv),
 	};
 
 	delete terminalEnv.GOOGLE_API_KEY;

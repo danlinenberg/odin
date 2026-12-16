@@ -1,19 +1,13 @@
-import {
-	removeSecret,
-	saveSecret,
-	secretNames,
-} from "main/lib/session-secrets";
+import { giveSecret } from "main/lib/session-secrets";
 import { z } from "zod";
 import { publicProcedure, router } from "..";
 
-/** Settings > Advanced > Secrets. Names only ever come back, never a value. */
+/** The value you typed for a session's secret request. Values only go in, never out. */
 export const createSecretsRouter = () =>
 	router({
-		names: publicProcedure.query(() => secretNames()),
-		save: publicProcedure
-			.input(z.object({ name: z.string().trim(), value: z.string() }))
-			.mutation(({ input }) => saveSecret(input.name, input.value)),
-		remove: publicProcedure
-			.input(z.object({ name: z.string() }))
-			.mutation(({ input }) => removeSecret(input.name)),
+		give: publicProcedure
+			.input(
+				z.object({ pane: z.string(), name: z.string(), value: z.string() }),
+			)
+			.mutation(({ input }) => giveSecret(input.pane, input.name, input.value)),
 	});

@@ -1,5 +1,4 @@
 import { Button } from "@odin/ui/button";
-import { Input } from "@odin/ui/input";
 import { Textarea } from "@odin/ui/textarea";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
@@ -35,12 +34,6 @@ function AdvancedSettingsPage() {
 			>
 				<ClaudeCommandRow />
 				<SessionInstructionsRow />
-			</SettingsSection>
-			<SettingsSection
-				title="Secrets"
-				description="Keys and tokens your sessions use without seeing them. Each is an env var in new sessions, here and on your remote host. Odin puts [secret NAME] in place of its value in what a command prints, so the value stays out of the transcript and is never sent to Claude."
-			>
-				<SecretsRow />
 			</SettingsSection>
 			<SettingsSection
 				title="Plugins"
@@ -252,87 +245,6 @@ function SessionInstructionsRow() {
 					<span className="text-xs text-muted-foreground">Edited</span>
 				)}
 			</div>
-		</SettingRow>
-	);
-}
-
-/**
- * Settings > Advanced > Secrets: add one by name and value, remove one by
- * name. The value goes one way: Odin keeps it encrypted and never shows it.
- */
-function SecretsRow() {
-	const utils = electronTrpc.useUtils();
-	const names = electronTrpc.secrets.names.useQuery();
-	const [name, setName] = useState("");
-	const [value, setValue] = useState("");
-	const done = { onSuccess: () => utils.secrets.names.invalidate() };
-	const save = electronTrpc.secrets.save.useMutation({
-		onSuccess: () => {
-			setName("");
-			setValue("");
-			done.onSuccess();
-		},
-	});
-	const remove = electronTrpc.secrets.remove.useMutation(done);
-	return (
-		<SettingRow
-			label="Secrets"
-			description="New sessions get them; a session already open keeps what it started with."
-			stacked
-		>
-			{(names.data ?? []).map((saved) => (
-				<div key={saved} className="flex items-center gap-2 py-1">
-					<code className="text-xs">${saved}</code>
-					<span className="text-xs text-muted-foreground">saved</span>
-					<Button
-						variant="ghost"
-						size="sm"
-						className="ml-auto h-7"
-						disabled={remove.isPending}
-						onClick={() => remove.mutate({ name: saved })}
-					>
-						Remove
-					</Button>
-				</div>
-			))}
-			<form
-				className="mt-2 flex items-center gap-2"
-				onSubmit={(event) => {
-					event.preventDefault();
-					save.mutate({ name, value });
-				}}
-			>
-				<Input
-					aria-label="Secret name"
-					placeholder="NAME"
-					value={name}
-					spellCheck={false}
-					className="h-8 w-48 font-mono text-xs"
-					onChange={(event) => setName(event.target.value)}
-				/>
-				<Input
-					aria-label="Secret value"
-					type="password"
-					placeholder="Value"
-					value={value}
-					autoComplete="off"
-					className="h-8 flex-1 text-xs"
-					onChange={(event) => setValue(event.target.value)}
-				/>
-				<Button
-					type="submit"
-					size="sm"
-					className="h-8"
-					disabled={!name.trim() || !value || save.isPending}
-				>
-					Add
-				</Button>
-			</form>
-			{save.error && (
-				<p className="mt-1 select-text cursor-text text-xs text-destructive">
-					{save.error.message}
-				</p>
-			)}
 		</SettingRow>
 	);
 }

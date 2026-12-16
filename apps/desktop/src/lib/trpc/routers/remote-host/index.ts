@@ -195,7 +195,6 @@ import {
 	setVsCodeHostSettings,
 	vscodeHost,
 } from "main/lib/remote-host/vscode-bridge";
-import { secretEnv } from "main/lib/session-secrets";
 import { resolveElectronBinary } from "main/lib/terminal-host/electron-binary";
 import { readVoice, voiceText } from "main/lib/voice-profile";
 import { AUTO_START_SOURCES, newAutoStartRows } from "shared/auto-start";
@@ -2122,11 +2121,7 @@ export const createRemoteHostRouter = () =>
 					mode: 0o700,
 				});
 				writeFileSync(spec, JSON.stringify(session), { mode: 0o600 });
-				// Settings > Advanced > Secrets: only here, where the run script
-				// scrubs their values out of Claude's Bash output.
-				const ticket = issueTicket(
-					(await sessionSecrets()) + secretsFile(secretEnv()),
-				);
+				const ticket = issueTicket(await sessionSecrets());
 				const script = join(
 					app.getAppPath(),
 					"dist",

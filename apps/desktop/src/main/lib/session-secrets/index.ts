@@ -1,62 +1,40 @@
-import { safeStorage } from "electron";
-import { readOdinConfig, updateOdinConfig } from "lib/trpc/routers/odin-config";
 import { isBringableEnvName } from "../remote-host/local-credentials";
+import { sh } from "../remote-host/session";
 import { SECRET_MIN_LENGTH } from "./scrub";
 
 /**
- * The secrets saved in Settings > Advanced > Secrets, per profile, each value
- * encrypted with safeStorage in ~/.odin's config. Values leave this module
- * only into a session's environment, never to the renderer.
+ * The secrets you gave each session (scrub.ts), by its card's pane id. In
+ * memory only: they end with Odin, and no file or setting holds them. Values
+ * leave this module only into the session's own commands (GET /secret/env).
  */
+const byPane = new Map<string, Map<string, string>>();
 
-const saved = (): Record<string, string> => readOdinConfig().secrets ?? {};
+/** Why a session can't ask for a secret by this name, or null. */
+export const secretNameProblem = (name: string): string | null =>
+	isBringableEnvName(name)
+		? null
+		: "Use an env var name: letters, digits and _, not starting with a digit or ODIN_.";
 
-/** The saved names, sorted. */
-export const secretNames = (): string[] => Object.keys(saved()).sort();
-
-/** Why `name` and `value` can't be saved, or null. */
-export function secretProblem(name: string, value: string): string | null {
-	if (!isBringableEnvName(name))
-		return "Use an env var name: letters, digits and _, not starting with a digit or ODIN_.";
-	if (value.length < SECRET_MIN_LENGTH)
-		return `A secret needs at least ${SECRET_MIN_LENGTH} characters.`;
-	if (!safeStorage.isEncryptionAvailable())
-		return "This computer can't encrypt secrets (no keychain), so Odin won't save one.";
-	return null;
-}
-
-export function saveSecret(name: string, value: string): void {
-	const problem = secretProblem(name, value);
+export function giveSecret(pane: string, name: string, value: string): void {
+	const problem = secretNameProblem(name);
 	if (problem) throw new Error(problem);
-	updateOdinConfig({
-		secrets: {
-			...saved(),
-			[name]: safeStorage.encryptString(value).toString("base64"),
-		},
-	});
+	if (value.length < SECRET_MIN_LENGTH)
+		throw new Error(`A secret needs at least ${SECRET_MIN_LENGTH} characters.`);
+	const secrets = byPane.get(pane) ?? new Map<string, string>();
+	secrets.set(name, value);
+	byPane.set(pane, secrets);
 }
 
-export function removeSecret(name: string): void {
-	const { [name]: _gone, ...rest } = saved();
-	updateOdinConfig({ secrets: Object.keys(rest).length ? rest : undefined });
-}
+/** The names a session has, never a value. */
+export const secretNames = (pane: string): string[] => [
+	...(byPane.get(pane)?.keys() ?? []),
+];
 
-/**
- * What a session's environment gets: each secret by its name, and
- * ODIN_SECRET_NAMES. {} when there are none or they can't be decrypted. The
- * caller adds CLAUDE_CODE_SHELL_PREFIX, which differs here and on a host.
- */
-export function secretEnv(): Record<string, string> {
-	const entries = Object.entries(saved());
-	if (!entries.length || !safeStorage.isEncryptionAvailable()) return {};
-	const env: Record<string, string> = {};
-	for (const [name, encrypted] of entries) {
-		try {
-			env[name] = safeStorage.decryptString(Buffer.from(encrypted, "base64"));
-		} catch {
-			// Saved under another keychain: left out, the rest still work.
-		}
-	}
-	const names = Object.keys(env);
-	return names.length ? { ...env, ODIN_SECRET_NAMES: names.join(" ") } : {};
+/** A session's secrets as `NAME='value'` lines plus ODIN_SECRET_NAMES; "" when it has none. */
+export function secretEnvLines(pane: string): string {
+	const secrets = byPane.get(pane);
+	if (!secrets?.size) return "";
+	const lines = [...secrets].map(([name, value]) => `${name}=${sh(value)}`);
+	lines.push(`ODIN_SECRET_NAMES=${sh([...secrets.keys()].join(" "))}`);
+	return `${lines.join("\n")}\n`;
 }
