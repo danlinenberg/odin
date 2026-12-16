@@ -538,8 +538,20 @@ export const createTerminalRouter = () => {
 		libraryLinks: publicProcedure.query(async () => {
 			const { libraryLinks } = await import("main/lib/claude-sessions");
 			const { profileHistory } = await import("./session-people");
+			const { linkTitles } = await import("main/lib/link-titles");
 			const { includes } = profileHistory(activeProfileId());
-			return libraryLinks({ includes });
+			const links = await libraryLinks({ includes });
+			// A link nothing named gets its page's own name, once Odin has read it.
+			const titles = linkTitles(
+				links
+					.filter((link) => link.kind === "link" && !link.title)
+					.map((link) => link.url),
+			);
+			return links.map((link) =>
+				!link.title && titles.has(link.url)
+					? { ...link, title: titles.get(link.url) as string }
+					: link,
+			);
 		}),
 
 		/** Library's claude.ai artifacts: the list "Refresh from claude.ai" last wrote. */
