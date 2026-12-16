@@ -633,7 +633,7 @@ export const phoneRouter = t.router({
 			paneInput
 				.extend({
 					text: z.string().max(20_000),
-					paths: z.array(attachment).max(10).default([]),
+					paths: z.array(attachment).max(100).default([]),
 					/** Claude reads it mid-turn instead of once the turn ends. */
 					now: z.boolean().default(false),
 				})
@@ -900,7 +900,7 @@ export const phoneRouter = t.router({
 			z
 				.object({
 					text: z.string().max(20_000),
-					paths: z.array(attachment).max(10).default([]),
+					paths: z.array(attachment).max(100).default([]),
 					/** A checkout from `repos`; none = the default the window picks. */
 					repo: z.string().optional(),
 					/** Start it on the board now, not just save it to the backlog. */
