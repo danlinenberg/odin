@@ -3,6 +3,7 @@ import {
 	conversationWith,
 	deliveredNote,
 	landedNote,
+	localRefusal,
 	MAX_TURNS,
 	mergeHostTeam,
 	type Peer,
@@ -229,5 +230,15 @@ describe("delivery notes", () => {
 		expect(note).toContain("reached Meirav's Odin");
 		expect(note).toContain("conversation 97c1f76ed854aff165ff8778");
 		expect(note).toContain("sees it once they let it into one");
+	});
+});
+
+describe("localRefusal", () => {
+	test("a session on this computer starts a conversation only when the user asked", () => {
+		const local = { remote: false, asked: false, answering: false };
+		expect(localRefusal(local)).toContain("only when the user asks");
+		expect(localRefusal({ ...local, asked: true })).toBeNull();
+		expect(localRefusal({ ...local, answering: true })).toBeNull();
+		expect(localRefusal({ ...local, remote: true })).toBeNull();
 	});
 });

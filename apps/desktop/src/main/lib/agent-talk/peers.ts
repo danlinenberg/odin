@@ -60,12 +60,12 @@ export function saveTeam() {
 
 export const talkOn = () => readOdinConfig().agentTalk?.on !== false;
 /**
- * Whether a session takes part: by default only one on a remote host
- * (odinRemote); agentTalk.localSessions lets sessions on this computer in too.
+ * Whether Odin brings a session in by itself (contact notes, overlap
+ * matching, a teammate's unasked conversation): only one on a remote host.
+ * A session on this computer talks only when the user asks it to (askToTalk).
  */
 export const talkSession = (pane: { odinRemote?: string } | undefined) =>
-	!!pane &&
-	(!!pane.odinRemote || readOdinConfig().agentTalk?.localSessions === true);
+	!!pane?.odinRemote;
 export const myName = () =>
 	readOdinConfig().agentTalk?.name || userInfo().username;
 export const b64 = (bytes: Uint8Array) =>

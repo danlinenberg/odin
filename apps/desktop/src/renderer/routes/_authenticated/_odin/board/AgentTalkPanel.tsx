@@ -348,18 +348,17 @@ function MatchRow({
 
 /**
  * The teammates a session may start a conversation with, and the call that
- * asks it to. No teammates while Agent to agent is off or this session may not
- * take part.
+ * asks it to. No teammates while Agent to agent is off.
  */
-function useTalkWithTeammate(remote: boolean) {
+function useTalkWithTeammate() {
 	const { data } = electronTrpc.agentTalk.settings.useQuery();
 	const connect = electronTrpc.agentTalk.connect.useMutation({
 		onSuccess: (name) =>
 			toast.success(`Asked the session to talk with ${name}'s agent`),
 		onError: (error) => toast.error(error.message),
 	});
-	const teammates =
-		data?.on && (remote || data.localSessions) ? data.teammates : [];
+	// Asked for by the user, so a session on this computer may take part too.
+	const teammates = data?.on ? data.teammates : [];
 	return { teammates, connect };
 }
 
@@ -369,16 +368,13 @@ function useTalkWithTeammate(remote: boolean) {
  */
 export function TalkWithTeammateButton({
 	paneId,
-	remote,
 	className,
 }: {
 	paneId: string;
-	/** The session runs on a remote host. */
-	remote: boolean;
 	className: string;
 }) {
 	const [open, setOpen] = useState(false);
-	const { teammates, connect } = useTalkWithTeammate(remote);
+	const { teammates, connect } = useTalkWithTeammate();
 	if (!teammates.length) return null;
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -415,21 +411,18 @@ export function TalkWithTeammateButton({
 /**
  * The session menu's "Talk with a teammate's agent": pick a teammate and the
  * session starts a conversation with their agent now, instead of waiting for
- * Odin to find a match. Shows only while Agent to agent is on, this session
- * may take part and there is a teammate to pick.
+ * Odin to find a match. Shows only while Agent to agent is on and there is a
+ * teammate to pick: on this computer too, since the user asks for it.
  */
 export function TalkWithTeammate({
 	paneId,
-	remote,
 	onDone,
 }: {
 	paneId: string;
-	/** The session runs on a remote host. */
-	remote: boolean;
 	onDone: () => void;
 }) {
 	const [open, setOpen] = useState(false);
-	const { teammates, connect } = useTalkWithTeammate(remote);
+	const { teammates, connect } = useTalkWithTeammate();
 	if (!teammates.length) return null;
 	return (
 		<div>

@@ -9,6 +9,7 @@ import {
 	conversationWith,
 	deliveredNote,
 	landedNote,
+	localRefusal,
 	pickPerson,
 	sendTurns,
 	talkNote,
@@ -75,6 +76,8 @@ export type Conversation = {
 	routed?: boolean;
 	/** Their Odin's last answer: my turn went into a session of theirs. */
 	inSession?: boolean;
+	/** A user asked for it (Talk with a teammate's agent): it may reach a session on this computer, once let in. */
+	manual?: boolean;
 	at: number;
 };
 
@@ -160,6 +163,7 @@ const flush = (id: string) =>
 					conversation: id,
 					text: turn.text,
 					from: turn.mine ? undefined : turn.from,
+					manual: c.manual,
 				});
 				// Older Odins don't say: count it as in a session, as before.
 				if (answer.inSession === false) inSession = false;
@@ -196,7 +200,9 @@ const deliverUnseen = (id: string) =>
 		if (!c.paneId && !c.tasked && !c.routed) {
 			const first = c.messages.find((t) => !t.mine)?.text ?? "";
 			const { paneForTurn } = await import("./overlap");
-			c.paneId = await paneForTurn(name, first).catch(() => undefined);
+			c.paneId = await paneForTurn(name, first, c.manual === true).catch(
+				() => undefined,
+			);
 			c.routed = true;
 			save();
 		}
@@ -228,6 +234,7 @@ handle("/talk", async (key, body) => {
 			paneId: matchedPane(key),
 			messages: [],
 			at: 0,
+			manual: body.manual === true || undefined,
 		};
 	}
 	// A group I started: the turn goes on to everyone else in it.
@@ -282,8 +289,13 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 		return "Agent to agent is off. The user turns it on in Settings > Remote > Agent to agent.";
 	if (!paneId) return "Need paneId: pass $ODIN_PANE_ID.";
 	const { appState } = await import("main/lib/app-state");
-	if (!talkSession(appState.data.tabsState.panes?.[paneId]))
-		return "Agent to agent is for sessions on a remote host. The user lets sessions on this computer in with Settings > Remote > Agent to agent > Sessions on this computer too.";
+	const manual = askedToTalk.has(paneId);
+	const local = localRefusal({
+		remote: talkSession(appState.data.tabsState.panes?.[paneId]),
+		asked: manual,
+		answering: !!args.conversation,
+	});
+	if (local) return local;
 	const all = conversations();
 	let id = String(args.conversation ?? "");
 	let c = all[id];
@@ -324,6 +336,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 			paneId,
 			messages: [],
 			at: Date.now(),
+			manual: manual || undefined,
 		};
 	}
 	const why = turnRefusal(c, text);
@@ -372,21 +385,20 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	return `Not every Odin in it is open right now: the turn waits and goes to ${agents} once each one is (conversation ${id}); Odin tells this session when it does. Odin types their replies into this session when they come.`;
 }
 
-/** This session already talks with that teammate: no overlap ask for them. */
+/** Sessions the user asked to talk (askToTalk): they may start one, on this computer too. */
+const askedToTalk = new Set<string>();
+
 /**
  * The user picked a teammate from the session's menu (Talk with a teammate's
  * agent): the session is told to start the conversation itself, so it writes
- * the first turn from what it knows. Throws what the user should read.
+ * the first turn from what it knows. Any session, on this computer too: the
+ * user asked. Throws what the user should read.
  */
 export async function askToTalk(paneId: string, key: string): Promise<string> {
 	if (!talkOn()) throw new Error("Agent to agent is off.");
-	const { appState } = await import("main/lib/app-state");
-	if (!talkSession(appState.data.tabsState.panes?.[paneId]))
-		throw new Error(
-			"Only sessions on a remote host talk with teammates' agents. Settings > Remote > Agent to agent > Sessions on this computer too lets this one in.",
-		);
 	const peer = team().peers[key];
 	if (!peer) throw new Error("Not on your team any more.");
+	askedToTalk.add(paneId);
 	await deliver(paneId, connectNote(peer.name));
 	return peerName(key);
 }
