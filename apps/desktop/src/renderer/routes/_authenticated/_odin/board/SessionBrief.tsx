@@ -736,17 +736,12 @@ function plural(label: string, found: unknown, mine: unknown[]): string {
 }
 
 /**
- * One artifact is just "Open artifact"; with several, each row needs a name -
- * the label the session gave it, else the start of the sentence it sat in.
+ * A link's name: the label the session gave it, else the start of the
+ * sentence it sat in. "Open artifact" says nothing, so it is only the last resort.
  */
-function artifactName(
-	said: BriefMessage[],
-	url: string,
-	count: number,
-): string {
-	if (count < 2) return "Open artifact";
+function linkName(said: BriefMessage[], url: string, fallback: string): string {
 	const context = linkContext(said, url);
-	return context?.title ?? context?.summary ?? "Open artifact";
+	return context?.title ?? context?.summary ?? fallback;
 }
 
 /**
@@ -1379,7 +1374,7 @@ export function SessionBrief({
 										// biome-ignore lint/a11y/noAutofocus: opened by the rename click
 										autoFocus
 										defaultValue={names?.[url] ?? ""}
-										placeholder={artifactName(said, url, artifacts.length)}
+										placeholder={linkName(said, url, "Open artifact")}
 										onFocus={(e) => e.currentTarget.select()}
 										onBlur={(e) => {
 											setName(paneId, url, e.currentTarget.value);
@@ -1401,9 +1396,7 @@ export function SessionBrief({
 											onClick={() => openUrl(url)}
 											className="block min-w-0 flex-1 truncate text-left text-[12px] text-link hover:underline"
 										>
-											{names?.[url] ??
-												artifactName(said, url, artifacts.length)}{" "}
-											↗
+											{names?.[url] ?? linkName(said, url, "Open artifact")} ↗
 										</button>
 									</Hover>
 								)}
@@ -1433,7 +1426,7 @@ export function SessionBrief({
 										onClick={() => openUrl(email)}
 										className="block min-w-0 flex-1 truncate text-left text-[12px] text-link hover:underline"
 									>
-										Open email ↗
+										{linkName(said, email, "Open email")} ↗
 									</button>
 								</Hover>
 								<HideButton onClick={() => hide(email)} />
