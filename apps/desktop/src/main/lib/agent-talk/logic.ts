@@ -321,3 +321,16 @@ export function connectNote(name: string): string {
 		"Odin types their reply into this session. Don't send anything private.",
 	].join("\n");
 }
+
+/**
+ * Why a session may not start a conversation: one on this computer starts
+ * one only when the user asked it to; any session answers one it is in.
+ */
+export function localRefusal(s: {
+	remote: boolean;
+	asked: boolean;
+	answering: boolean;
+}): string | null {
+	if (s.remote || s.asked || s.answering) return null;
+	return "A session on this computer talks with a teammate's agent only when the user asks it to: they pick the teammate in the session's menu, More > Talk with a teammate's agent.";
+}

@@ -348,17 +348,14 @@ function MatchRow({
 /**
  * The session menu's "Talk with a teammate's agent": pick a teammate and the
  * session starts a conversation with their agent now, instead of waiting for
- * Odin to find a match. Shows only while Agent to agent is on, this session
- * may take part and there is a teammate to pick.
+ * Odin to find a match. Shows only while Agent to agent is on and there is a
+ * teammate to pick: on this computer too, since the user asks for it.
  */
 export function TalkWithTeammate({
 	paneId,
-	remote,
 	onDone,
 }: {
 	paneId: string;
-	/** The session runs on a remote host. */
-	remote: boolean;
 	onDone: () => void;
 }) {
 	const [open, setOpen] = useState(false);
@@ -368,8 +365,7 @@ export function TalkWithTeammate({
 			toast.success(`Asked the session to talk with ${name}'s agent`),
 		onError: (error) => toast.error(error.message),
 	});
-	if (!data?.on || !(remote || data.localSessions) || !data.teammates.length)
-		return null;
+	if (!data?.on || !data.teammates.length) return null;
 	return (
 		<div>
 			<button

@@ -2858,13 +2858,7 @@ function TagMenu({
 							Let this session send Slack messages
 						</button>
 					)}
-					{session && (
-						<TalkWithTeammate
-							paneId={session.id}
-							remote={!!session.odinRemote}
-							onDone={onClose}
-						/>
-					)}
+					{session && <TalkWithTeammate paneId={session.id} onDone={onClose} />}
 					{onSaveDoc && (
 						<button
 							type="button"

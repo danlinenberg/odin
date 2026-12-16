@@ -109,11 +109,12 @@ function save(state: OverlapState) {
 
 export const overlapOn = () => readOdinConfig().agentTalk?.on !== false;
 
-function mySessions(): (Summary & { paneId: string })[] {
+/** My open task sessions: remote ones, or every one with `local` (a turn the user asked for). */
+function mySessions(local = false): (Summary & { paneId: string })[] {
 	const panes = appState.data.tabsState.panes ?? {};
 	return recentSessions(
 		Object.values(panes).filter(
-			(p) => p.odinTaskTitle && !p.completed && talkSession(p),
+			(p) => p.odinTaskTitle && !p.completed && (local || talkSession(p)),
 		),
 		MAX_SESSIONS,
 	).map((p) => ({
@@ -198,15 +199,17 @@ export function matchedPane(peer: string): string | undefined {
 /**
  * A teammate's agent started a conversation no match points at: the open
  * session of mine on the same thing, once I let it in in Odin's window.
+ * Their user asked for it (`manual`): a session on this computer counts too.
  * Undefined puts it on my task list instead.
  */
 export async function paneForTurn(
 	name: string,
 	text: string,
+	manual = false,
 ): Promise<string | undefined> {
 	const [hit] = await compare(
 		[{ id: "turn", summary: text.slice(0, 600) }],
-		mySessions(),
+		mySessions(manual),
 	);
 	if (!hit) return undefined;
 	const { GSD_ASK_MS } = await import("main/lib/gsd-guard");

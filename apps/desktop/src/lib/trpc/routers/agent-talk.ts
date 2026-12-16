@@ -23,7 +23,6 @@ export const createAgentTalkRouter = () =>
 				}));
 			return {
 				on: readOdinConfig().agentTalk?.on !== false,
-				localSessions: readOdinConfig().agentTalk?.localSessions === true,
 				name: myName(),
 				link: await myLink(),
 				teammates: list(state.peers),
@@ -35,21 +34,17 @@ export const createAgentTalkRouter = () =>
 				z.object({
 					on: z.boolean(),
 					name: z.string().max(60).optional(),
-					localSessions: z.boolean().optional(),
 				}),
 			)
 			.mutation(({ input }) => {
 				// Leaving name out keeps the saved one.
 				const saved = readOdinConfig().agentTalk;
 				const name = input.name === undefined ? saved?.name : input.name.trim();
-				// Leaving localSessions out keeps the saved one; off by default.
-				const localSessions = input.localSessions ?? saved?.localSessions;
 				updateOdinConfig({
 					// On by default: only an explicit off is saved. Off turns everything under it off.
 					agentTalk: {
 						on: input.on ? undefined : false,
 						name: name || undefined,
-						localSessions: localSessions || undefined,
 					},
 				});
 				// Teammates on my hosts find me now, and lose me when it's off.
