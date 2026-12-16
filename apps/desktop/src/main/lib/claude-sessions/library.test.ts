@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	artifactTitlesReader,
 	libraryLinksIn,
 	viewedLibraryLinks,
 	viewedLinksReader,
@@ -162,5 +163,46 @@ describe("viewedLinksReader", () => {
 			["link", "", "Gmail"],
 			["notion", "Roadmap", "Slack"],
 		]);
+	});
+});
+
+describe("artifactTitlesReader", () => {
+	const feed = (lines: unknown[]) => {
+		const reader = artifactTitlesReader();
+		for (const line of lines) {
+			const raw = JSON.stringify(line);
+			reader.line(raw, () => JSON.parse(raw));
+		}
+		return Object.fromEntries(reader.titles);
+	};
+	const use = (id: string, name: string, input: unknown = {}) => ({
+		message: { content: [{ type: "tool_use", id, name, input }] },
+	});
+	const result = (id: string, content: unknown) => ({
+		message: { content: [{ type: "tool_result", tool_use_id: id, content }] },
+	});
+
+	it("names artifacts by a publish's title and a listing's titles", () => {
+		expect(
+			feed([
+				use("t1", "mcp__claude-artifacts__publish_version", {
+					title: "Q3 plan",
+				}),
+				result("t1", '{"slug":"s","url":"https://claude.ai/artifact/aaa"}'),
+				use("t2", "mcp__claude-artifacts__list_artifacts"),
+				result("t2", [
+					{ type: "text", text: "<artifact-content-authored-by-others/>" },
+					{
+						type: "text",
+						text: '{"artifacts":[{"title":"<untrusted-document-1f>Roadmap</untrusted-document-1f>","url":"https://claude.ai/code/artifact/bbb"},{"title":"Docs","type_url":"https://claude.ai/artifact/ccc"}]}',
+					},
+				]),
+				use("t3", "mcp__claude_ai_Slack__slack_read_thread", { title: "x" }),
+				result(
+					"t3",
+					'{"title":"Not this","url":"https://claude.ai/artifact/ddd"}',
+				),
+			]),
+		).toEqual({ aaa: "Q3 plan", bbb: "Roadmap" });
 	});
 });
