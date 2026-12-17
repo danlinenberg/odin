@@ -98,7 +98,7 @@ function MyJiraPage() {
 		jira: issuesQuery,
 		workConfig: config,
 		syncAll,
-		isSyncing,
+		syncingFeeds,
 	} = useOdinFeeds();
 	const panes = useTabsStore((s) => s.panes);
 
@@ -269,7 +269,7 @@ function MyJiraPage() {
 							))}
 						</FeedSelect>
 					)}
-					<SyncButton isSyncing={isSyncing} onClick={() => void syncAll()} />
+					<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
 				</div>
 			</FeedHeader>
 

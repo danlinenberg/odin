@@ -20,7 +20,7 @@ export const Route = createFileRoute("/_authenticated/_odin/determ/")({
  * The last week of mentions in the Determ feeds linked in Settings → Connections. Open takes you to the mention. Done takes the row out of Odin only.
  */
 function DetermPage() {
-	const { determ: feed, workConfig, syncAll, isSyncing } = useOdinFeeds();
+	const { determ: feed, workConfig, syncAll, syncingFeeds } = useOdinFeeds();
 	const { isDone } = useDone();
 	const rows = (feed.data?.mentions ?? []).filter(
 		(row) => !isDone({ key: `determ:${row.id}`, url: row.url }),
@@ -33,7 +33,7 @@ function DetermPage() {
 		<div className="flex h-full flex-col">
 			<FeedHeader>
 				<div className="ml-auto flex items-center gap-2.5">
-					<SyncButton isSyncing={isSyncing} onClick={() => void syncAll()} />
+					<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
 				</div>
 			</FeedHeader>
 

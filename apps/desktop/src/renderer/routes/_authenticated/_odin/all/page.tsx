@@ -148,7 +148,7 @@ function readStatusFilter(): string {
 }
 
 function AllFeedPage() {
-	const { reactions, syncAll, isSyncing } = useOdinFeeds();
+	const { reactions, syncAll, syncingFeeds } = useOdinFeeds();
 	const navigate = useNavigate();
 	const taskStatuses = useMetaOptions("status");
 	const statusFilters = [WAITING_FILTER, ...taskStatuses];
@@ -717,7 +717,7 @@ function AllFeedPage() {
 						onView={setView}
 						onGroupBy={setGroupBy}
 					/>
-					<SyncButton isSyncing={isSyncing} onClick={() => void syncAll()} />
+					<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
 				</div>
 			</FeedHeader>
 			{applied.length > 0 && (

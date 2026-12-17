@@ -33,7 +33,7 @@ export const Route = createFileRoute("/_authenticated/_odin/email/")({
  * All Mail - read and archived too - and lists what it finds instead.
  */
 function EmailPage() {
-	const { emails, workConfig, syncAll, isSyncing } = useOdinFeeds();
+	const { emails, workConfig, syncAll, syncingFeeds } = useOdinFeeds();
 	const { isDone } = useDone();
 	const [showJunk, setShowJunk] = useState(false);
 	const [search, setSearch] = useState("");
@@ -91,7 +91,11 @@ function EmailPage() {
 						placeholder="Search mail"
 					/>
 					<SyncButton
-						isSyncing={isSyncing || found.isFetching}
+						syncing={
+							found.isFetching
+								? [...syncingFeeds, "Gmail search"]
+								: syncingFeeds
+						}
 						onClick={() => {
 							void syncAll();
 							if (query) void found.refetch();
