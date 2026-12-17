@@ -225,10 +225,23 @@ describe("pullRequestState", () => {
 			`pr view ${URL} --json`,
 			"auth status",
 			"auth token --user danlinenberg",
-			`pr view ${URL} --json`,
 			"auth token --user dan-acme",
 			`pr view ${URL} --json`,
+			`pr view ${URL} --json`,
 		]);
+	});
+
+	test("offline: one gh call, no account fallback and no REST retry storm", async () => {
+		const calls: string[][] = [];
+		const exec: GhExec = async (args) => {
+			calls.push(args);
+			throw Object.assign(new Error("Command failed: gh"), {
+				stderr: "error connecting to api.github.com\n",
+			});
+		};
+		expect(await pullRequestState(URL, exec)).toBeNull();
+		// GraphQL once, then REST once: no auth status, no per-account tokens.
+		expect(calls.map((args) => args[0])).toEqual(["pr", "api"]);
 	});
 
 	test("falls back to REST when GraphQL is rate limited", async () => {
