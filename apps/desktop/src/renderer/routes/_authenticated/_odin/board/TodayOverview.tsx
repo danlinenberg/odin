@@ -3,6 +3,7 @@ import { cn } from "@odin/ui/utils";
 import { Link } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
 	LuCalendar,
 	LuCircleCheck,
@@ -496,6 +497,8 @@ export function TodayOverview({
 	const [selected, setSelected] = useState(-1);
 	// The task whose summary is open beside the page, like Tasks' side panel.
 	const [shown, setShown] = useState<string | null>(null);
+	// Where Coming up's See prep panel goes: beside the list, like a task's panel.
+	const [panelSlot, setPanelSlot] = useState<HTMLDivElement | null>(null);
 	const shownTask = tasks.find((task) => task.id === shown) ?? null;
 	// The task its session was started from opens in Tasks' own side panel,
 	// with a link to the session; a session started from nothing keeps
@@ -711,12 +714,22 @@ export function TodayOverview({
 										)}
 									</section>
 								)}
-								<ComingUp side={side} cards={cards} onOpen={openSession} />
+								<ComingUp
+									side={side}
+									cards={cards}
+									onOpen={openSession}
+									panelSlot={panelSlot}
+								/>
 							</div>
 						</div>
 					)}
 					{tasks.length === 0 && (
-						<ComingUp side={side} cards={cards} onOpen={openSession} />
+						<ComingUp
+							side={side}
+							cards={cards}
+							onOpen={openSession}
+							panelSlot={panelSlot}
+						/>
 					)}
 
 					<label className="flex items-center gap-2 border-t border-border pt-3 text-[12px] text-muted-foreground">
@@ -730,6 +743,7 @@ export function TodayOverview({
 					</label>
 				</div>
 			</div>
+			<div ref={setPanelSlot} className="contents" />
 			{shownTask && shownRow && (
 				<TaskSidePanel
 					key={shownRow.key}
@@ -1495,10 +1509,12 @@ function ComingUp({
 	side,
 	cards,
 	onOpen,
+	panelSlot,
 }: {
 	side: ReturnType<typeof useTodaySide>;
 	cards: TodayCard[];
 	onOpen: (paneId: string) => void;
+	panelSlot: HTMLDivElement | null;
 }) {
 	const [preparing, setPreparing] = useState<AllItem | null>(null);
 	const [seeing, setSeeing] = useState<{
@@ -1747,41 +1763,44 @@ function ComingUp({
 					);
 				})}
 			</ul>
-			{seeing && (
-				<TaskSidePanel
-					key={seeing.row.key}
-					item={seeing.row}
-					onGoTo={onOpen}
-					onClose={() => setSeeing(null)}
-					onBoard
-					top={
-						<div className="mb-3 rounded-md border border-border bg-card p-3">
-							<div className="mb-1 flex items-baseline gap-2 text-[12px] text-muted-foreground">
-								<span className="font-semibold text-foreground">Prep</span>
-								written{" "}
-								{new Date(seeing.writtenAt).toLocaleString(undefined, {
-									weekday: "short",
-									hour: "2-digit",
-									minute: "2-digit",
-								})}
-								<button
-									type="button"
-									onClick={() => {
-										setPreparing(seeing.row);
-										setSeeing(null);
-									}}
-									className={cn(LINK, "ml-auto text-[12px]")}
-								>
-									Dig deeper
-								</button>
+			{seeing &&
+				panelSlot &&
+				createPortal(
+					<TaskSidePanel
+						key={seeing.row.key}
+						item={seeing.row}
+						onGoTo={onOpen}
+						onClose={() => setSeeing(null)}
+						onBoard
+						top={
+							<div className="mb-3 rounded-md border border-border bg-card p-3">
+								<div className="mb-1 flex items-baseline gap-2 text-[12px] text-muted-foreground">
+									<span className="font-semibold text-foreground">Prep</span>
+									written{" "}
+									{new Date(seeing.writtenAt).toLocaleString(undefined, {
+										weekday: "short",
+										hour: "2-digit",
+										minute: "2-digit",
+									})}
+									<button
+										type="button"
+										onClick={() => {
+											setPreparing(seeing.row);
+											setSeeing(null);
+										}}
+										className={cn(LINK, "ml-auto text-[12px]")}
+									>
+										Dig deeper
+									</button>
+								</div>
+								<p className="select-text cursor-text whitespace-pre-wrap text-[13px] leading-relaxed">
+									{seeing.text}
+								</p>
 							</div>
-							<p className="select-text cursor-text whitespace-pre-wrap text-[13px] leading-relaxed">
-								{seeing.text}
-							</p>
-						</div>
-					}
-				/>
-			)}
+						}
+					/>,
+					panelSlot,
+				)}
 			{preparing && (
 				<PrepareMeeting
 					title={preparing.title}
