@@ -144,8 +144,22 @@ const NOT_VIEWED =
 
 const VIEWED_URL = /https:\/\/[^\s)>\]"'`|\\<]+/g;
 
+/** A mail's click and open tracking: a redirect to the real page, or a pixel. */
+const TRACKING_HOST =
+	/customeriomail|customer\.io|nylas\.com|gainsightcloud|mandrillapp|mcsv\.net|hubspotlinks|sparkpost|mailjet|postmarkapp|^c\.gle$|^notifications\.google\.com$|^(?:click|clicks|track|tracking|trk)\./;
+const TRACKING_PATH = /^\/(?:e3t\/|wf\/(?:click|open)\b|ls\/click\b)/;
+
+/** A link a visit acts on or that carries a secret: a sign-in, a reset, an invite key. */
+const ACTS_PATH =
+	/reset-?password|\/activate|\/verify|\/confirm|\/magic|\/sign-?in|\/login/i;
+const ACTS_QUERY = /(?:^|[?&#])(?:key|token|code|otp|email_token)=/i;
+
+/** A site's boilerplate page, linked from every footer. */
+const BOILERPLATE =
+	/\/(?:privacy(?:-policy)?|terms(?:-of-(?:service|use))?|legal|code-?of-?conduct|contact(?:-us)?|support)\/?$|\/privacy-policy-/i;
+
 /** Links that are plumbing, not something to go back to. */
-function isResource(url: string): boolean {
+function isResource(url: string, via = ""): boolean {
 	let parsed: URL;
 	try {
 		parsed = new URL(url);
@@ -153,33 +167,75 @@ function isResource(url: string): boolean {
 		return false;
 	}
 	const host = parsed.hostname;
+	// An address cut off mid-word in a shortened result.
+	if (!host.includes(".")) return false;
+	const path = parsed.pathname;
+	// A template's placeholder, not an address: ${name}.
+	if (url.includes("${") || /%7B/i.test(path)) return false;
+	// An address with a user in it is a clone or a credential, never a page.
+	if (parsed.username) return false;
 	if (
-		/^api[.-]|^graph\.|^avatars?\.|gravatar|slack-edge|slack-files|googleusercontent|atl-paas|^tel\.|^meet\.google/.test(
+		/^api[.-]|^graph\.|^avatars?\.|gravatar|slack-edge|slack-files|googleusercontent|atl-paas|^tel\.|^meet\.google|^fonts\.|(?:^|[.-])(?:img|images|assets|static|cdn)[.-]/.test(
 			host,
 		)
 	)
 		return false;
-	// The message itself: Slack bookmarks already list the ones you keep.
-	if (/\.slack\.com$/.test(host)) return false;
+	// The message itself: Slack bookmarks already list the ones you keep, and
+	// an email links to its own thread and its mailing list's copy.
+	if (/(?:^|\.)slack\.com$|^mail\.google\.com$/.test(host)) return false;
+	if (host === "groups.google.com" && path.includes("/d/msgid/")) return false;
 	// A newsletter's plumbing: its mailing-list host or an unsubscribe page.
 	if (
 		/list-manage|kmail-lists|klaviyo|mailchimp|sendgrid|mailgun|hubspotemail|unsubscribe/i.test(
-			`${host}${parsed.pathname}`,
+			`${host}${path}`,
 		)
 	)
 		return false;
-	// A brand's social profile from an email's footer: one path segment at most.
+	if (TRACKING_HOST.test(host) || TRACKING_PATH.test(path)) return false;
+	// A shared secret or a dev tunnel: gone or private by the time anyone looks back.
+	if (/^share\.1password\.com$|ngrok/.test(host)) return false;
+	if (ACTS_PATH.test(path) || ACTS_QUERY.test(`${parsed.search}${parsed.hash}`))
+		return false;
+	// A brand's social profile from an email's footer or signature.
+	const segments = path.split("/").filter(Boolean);
 	if (
-		/(?:^|\.)(?:facebook|instagram|twitter|x|tiktok|pinterest|youtube)\.com$/.test(
+		/(?:^|\.)(?:facebook|instagram|twitter|x|tiktok|pinterest|youtube|linkedin|trustpilot)\.com$/.test(
 			host,
 		) &&
-		parsed.pathname.split("/").filter(Boolean).length <= 1
+		(segments.length <= 1 ||
+			(segments.length === 2 &&
+				/^(?:company|groups|channel|c|user|pages|review)$/.test(
+					segments[0] ?? "",
+				)))
 	)
 		return false;
-	if (/\/(?:rest|api)\//.test(parsed.pathname)) return false;
-	if (/google\.com$/.test(host) && parsed.pathname.startsWith("/calendar"))
+	// A site's home page in a mail, from a signature or a footer: nothing particular to go back to.
+	if (
+		/mail/i.test(via) &&
+		segments.length === 0 &&
+		!parsed.hash.startsWith("#/")
+	)
 		return false;
-	return !/\.(?:png|jpe?g|gif|svg|webp|ico)$/i.test(parsed.pathname);
+	if (BOILERPLATE.test(path)) return false;
+	// A link's footer origin, in its own campaign tags.
+	const params = parsed.searchParams;
+	if (
+		/sig(?:nature)?$/i.test(params.get("utm_source") ?? "") ||
+		/footer/i.test(
+			`${params.get("utm_campaign") ?? ""} ${params.get("utm_content") ?? ""} ${params.get("utm_medium") ?? ""}`,
+		)
+	)
+		return false;
+	if (/\/(?:rest|api)\//.test(path)) return false;
+	if (/google\.com$/.test(host) && /^\/(?:calendar|maps|gmail)/.test(path))
+		return false;
+	// GitHub's own settings, and the "open a pull request" link a push prints.
+	if (host === "github.com" && /^\/settings\/|\/pull\/new\//.test(path))
+		return false;
+	// An image, a download or a clone address, also when junk trails the extension.
+	return !/\.(?:png|jpe?g|gif|svg|webp|ico|pkg|dmg|zip|exe|msi|git)(?:$|%20)/i.test(
+		path,
+	);
 }
 
 /** An email footer's link: nothing anyone goes back to. */
@@ -263,7 +319,7 @@ export function viewedLinksReader(): LineReader & { links: ViewedLink[] } {
 					let kept = 0;
 					for (const match of text.matchAll(VIEWED_URL)) {
 						const url = match[0].replace(/[.,;:!?]+$/, "");
-						if (!isResource(url)) continue;
+						if (!isResource(url, via)) continue;
 						const title = viewedLabel(text, match.index ?? 0, match[0]);
 						if (FOOTER.test(title) || LOGO.test(title)) continue;
 						// A markdown image, ![alt](url): a picture in the mail, not a page.
