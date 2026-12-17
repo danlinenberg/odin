@@ -221,7 +221,7 @@ A session's life on this computer, top to bottom. Besides the launch gate limits
 - **Where they start → Default folder**: where a session starts when no repo is picked. Unset: the folder your repos live in.
 - **Where they start → Full Disk Access**: without it, macOS asks each time a session reads Music, Photos, Desktop or Documents.
 - **On the board → Rename sessions automatically** (default on): renames each card once, after what it turned out to be about. Names you set are kept.
-- **On the board → Show Today every morning** (default off): the first time the board opens each day with sessions on it, the board switches to the Today view by itself. Off, it only opens from the Today view icon. Store: todayOverview.
+- **On the board → Show Today every morning** (default off): the first time the board opens each day with sessions on it, or when a new day starts while Odin is open, the board switches to the Today view by itself. Off, it only opens from the Today view icon. Store: todayOverview.
 - **On the board → Compact conversations moved to Idle** (default off): /compact the moment a card is parked in Idle or waits there on others, while Claude's cache of it is still warm.
 - **On the board → Close idle sessions after** (default 3 hours, 0 = never).
 - **On the board → Fix merge conflicts automatically** (default on): when a session's open PR conflicts with its base, Odin sends the session the Fix merge conflicts prompt; after 3 tries on the same PR the card goes to Needs you with "Conflicts still open".

@@ -8065,8 +8065,13 @@ function DevBoardPage() {
 	const todayEnabled = useTodayOverview((s) => s.enabled);
 	const todayLastShown = useTodayOverview((s) => s.lastShown);
 	const todayCount = todayCards.length;
+	// Odin left open overnight: a new day must re-run the check below.
+	const [today, setToday] = useState(() => dayOf(Date.now()));
 	useEffect(() => {
-		const today = dayOf(Date.now());
+		const id = setInterval(() => setToday(dayOf(Date.now())), 60_000);
+		return () => clearInterval(id);
+	}, []);
+	useEffect(() => {
 		if (
 			!shouldShowToday({
 				enabled: todayEnabled,
@@ -8078,7 +8083,7 @@ function DevBoardPage() {
 			return;
 		useTodayOverview.getState().markShown(today);
 		setTodayShown((shown) => shown ?? "today");
-	}, [todayEnabled, todayLastShown, todayCount]);
+	}, [today, todayEnabled, todayLastShown, todayCount]);
 	const cardById = (paneId: string) =>
 		[...cardsByStatus.values()].flat().find((card) => card.pane.id === paneId);
 	// The top bar (layout.tsx) owns the slot; it mounts before this page.
