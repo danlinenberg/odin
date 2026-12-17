@@ -139,6 +139,31 @@ describe("viewedLinksReader", () => {
 		]);
 	});
 
+	it("drops a tool's own query links, Claude Code's footer and output mixed with gh", () => {
+		const links = feed([
+			use("t1", "mcp__claude_ai_Datadog__get_datadog_metric"),
+			result("t1", [
+				{
+					type: "text",
+					text: "<METADATA>\n  <metrics_explorer_url>https://app.datadoghq.com/metric/explorer?start=1#abc</metrics_explorer_url>\n</METADATA> see https://app.datadoghq.com/dashboard/x-1",
+				},
+			]),
+			use("t2", "mcp__claude_ai_Slack__slack_read_thread"),
+			result(
+				"t2",
+				"🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+			),
+			use("t3", "Bash", {
+				command:
+					'curl -s http://127.0.0.1:1/odin --data-urlencode action=service --data-urlencode service=slack --data-urlencode "path=x"\ngh pr view 7 --json body',
+			}),
+			result("t3", "Jira: [RND-1](https://acme.atlassian.net/browse/RND-1)"),
+		]);
+		expect(links.map((l) => l.url)).toEqual([
+			"https://app.datadoghq.com/dashboard/x-1",
+		]);
+	});
+
 	it("drops an email's footer and social links, and forgets vague labels", () => {
 		const links = feed([
 			use("t1", "mcp__claude_ai_Gmail__get_message"),
