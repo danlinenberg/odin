@@ -112,7 +112,8 @@ export function todaySide({
 
 /**
  * What Prepare adds to a meeting's brief: what you asked to check, the
- * sessions to read first, and that the answer is read later, not now.
+ * sessions to read first, and that the session checks the facts, answers the
+ * open questions and ends with a recommendation and a draft to say, read later.
  * Transcripts are named by path, so a session on another machine is not read.
  */
 export function prepGuidelines(
@@ -129,7 +130,11 @@ export function prepGuidelines(
 						`- ${session.title}: ~/.claude/projects/*/${session.sessionId}.jsonl`,
 				),
 			].join("\n"),
-		"I read this right before the meeting, not now: end with a short brief of what you found and what I should raise or decide there. Don't wait on me for anything.",
+		[
+			"I read this right before the meeting, not now. Don't wait on me for anything.",
+			"Do the homework, don't only summarize: check every number, claim and status in the invite, its threads, docs and these sessions against the code, data and live state you can reach, and correct what is wrong. Answer each open question yourself where it can be found; name the ones only someone in the meeting can answer.",
+			"End with what you found, your recommendation on each decision with its one-line reason, and a short draft of what I say or post in the meeting, in my voice.",
+		].join(" "),
 	]
 		.filter(Boolean)
 		.join("\n\n");

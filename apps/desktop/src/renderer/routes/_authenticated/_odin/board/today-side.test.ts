@@ -174,6 +174,10 @@ test("prepGuidelines: the ask, the picked sessions' transcripts, then read-later
 	expect(text.startsWith("Check the cost numbers\n\n")).toBe(true);
 	expect(text).toContain("- Cost report: ~/.claude/projects/*/abc-123.jsonl");
 	expect(text).toContain("right before the meeting");
+	// It does the homework: checks the facts, recommends and drafts what to say.
+	expect(text).toContain("check every number, claim and status");
+	expect(text).toContain("your recommendation on each decision");
+	expect(text).toContain("a short draft of what I say or post");
 	// Nothing typed, nothing picked: only the read-later line.
 	expect(prepGuidelines("", [])).not.toContain("\n\n");
 });
