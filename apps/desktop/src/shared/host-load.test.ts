@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseHostLoad } from "./host-load";
+import { HOST_LOAD_COMMAND, hostLoadCommand, parseHostLoad } from "./host-load";
 
 test("parseHostLoad reads memory, load and cores, and refuses partial output", () => {
 	const out = [
@@ -60,4 +60,10 @@ test("parseHostLoad reads the home volume's free disk, and does without it", () 
 	expect(parseHostLoad(out("67.4"))?.diskFreeGb).toBe(67.4);
 	expect(parseHostLoad(out(""))).not.toHaveProperty("diskFreeGb");
 	expect(parseHostLoad(out(""))?.cores).toBe(8);
+});
+
+test("only a machine reached over SSH pays for the CPU sample", () => {
+	expect(hostLoadCommand(false)).toBe(HOST_LOAD_COMMAND);
+	expect(hostLoadCommand(true)).toContain("sleep 1");
+	expect(hostLoadCommand(true).endsWith("nproc")).toBe(true);
 });

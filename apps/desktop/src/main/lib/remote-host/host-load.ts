@@ -1,6 +1,6 @@
 import {
-	HOST_LOAD_COMMAND,
 	type HostLoadReading,
+	hostLoadCommand,
 	parseHostLoad,
 } from "shared/host-load";
 import { HOST_LOAD_FRESH_MS } from "shared/launch-gate";
@@ -45,7 +45,9 @@ function probe(host: HostLogin): Promise<HostLoadReading | null> {
 	const next = (async () => {
 		const client = await connectHost(host);
 		try {
-			const load = parseHostLoad(await runOnHost(client, HOST_LOAD_COMMAND));
+			const load = parseHostLoad(
+				await runOnHost(client, hostLoadCommand(Boolean(host.address))),
+			);
 			if (!load) throw new Error("unreadable /proc output");
 			const reading = { ...load, instanceId, at: Date.now() };
 			recordHostLoad(reading);

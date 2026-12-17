@@ -1,5 +1,6 @@
 import { HOST_FROZEN_FREE_MB, type HostLoadReading } from "./host-load";
 import {
+	BUSY_HOST_CPU_PERCENT,
 	type LaunchLimits,
 	type MachineLoadInput,
 	machineLoad,
@@ -139,16 +140,28 @@ export const MIN_HOST_FREE_MEMORY_SHARE = 0.25;
  * Is it safe to start another session on the remote host `name`, and if not,
  * why not. Sessions there share one machine: too many ran it out of memory,
  * every session died with it, and SSM stopped answering. A missing or stale
- * reading lets the launch through, as a failed read of this Mac does.
+ * reading lets the launch through, as a failed read of this Mac does. A
+ * machine reached over SSH (`overSsh`) is shared with other work, and its
+ * load average counts tasks waiting on disk: it is held by its measured CPU
+ * share, as this Mac is, not by load against cores.
  */
 export function remoteLaunchBlocker(
 	reading: HostLoadReading | null | undefined,
 	name: string,
 	now: number,
+	overSsh = false,
 ): string | null {
 	if (!reading || now - reading.at > HOST_LOAD_FRESH_MS) return null;
 	if (reading.memAvailableMb < reading.memTotalMb * MIN_HOST_FREE_MEMORY_SHARE)
 		return `${name} has ${(reading.memAvailableMb / 1024).toFixed(1)} GB free`;
+	if (overSsh) {
+		if (
+			reading.cpuPercent != null &&
+			reading.cpuPercent >= BUSY_HOST_CPU_PERCENT
+		)
+			return `${name} is busy (CPU ${reading.cpuPercent}%)`;
+		return null;
+	}
 	if (reading.load1 > reading.cores)
 		return `${name} is busy (load ${reading.load1.toFixed(1)} on ${reading.cores} cores)`;
 	return null;
@@ -175,7 +188,9 @@ export function remoteFrozenReason(
  * fresh reading goes after the ones with a reading, in list order (the main
  * host first). `reason` is set only when every host would make it wait.
  */
-export function pickClusterHost<H extends { name: string; instanceId: string }>(
+export function pickClusterHost<
+	H extends { name: string; instanceId: string; address?: string | null },
+>(
 	hosts: H[],
 	readings: (HostLoadReading | null | undefined)[],
 	now: number,
@@ -186,7 +201,12 @@ export function pickClusterHost<H extends { name: string; instanceId: string }>(
 		return reading && now - reading.at <= HOST_LOAD_FRESH_MS ? reading : null;
 	};
 	const blockers = hosts.map((host, i) =>
-		remoteLaunchBlocker(readings[i], host.name || host.instanceId, now),
+		remoteLaunchBlocker(
+			readings[i],
+			host.name || host.instanceId,
+			now,
+			Boolean(host.address),
+		),
 	);
 	const open = hosts
 		.map((_, i) => i)

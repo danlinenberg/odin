@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { EC2Client, RebootInstancesCommand } from "@aws-sdk/client-ec2";
 import { Client, type SFTPWrapper } from "ssh2";
-import { HOST_LOAD_COMMAND, parseHostLoad } from "../../shared/host-load";
+import { hostLoadCommand, parseHostLoad } from "../../shared/host-load";
 import { ODIN_HOME_DIR } from "../lib/app-environment";
 import { canRebootInstance, setUpHost } from "../lib/remote-host/aws-instances";
 import { hostPorts } from "../lib/remote-host/host-service";
@@ -28,7 +28,8 @@ import {
 	sh,
 	stashScript,
 } from "../lib/remote-host/session";
-import { loginKeyPair } from "../lib/remote-host/ssh";
+import { connectSsh, loginKeyPair } from "../lib/remote-host/ssh";
+import { isSshHost } from "../lib/remote-host/ssh-login";
 import {
 	AWS_DOWN_MESSAGE,
 	accessDenied,
@@ -367,10 +368,14 @@ function mirrorTranscript(
  * channel, not a new SSM session) and sent to Odin, which holds launches to
  * the host while it is low on memory or busy. Returns what stops it.
  */
-function reportLoad(client: Client, instanceId: string): () => void {
+function reportLoad(
+	client: Client,
+	instanceId: string,
+	overSsh: boolean,
+): () => void {
 	if (!odinPort()) return () => {};
 	const tick = async () => {
-		const text = await exec(client, HOST_LOAD_COMMAND, "");
+		const text = await exec(client, hostLoadCommand(overSsh), "");
 		if (!parseHostLoad(text)) return;
 		// The raw output, which Odin parses: this helper outlives Odin's
 		// restarts, so a change to the parsing reaches its readings too.
@@ -551,6 +556,7 @@ async function login(
 	spec: RemoteSessionSpec,
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<Client> {
+	if (isSshHost(spec)) return connectSsh(spec);
 	const key = loginKeyPair();
 	// An Instance Connect key lasts 60s: pushed before a slow SSM session
 	// start, it ran out before the handshake, and every retry did the same
@@ -616,6 +622,8 @@ async function connectOnce(
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<Client> {
 	return loginWithin(spec, target).catch(async (err: unknown) => {
+		// An SSH host has no AWS to sign in to, no key to push, no user to set up.
+		if (isSshHost(spec)) throw err;
 		if (accessDenied(err)) throw new NoAccess(spec, err);
 		if (awsAnsweredHtml(err)) throw new Error(AWS_DOWN_MESSAGE);
 		if (keyRefused(err) && !keyOverSsm) {
@@ -691,7 +699,7 @@ async function attach(
 		filesSent = true;
 	}
 	const stopMirror = mirrorTranscript(client, sftp, spec);
-	const stopLoad = reportLoad(client, spec.instanceId);
+	const stopLoad = reportLoad(client, spec.instanceId, isSshHost(spec));
 	const { stdin, stdout } = process;
 	return new Promise((resolve, reject) => {
 		const opening = setTimeout(() => {
@@ -854,7 +862,8 @@ async function main(): Promise<void> {
 				// Its sessions restart there and resume; give it time to boot.
 				await new Promise((resolve) => setTimeout(resolve, 60_000));
 			},
-			mayReboot: () => canRebootInstance(target, spec.instanceId),
+			mayReboot: async () =>
+				!isSshHost(spec) && canRebootInstance(target, spec.instanceId),
 			stuck: (reason, tries, retryInMs, mayReboot) => {
 				const at = new Date(Date.now() + retryInMs).toLocaleTimeString([], {
 					hour: "2-digit",
