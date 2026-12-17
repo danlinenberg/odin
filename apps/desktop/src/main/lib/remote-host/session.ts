@@ -20,6 +20,7 @@ import {
 	SECRET_SCRUB_SCRIPT_NAME,
 } from "../session-secrets/scrub";
 import { anySessionMaySendSlack } from "../slack-send-panes";
+import type { Host } from "./host-base";
 import { HOST_PORT_SH } from "./host-service";
 import { LOCAL_ENV_SCRIPT } from "./local-credentials";
 
@@ -870,9 +871,15 @@ export const NO_GIT_PROMPT =
 	"export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never";
 
 /** What runs inside tmux: tokens in, file gone, repo ready, Claude on. */
-export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
+export function runScript(
+	spec: Host<RemoteSessionSpec>,
+	secretsDir: string,
+): string {
 	const root = homePath(spec.reposRoot);
 	const repo = spec.repoName ? `${root}/${sh(spec.repoName)}` : root;
+	// Only on a host Odin set up: the steps that change how the account is
+	// set up (its gh, git config, Claude settings and sign-in, old worktrees).
+	const owns = spec.ownsAccount;
 	// Every session gets its own worktree, so two on one repo never collide;
 	// a resume finds the same one by name, or, after Done removed it, gets it
 	// back from its branch, which Done keeps.
@@ -926,7 +933,7 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 		// GitHub: the account's login, not its token. git and gh get the
 		// current token from the host service at each use (GITHUB_HELPERS_SCRIPT).
 		spec.githubLogin ? `export ODIN_GITHUB_LOGIN=${sh(spec.githubLogin)}` : "",
-		GITHUB_HELPERS_SCRIPT,
+		owns ? GITHUB_HELPERS_SCRIPT : "",
 		NO_GIT_PROMPT,
 		`mkdir -p ${root}`,
 		// Nothing typed into the session reaches git here: stdin is /dev/null.
@@ -942,11 +949,12 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 			? `d=$(python3 -c ${sh(CONVERSATION_DIR)} ${sh(resumed)} 2>/dev/null) && [ -d "$d" ] && cd "$d"; true`
 			: "",
 		resumed ? placeConversation(resumed) : "",
-		`python3 -c ${sh(SKIP_FIRST_RUN)} "$PWD"${readOdinConfig().slackSendAllowed ? " allow-send" : anySessionMaySendSlack() ? " allow-session" : ""} 2>/dev/null || true`,
+		owns &&
+			`python3 -c ${sh(SKIP_FIRST_RUN)} "$PWD"${readOdinConfig().slackSendAllowed ? " allow-send" : anySessionMaySendSlack() ? " allow-session" : ""} 2>/dev/null || true`,
 		NODE_ON_PATH,
 		'export PATH="$HOME/.local/bin:$PATH"',
-		CLAUDE_LOGIN_SCRIPT,
-		ghInstallScript,
+		owns ? CLAUDE_LOGIN_SCRIPT : "",
+		owns ? ghInstallScript : "",
 		`mkdir -p "$HOME/.odin" && printf %s ${sh(Buffer.from(TURN_END_HOOK).toString("base64"))} | base64 -d > "$HOME/.odin/turn-end.py.$$" && mv -f "$HOME/.odin/turn-end.py.$$" "$HOME/.odin/turn-end.py"`,
 		// Claude must not hold the lock, or no other session starts until it exits.
 		"exec 9>&-",
@@ -966,7 +974,7 @@ export function runScript(spec: RemoteSessionSpec, secretsDir: string): string {
 		`rm -f ${idleMarker(spec.pane)}`,
 		'[ -n "$TMUX_PANE" ] && command -v pgrep >/dev/null && ' +
 			idleWatcher(spec.pane),
-		`command -v flock >/dev/null && ${pruneLoop(root)}`,
+		owns ? `command -v flock >/dev/null && ${pruneLoop(root)}` : "",
 		...promptLines,
 		// A resume whose conversation Claude never saved (the connection dropped
 		// before its first turn, a Resume after that) made `claude --resume`
@@ -1035,7 +1043,7 @@ const STILL_SETTING_UP = (session: string) =>
 
 /** Reattach, or start the session in tmux. Runs as `bash -lc` in the terminal channel. */
 export function attachScript(
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 	secretsDir: string,
 ): string {
 	const session = sh(tmuxSession(spec.pane));

@@ -6,6 +6,7 @@ import {
 	hostByName,
 	pickedHost,
 } from "./host-by-name";
+import { hostFrom } from "./host-kind";
 
 const prod = { name: "odin-prod", instanceId: "i-prod" };
 const dev = { name: "odin-remote", instanceId: "i-dev" };
@@ -18,13 +19,21 @@ test("a session finds the host it started on after another is picked", () => {
 });
 
 test("a session reconnects as the host user it started as", () => {
-	const work = { ...prod, user: "odin-dan-linenberg" };
+	const work = hostFrom({ ...prod, user: "odin-dan-linenberg" });
 	expect(asLastRun(work, { instanceId: "i-prod", user: "odin-dan" }).user).toBe(
 		"odin-dan",
 	);
 	expect(asLastRun(work, { instanceId: "i-dev", user: "odin-dan" })).toBe(work);
 	expect(asLastRun(work, null)).toBe(work);
 	expect(asLastRun(work, { instanceId: "i-prod" })).toBe(work);
+});
+
+test("a host written back is its data, and nothing of its kind", () => {
+	const data = { ...prod, user: "odin-me", reposRoot: "~/repos" };
+	const host = hostFrom(data);
+	expect(JSON.parse(JSON.stringify(host))).toEqual(data);
+	expect(Object.keys({ ...host })).toEqual(Object.keys(data));
+	expect(Object.keys(hostFrom(host))).toEqual(Object.keys(data));
 });
 
 test("a cluster host takes the main host's settings, not its own sign-ins", () => {
@@ -37,7 +46,7 @@ test("a cluster host takes the main host's settings, not its own sign-ins", () =
 		githubHostSignIns: ["me"],
 		awayTasks: true,
 	};
-	const member = clusterMember(main, {
+	const member = clusterMember(hostFrom(main), {
 		instanceId: "i-two",
 		name: "odin-two",
 		region: undefined,

@@ -1,5 +1,5 @@
-import { Client, utils } from "ssh2";
-import { keyRefused, openSsmStream, pushOneTimeKey } from "./ssm";
+import { type Client, utils } from "ssh2";
+import type { Host } from "./host-base";
 
 /**
  * An ed25519 key pair ssh2 can sign with. Now and then ssh2 can't parse a
@@ -29,72 +29,6 @@ export interface HostLogin {
 	user: string;
 	/** The instance's own login, with sudo (ubuntu), for root's work. Unset: `user`, from when users shared one login. */
 	adminUser?: string | null;
-}
-
-/** The same host, logged in as its admin login. */
-export const adminLogin = (host: HostLogin): HostLogin => ({
-	...host,
-	user: host.adminUser || host.user,
-});
-
-/**
- * An SSH connection to the host over SSM, with a one-time key. A host too busy
- * to finish the handshake in time gets two more tries, 10s apart.
- */
-export async function connectHost(host: HostLogin): Promise<Client> {
-	for (let attempt = 1; ; attempt++) {
-		try {
-			return await connectOnce(host);
-		} catch (err) {
-			if (keyRefused(err)) return await connectOnce(host, { overSsm: true });
-			const level = (err as { level?: string }).level;
-			const handshake = level === "client-timeout" || level === "client-socket";
-			if (!handshake || attempt === 3) throw err;
-			await new Promise((resolve) => setTimeout(resolve, 10_000));
-		}
-	}
-}
-
-async function connectOnce(
-	host: HostLogin,
-	{ overSsm = false }: { overSsm?: boolean } = {},
-): Promise<Client> {
-	const target = {
-		instanceId: host.instanceId,
-		name: host.name,
-		profile: host.profile,
-		region: host.region,
-	};
-	const key = loginKeyPair();
-	// An Instance Connect key lasts 60s, so it goes once the stream is open;
-	// the SSM one lasts 3 minutes and goes first.
-	if (overSsm)
-		await pushOneTimeKey(target, host.user, key.public, { overSsm: true });
-	const sock = await openSsmStream(target);
-	if (!overSsm)
-		await pushOneTimeKey(target, host.user, key.public).catch(
-			(err: unknown) => {
-				sock.destroy();
-				throw err;
-			},
-		);
-	const client = new Client();
-	await new Promise<void>((resolve, reject) => {
-		// Not once: a handshake timeout emits an error, then the SSM socket's
-		// abort emits another, and an unheard one crashes the app.
-		client.once("ready", resolve).on("error", (err) => {
-			// A failed handshake leaves the SSM plugin running otherwise.
-			sock.destroy();
-			reject(err);
-		});
-		client.connect({
-			sock,
-			username: host.user,
-			privateKey: key.private,
-			readyTimeout: 60_000,
-		});
-	});
-	return client;
 }
 
 /** Runs a command on the host, `input` on its stdin; its stdout, or an error with its stderr. */
@@ -140,13 +74,13 @@ function forget(key: string, entry: Kept): void {
 }
 
 /** The open SFTP connection to this host and login, or a new one. */
-function sftpSession(host: HostLogin): { entry: Kept; reused: boolean } {
+function sftpSession(host: Host): { entry: Kept; reused: boolean } {
 	const key = `${host.instanceId}:${host.user}`;
 	const hit = kept.get(key);
 	if (hit) return { entry: hit, reused: true };
 	const entry: Kept = {
 		ready: (async () => {
-			const client = await connectHost(host);
+			const client = await host.connect();
 			client
 				.on("close", () => forget(key, entry))
 				.on("error", () => forget(key, entry));
@@ -176,7 +110,7 @@ function sftpSession(host: HostLogin): { entry: Kept; reused: boolean } {
  * meanwhile is opened again once.
  */
 async function withSftp(
-	host: HostLogin,
+	host: Host,
 	work: (sftp: import("ssh2").SFTPWrapper) => Promise<void>,
 ): Promise<void> {
 	const key = `${host.instanceId}:${host.user}`;
@@ -235,7 +169,7 @@ export function unlessStalled(
 
 /** Copies laptop files to the host over SFTP (paths relative to the login user's home). */
 export function copyFilesToHost(
-	host: HostLogin,
+	host: Host,
 	files: { local: string; remote: string }[],
 ): Promise<void> {
 	return withSftp(host, async (sftp) => {
@@ -252,7 +186,7 @@ export function copyFilesToHost(
  * the host's own error.
  */
 export function copyFileFromHost(
-	host: HostLogin,
+	host: Host,
 	remote: string,
 	local: string,
 ): Promise<void> {
