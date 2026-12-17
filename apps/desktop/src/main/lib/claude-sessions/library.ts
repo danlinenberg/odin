@@ -131,6 +131,8 @@ function connectorOfTool(name: string): string | null {
 /** Odin's own connection (`action=service --data-urlencode service=slack`) as "Slack". */
 function connectorOfCommand(command: string): string | null {
 	if (!command.includes("action=service")) return null;
+	// Output mixed with another tool's, like a gh pr view: no telling whose a link is.
+	if (/(?:^|[\s;&|(])(?:gh|git|aws)\s/.test(command)) return null;
 	const service = command.match(/service=(\w+)/)?.[1];
 	return service ? service[0]?.toUpperCase() + service.slice(1) : null;
 }
@@ -229,6 +231,9 @@ function isResource(url: string, via = ""): boolean {
 	if (/\/(?:rest|api)\//.test(path)) return false;
 	if (/google\.com$/.test(host) && /^\/(?:calendar|maps|gmail)/.test(path))
 		return false;
+	// Claude Code's "Generated with Claude Code" line under every PR and commit.
+	if (/^(?:www\.)?claude\.com$/.test(host) && path === "/claude-code")
+		return false;
 	// GitHub's own settings, and the "open a pull request" link a push prints.
 	if (host === "github.com" && /^\/settings\/|\/pull\/new\//.test(path))
 		return false;
@@ -322,6 +327,16 @@ export function viewedLinksReader(): LineReader & { links: ViewedLink[] } {
 						if (!isResource(url, via)) continue;
 						const title = viewedLabel(text, match.index ?? 0, match[0]);
 						if (FOOTER.test(title) || LOGO.test(title)) continue;
+						// A link a tool attaches to every answer, like Datadog's <metrics_explorer_url>.
+						if (
+							/<\w*_url>\s*$/.test(
+								text.slice(
+									Math.max(0, (match.index ?? 0) - 40),
+									match.index ?? 0,
+								),
+							)
+						)
+							continue;
 						// A markdown image, ![alt](url): a picture in the mail, not a page.
 						if (
 							text

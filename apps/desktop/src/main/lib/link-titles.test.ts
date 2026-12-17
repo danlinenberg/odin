@@ -14,6 +14,7 @@ describe("titleOfHtml", () => {
 	});
 	it("names nothing for a sign-in or error page", () => {
 		expect(titleOfHtml("<title>Sign in to Acme</title>")).toBeNull();
+		expect(titleOfHtml("<title>Datadog: Log In</title>")).toBeNull();
 		expect(titleOfHtml("<title>Page not found</title>")).toBeNull();
 		expect(titleOfHtml("<title>Error</title>")).toBeNull();
 		expect(titleOfHtml("<title>Error handling in Go</title>")).toBe(

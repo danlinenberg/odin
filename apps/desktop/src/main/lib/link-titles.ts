@@ -14,7 +14,7 @@ import { linkKind } from "./link-kind";
 
 /** A title a page gives everyone who isn't signed in, or a block page: says nothing of the link. */
 const NO_NAME =
-	/^(?:(?:sign ?in|log ?in|login|sign up|404|page not found|access denied|just a moment|attention required)\b|(?:not found|forbidden|redirecting|loading\W*|error|untitled)$)/i;
+	/^(?:(?:[^:|]{1,40}[:|] ?)?(?:sign ?in|log ?in|login|sign up|404|page not found|access denied|just a moment|attention required)\b|(?:not found|forbidden|redirecting|loading\W*|error|untitled)$)/i;
 
 /** Links a GET may act on (unsubscribe, confirm, a sign-in token): never fetched. */
 const ACTS =
@@ -169,7 +169,8 @@ export function linkTitles(urls: string[]): Map<string, string> {
 	const due: string[] = [];
 	for (const url of urls) {
 		const hit = all[url];
-		if (hit?.title) found.set(url, hit.title);
+		// A name saved before NO_NAME knew its pattern, like "Datadog: Log In".
+		if (hit?.title && !NO_NAME.test(hit.title)) found.set(url, hit.title);
 		else if (
 			!running.has(url) &&
 			(!hit || Date.now() - hit.at > RETRY_MS) &&
