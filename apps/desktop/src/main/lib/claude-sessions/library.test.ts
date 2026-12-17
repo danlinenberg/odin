@@ -153,6 +153,49 @@ describe("viewedLinksReader", () => {
 		]);
 	});
 
+	it("drops a mail's tracking, signature and secret links, and keeps the pages", () => {
+		const links = feed([
+			use("t1", "mcp__claude_ai_Gmail__get_message"),
+			result(
+				"t1",
+				[
+					"https://e.customeriomail.com/e/c/abc",
+					"https://tracking.example.com/l/1",
+					"https://go.example.com/wf/open?upn=1",
+					"https://mail.google.com/mail/#all/thread-f:1",
+					"https://groups.google.com/a/example.com/d/msgid/team/1",
+					"https://fonts.googleapis.com/css?family=Roboto",
+					"https://images.example.com/logo.png%201_x",
+					"https://acme.example.com/?utm_source=emailsig",
+					"https://example.com/blog?utm_campaign=footer",
+					"https://www.linkedin.com/company/acme/",
+					"https://www.youtube.com/channel/UC0123",
+					"https://www.google.com/maps/search/1+Main+St",
+					"https://example.com/contact-us/",
+					"https://signin.example.com/platform/resetpassword?h=1",
+					"https://cfp.example.com/#/activate?key=abc",
+					"https://share.1password.com/s#abc",
+					"https://github.com/settings/notifications?email_token=x",
+					"https://github.com/acme/app/pull/new/feat/x",
+					"https://example.com/releases/app-1.0.pkg",
+					"https://github.com/acme/app/pull/7",
+					"https://example.com/help/billing?utm_campaign=launch",
+				].join(" "),
+			),
+			use("t2", "mcp__claude_ai_Slack__slack_read_thread"),
+			result(
+				"t2",
+				"https://conf.example.com/ https://oauth@github.com/acme/app.git https://github.com/acme/app/pull/$" +
+					"{number} https://w",
+			),
+		]);
+		expect(links.map((l) => l.url)).toEqual([
+			"https://github.com/acme/app/pull/7",
+			"https://example.com/help/billing?utm_campaign=launch",
+			"https://conf.example.com/",
+		]);
+	});
+
 	it("lists them as rows, a Notion page by its title", () => {
 		const id = "0123456789abcdef0123456789abcdef";
 		const rows = viewedLibraryLinks(
