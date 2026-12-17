@@ -123,7 +123,11 @@ import { useTabsStore } from "renderer/stores/tabs/store";
 import type { Pane, PaneStatus } from "renderer/stores/tabs/types";
 import { lastAgentHookAt } from "renderer/stores/tabs/useAgentHookListener";
 import { useTodayOverview } from "renderer/stores/today-overview";
-import { boardColumn, withWaiting } from "shared/board-column";
+import {
+	boardColumn,
+	parkedAfterResume,
+	withWaiting,
+} from "shared/board-column";
 import {
 	type BoardSection,
 	bySection,
@@ -6148,6 +6152,7 @@ function DevBoardPage() {
 		command: string,
 		reason: string,
 		remote?: NonNullable<Pane["odinQueued"]>["remote"],
+		parked = false,
 	) => {
 		useTabsStore.setState((state) => ({
 			panes: {
@@ -6155,7 +6160,7 @@ function DevBoardPage() {
 				[pane.id]: {
 					...state.panes[pane.id],
 					status: "idle",
-					odinParked: false,
+					odinParked: parked,
 					interrupted: false,
 					completed: false,
 					odinQueued: { command, reason, ...(remote ? { remote } : {}) },
@@ -6584,6 +6589,7 @@ function DevBoardPage() {
 							...(restart ? { fresh: true } : {}),
 						}
 					: undefined,
+				parkedAfterResume(card.pane.odinParked, auto, prompt),
 			);
 			setResumingPaneIds((ids) => ids.filter((id) => id !== card.pane.id));
 			return;
@@ -6654,7 +6660,11 @@ function DevBoardPage() {
 						// Alive but not working yet. A mid-turn one takes "working"
 						// back from its own hooks once its Continue is submitted.
 						status: "idle",
-						odinParked: false,
+						odinParked: parkedAfterResume(
+							state.panes[card.pane.id]?.odinParked,
+							auto,
+							prompt,
+						),
 						interrupted: false,
 						completed: false,
 					},

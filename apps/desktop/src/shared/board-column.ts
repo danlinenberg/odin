@@ -86,3 +86,19 @@ export function withWaiting(
 	if (status === "permission" && prompting === true) return column;
 	return "idle";
 }
+
+/**
+ * Whether a resumed card is still parked in Idle. The board's own Resume with
+ * nothing to say (a remote reconnect after the computer woke, a restart)
+ * only reattaches: the session goes back to the idle prompt it was put down
+ * at, so the park stays. Dropping it sent every parked card that reconnected
+ * to Needs you (alive and idle). Any Resume that sends a prompt, or one you
+ * pressed, takes it out of Idle.
+ */
+export function parkedAfterResume(
+	parked: boolean | undefined,
+	auto: boolean | "bulk" | "phone",
+	prompt: string | undefined,
+): boolean {
+	return !!parked && auto === true && !prompt;
+}
