@@ -63,7 +63,7 @@ function MyPullRequestsPage() {
 		pulls: pullsQuery,
 		workConfig: config,
 		syncAll,
-		isSyncing,
+		syncingFeeds,
 	} = useOdinFeeds();
 
 	// Bot PRs (renovate, CI workflow rollouts) can be dozens of identical rows
@@ -172,7 +172,7 @@ function MyPullRequestsPage() {
 							))}
 						</FeedSelect>
 					)}
-					<SyncButton isSyncing={isSyncing} onClick={() => void syncAll()} />
+					<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
 				</div>
 			</FeedHeader>
 

@@ -185,19 +185,26 @@ export function useOdinFeeds() {
 		notionMentions,
 		// A getter, so only the callers that show the sync spinner subscribe to
 		// every feed's fetch start and stop - the board reads this hook too.
-		get isSyncing() {
+		// Which feeds are still fetching, by name: the Sync button says what it
+		// waits on, since one slow feed (Slack waiting out a rate limit, say)
+		// held it on a bare "syncing…" for minutes.
+		get syncingFeeds() {
 			return (
-				reactions.isFetching ||
-				jira.isFetching ||
-				pulls.isFetching ||
-				notion.isFetching ||
-				emails.isFetching ||
-				clickup.isFetching ||
-				meetings.isFetching ||
-				airtable.isFetching ||
-				determ.isFetching ||
-				drive.isFetching
-			);
+				[
+					["Slack", reactions],
+					["Jira", jira],
+					["GitHub", pulls],
+					["Notion", notion],
+					["Gmail", emails],
+					["ClickUp", clickup],
+					["Calendar", meetings],
+					["Airtable", airtable],
+					["Determ", determ],
+					["Drive", drive],
+				] as const
+			)
+				.filter(([, feed]) => feed.isFetching)
+				.map(([name]) => name);
 		},
 		// refetch() ignores `enabled` (TanStack v5 fetches on an explicit call
 		// either way), so syncing a source that was never signed in runs it

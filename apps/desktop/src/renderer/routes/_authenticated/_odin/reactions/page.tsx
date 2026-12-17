@@ -70,7 +70,7 @@ function inArea(
 function ReactionsPage() {
 	// One status at a time.
 	const [statusFilter, setStatusFilter] = useState<ReactionStatus | null>(null);
-	const { reactions, syncAll, isSyncing } = useOdinFeeds();
+	const { reactions, syncAll, syncingFeeds } = useOdinFeeds();
 	const navigate = useNavigate();
 	const area = Route.useSearch();
 	const areaName =
@@ -167,7 +167,7 @@ function ReactionsPage() {
 						title="React with this in Slack to add a message here and start a session on it. Click to change the emoji."
 						onSave={(name) => setReaction.mutate({ name, launch: true })}
 					/>
-					<SyncButton isSyncing={isSyncing} onClick={() => void syncAll()} />
+					<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
 				</div>
 			</FeedHeader>
 

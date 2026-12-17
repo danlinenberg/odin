@@ -22,7 +22,7 @@ export const Route = createFileRoute("/_authenticated/_odin/clickup/")({
  * the row out of Odin and closes the task in ClickUp (useDone).
  */
 function ClickupPage() {
-	const { clickup, workConfig, syncAll, isSyncing } = useOdinFeeds();
+	const { clickup, workConfig, syncAll, syncingFeeds } = useOdinFeeds();
 	const { isDone } = useDone();
 	const rows = (clickup.data?.tasks ?? []).filter(
 		(task) => !isDone({ key: `clickup:${task.id}`, url: task.url }),
@@ -40,7 +40,7 @@ function ClickupPage() {
 		<div className="flex h-full flex-col">
 			<FeedHeader>
 				<div className="ml-auto flex items-center gap-2.5">
-					<SyncButton isSyncing={isSyncing} onClick={() => void syncAll()} />
+					<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
 				</div>
 			</FeedHeader>
 

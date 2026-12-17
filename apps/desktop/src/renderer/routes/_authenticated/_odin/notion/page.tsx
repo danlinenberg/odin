@@ -53,7 +53,7 @@ function NotionPage() {
 		notionDatabaseId: databaseId,
 		notionMentions: mentions,
 		syncAll,
-		isSyncing,
+		syncingFeeds,
 	} = useOdinFeeds();
 	const utils = electronTrpc.useUtils();
 	// Only worth asking once there's a token - the search 401s without one.
@@ -178,7 +178,7 @@ function NotionPage() {
 							</option>
 						))}
 					</select>
-					<SyncButton isSyncing={isSyncing} onClick={() => void syncAll()} />
+					<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
 				</div>
 			</FeedHeader>
 
