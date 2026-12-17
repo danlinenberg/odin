@@ -144,7 +144,7 @@ describe("viewedLinksReader", () => {
 			use("t1", "mcp__claude_ai_Gmail__get_message"),
 			result(
 				"t1",
-				"[Unsubscribe](https://manage.example-lists.com/u?id=1) [Privacy policy](https://example.com/privacy) [Facebook](https://facebook.com/acme) [here](https://example.com/report) [Q3 report](https://example.com/q3) https://acme.list-manage.com/track",
+				"[Unsubscribe](https://manage.example-lists.com/u?id=1) [Privacy policy](https://example.com/privacy) [Facebook](https://facebook.com/acme) [here](https://example.com/report) [Q3 report](https://example.com/q3) https://acme.list-manage.com/track [Acme Logo](https://acme.example.com/) ![Acme](https://cdn.example.com/i/hero?w=600)",
 			),
 		]);
 		expect(links.map((l) => [l.url, l.title])).toEqual([

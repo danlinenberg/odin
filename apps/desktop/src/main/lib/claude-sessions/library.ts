@@ -186,6 +186,9 @@ function isResource(url: string): boolean {
 const FOOTER =
 	/^(?:unsubscribe|manage (?:your )?(?:preferences|subscription)|view (?:it )?in (?:your )?browser|privacy policy|terms(?: of (?:service|use))?|follow us\b)/i;
 
+/** A brand's logo, linked to its home page: its image's alt text, like "Acme Logo". */
+const LOGO = /\blogo$/i;
+
 /** Labels that say nothing of the page: the page's own name says more. */
 const VAGUE =
 	/^(?:here|click here|this|this link|link|read more|learn more|see more|more|view|open|custom|download|download (?:our|the) app|website|facebook|instagram|twitter|x|linkedin|youtube|tiktok)$/i;
@@ -262,7 +265,14 @@ export function viewedLinksReader(): LineReader & { links: ViewedLink[] } {
 						const url = match[0].replace(/[.,;:!?]+$/, "");
 						if (!isResource(url)) continue;
 						const title = viewedLabel(text, match.index ?? 0, match[0]);
-						if (FOOTER.test(title)) continue;
+						if (FOOTER.test(title) || LOGO.test(title)) continue;
+						// A markdown image, ![alt](url): a picture in the mail, not a page.
+						if (
+							text
+								.slice(Math.max(0, (match.index ?? 0) - 200), match.index ?? 0)
+								.match(/!\[[^\]]*\]\(\s*$/)
+						)
+							continue;
 						links.push({
 							url,
 							title,
