@@ -8,6 +8,7 @@ import {
 import {
 	actionItemEntries,
 	actionItemLines,
+	actionItemsHeading,
 	withActionItemsHeading,
 } from "./brief";
 
@@ -29,7 +30,7 @@ export function splitActionItems(text: string): {
 	actions: string | null;
 } {
 	text = withActionItemsHeading(text);
-	const match = text.match(/^[#>*_\s]*ACTION ITEMS\b[*_:\s]*(.*)$/im);
+	const match = actionItemsHeading(text);
 	if (match?.index === undefined) return { body: text, actions: null };
 	const rest = text.slice(match.index + match[0].length);
 	return {
