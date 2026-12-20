@@ -17,6 +17,21 @@ describe("meeting prep", () => {
 		expect(needsPrep(prep({ writtenAt: 0 }), 10 * hour, hour)).toBe(false);
 		expect(needsPrep(prep({ writtenAt: 0 }), 10 * hour, 7 * hour)).toBe(true);
 		expect(needsPrep(prep({ writtenAt: 0 }), 10 * hour, 11 * hour)).toBe(false);
+		// New prep instructions rewrite a fresh prep while the meeting is ahead.
+		expect(needsPrep(prep({ writtenAt: 0 }), 10 * hour, hour, "ask X")).toBe(
+			true,
+		);
+		expect(
+			needsPrep(
+				prep({ writtenAt: 0, note: "ask X" }),
+				10 * hour,
+				hour,
+				"ask X",
+			),
+		).toBe(false);
+		expect(
+			needsPrep(prep({ writtenAt: 0 }), 10 * hour, 11 * hour, "ask X"),
+		).toBe(false);
 	});
 	test("last time is the newest earlier prep with the same title", () => {
 		const all = {
