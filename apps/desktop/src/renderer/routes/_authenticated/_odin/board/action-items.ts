@@ -149,6 +149,25 @@ export function isYouOnly(item: string): boolean {
 	);
 }
 
+/**
+ * An item Claude left because its own rules forbid it ("my rules forbid it", "not
+ * allowed"), "(you only)" or not: "Do it" only gets the same refusal, so its button
+ * is Allow once, which lifts the rule for that one item.
+ */
+export function isAllowOnceItem(item: string): boolean {
+	return (
+		isForbiddenItem(item) &&
+		!isApprovalItem(item) &&
+		!isAnswerItem(item) &&
+		!isDoneItem(item) &&
+		itemOptions(item).options.length === 0
+	);
+}
+
+/** What Allow once answers the item with: an exception for this item only, not the rule gone. */
+export const ALLOW_ONCE_REPLY =
+	"One-time approval: do it yourself this once, as an exception to the rule that stopped you. It covers this item only - the rule still holds for everything else. If a hook or missing access still blocks it, say so.";
+
 /** A `! command` block: the command without the `!`, where it starts, and a `#` label written inside it. */
 type BangBlock = { command: string; index: number; label?: string };
 

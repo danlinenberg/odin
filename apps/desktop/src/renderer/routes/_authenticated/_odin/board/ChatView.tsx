@@ -149,6 +149,7 @@ import { usePendingFocus } from "../hooks/usePendingFocus";
 import { LIBRARY_BADGE, siteOf, useLibraryItems } from "../projects/library";
 import { AGENT_TALK, AgentTalkIcon } from "./AgentTalkPanel";
 import {
+	ALLOW_ONCE_REPLY,
 	actionItemEntries,
 	actionItemList,
 	agentTalkMessage,
@@ -166,6 +167,7 @@ import {
 	gsdPush,
 	gsdTold as gsdSent,
 	gsdYouOnly,
+	isAllowOnceItem,
 	isAnswerItem,
 	isApprovalItem,
 	isDoneItem,
@@ -2597,6 +2599,7 @@ function ActionItemRow({
 	const approve = isApprovalItem(item);
 	const done = !approve && isDoneItem(item);
 	const asks = !approve && (isAnswerItem(item) || options.length > 0);
+	const once = isAllowOnceItem(item);
 	const send = (reply?: string) => {
 		setSent(true);
 		onDo(text, number, approve, reply);
@@ -2641,30 +2644,33 @@ function ActionItemRow({
 						{settled === "MERGED" ? "Merged" : "Closed"}
 					</span>
 				)
-			) : isYouOnly(item) ? (
+			) : isYouOnly(item) && !once ? (
 				buttonColumn && <span className="@max-md:hidden" />
 			) : (
 				<button
 					type="button"
 					title={
-						move
-							? "Copy this conversation and its code from the remote host and continue it on this computer"
-							: approve
-								? "Tell Odin you approve and to go ahead"
-								: asks && answer.trim()
-									? "Send your answer to Odin"
-									: done
-										? "Tell Odin this is done"
-										: runs
-											? "Run this item's command in the session"
-											: "Ask Odin to do this for you"
+						once
+							? "Let Odin do this one item itself, as a one-time exception to the rule that stopped it"
+							: move
+								? "Copy this conversation and its code from the remote host and continue it on this computer"
+								: approve
+									? "Tell Odin you approve and to go ahead"
+									: asks && answer.trim()
+										? "Send your answer to Odin"
+										: done
+											? "Tell Odin this is done"
+											: runs
+												? "Run this item's command in the session"
+												: "Ask Odin to do this for you"
 					}
 					disabled={sent}
 					onClick={() => {
 						if (move) {
 							setSent(true);
 							moveHere?.();
-						} else if (runs) void runAll();
+						} else if (once) send(ALLOW_ONCE_REPLY);
+						else if (runs) void runAll();
 						else send(itemReply(item, answer));
 					}}
 					className={cn(
@@ -2680,13 +2686,15 @@ function ActionItemRow({
 							: runs
 								? "Started"
 								: "Sent"
-						: move
-							? "Move"
-							: approve
-								? "Approve"
-								: done
-									? "Done"
-									: "Do it"}
+						: once
+							? "Allow once"
+							: move
+								? "Move"
+								: approve
+									? "Approve"
+									: done
+										? "Done"
+										: "Do it"}
 				</button>
 			)}
 			<span className="pt-px text-right text-[13px] tabular-nums text-muted-foreground">
@@ -2866,7 +2874,9 @@ export function ActionItems({
 		{ enabled: prUrls.length > 0, retry: false, staleTime: 30_000 },
 	);
 	const settled = (item: string) => settledItem(item, prStates ?? undefined);
-	const buttonColumn = !items.every(({ item }) => isYouOnly(item));
+	const buttonColumn = !items.every(
+		({ item }) => isYouOnly(item) && !isAllowOnceItem(item),
+	);
 	const homes = commands.map((command) =>
 		commandItem(
 			command,

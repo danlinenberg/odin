@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { remoteConnectLine } from "shared/odin-screen-status";
+import { isAllowOnceItem } from "./action-items";
 import {
 	ActionItemRow,
 	actionItemEntries,
@@ -754,6 +755,26 @@ describe("isYouOnly", () => {
 	test("an item Claude can do, or one asking for an answer, still gets one", () => {
 		expect(isYouOnly("Look at #740 if CI fails.")).toBe(false);
 		expect(isYouOnly("Tell me which repo to use (you only).")).toBe(false);
+	});
+});
+
+describe("isAllowOnceItem", () => {
+	test("an item the rules forbid gets Allow once, (you only) or not", () => {
+		expect(
+			isAllowOnceItem(
+				"Rules forbid me to do this: open the share and enter your password.",
+			),
+		).toBe(true);
+		expect(
+			isAllowOnceItem("Restart the worker - my rules forbid it (you only)"),
+		).toBe(true);
+	});
+	test("other items, approvals and choices keep their own button", () => {
+		expect(isAllowOnceItem("Reload the Odin window (you only).")).toBe(false);
+		expect(isAllowOnceItem("Approve the forbidden write on prod")).toBe(false);
+		expect(
+			isAllowOnceItem("Pick how to run what my rules forbid [now | later]"),
+		).toBe(false);
 	});
 });
 

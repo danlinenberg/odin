@@ -34,6 +34,8 @@ import { ROW_LIVE_BUTTON } from "../components/FeedChrome";
 import { BUTTON } from "../components/pill";
 import { daysUntil, effectiveDue, useReminders } from "../components/Reminders";
 import {
+	ALLOW_ONCE_REPLY,
+	isAllowOnceItem,
 	isAnswerItem,
 	isApprovalItem,
 	isDoneItem,
@@ -1177,7 +1179,7 @@ function AnswerItem({
 		!isApprovalItem(item) &&
 		!isDoneItem(item) &&
 		!options.length &&
-		(asks || isYouOnly(item));
+		(asks || (isYouOnly(item) && !isAllowOnceItem(item)));
 	const reply = (message: string) => {
 		setSent(true);
 		send(paneId, message)
@@ -1251,6 +1253,14 @@ function AnswerItem({
 								{option}
 							</button>
 						))
+					) : isAllowOnceItem(item) ? (
+						<button
+							type="button"
+							className={button}
+							onClick={() => answerWith(ALLOW_ONCE_REPLY)}
+						>
+							Allow once
+						</button>
 					) : isYouOnly(item) ? null : (
 						<button
 							type="button"
