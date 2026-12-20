@@ -748,6 +748,24 @@ done
 `;
 
 /**
+ * Each host user's worktree prune runs only while one of their sessions is
+ * open (session.ts pruneLoop), so a user who stopped coming kept every
+ * worktree and its installs for good, and the host's disk filled. This one,
+ * run by root every hour, runs each user's own pass (~/.odin/prune-pass.sh,
+ * which their sessions write) as that user. ODIN_USERS ("<user> <home>" lines)
+ * stands in for the passwd list, and a run that isn't root skips runuser (tests).
+ */
+export const HOST_PRUNE_ALL_SH = `#!/bin/bash
+users=\${ODIN_USERS:-$(getent passwd | awk -F: '$3 >= 1000 && $3 < 65534 { print $1 " " $6 }')}
+while read -r user home; do
+  pass=$home/.odin/prune-pass.sh
+  [ -f "$pass" ] && [ "$(stat -c %U "$pass")" = "$user" ] || continue
+  as=(); [ "$(id -u)" = 0 ] && as=(runuser -u "$user" --)
+  timeout 1800 "\${as[@]}" env HOME="$home" USER="$user" LOGNAME="$user" flock -n "$home/.odin/prune.lock" bash "$pass" || true
+done <<<"$users"
+`;
+
+/**
  * A host session lives in tmux, but its Claude and everything it starts in
  * the background (a dev server, an app, a viewer) run in a memory scope of
  * the host user's own systemd (session.ts MEMORY_LIMIT_SCRIPT). Without
@@ -788,6 +806,10 @@ export function hostServiceInstallScript(user: string): string {
 		`  printf %s '${Buffer.from(HOST_MEMORY_WATCH_SH).toString("base64")}' | base64 -d > /usr/local/lib/odin/memory-watch.sh`,
 		"  printf '%s\\n' '[Unit]' 'Description=Odin: stops the biggest session process when all sessions run out of memory' '[Service]' 'ExecStart=/bin/bash /usr/local/lib/odin/memory-watch.sh' 'Restart=always' 'RestartSec=5' '[Install]' 'WantedBy=multi-user.target' > /etc/systemd/system/odin-memory-watch.service",
 		"  systemctl daemon-reload && systemctl enable odin-memory-watch >/dev/null 2>&1 && systemctl restart odin-memory-watch",
+		`  printf %s '${Buffer.from(HOST_PRUNE_ALL_SH).toString("base64")}' | base64 -d > /usr/local/lib/odin/prune-all.sh`,
+		"  printf '%s\\n' '[Unit]' 'Description=Odin: worktree prune for every host user' '[Service]' 'Type=oneshot' 'Nice=10' 'IOSchedulingClass=idle' 'ExecStart=/bin/bash /usr/local/lib/odin/prune-all.sh' > /etc/systemd/system/odin-prune.service",
+		"  printf '%s\\n' '[Unit]' 'Description=Odin: worktree prune for every host user, hourly' '[Timer]' 'OnBootSec=15min' 'OnUnitActiveSec=1h' '[Install]' 'WantedBy=timers.target' > /etc/systemd/system/odin-prune.timer",
+		"  systemctl daemon-reload && systemctl enable --now odin-prune.timer >/dev/null 2>&1",
 		`  ${lingerScript(user)}`,
 		"fi",
 	].join("\n");

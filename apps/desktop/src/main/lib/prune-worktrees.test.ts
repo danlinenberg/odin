@@ -90,6 +90,40 @@ test("a dirty worktree whose files were just edited stays", () => {
 	expect(prune(repo)).toContain("keep   w (uncommitted or untracked files)");
 });
 
+test("an idle worktree whose work hasn't landed loses only its installs", () => {
+	const repo = staleDirtyWorktree(5);
+	const wt = path.join(repo, ".worktrees/w");
+	writeFileSync(path.join(wt, ".gitignore"), "node_modules/\nbuild/\n");
+	for (const dir of ["node_modules/x", "build"])
+		mkdirSync(path.join(wt, dir), { recursive: true });
+	writeFileSync(path.join(wt, "build", "out.js"), "x\n");
+	const then = Date.now() / 1000 - 5 * 86400;
+	for (const file of ["a", "notes.md", ".gitignore"])
+		utimesSync(path.join(wt, file), then, then);
+	const run = (days?: string) =>
+		execFileSync(SCRIPT, [repo], {
+			encoding: "utf8",
+			env: {
+				...process.env,
+				PRUNE_MIN_AGE_HOURS: "0",
+				...(days ? { PRUNE_IDLE_SLIM_DAYS: days } : {}),
+			},
+		});
+	// Unset (this computer), or not idle long enough: nothing goes.
+	run();
+	run("7");
+	expect(existsSync(path.join(wt, "node_modules"))).toBe(true);
+	const out = run("3");
+	expect(out).toContain("keep   w (uncommitted or untracked files)");
+	expect(out).toContain("slim   w (idle, removed 1 rebuildable folders)");
+	expect(existsSync(path.join(wt, "node_modules"))).toBe(false);
+	expect(readFileSync(path.join(wt, "build", "out.js"), "utf8")).toBe("x\n");
+	expect(readFileSync(path.join(wt, "notes.md"), "utf8")).toBe("my notes\n");
+	expect(parseVerdicts(out)).toEqual([
+		{ name: "w", safe: false, reason: "uncommitted or untracked files" },
+	]);
+});
+
 // /proc tells which folder a process works in: Linux, as on a remote host.
 test.skipIf(!existsSync("/proc/self/cwd"))(
 	"a worktree a running Claude works in stays",

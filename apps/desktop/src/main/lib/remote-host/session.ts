@@ -355,10 +355,21 @@ export const pruneInstallScript = (text: string | null) =>
  * otherwise go without one. The last pass's
  * output stays in ~/.odin/prune.log.
  */
+/**
+ * A worktree whose work hasn't landed stays, but after this many idle days
+ * its installs and build caches go (scripts/prune-worktrees.sh): host
+ * sessions sit idle for weeks, each holding a few GB of node_modules.
+ */
+const IDLE_SLIM_DAYS = 3;
 export const prunePass = (root: string) =>
-	`[ -n "$(find "$HOME/.odin/pruned-at" -mmin -10 2>/dev/null)" ] && exit; touch "$HOME/.odin/pruned-at"; exec >"$HOME/.odin/prune.log" 2>&1; seen=; for g in ${root}/*/.git "$HOME"/repos/*/.git; do [ -d "$g/worktrees" ] || continue; r=$(cd "\${g%/.git}" && pwd -P) || continue; case " $seen " in *" $r "*) continue ;; esac; seen="$seen $r"; bash ${PRUNE_SCRIPT} "$r"; done`;
+	`[ -n "$(find "$HOME/.odin/pruned-at" -mmin -10 2>/dev/null)" ] && exit; touch "$HOME/.odin/pruned-at"; exec >"$HOME/.odin/prune.log" 2>&1; seen=; for g in ${root}/*/.git "$HOME"/repos/*/.git; do [ -d "$g/worktrees" ] || continue; r=$(cd "\${g%/.git}" && pwd -P) || continue; case " $seen " in *" $r "*) continue ;; esac; seen="$seen $r"; PRUNE_IDLE_SLIM_DAYS=${IDLE_SLIM_DAYS} bash ${PRUNE_SCRIPT} "$r"; done`;
+/**
+ * The pass goes on disk too, for the host's hourly prune of every user
+ * (host-service.ts HOST_PRUNE_ALL_SH): a user with no open session gets it.
+ */
+const PRUNE_PASS = '"$HOME/.odin/prune-pass.sh"';
 const pruneLoop = (root: string) =>
-	`( while kill -0 $$ 2>/dev/null; do [ -f ${PRUNE_SCRIPT} ] && flock -n "$HOME/.odin/prune.lock" bash -c ${sh(prunePass(root))}; sleep 600; done ) >/dev/null 2>&1 &`;
+	`( ${installFile(PRUNE_PASS, prunePass(root))}; while kill -0 $$ 2>/dev/null; do [ -f ${PRUNE_SCRIPT} ] && flock -n "$HOME/.odin/prune.lock" bash -c ${sh(prunePass(root))}; sleep 600; done ) >/dev/null 2>&1 &`;
 
 /**
  * Puts the helper and the wrapper on disk and names the helper in the user's
