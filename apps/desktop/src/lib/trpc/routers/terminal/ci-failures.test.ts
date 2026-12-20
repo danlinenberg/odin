@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
 	failedChecks,
 	failedEntries,
+	failsOnBase,
 	failureReason,
 	logExcerpt,
 	reasonLine,
@@ -133,4 +134,45 @@ test("no log to read: nothing is asked", async () => {
 	expect(
 		await failureReason("https://github.com/o/r/pull/9", "abc", ask, exec),
 	).toBeNull();
+});
+
+test("a job that also failed in its workflow's latest base-branch run is on the base", async () => {
+	const calls: string[][] = [];
+	const exec = (jobs: string) => async (args: string[]) => {
+		calls.push(args);
+		const path = args[1] ?? "";
+		if (path === "repos/o/r/actions/runs/11") return { stdout: "5\n" };
+		if (path.startsWith("repos/o/r/actions/workflows/5/runs?branch=main"))
+			return { stdout: "99\n" };
+		if (path.startsWith("repos/o/r/actions/runs/99/jobs"))
+			return { stdout: jobs };
+		throw new Error(`unexpected ${args.join(" ")}`);
+	};
+	expect(
+		await failsOnBase(
+			"o/r",
+			"11",
+			"Run pr agent",
+			"main",
+			exec("Run pr agent\tfailure\n"),
+		),
+	).toBe(true);
+	expect(
+		await failsOnBase(
+			"o/r",
+			"11",
+			"Run pr agent",
+			"main",
+			exec("Run pr agent\tsuccess\n"),
+		),
+	).toBe(false);
+	expect(
+		await failsOnBase(
+			"o/r",
+			"11",
+			"test",
+			"main",
+			exec("Run pr agent\tfailure\n"),
+		),
+	).toBe(false);
 });
