@@ -1346,8 +1346,19 @@ test("the host's prune pass runs the script once per repo with worktrees, at mos
 	const a = repo("repos/a", true);
 	repo("repos/b", false);
 	const c = repo("clones/c", true);
+	// Stand-in package tools that only record what they were asked.
+	const bin = join(home, "bin");
+	mkdirSync(bin);
+	for (const tool of ["pnpm", "bun", "npm", "uv"])
+		writeFileSync(
+			join(bin, tool),
+			`#!/bin/sh\necho "${tool} $*" >> "$HOME/tools"\n`,
+			{ mode: 0o755 },
+		);
 	const bash = (script: string) =>
-		execFileSync("bash", ["-c", `HOME=${home}\n${script}`]);
+		execFileSync("bash", ["-c", `HOME=${home}\n${script}`], {
+			env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` },
+		});
 	mkdirSync(join(home, ".odin"));
 	bash(pruneInstallScript('echo "$1" >> "$HOME/ran"'));
 	expect(pruneInstallScript(null)).toBe("");
@@ -1362,8 +1373,14 @@ test("the host's prune pass runs the script once per repo with worktrees, at mos
 	rmSync(join(home, ".odin", "pruned-at"));
 	bash(prunePass('"$HOME"/repos'));
 	expect(ran().slice(2)).toEqual([a]);
-	// Idle worktrees there lose their installs after 3 days.
-	expect(prunePass("/r")).toContain("PRUNE_IDLE_SLIM_DAYS=3 bash");
+	// Package caches are trimmed once a week, not at every pass.
+	expect(readFileSync(join(home, "tools"), "utf8")).toBe(
+		"pnpm store prune\nbun pm cache rm\nnpm cache clean --force\nuv cache prune\n",
+	);
+	// Idle worktrees there lose their installs after 3 days, and go after 14.
+	expect(prunePass("/r")).toContain(
+		"PRUNE_IDLE_SLIM_DAYS=3 PRUNE_IDLE_REMOVE_DAYS=14 bash",
+	);
 	// The session leaves its pass on disk, for the host's hourly prune of every user.
 	expect(runScript(spec, "/s")).toContain('"$HOME/.odin/prune-pass.sh"');
 });

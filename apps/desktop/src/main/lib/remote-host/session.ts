@@ -353,16 +353,21 @@ export const pruneInstallScript = (text: string | null) =>
  * loop, the lock and the timestamp make one of them do it. A session's first
  * pass runs as it starts: a host restart, or sessions that live under 10 min,
  * otherwise go without one. The last pass's
- * output stays in ~/.odin/prune.log.
- */
-/**
- * A worktree whose work hasn't landed stays, but after this many idle days
- * its installs and build caches go (scripts/prune-worktrees.sh): host
- * sessions sit idle for weeks, each holding a few GB of node_modules.
+ * output stays in ~/.odin/prune.log. Host sessions sit idle for weeks, so
+ * on a host a worktree whose work hasn't landed loses its installs after
+ * IDLE_SLIM_DAYS and goes after IDLE_REMOVE_DAYS (its branch keeps the
+ * commits; scripts/prune-worktrees.sh), and once a week the package caches
+ * are trimmed (TRIM_CACHES): nothing else bounded the disk.
  */
 const IDLE_SLIM_DAYS = 3;
+const IDLE_REMOVE_DAYS = 14;
+/**
+ * Package caches, trimmed at most once a week: each tool's own command, so a
+ * cache is never left half there. An install fetches what it needs again.
+ */
+const TRIM_CACHES = `[ -n "$(find "$HOME/.odin/caches-trimmed-at" -mtime -7 2>/dev/null)" ] || { touch "$HOME/.odin/caches-trimmed-at"; cd "$HOME"; ! command -v pnpm >/dev/null || pnpm store prune; ! command -v bun >/dev/null || bun pm cache rm; ! command -v npm >/dev/null || npm cache clean --force; ! command -v uv >/dev/null || uv cache prune; }`;
 export const prunePass = (root: string) =>
-	`[ -n "$(find "$HOME/.odin/pruned-at" -mmin -10 2>/dev/null)" ] && exit; touch "$HOME/.odin/pruned-at"; exec >"$HOME/.odin/prune.log" 2>&1; seen=; for g in ${root}/*/.git "$HOME"/repos/*/.git; do [ -d "$g/worktrees" ] || continue; r=$(cd "\${g%/.git}" && pwd -P) || continue; case " $seen " in *" $r "*) continue ;; esac; seen="$seen $r"; PRUNE_IDLE_SLIM_DAYS=${IDLE_SLIM_DAYS} bash ${PRUNE_SCRIPT} "$r"; done`;
+	`[ -n "$(find "$HOME/.odin/pruned-at" -mmin -10 2>/dev/null)" ] && exit; touch "$HOME/.odin/pruned-at"; exec >"$HOME/.odin/prune.log" 2>&1; seen=; for g in ${root}/*/.git "$HOME"/repos/*/.git; do [ -d "$g/worktrees" ] || continue; r=$(cd "\${g%/.git}" && pwd -P) || continue; case " $seen " in *" $r "*) continue ;; esac; seen="$seen $r"; PRUNE_IDLE_SLIM_DAYS=${IDLE_SLIM_DAYS} PRUNE_IDLE_REMOVE_DAYS=${IDLE_REMOVE_DAYS} bash ${PRUNE_SCRIPT} "$r"; done; ${TRIM_CACHES}`;
 /**
  * The pass goes on disk too, for the host's hourly prune of every user
  * (host-service.ts HOST_PRUNE_ALL_SH): a user with no open session gets it.
