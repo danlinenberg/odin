@@ -2677,6 +2677,8 @@ function ActionItemRow({
 						ACTION_BUTTON,
 						"w-[64px] @max-md:col-start-2 @max-md:row-start-2",
 						move && "flex items-center justify-center gap-1",
+						// "Allow once" fits the 64px column only on one line with less padding.
+						once && "whitespace-nowrap px-0 tracking-tight",
 					)}
 				>
 					{move && !sent && <LuLaptop className="size-3" aria-hidden />}
