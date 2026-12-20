@@ -90,6 +90,71 @@ test("a dirty worktree whose files were just edited stays", () => {
 	expect(prune(repo)).toContain("keep   w (uncommitted or untracked files)");
 });
 
+test("a worktree whose work hasn't landed goes once idle long enough, its work kept", () => {
+	const repo = staleDirtyWorktree(20);
+	const wt = path.join(repo, ".worktrees/w");
+	const commit = (cwd: string) =>
+		git(
+			cwd,
+			"-c",
+			"user.name=t",
+			"-c",
+			"user.email=t@t",
+			"commit",
+			"-qam",
+			"work",
+		);
+	commit(wt);
+	// A second one, detached: its commit is on no branch.
+	git(repo, "worktree", "add", "-q", "--detach", ".worktrees/d", "w");
+	const d = path.join(repo, ".worktrees/d");
+	writeFileSync(path.join(d, "a"), "detached\n");
+	commit(d);
+	const detachedHead = git(d, "rev-parse", "HEAD");
+	const then = Math.floor(Date.now() / 1000 - 20 * 86400);
+	for (const dir of [wt, d]) {
+		const gitdir = git(dir, "rev-parse", "--absolute-git-dir");
+		for (const file of ["index", "HEAD"])
+			utimesSync(path.join(gitdir, file), then, then);
+		for (const file of ["a", "notes.md"])
+			if (existsSync(path.join(dir, file)))
+				utimesSync(path.join(dir, file), then, then);
+		const reflog = path.join(gitdir, "logs/HEAD");
+		writeFileSync(
+			reflog,
+			readFileSync(reflog, "utf8").replace(/ \d{10} /g, ` ${then} `),
+		);
+	}
+	// A temp pack a killed fetch left two days ago, and one being written now.
+	const pack = path.join(repo, ".git/objects/pack");
+	writeFileSync(path.join(pack, "tmp_pack_old"), "x");
+	utimesSync(path.join(pack, "tmp_pack_old"), then, then);
+	writeFileSync(path.join(pack, "tmp_pack_new"), "x");
+	const run = (days?: string) =>
+		execFileSync(SCRIPT, [repo], {
+			encoding: "utf8",
+			env: {
+				...process.env,
+				PRUNE_MIN_AGE_HOURS: "0",
+				...(days ? { PRUNE_IDLE_REMOVE_DAYS: days } : {}),
+			},
+		});
+	expect(run()).toContain("keep   w (has changes not on origin/main)");
+	expect(existsSync(path.join(pack, "tmp_pack_old"))).toBe(false);
+	expect(existsSync(path.join(pack, "tmp_pack_new"))).toBe(true);
+	expect(run("30")).toContain("keep   w (has changes not on origin/main)");
+	const out = run("14");
+	expect(out).toContain(
+		"remove w (idle; branch kept, files saved to refs/pruned/w)",
+	);
+	expect(out).toContain("remove d (idle; commits saved to refs/pruned/d)");
+	expect(git(repo, "worktree", "list")).not.toContain(".worktrees/");
+	// The branch keeps its commit, the ref its untracked notes, and the detached commit its own ref.
+	expect(git(repo, "show", "w:a")).toBe("changed");
+	expect(git(repo, "show", "refs/pruned/w:notes.md")).toBe("my notes");
+	expect(git(repo, "rev-parse", "refs/pruned/d")).toBe(detachedHead);
+}, 30_000);
+
 test("an idle worktree whose work hasn't landed loses only its installs", () => {
 	const repo = staleDirtyWorktree(5);
 	const wt = path.join(repo, ".worktrees/w");
