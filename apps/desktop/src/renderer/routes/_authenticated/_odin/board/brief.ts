@@ -767,8 +767,24 @@ export function actionItems(messages: BriefMessage[]): string[] {
  * no ACTION ITEMS line: Claude still asked you something, so its last
  * paragraph is read as the one item. Anything else comes back unchanged.
  */
+/**
+ * An ACTION ITEMS heading line: "ACTION ITEMS" in capitals, or "Action items"
+ * in any case only when a colon or the line's end follows ("## Action items",
+ * "Action items: none"). A sentence that opens with the words ("Action items
+ * that your rules forbid now have a button") is not one.
+ */
+export const ACTION_ITEMS_HEADING =
+	/^[#>*_\s]*(?:ACTION ITEMS\b|[Aa]ction [Ii]tems(?=[*_]*\s*(?::|$)))[*_:\s]*(.*)$/gm;
+
+/** The last ACTION ITEMS heading in `text`: the reply's own, not one quoted above it. */
+export function actionItemsHeading(text: string): RegExpExecArray | undefined {
+	return [...text.matchAll(ACTION_ITEMS_HEADING)].at(-1) as
+		| RegExpExecArray
+		| undefined;
+}
+
 export function withActionItemsHeading(text: string): string {
-	if (/^[#>*_\s]*ACTION ITEMS\b/im.test(text)) return text;
+	if (actionItemsHeading(text)) return text;
 	const trimmed = text.trimEnd();
 	const at = trimmed.search(/\n\s*\n(?![\s\S]*\n\s*\n)/);
 	const last = trimmed.slice(at < 0 ? 0 : at).trim();

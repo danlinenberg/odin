@@ -24,6 +24,7 @@ import {
 	portTarget,
 	runnableCommands,
 	settledItem,
+	splitActionItems,
 	splitEnd,
 	viewTarget,
 	withoutButtonBlocks,
@@ -557,5 +558,32 @@ describe("doAllMessage", () => {
 		expect(message).toContain("1. Download the token file (you only)");
 		expect(message).toContain("3. Write the token into the host's env");
 		expect(message).toContain("until every item has worked");
+	});
+});
+
+describe("splitActionItems heading", () => {
+	const reply = `Action items that your rules forbid now have an **Allow once** button.
+
+- **Where:** the chat's card and the Today view.
+- **Guide:** updated.
+
+ACTION ITEMS: none`;
+
+	test("a sentence that opens with the words is not the heading", () => {
+		expect(splitActionItems(reply).actions).toBe("none");
+		expect(gsdPush(reply)).toBeNull();
+	});
+
+	test("the usual heading shapes still split", () => {
+		for (const heading of [
+			"ACTION ITEMS",
+			"## Action items",
+			"**ACTION ITEMS:**",
+			"Action items:",
+		])
+			expect(splitActionItems(`Done.\n\n${heading}\n1. Merge the PR`)).toEqual({
+				body: "Done.",
+				actions: "1. Merge the PR",
+			});
 	});
 });

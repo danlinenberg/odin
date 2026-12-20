@@ -9,6 +9,7 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { actionItemsHeading } from "renderer/routes/_authenticated/_odin/board/brief";
 import { launchRequest } from "renderer/routes/_authenticated/_odin/board/launch-request";
 import {
 	parseShell,
@@ -765,9 +766,6 @@ function base64Images(content: unknown[]): string[] {
 	});
 }
 
-/** An ACTION ITEMS line, in the shapes splitActionItems reads. */
-const ACTION_ITEMS = /^[#>*_\s]*ACTION ITEMS\b/gim;
-
 /** Where a `! command` block opens: `!` on its first line, or right after the fence (```! or ```!download). */
 const BANG_BLOCK = /```(?:[^\n]*\n\s*!|!)/g;
 
@@ -779,7 +777,7 @@ const BANG_BLOCK = /```(?:[^\n]*\n\s*!|!)/g;
 export function clip(text: string, max: number): string {
 	if (text.length <= max) return text;
 	const keep = (at: number) => text.length - at <= max / 2;
-	const items = [...text.matchAll(ACTION_ITEMS)].at(-1)?.index;
+	const items = actionItemsHeading(text)?.index;
 	const blocks = [...text.matchAll(BANG_BLOCK)]
 		.map((match) => match.index)
 		.filter(keep);
