@@ -22,6 +22,12 @@
 #     dozen merges a day, a full day's grace kept ~35GB of finished worktrees
 #     on disk and filled it.
 #
+# A worktree that stays (its work hasn't landed) but sat idle for
+# $PRUNE_IDLE_SLIM_DAYS days (unset: never), no running Claude in it, loses
+# only what an install or build makes again: its gitignored node_modules,
+# .turbo, .next, .nuxt, .svelte-kit and .parcel-cache folders. Its commits and
+# files stay. A remote host sets it: its sessions sit idle for weeks.
+#
 # Usage: scripts/prune-worktrees.sh [--dry-run] [--only <name>] [repo]     (repo defaults to this one)
 # A worktree's name is its folder under <repo>/.worktrees/, or its absolute
 # path when it lives anywhere else (.wt/, a sibling folder, ~/.odin/...).
@@ -33,6 +39,10 @@
 # Any repo: every linked worktree, against the repo's own default branch.
 # Locked ones are left alone.
 set -euo pipefail
+# A pass only reads: `git status` would otherwise rewrite each worktree's
+# index, and the index's mtime is how this script ages a worktree, so every
+# pass made every worktree look touched just now.
+export GIT_OPTIONAL_LOCKS=0
 
 dry=0
 only=""
@@ -53,6 +63,7 @@ root="$(git -C "${1:-$(dirname "$0")}" rev-parse --show-toplevel)"
 min_age=$(( ${PRUNE_MIN_AGE_HOURS:-24} * 3600 ))
 landed_min_age=$(( ${PRUNE_LANDED_MIN_AGE_HOURS:-1} * 3600 ))
 dirty_min_age=$(( ${PRUNE_DIRTY_MIN_AGE_DAYS:-7} * 86400 ))
+slim_age=$(( ${PRUNE_IDLE_SLIM_DAYS:-0} * 86400 ))
 now=$(date +%s)
 
 main="$(git -C "$root" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)"
@@ -117,6 +128,34 @@ fi
 busy="$(for pid in $(pgrep -x claude 2>/dev/null); do readlink "/proc/$pid/cwd" 2>/dev/null; done || true)"
 in_use() { # in_use <worktree>
 	awk -v w="$1" '$0 == w || index($0, w "/") == 1 { found = 1 } END { exit !found }' <<<"$busy"
+}
+
+# The newest mtime of a worktree's edited and untracked files: editing a file
+# touches no git state. A deleted file has none: stat fails on it, and
+# pipefail must not end the run.
+edited_at() { # edited_at <worktree>
+	git -C "$1" ls-files -z --modified --others --exclude-standard |
+		(cd "$1" && xargs -0 "${mtime[@]}" 2>/dev/null || true) | sort -n | tail -1
+}
+
+# Delete an idle kept worktree's rebuildable folders ($PRUNE_IDLE_SLIM_DAYS).
+slim_idle() { # slim_idle <worktree> <name> <age>
+	[ "$slim_age" -gt 0 ] && [ "$3" -ge "$slim_age" ] || return 0
+	local edited dir dirs=()
+	edited=$(edited_at "$1")
+	[ $(( now - ${edited:-0} )) -ge "$slim_age" ] || return 0
+	while IFS= read -r -d '' dir; do
+		case "$(basename "$dir")" in
+		node_modules | .turbo | .next | .nuxt | .svelte-kit | .parcel-cache) dirs+=("${dir%/}") ;;
+		esac
+	done < <(git -C "$1" ls-files -z --others --ignored --exclude-standard --directory)
+	[ ${#dirs[@]} -gt 0 ] || return 0
+	if [ "$dry" = 1 ]; then
+		echo "slim   $2 (dry run, ${#dirs[@]} folders)"
+	else
+		(cd "$1" && rm -rf -- "${dirs[@]}")
+		echo "slim   $2 (idle, removed ${#dirs[@]} rebuildable folders)"
+	fi
 }
 
 # Commit a worktree's uncommitted files to refs/pruned/<name>, so removing it
@@ -203,6 +242,7 @@ git -C "$root" worktree list --porcelain |
 		! git -C "$wt" diff --quiet "origin/$main" HEAD -- "${files[@]}" &&
 		! ended_at_head "$(git -C "$wt" branch --show-current)" "$(git -C "$wt" rev-parse HEAD)"; then
 		echo "keep   $name (has changes not on origin/$main)"
+		slim_idle "$wt" "$name" "$age"
 		continue
 	fi
 	# No commits of its own yet is not "landed" - that's a session just starting.
@@ -213,12 +253,10 @@ git -C "$root" worktree list --porcelain |
 
 	# Checked up front too, so --dry-run reports what a real run would do.
 	if [ -n "$(git -C "$wt" status --porcelain)" ]; then
-		# Editing a file touches no git state, so the files' own mtimes count too.
-		# A deleted file has none: stat fails on it, and pipefail must not end the run.
-		edited=$(git -C "$wt" ls-files -z --modified --others --exclude-standard |
-			(cd "$wt" && xargs -0 "${mtime[@]}" 2>/dev/null || true) | sort -n | tail -1)
+		edited=$(edited_at "$wt")
 		if [ "$age" -lt "$dirty_min_age" ] || [ $(( now - ${edited:-0} )) -lt "$dirty_min_age" ]; then
 			echo "keep   $name (uncommitted or untracked files)"
+			slim_idle "$wt" "$name" "$age"
 		elif [ "$dry" = 1 ]; then
 			echo "remove $name (dry run, files saved to $(pruned_ref "$name"))"
 		else

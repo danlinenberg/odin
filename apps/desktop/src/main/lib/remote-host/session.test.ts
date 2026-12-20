@@ -1362,6 +1362,10 @@ test("the host's prune pass runs the script once per repo with worktrees, at mos
 	rmSync(join(home, ".odin", "pruned-at"));
 	bash(prunePass('"$HOME"/repos'));
 	expect(ran().slice(2)).toEqual([a]);
+	// Idle worktrees there lose their installs after 3 days.
+	expect(prunePass("/r")).toContain("PRUNE_IDLE_SLIM_DAYS=3 bash");
+	// The session leaves its pass on disk, for the host's hourly prune of every user.
+	expect(runScript(spec, "/s")).toContain('"$HOME/.odin/prune-pass.sh"');
 });
 
 test("a host session gets the host note back after a compaction, a resume or /clear", () => {
