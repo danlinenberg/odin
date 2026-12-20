@@ -488,6 +488,15 @@ function OdinShell() {
 	}, [newTaskChord]);
 	electronTrpc.menu.subscribe.useSubscription(undefined, {
 		onData: (event) => {
+			if (event.type === "passkey-page") {
+				toast("Passkeys don't work in Odin's browser", {
+					id: "passkey-page",
+					description:
+						"Click Try another way and pick your password or a phone prompt.",
+					duration: 30_000,
+				});
+				return;
+			}
 			if (event.type !== "new-task") return;
 			setHideOnQuickAddClose(event.data.fromElsewhere);
 			setIsQuickAddOpen(true);
