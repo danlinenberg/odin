@@ -342,6 +342,75 @@ function MeetingPrepLink({
 	);
 }
 
+/**
+ * Your standing instructions for this meeting's prep, kept by its title so a
+ * repeating meeting keeps them. Saving has Odin write the prep again with them.
+ */
+function PrepNote({ title, onSaved }: { title: string; onSaved: () => void }) {
+	const utils = electronTrpc.useUtils();
+	const { data: kept = "" } = electronTrpc.terminal.meetingPrepNote.useQuery({
+		title,
+	});
+	const save = electronTrpc.terminal.setMeetingPrepNote.useMutation();
+	const [text, setText] = useState<string | null>(null);
+	if (text === null)
+		return (
+			<button
+				type="button"
+				onClick={() => setText(kept)}
+				title={kept || undefined}
+				className={cn(LINK, "mt-2 text-[12px]")}
+			>
+				{kept ? "Edit prep instructions" : "Add prep instructions"}
+			</button>
+		);
+	return (
+		<div className="mt-2">
+			<textarea
+				aria-label="Prep instructions"
+				value={text}
+				onChange={(event) => setText(event.target.value)}
+				placeholder="What should every prep of this meeting cover? e.g. Check each open item from last time against its ticket"
+				rows={3}
+				maxLength={3000}
+				className="w-full rounded-md border border-border bg-background px-2 py-1 text-[12px] outline-none focus-visible:border-primary"
+			/>
+			<div className="mt-1 flex gap-3 text-[12px]">
+				<button
+					type="button"
+					disabled={save.isPending}
+					onClick={async () => {
+						try {
+							await save.mutateAsync({ title, text });
+						} catch (error) {
+							toast.error(
+								`Could not save: ${error instanceof Error ? error.message : error}`,
+							);
+							return;
+						}
+						await utils.terminal.meetingPrepNote.invalidate({ title });
+						await utils.terminal.meetingPrep.invalidate();
+						toast.success(
+							"Saved - Odin writes this meeting's prep again with it",
+						);
+						onSaved();
+					}}
+					className={LINK}
+				>
+					Save
+				</button>
+				<button
+					type="button"
+					onClick={() => setText(null)}
+					className="text-muted-foreground hover:text-foreground"
+				>
+					Cancel
+				</button>
+			</div>
+		</div>
+	);
+}
+
 const GROUP_MARK: Record<
 	TodayGroup,
 	{ Icon: ComponentType<{ className?: string }>; tone: string }
@@ -1796,6 +1865,10 @@ function ComingUp({
 								<p className="select-text cursor-text whitespace-pre-wrap text-[13px] leading-relaxed">
 									{seeing.text}
 								</p>
+								<PrepNote
+									title={seeing.row.title}
+									onSaved={() => setSeeing(null)}
+								/>
 							</div>
 						}
 					/>,

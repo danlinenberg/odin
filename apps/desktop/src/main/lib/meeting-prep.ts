@@ -41,6 +41,8 @@ export interface MeetingPrep {
 	start: number;
 	text: string;
 	writtenAt: number;
+	/** The meeting's prep instructions it was written with. */
+	note?: string;
 }
 
 const FILE = join(ODIN_HOME_DIR, "meeting-preps.json");
@@ -49,7 +51,11 @@ const STALE_MS = 6 * 60 * 60_000;
 /** Preps of meetings longer ago than this are dropped from the file. */
 const KEEP_MS = 45 * 24 * 60 * 60_000;
 
+/** Your standing instructions for a meeting's prep, by title, so a repeating meeting keeps them. */
+const NOTES_FILE = join(ODIN_HOME_DIR, "meeting-prep-notes.json");
+
 let preps: Record<string, MeetingPrep> | null = null;
+let notes: Record<string, string> | null = null;
 const inFlight = new Map<string, Promise<MeetingPrep>>();
 
 async function load(): Promise<Record<string, MeetingPrep>> {
@@ -67,14 +73,38 @@ async function save(all: Record<string, MeetingPrep>, now: number) {
 	await writeFile(FILE, JSON.stringify(all), "utf8");
 }
 
+async function loadNotes(): Promise<Record<string, string>> {
+	if (notes) return notes;
+	notes = await readFile(NOTES_FILE, "utf8")
+		.then((raw) => JSON.parse(raw) as Record<string, string>)
+		.catch(() => ({}));
+	return notes;
+}
+
+/** The prep instructions you gave for meetings with this title. */
+export async function prepNote(title: string): Promise<string> {
+	return (await loadNotes())[title] ?? "";
+}
+
+/** Keep (or, empty, drop) the prep instructions for meetings with this title. */
+export async function setPrepNote(title: string, text: string): Promise<void> {
+	const all = await loadNotes();
+	if (text.trim()) all[title] = text.trim();
+	else delete all[title];
+	await mkdir(dirname(NOTES_FILE), { recursive: true });
+	await writeFile(NOTES_FILE, JSON.stringify(all), "utf8");
+}
+
 /** Whether a prep should be written (again) now. */
 export function needsPrep(
 	prep: MeetingPrep | undefined,
 	start: number,
 	now: number,
+	note = "",
 ): boolean {
 	if (!prep) return true;
-	return now < start && now - prep.writtenAt > STALE_MS;
+	if (now >= start) return false;
+	return now - prep.writtenAt > STALE_MS || (prep.note ?? "") !== note;
 }
 
 /** The newest prep of an earlier meeting with the same title: last time's. */
@@ -177,6 +207,7 @@ function promptBody(
 	previous: MeetingPrep | null,
 	slack: string | null,
 	gmail: string | null,
+	note = "",
 ): string {
 	const sessions = ask.sessions
 		.map((s) => {
@@ -186,6 +217,8 @@ function promptBody(
 		.join("\n")
 		.slice(0, 12000);
 	return [
+		note &&
+			`--- THEIR INSTRUCTIONS FOR THIS MEETING'S PREP (follow them over the default parts above) ---\n${note.slice(0, 3000)}`,
 		`--- MEETING ---\n${ask.details.slice(0, 5000)}`,
 		sessions && `--- OPEN WORK SESSIONS ---\n${sessions}`,
 		ask.tasks.length > 0 &&
@@ -212,8 +245,9 @@ export async function meetingPrep(
 	}: { claudeBin?: string; timeoutMs?: number; now?: number } = {},
 ): Promise<MeetingPrep> {
 	const all = await load();
+	const note = await prepNote(ask.title);
 	const kept = all[ask.id];
-	if (kept && !needsPrep(kept, ask.start, now)) return kept;
+	if (kept && !needsPrep(kept, ask.start, now, note)) return kept;
 	const running = inFlight.get(ask.id);
 	if (running) return running;
 	const work = (async () => {
@@ -228,6 +262,7 @@ export async function meetingPrep(
 			lastTime(all, ask.title, ask.start),
 			slack,
 			gmail,
+			note,
 		);
 		const sessionId = randomUUID();
 		try {
@@ -256,6 +291,7 @@ export async function meetingPrep(
 				start: ask.start,
 				text: stdout.trim(),
 				writtenAt: Date.now(),
+				...(note && { note }),
 			};
 			all[ask.id] = prep;
 			await save(all, Date.now());

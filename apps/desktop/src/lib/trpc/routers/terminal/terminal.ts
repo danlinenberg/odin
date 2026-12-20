@@ -736,6 +736,21 @@ export const createTerminalRouter = () => {
 				return meetingPrep(input);
 			}),
 
+		/** Your standing instructions for a meeting's prep, kept by its title. */
+		meetingPrepNote: publicProcedure
+			.input(z.object({ title: z.string() }))
+			.query(async ({ input }) => {
+				const { prepNote } = await import("main/lib/meeting-prep");
+				return prepNote(input.title);
+			}),
+
+		setMeetingPrepNote: publicProcedure
+			.input(z.object({ title: z.string(), text: z.string().max(3000) }))
+			.mutation(async ({ input }) => {
+				const { setPrepNote } = await import("main/lib/meeting-prep");
+				await setPrepNote(input.title, input.text);
+			}),
+
 		/** The last Today write-up that finished, for a page whose own ask is still out. */
 		todayLatestLines: publicProcedure.query(async () => {
 			const { latestTodayLines } = await import("main/lib/today-overview");
