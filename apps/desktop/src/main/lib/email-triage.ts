@@ -24,9 +24,9 @@ export interface TriageEmail {
 }
 
 const INSTRUCTIONS = `You triage my unread email. Say which ones are worth my attention.
-Interesting: a person writing to me or asking something of me, anything I'd want to read or answer.
+Interesting: a person writing to me or asking something of me, anything I'd want to read or answer. Also a vendor following up on something I took part in or asked for - a meeting we had ("thank you for the meeting", "as discussed"), a file, quote or answer I'm waiting on.
 Important: interesting mail that needs my reply, decision or action soon - a person waiting on me, a deadline, something going wrong. Not mail that is only worth reading.
-Junk: automated mail - alerts, notifications, receipts, product updates, newsletters, marketing, event platforms (registrations, RSVPs, reminders), "your X is ready", a service telling me what someone did ("X has joined", "X registered", "X shared", "X invited you"), and sales or vendor outreach (a rep pitching, chasing a renewal, an upgrade or "usage alignment"), even when a person signs it.
+Junk: automated mail - alerts, notifications, receipts, product updates, newsletters, marketing, event platforms (registrations, RSVPs, reminders), "your X is ready", a service telling me what someone did ("X has joined", "X registered", "X shared", "X invited you"), and sales or vendor outreach I didn't start (a rep pitching, chasing a renewal, an upgrade or "usage alignment"), even when a person signs it.
 Each line is: number | sender name <address> | subject | preview.
 Answer with ONLY a JSON object, no prose: {"interesting": [line numbers], "important": [line numbers, each also in interesting]}.`;
 
