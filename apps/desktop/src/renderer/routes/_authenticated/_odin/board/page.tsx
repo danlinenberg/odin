@@ -354,6 +354,7 @@ import {
 	conflictWoke,
 	gaveUpPanes,
 	isMergeColumn,
+	skippedOnBase,
 	useCiWake,
 	wakesColumn,
 	woke,
@@ -6967,13 +6968,23 @@ function DevBoardPage() {
 			}
 			ciWakingRef.current = true;
 			try {
+				const checks = ciWake
+					? await utils.client.terminal.failedChecks
+							.query({ url: ciWake.url })
+							.catch(() => [])
+					: [];
+				// The base fails them too: waking only gets "not this PR" back, and
+				// the card back in Needs you. Looked at again when the base moves.
+				if (ciWake && checks.length && checks.every((c) => c.onBase)) {
+					console.warn(
+						`[board] CI red on ${ciWake.url} fails on the base too, not waking ${paneId}`,
+					);
+					const state = useCiWake.getState();
+					set(paneId, skippedOnBase(state.byPane[paneId] ?? {}, ciWake));
+					continue;
+				}
 				const message = ciWake
-					? ciWakeMessage(
-							ciWake,
-							await utils.client.terminal.failedChecks
-								.query({ url: ciWake.url })
-								.catch(() => []),
-						)
+					? ciWakeMessage(ciWake, checks)
 					: conflictWake
 						? conflictWakeMessage(conflictWake)
 						: "";

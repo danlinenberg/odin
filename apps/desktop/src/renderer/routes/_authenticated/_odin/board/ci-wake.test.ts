@@ -12,6 +12,7 @@ import {
 	conflictWakePlan,
 	conflictWoke,
 	gaveUpPanes,
+	skippedOnBase,
 	wakesColumn,
 	woke,
 } from "./ci-wake";
@@ -190,4 +191,18 @@ test("a red run left on the same commit wakes again once the base moves", () => 
 	expect(ciWakePlan(capped, onBase("m9"), SINCE, t0 + 5 * HOUR).wakes).toEqual(
 		[],
 	);
+});
+
+test("a red run the base fails too is not sent, and is looked at again when the base moves", () => {
+	const HOUR = 60 * 60_000;
+	const t0 = Date.parse("2026-10-29T10:00:00Z");
+	const at = (base: string) => ({ [URL]: { ...pr("a"), baseSha: base } });
+	const first = ciWakePlan(undefined, at("m1"), SINCE, t0);
+	const records = skippedOnBase(first.next, first.wakes[0] as CiWake, t0);
+	// Not counted as a wake, and not sent again on the same base.
+	expect(records[URL]).toMatchObject({ wakes: 0, onBase: true });
+	expect(ciWakePlan(records, at("m1"), SINCE, t0 + 2 * HOUR).wakes).toEqual([]);
+	// The base moved: it may have the fix now.
+	const later = ciWakePlan(records, at("m2"), SINCE, t0 + HOUR);
+	expect(later.wakes[0]).toMatchObject({ run: 1, base: "m2", baseMoved: true });
 });

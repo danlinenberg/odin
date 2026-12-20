@@ -14,6 +14,8 @@ export interface FailedCheck {
 	link: string | null;
 	/** The failed step's log, cut to the lines around the error. */
 	log: string | null;
+	/** The same job failed in its workflow's latest run on the base branch too. */
+	onBase?: boolean;
 }
 
 interface RollupEntry {
@@ -96,15 +98,16 @@ export async function failedChecks(
 	url: string,
 	exec: GhExec = gh,
 ): Promise<FailedCheck[]> {
-	const rollup =
-		(await ghAsAnyAccount(
-			["pr", "view", url, "--json", "statusCheckRollup"],
-			(stdout) =>
-				(JSON.parse(stdout) as { statusCheckRollup?: RollupEntry[] | null })
-					.statusCheckRollup ?? [],
-			exec,
-		)) ?? [];
-	const failed = failedEntries(rollup);
+	const pr = await ghAsAnyAccount(
+		["pr", "view", url, "--json", "statusCheckRollup,baseRefName"],
+		(stdout) =>
+			JSON.parse(stdout) as {
+				statusCheckRollup?: RollupEntry[] | null;
+				baseRefName?: string;
+			},
+		exec,
+	);
+	const failed = failedEntries(pr?.statusCheckRollup ?? []);
 	let read = 0;
 	return Promise.all(
 		failed.map(async (entry) => {
@@ -119,9 +122,63 @@ export async function failedChecks(
 					exec,
 				);
 			}
-			return { name: entry.name ?? entry.context ?? "check", link, log };
+			const name = entry.name ?? entry.context ?? "check";
+			const onBase =
+				job && pr?.baseRefName
+					? await failsOnBase(
+							job[1] ?? "",
+							job[2] ?? "",
+							name,
+							pr.baseRefName,
+							exec,
+						)
+					: false;
+			return { name, link, log, ...(onBase ? { onBase } : {}) };
 		}),
 	);
+}
+
+/**
+ * Whether job `name` of run `run`'s workflow also failed in that workflow's
+ * latest finished run on `base`. Then the PR didn't break it, and waking its
+ * session only gets "the base fails it too" back, every time the base moves.
+ */
+export async function failsOnBase(
+	repo: string,
+	run: string,
+	name: string,
+	base: string,
+	exec: GhExec = gh,
+): Promise<boolean> {
+	const line = (stdout: string) => stdout.trim();
+	const workflow = await ghAsAnyAccount(
+		["api", `repos/${repo}/actions/runs/${run}`, "--jq", ".workflow_id"],
+		line,
+		exec,
+	);
+	if (!workflow) return false;
+	const baseRun = await ghAsAnyAccount(
+		[
+			"api",
+			`repos/${repo}/actions/workflows/${workflow}/runs?branch=${encodeURIComponent(base)}&status=completed&per_page=1`,
+			"--jq",
+			".workflow_runs[0].id // empty",
+		],
+		line,
+		exec,
+	);
+	if (!baseRun) return false;
+	const jobs = await ghAsAnyAccount(
+		[
+			"api",
+			`repos/${repo}/actions/runs/${baseRun}/jobs?per_page=100`,
+			"--jq",
+			".jobs[] | [.name, .conclusion] | @tsv",
+		],
+		line,
+		exec,
+	);
+	return (jobs ?? "").split("\n").some((row) => row === `${name}\tfailure`);
 }
 
 /** Asks the model one question, for its answer. Injectable for the tests. */
