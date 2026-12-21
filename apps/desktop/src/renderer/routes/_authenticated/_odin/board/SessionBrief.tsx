@@ -78,6 +78,7 @@ import {
 	slackThread,
 	sourceLink,
 } from "./brief";
+import type { CatchUpSuggestion } from "./catch-up";
 import { phoneReply } from "./phone-resume";
 
 /**
@@ -608,6 +609,36 @@ function Hover({
 	);
 }
 
+/** A duplicate or drop call on the session, with where it came from. */
+export interface BriefDrop extends CatchUpSuggestion {
+	/** Opens the other card, on a duplicate. */
+	open?: () => void;
+}
+
+/**
+ * Says up top that the board thinks this task is a duplicate or can be
+ * dropped, so you Done it instead of reading the rest. On a duplicate the
+ * click opens the other card.
+ */
+function DropBanner({ drop }: { drop: BriefDrop }) {
+	const label = drop.kind === "duplicate" ? "Duplicate?" : "Can be dropped?";
+	return (
+		<button
+			type="button"
+			disabled={!drop.open}
+			title={drop.open ? "Open the other session" : undefined}
+			onClick={drop.open}
+			className={cn(
+				"rounded-[5px] px-2 py-1.5 text-left text-[12px] font-medium enabled:hover:brightness-125",
+				PILL.attention,
+			)}
+		>
+			{label} {drop.why}
+			<span className="font-normal opacity-70"> - {drop.from}</span>
+		</button>
+	);
+}
+
 /** Hover-revealed control that moves a found resource under "Hidden". */
 function HideButton({ onClick }: { onClick: () => void }) {
 	return (
@@ -799,6 +830,7 @@ export function SessionBrief({
 	live,
 	launch = null,
 	starting = false,
+	drop = null,
 	actions,
 	onClose,
 }: {
@@ -812,6 +844,8 @@ export function SessionBrief({
 	launch?: string | null;
 	/** Queued or launching: no transcript yet is expected, not an error. */
 	starting?: boolean;
+	/** The board's call that this is a duplicate or can be dropped. */
+	drop?: BriefDrop | null;
 	/** Buttons at the right end of the header. */
 	actions?: React.ReactNode;
 	/** Closes the panel, from the ⓘ Brief chip in its header. */
@@ -1496,6 +1530,7 @@ export function SessionBrief({
 								{transcript.title}
 							</div>
 						)}
+						{drop && <DropBanner drop={drop} />}
 						{conflictNote}
 						{/* `starting` is also true for any working session, so a
 						    transcript on disk means it did start - show the real error. */}

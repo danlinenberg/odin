@@ -390,7 +390,12 @@ import {
 	planLimitResumeKey,
 	restartedOnKey,
 } from "./plan-limit-resume";
-import { HoverBrief, PrLine, SessionBrief } from "./SessionBrief";
+import {
+	type BriefDrop,
+	HoverBrief,
+	PrLine,
+	SessionBrief,
+} from "./SessionBrief";
 import {
 	PREFIX as REMIND_PREFIX,
 	RemindButton,
@@ -5852,19 +5857,40 @@ function DevBoardPage() {
 	// Today's almost-done call per card, from what the board already read: the
 	// sweep, PR states, duplicates and the transcript's ACTION ITEMS.
 	const swept = useReview((review) => review.swept);
-	const catchUpSuggestionOf = (card: BoardCard) => {
+	// The signals that say a card is a duplicate or can be dropped, before any
+	// transcript is read.
+	const dropSignals = (card: BoardCard) => {
 		const id = card.pane.id;
-		const at = mergeCandidates.findIndex((c) => c.paneId === id);
 		const other = duplicateOf.get(id);
-		return catchUpSuggestion({
+		return {
 			sweptDrop: dropRowFor(swept, card.pane)?.evidence,
 			selfDropped: selfDrops.find((drop) => drop.paneId === id)?.why,
 			prMerged: reviewMergedPaneIds.has(id),
 			prsClosed: droppedPaneIds.has(id),
 			duplicateOf: other && cardTitle(other),
+		};
+	};
+	const catchUpSuggestionOf = (card: BoardCard) => {
+		const id = card.pane.id;
+		const at = mergeCandidates.findIndex((c) => c.paneId === id);
+		return catchUpSuggestion({
+			...dropSignals(card),
 			messages: at < 0 ? undefined : mergeTranscripts[at]?.data?.messages,
 			urgency: urgencyByPane.get(id),
 		});
+	};
+	// The brief's banner: a duplicate or drop call, never one read off the
+	// transcript - the brief shows those action items itself.
+	const briefDropOf = (card: BoardCard): BriefDrop | null => {
+		const call = catchUpSuggestion(dropSignals(card));
+		if (call.kind === "yours") return null;
+		const other = duplicateOf.get(card.pane.id);
+		return {
+			...call,
+			open: other
+				? () => usePendingFocus.getState().focus(other.pane.id)
+				: undefined,
+		};
 	};
 
 	// Write the session briefs in the background, so opening a card shows one
@@ -9890,6 +9916,7 @@ function DevBoardPage() {
 									marker={cardTitle(drawerCard)}
 									live={alivePaneIds.has(drawerCard.pane.id)}
 									launch={drawerCard.pane.odinBrief}
+									drop={briefDropOf(drawerCard)}
 									onClose={toggleBrief}
 									starting={
 										!!panes[drawerCard.pane.id]?.odinQueued ||
