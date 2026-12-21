@@ -31,6 +31,8 @@ const block = (why: string): GsdTriage => ({ kind: "block", why });
  */
 const MCP_SENDS =
 	/(?:^|_)(?:send|reply|forward|post|submit|invite|share|comment|message|email|notify|tweet|respond)(?:_|$)/i;
+/** Named as a read ("get_message", "read_comments"): the noun after the verb is what it reads, not a send. */
+const MCP_READS = /^(?:get|read|list|search|fetch|download|query|find|describe|view)(?:_|$)/i;
 /** Writes or changes a draft: getting a message ready, not sending it. Sending a draft is not this. */
 const MCP_DRAFTS = /(?<!send)_draft$/i;
 /**
@@ -62,7 +64,7 @@ export function gsdTriage({ tool_name, tool_input }: GsdToolCall): GsdTriage {
 	if (tool_name === "WebFetch" || tool_name === "WebSearch") return PASS;
 	if (tool_name.startsWith("mcp__")) {
 		const name = tool_name.split("__").pop() ?? tool_name;
-		if (MCP_DRAFTS.test(name)) return PASS;
+		if (MCP_READS.test(name) || MCP_DRAFTS.test(name)) return PASS;
 		if (MCP_SENDS.test(name))
 			return block("it sends, posts or submits through a connector");
 		// Anything else a connector does (create, update, publish) runs, as it
