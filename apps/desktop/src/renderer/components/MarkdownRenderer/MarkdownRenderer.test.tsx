@@ -82,3 +82,22 @@ test("a single tilde stays text, a double tilde still strikes", () => {
 	expect(html).toContain("~$10k/mo and (~$14k/mo)");
 	expect(html).toContain("<del>gone</del>");
 });
+
+test("serves a GitHub comment image through main, which is signed in", () => {
+	const html = renderToStaticMarkup(
+		<ReactMarkdown
+			rehypePlugins={[[rehypeSanitize, sanitizeSchema]]}
+			urlTransform={keepAttachmentUrls}
+		>
+			{
+				"![tab](https://github.com/user-attachments/assets/1a2b-3c) [pr](https://github.com/user-attachments/assets/1a2b-3c)"
+			}
+		</ReactMarkdown>,
+	);
+	expect(html).toContain(
+		'src="odin-attachment://github/https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2F1a2b-3c"',
+	);
+	expect(html).toContain(
+		'href="https://github.com/user-attachments/assets/1a2b-3c"',
+	);
+});
