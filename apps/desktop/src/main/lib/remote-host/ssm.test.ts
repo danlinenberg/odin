@@ -6,6 +6,7 @@ import {
 	accessDenied,
 	awsAnsweredHtml,
 	cliCachedCredentials,
+	dualStackUrl,
 	keyInvalid,
 	keyRefused,
 	pluginArgs,
@@ -102,8 +103,22 @@ describe("ssm", () => {
 			"StartSession",
 			"dev",
 			JSON.stringify(request),
-			"https://ssm.us-east-1.amazonaws.com",
+			"https://ssm.us-east-1.api.aws",
 		]);
+	});
+
+	test("the plugin's stream moves to AWS's dual-stack name, other URLs stay", () => {
+		expect(
+			dualStackUrl(
+				"wss://ssmmessages.eu-west-1.amazonaws.com/v1/data-channel/s?role=publish_subscribe",
+			),
+		).toBe(
+			"wss://ssmmessages.eu-west-1.api.aws/v1/data-channel/s?role=publish_subscribe",
+		);
+		expect(
+			dualStackUrl("wss://ssmmessages.cn-north-1.amazonaws.com.cn/v1/x"),
+		).toBe("wss://ssmmessages.cn-north-1.amazonaws.com.cn/v1/x");
+		expect(dualStackUrl(undefined)).toBeUndefined();
 	});
 
 	test("a pinned build per supported platform, and a plain refusal elsewhere", () => {

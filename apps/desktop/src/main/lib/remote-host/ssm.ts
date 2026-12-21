@@ -81,6 +81,9 @@ export function awsClientConfig(target: {
 	// first profile, which also lends its region when none was given.
 	const profile = awsProfileFor(target.profile);
 	return {
+		// AWS's dual-stack names answer over IPv6 and IPv4 alike, so a network
+		// whose IPv4 path drops connections (a phone hotspot) still reaches AWS.
+		useDualstackEndpoint: true,
 		region:
 			target.region || (profile && localProfileRegion(profile)) || undefined,
 		// ignoreCache: the SDK keeps ~/.aws/config in memory for the life of
@@ -399,13 +402,21 @@ export function pluginArgs(
 	profile: string,
 ): string[] {
 	return [
-		JSON.stringify(session),
+		JSON.stringify({ ...session, StreamUrl: dualStackUrl(session.StreamUrl) }),
 		region,
 		"StartSession",
 		profile,
 		JSON.stringify(request),
-		`https://ssm.${region}.amazonaws.com`,
+		`https://ssm.${region}.api.aws`,
 	];
+}
+
+/** The plugin's stream on AWS's dual-stack name, which also answers over IPv6. */
+export function dualStackUrl(url: string | undefined): string | undefined {
+	return url?.replace(
+		/^(wss:\/\/ssmmessages\.[a-z0-9-]+)\.amazonaws\.com\//,
+		"$1.api.aws/",
+	);
 }
 
 /** A stream to the instance's port 22 through SSM, for ssh2's `sock`. */
