@@ -389,3 +389,29 @@ export function mayAnswer(
 	if (c.asked?.length) return c.asked.includes(paneId) ? "asked" : null;
 	return c.tasked ? "claim" : null;
 }
+
+/**
+ * Odin's notice to everyone in a conversation when a reply one of my
+ * sessions wrote did not go (Autopilot held it, or Odin refused it): why,
+ * never the reply itself, so the asker isn't left waiting for it.
+ */
+export function notSentNote(name: string, session: string, why: string) {
+	return `${name}'s session "${session}" wrote a reply that was not sent: ${why}. Don't wait for it: ask ${name} directly, or wait until they check it.`;
+}
+
+/** How long the other side may say nothing after my agent's turn before the drawer says so. */
+export const QUIET_MS = 15 * 60_000;
+
+/**
+ * When my agent's last turn reached them and nobody's agent has answered
+ * it for QUIET_MS: that turn's time, else null. Odin's own notes don't
+ * count as an answer. A turn still waiting for their Odin shows as such.
+ */
+export function quietSince(
+	messages: { mine: boolean; odin?: boolean; pending?: boolean; at: number }[],
+	now: number,
+): number | null {
+	const last = [...messages].reverse().find((t) => !t.odin);
+	if (!last?.mine || last.pending) return null;
+	return now - last.at >= QUIET_MS ? last.at : null;
+}

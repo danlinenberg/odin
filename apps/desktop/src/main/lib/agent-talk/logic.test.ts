@@ -9,10 +9,13 @@ import {
 	mayAnswer,
 	mergeHostTeam,
 	notRelated,
+	notSentNote,
 	type Peer,
 	parseTeamLink,
 	pickPerson,
+	QUIET_MS,
 	questionNote,
+	quietSince,
 	secretIn,
 	sendTurns,
 	talkNote,
@@ -269,6 +272,33 @@ describe("mayAnswer", () => {
 		expect(mayAnswer({ tasked: true }, "p4")).toBe("claim");
 		// A question still waiting for the user, or declined: no session takes it.
 		expect(mayAnswer({}, "p4")).toBeNull();
+	});
+});
+
+describe("a reply that never went", () => {
+	test("the asker hears why from Odin, never the reply itself", () => {
+		const note = notSentNote(
+			"Alex",
+			"Fix billing",
+			"Autopilot held it for Alex to check",
+		);
+		expect(note).toContain(
+			'Alex\'s session "Fix billing" wrote a reply that was not sent',
+		);
+		expect(note).toContain("Autopilot held it");
+	});
+
+	test("the drawer says so once my turn waited a while with no answer", () => {
+		const now = 10 * QUIET_MS;
+		const mine = { mine: true, at: now - QUIET_MS };
+		// My two turns and their Odin's note, no agent answer: quiet since my last turn.
+		expect(
+			quietSince([mine, { mine: false, odin: true, at: now - 100 }, mine], now),
+		).toBe(mine.at);
+		expect(quietSince([{ mine: true, at: now - 60_000 }], now)).toBeNull();
+		expect(quietSince([mine, { mine: false, at: now }], now)).toBeNull();
+		// Still waiting for their Odin: the turn itself says so.
+		expect(quietSince([{ ...mine, pending: true }], now)).toBeNull();
 	});
 });
 
