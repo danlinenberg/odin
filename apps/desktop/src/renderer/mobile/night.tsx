@@ -3,6 +3,7 @@ import {
 	LuChevronDown,
 	LuChevronLeft,
 	LuChevronRight,
+	LuLoaderCircle,
 	LuMoon,
 } from "react-icons/lu";
 import type { PhoneNight } from "renderer/routes/_authenticated/_odin/night-agent/night-log";
@@ -35,12 +36,15 @@ export function nightHeadline(data: NightData): string {
  */
 export function NightPage({
 	data,
+	loading,
 	error,
 	onToggle,
 	toggling,
 	onResume,
 }: {
 	data: NightData | undefined;
+	/** The first read from the Mac is still on its way. */
+	loading: boolean;
 	error: ReactNode;
 	onToggle: (enabled: boolean) => void;
 	toggling: boolean;
@@ -60,6 +64,12 @@ export function NightPage({
 				<h1 className="mt-1 text-2xl font-bold">Night Agent</h1>
 			</header>
 			{error}
+			{loading && (
+				<div className="mx-3 mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+					<LuLoaderCircle className="size-4 shrink-0 animate-spin text-primary" />
+					Reaching your Mac
+				</div>
+			)}
 			{data && (
 				<>
 					<section className="relative mx-3 mt-3 overflow-hidden rounded-2xl border border-border bg-gradient-to-br from-primary/15 via-card/80 to-card/40 p-4">
