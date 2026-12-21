@@ -367,3 +367,18 @@ export function localRefusal(s: {
 	if (s.remote || s.asked || s.answering) return null;
 	return "A session on this computer talks with a teammate's agent only when the user asks it to: they pick the teammate in the session's menu, More > Talk with a teammate's agent.";
 }
+
+/**
+ * Whether a session of mine may answer a conversation it names: the one it
+ * is in ("own"), one of the sessions Odin asked their question ("asked"),
+ * or the first session to answer the task it went on my list as ("claim").
+ * Any other session may not: it never takes a conversation over.
+ */
+export function mayAnswer(
+	c: { paneId?: string; asked?: string[]; tasked?: boolean },
+	paneId: string,
+): "own" | "asked" | "claim" | null {
+	if (c.paneId) return c.paneId === paneId ? "own" : null;
+	if (c.asked?.length) return c.asked.includes(paneId) ? "asked" : null;
+	return c.tasked ? "claim" : null;
+}

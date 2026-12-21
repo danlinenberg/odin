@@ -6,6 +6,7 @@ import {
 	landedNote,
 	localRefusal,
 	MAX_TURNS,
+	mayAnswer,
 	mergeHostTeam,
 	type Peer,
 	parseTeamLink,
@@ -255,5 +256,17 @@ describe("localRefusal", () => {
 		expect(localRefusal({ ...local, asked: true })).toBeNull();
 		expect(localRefusal({ ...local, answering: true })).toBeNull();
 		expect(localRefusal({ ...local, remote: true })).toBeNull();
+	});
+});
+
+describe("mayAnswer", () => {
+	test("only the session it is in, a session Odin asked, or the task's first session answers", () => {
+		expect(mayAnswer({ paneId: "p1" }, "p1")).toBe("own");
+		expect(mayAnswer({ paneId: "p1" }, "p2")).toBeNull();
+		expect(mayAnswer({ asked: ["p1", "p2"] }, "p2")).toBe("asked");
+		expect(mayAnswer({ asked: ["p1"] }, "p3")).toBeNull();
+		expect(mayAnswer({ tasked: true }, "p4")).toBe("claim");
+		// A question still waiting for the user, or declined: no session takes it.
+		expect(mayAnswer({}, "p4")).toBeNull();
 	});
 });
