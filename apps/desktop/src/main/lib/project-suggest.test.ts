@@ -29,3 +29,16 @@ test("relatedTasks asks nothing when there is nothing to pick from", async () =>
 		await relatedTasks({ name: "Q3", inProject: [], items: [] }, never),
 	).toEqual([]);
 });
+
+test("relatedTasks puts the project's rule in front of the model", async () => {
+	let prompt = "";
+	await relatedTasks(
+		{ name: "Q3", rule: "  every billing ticket  ", inProject: [], items },
+		async (text) => {
+			prompt = text;
+			return '{"order": []}';
+		},
+	);
+	expect(prompt).toContain("in my words");
+	expect(prompt).toContain("\nevery billing ticket\n");
+});

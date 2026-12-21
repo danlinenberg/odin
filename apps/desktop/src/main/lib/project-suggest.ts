@@ -12,14 +12,19 @@ export interface SuggestInput {
 	name: string;
 	/** Titles of the tasks already in the project, open and done. */
 	inProject: string[];
+	/** The project's "Assign here" rule: which tasks belong, in the user's words. */
+	rule?: string;
 	/** The open tasks in no project. */
 	items: { key: string; title: string; context: string | null }[];
 }
 
 const one = (text: string) => text.replace(/\s+/g, " ").slice(0, 160);
 
-export function suggestPrompt({ name, inProject, items }: SuggestInput) {
-	return `My project is named "${one(name)}".
+export function suggestPrompt({ name, inProject, items, rule }: SuggestInput) {
+	const mine = rule?.trim()
+		? `\nWhat belongs in it, in my words (this decides, over everything else):\n${rule.trim().slice(0, 1000)}\n`
+		: "";
+	return `My project is named "${one(name)}".${mine}
 Tasks already in it:
 ${inProject.map((title) => `- ${one(title)}`).join("\n") || "(none yet)"}
 
