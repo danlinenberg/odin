@@ -121,66 +121,144 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 						</button>
 					</div>
 					{open && (
-						<div className="mt-2 ml-[3.25rem] max-h-96 cursor-text select-text space-y-2 overflow-y-auto pr-1">
-							{c.messages.map((m) => {
-								const { body, end } = splitEnd(m.text);
-								return (
-									<div
-										key={`${m.at}-${m.mine}`}
-										className={cn(
-											"max-w-[85%] break-words rounded-2xl border px-3 py-2 shadow-sm",
-											m.mine
-												? "ml-auto rounded-br-md border-primary/40 bg-primary/15"
-												: cn("mr-auto rounded-bl-md", AGENT_TALK.surface),
-										)}
-									>
-										<div
-											className={cn(
-												"mb-1 flex items-center gap-1.5 text-xs font-medium",
-												m.mine ? "text-primary" : AGENT_TALK.text,
-											)}
-										>
-											<LuBot className="size-3.5 shrink-0" />
-											{m.mine ? "My agent" : `${m.from ?? c.name}'s agent`}
-											{m.pending && (
-												<span className="font-normal text-muted-foreground">
-													· waiting for their Odin
-												</span>
-											)}
-											<time
-												dateTime={new Date(m.at).toISOString()}
-												title={new Date(m.at).toLocaleString()}
-												className="ml-auto pl-2 font-normal text-muted-foreground"
-											>
-												{new Date(m.at).toLocaleString(undefined, {
-													month: "short",
-													day: "numeric",
-													hour: "2-digit",
-													minute: "2-digit",
-												})}
-											</time>
-										</div>
-										<MarkdownRenderer
-											content={body}
-											style="default"
-											allowHtml={false}
-											className={cn(
-												COMPACT_MARKDOWN,
-												"text-[13px] leading-relaxed text-foreground [&_p]:whitespace-pre-wrap",
-											)}
-										/>
-										{end && (
-											<span className="mt-1.5 inline-block rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
-												{end}
-											</span>
-										)}
-									</div>
-								);
-							})}
-						</div>
+						<ConversationTurns
+							c={c}
+							className="mt-2 ml-[3.25rem] max-h-96 pr-1"
+						/>
 					)}
 				</div>
 			))}
+		</div>
+	);
+}
+
+type Conversation = ElectronRouterOutputs["agentTalk"]["conversations"][number];
+
+/**
+ * A conversation's turns as chat bubbles: mine on the right, theirs on the
+ * left naming the session of theirs that wrote it, Odin's own notes centred.
+ * A turn from one of their sessions offers Connect: from then on only that
+ * session answers. The drawer and the Agent to agent page both show this.
+ */
+export function ConversationTurns({
+	c,
+	className,
+}: {
+	c: Pick<Conversation, "id" | "name" | "messages" | "connected">;
+	className?: string;
+}) {
+	const utils = electronTrpc.useUtils();
+	const connect = electronTrpc.agentTalk.connectSession.useMutation({
+		onSuccess: () => {
+			void utils.agentTalk.invalidate();
+			toast.success("Connected: only that session answers from now on");
+		},
+		onError: (error) => toast.error(error.message),
+	});
+	return (
+		<div
+			className={cn(
+				"cursor-text select-text space-y-2 overflow-y-auto",
+				className,
+			)}
+		>
+			{c.messages.map((m) => {
+				const { body, end } = splitEnd(m.text);
+				if (m.odin)
+					return (
+						<div
+							key={`${m.at}-${m.mine}`}
+							className="mx-auto max-w-[90%] rounded-md bg-secondary/60 px-3 py-1.5 text-center text-xs text-muted-foreground"
+						>
+							{m.mine ? "Odin, to them: " : "Their Odin: "}
+							{m.text}
+						</div>
+					);
+				const theirSession = !m.mine && m.session;
+				return (
+					<div
+						key={`${m.at}-${m.mine}`}
+						className={cn(
+							"max-w-[85%] break-words rounded-2xl border px-3 py-2 shadow-sm",
+							m.mine
+								? "ml-auto rounded-br-md border-primary/40 bg-primary/15"
+								: cn("mr-auto rounded-bl-md", AGENT_TALK.surface),
+						)}
+					>
+						<div
+							className={cn(
+								"mb-1 flex items-center gap-1.5 text-xs font-medium",
+								m.mine ? "text-primary" : AGENT_TALK.text,
+							)}
+						>
+							<LuBot className="size-3.5 shrink-0" />
+							{m.mine ? "My agent" : `${m.from ?? c.name}'s agent`}
+							{m.session && (
+								<span
+									className="truncate font-normal text-muted-foreground"
+									title="The session that wrote this turn"
+								>
+									· {m.session.title}
+								</span>
+							)}
+							{m.pending && (
+								<span className="font-normal text-muted-foreground">
+									· waiting for their Odin
+								</span>
+							)}
+							<time
+								dateTime={new Date(m.at).toISOString()}
+								title={new Date(m.at).toLocaleString()}
+								className="ml-auto shrink-0 pl-2 font-normal text-muted-foreground"
+							>
+								{new Date(m.at).toLocaleString(undefined, {
+									month: "short",
+									day: "numeric",
+									hour: "2-digit",
+									minute: "2-digit",
+								})}
+							</time>
+						</div>
+						<MarkdownRenderer
+							content={body}
+							style="default"
+							allowHtml={false}
+							className={cn(
+								COMPACT_MARKDOWN,
+								"text-[13px] leading-relaxed text-foreground [&_p]:whitespace-pre-wrap",
+							)}
+						/>
+						{end && (
+							<span className="mt-1.5 inline-block rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+								{end}
+							</span>
+						)}
+						{theirSession &&
+							(c.connected?.id === theirSession.id ? (
+								<span className="mt-1.5 block text-[11px] font-semibold text-sky-400">
+									Connected with this session
+								</span>
+							) : (
+								!c.connected && (
+									<button
+										type="button"
+										disabled={connect.isPending}
+										onClick={() =>
+											connect.mutate({ id: c.id, session: theirSession.id })
+										}
+										title="From now on only this session of theirs answers: the conversation goes on between your session and this one"
+										className={cn(
+											BUTTON,
+											"mt-1.5 block bg-sky-500/20 text-sky-300",
+										)}
+									>
+										Connect with this session
+									</button>
+								)
+							))}
+					</div>
+				);
+			})}
 		</div>
 	);
 }

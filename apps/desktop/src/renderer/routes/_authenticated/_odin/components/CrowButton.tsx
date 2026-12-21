@@ -166,6 +166,78 @@ function useTeammateMatches() {
 	}, [data, panes, answer.mutate]);
 }
 
+/**
+ * A teammate's agent asks you something: Huginn asks whether to let it in,
+ * one bubble at a time, staying until you answer (the Agent to agent page
+ * lists them too). Let it in and Odin asks your sessions that may know.
+ */
+function useTeammateQuestions() {
+	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
+	const utils = electronTrpc.useUtils();
+	const { data } = electronTrpc.agentTalk.questions.useQuery(undefined, {
+		enabled: on,
+		refetchInterval: 15_000,
+	});
+	const answer = electronTrpc.agentTalk.answerQuestion.useMutation({
+		onSettled: () => void utils.agentTalk.invalidate(),
+	});
+	const shownKey = useRef<string | null>(null);
+	const answered = useRef(new Set<string>());
+	useEffect(() => {
+		const left = data?.filter((q) => !answered.current.has(q.id)) ?? [];
+		const q = left[0];
+		if (!q) {
+			if (shownKey.current) toast.dismiss("teammate-question");
+			shownKey.current = null;
+			return;
+		}
+		const more = left.length - 1;
+		const key = `${q.id}|${more}`;
+		if (shownKey.current === key) return;
+		shownKey.current = key;
+		const reply = (allow: boolean) => {
+			shownKey.current = null;
+			answered.current.add(q.id);
+			answer.mutate({ id: q.id, allow });
+			toast.dismiss("teammate-question");
+		};
+		toast(
+			<>
+				<span className="font-serif text-[15px] italic text-violet-300">
+					{q.name}'s agent
+				</span>{" "}
+				asks your sessions something. Let it in?
+			</>,
+			{
+				id: "teammate-question",
+				...huginnToast({
+					toast: "flex-wrap! items-start! gap-y-3!",
+					content: "grow basis-[calc(100%-2rem)]",
+					title: "font-bold!",
+					description:
+						"mt-1 border-t border-violet-400/30 pt-2 line-clamp-6 whitespace-pre-wrap",
+					actionButton: "ml-2!",
+				}),
+				description: `${q.text.slice(0, 600)}\n\nLet it in and Odin asks your open sessions that may know. No pauses it, and they're told.${more > 0 ? ` ${more} more waiting.` : ""}`,
+				duration: Number.POSITIVE_INFINITY,
+				dismissible: false,
+				action: { label: "Let it in", onClick: () => reply(true) },
+				cancel: (
+					<button
+						type="button"
+						data-button
+						data-cancel
+						className="ml-auto!"
+						onClick={() => reply(false)}
+					>
+						No
+					</button>
+				),
+			},
+		);
+	}, [data, answer.mutate]);
+}
+
 /** Connect's answer: a sky check that pops in and draws itself (check-draw in globals.css). */
 function ConnectedCheck() {
 	return (
@@ -573,6 +645,7 @@ export function CrowButton({
 }) {
 	useCheer();
 	useTeammateMatches();
+	useTeammateQuestions();
 	// Same query and interval as useCrow's, so a cache hit.
 	const { data: daemon } = electronTrpc.terminal.listDaemonSessions.useQuery(
 		undefined,

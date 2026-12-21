@@ -16,9 +16,11 @@ import {
 	matchIdFor,
 	overlapPrompt,
 	parseMatches,
+	parseRelated,
 	plainLine,
 	progressOf,
 	recentSessions,
+	relatedPrompt,
 	revealNote,
 	type Summary,
 	summaryOf,
@@ -133,13 +135,8 @@ const asked = (state: OverlapState, peer: string, paneId: string) =>
 const deliver = async (paneId: string, text: string) =>
 	(await import("./index")).deliver(paneId, text);
 
-/** Claude's matches between their sessions and mine; cached, as both sides resend. */
-const cache = new Map<string, ReturnType<typeof parseMatches>>();
-async function compare(theirs: Summary[], mine: Summary[]) {
-	if (!theirs.length || !mine.length) return [];
-	const prompt = overlapPrompt(theirs, mine);
-	const hit = cache.get(prompt);
-	if (hit) return hit;
+/** Sonnet's answer to a prompt, with no tools and no transcript left behind. */
+async function askSonnet(prompt: string): Promise<string> {
 	const sessionId = randomUUID();
 	try {
 		const { stdout } = await claudePrint(
@@ -157,14 +154,24 @@ async function compare(theirs: Summary[], mine: Summary[]) {
 			],
 			{ cwd: tmpdir(), timeout: 120_000, maxBuffer: 2_000_000 },
 		);
-		const out = parseMatches(stdout, theirs, mine);
-		if (cache.size > 200) cache.clear();
-		cache.set(prompt, out);
-		return out;
+		return stdout;
 	} finally {
 		const litter = await transcriptOf(sessionId);
 		if (litter) await rm(litter.path, { force: true });
 	}
+}
+
+/** Claude's matches between their sessions and mine; cached, as both sides resend. */
+const cache = new Map<string, ReturnType<typeof parseMatches>>();
+async function compare(theirs: Summary[], mine: Summary[]) {
+	if (!theirs.length || !mine.length) return [];
+	const prompt = overlapPrompt(theirs, mine);
+	const hit = cache.get(prompt);
+	if (hit) return hit;
+	const out = parseMatches(await askSonnet(prompt), theirs, mine);
+	if (cache.size > 200) cache.clear();
+	cache.set(prompt, out);
+	return out;
 }
 
 /** The conversation my session started, if any: a new match joins it instead of starting a pair. */
@@ -197,34 +204,13 @@ export function matchedPane(peer: string): string | undefined {
 }
 
 /**
- * A teammate's agent started a conversation no match points at: the open
- * session of mine on the same thing, once I let it in in Odin's window.
- * Their user asked for it (`manual`): a session on this computer counts too.
- * Undefined puts it on my task list instead.
+ * The open sessions of mine a teammate's question is about, once I let their
+ * agent ask: every one, on a remote host or on this computer, since I said yes.
  */
-export async function paneForTurn(
-	name: string,
-	text: string,
-	manual = false,
-): Promise<string | undefined> {
-	const [hit] = await compare(
-		[{ id: "turn", summary: text.slice(0, 600) }],
-		mySessions(manual),
-	);
-	if (!hit) return undefined;
-	const { GSD_ASK_MS } = await import("main/lib/gsd-guard");
-	const { askRenderer } = await import("main/lib/notifications/server");
-	const answer = await askRenderer(
-		"gsd-approve",
-		{
-			paneId: hit.mine,
-			question: `may be what ${name}'s agent wants to talk about. Let it into this session?`,
-			what: `${name}'s agent says: ${text.slice(0, 300)}`,
-			noAnswer: "it goes on your task list instead.",
-		},
-		GSD_ASK_MS,
-	).catch(() => "");
-	return answer === "allow" ? hit.mine : undefined;
+export async function relatedPanes(question: string): Promise<string[]> {
+	const mine = mySessions(true);
+	if (!mine.length) return [];
+	return parseRelated(await askSonnet(relatedPrompt(question, mine)), mine);
 }
 
 handle("/sessions", async (key, body) => {

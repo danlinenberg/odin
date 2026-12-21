@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { agentTalkMessage } from "renderer/routes/_authenticated/_odin/board/action-items";
 import {
 	conversationWith,
 	deliveredNote,
@@ -9,6 +10,7 @@ import {
 	type Peer,
 	parseTeamLink,
 	pickPerson,
+	questionNote,
 	secretIn,
 	sendTurns,
 	talkNote,
@@ -222,14 +224,27 @@ describe("delivery notes", () => {
 	});
 
 	test("a turn not in a session says what their agent waits on", () => {
-		expect(landedNote("Meirav", false)).toContain('start the "Talk with" task');
+		expect(landedNote("Alex", false)).toContain("their Odin asks Alex first");
 	});
 
 	test("a delivered waiting turn names the conversation and where it landed", () => {
 		const note = deliveredNote("97c1f76ed854aff165ff8778", "Meirav", false);
 		expect(note).toContain("reached Meirav's Odin");
 		expect(note).toContain("conversation 97c1f76ed854aff165ff8778");
-		expect(note).toContain("sees it once they let it into one");
+		expect(note).toContain("hasn't seen it yet");
+	});
+});
+
+describe("a question to several sessions", () => {
+	test("reads back as the teammate's bubble in the chat, and says others may answer", () => {
+		const note = questionNote("97c1f76ed854aff165ff8778", "Alex", "Which env?");
+		expect(agentTalkMessage(note)).toEqual({
+			name: "Alex",
+			conversation: "97c1f76ed854aff165ff8778",
+			said: "Which env?",
+		});
+		expect(note).toContain("other sessions of the user's may answer too");
+		expect(note).toContain("Not related to this session.");
 	});
 });
 

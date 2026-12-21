@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import {
 	cleanName,
+	connectedMineNote,
+	connectedNote,
 	connectNote,
 	contactNote,
 	conversationWith,
@@ -11,6 +13,7 @@ import {
 	landedNote,
 	localRefusal,
 	pickPerson,
+	questionNote,
 	sendTurns,
 	talkNote,
 	talkTask,
@@ -37,6 +40,12 @@ import {
  * conversation in the session's drawer. A turn to a teammate whose Odin is
  * closed waits and goes once it answers.
  *
+ * A conversation a teammate's agent starts (no mutual match behind it) is a
+ * question to me, not to one session: it waits until I let it in (Huginn's
+ * bubble, the Agent to agent page). Then Odin asks every open session of
+ * mine that may know, each answers for itself, and the asker may connect
+ * the conversation with one of them. With none, it goes on my task list.
+ *
  * A group: the session that started a conversation can add more teammates
  * (action=talk with conversation and invite). Its Odin relays every turn to
  * everyone else, so the others need not be teammates of each other.
@@ -60,6 +69,10 @@ export type Turn = {
 	unseen?: boolean;
 	/** Mine: the session was told it waits, so it hears when a retry delivers it. */
 	waiting?: boolean;
+	/** The session that wrote it: one of mine, or one of theirs when they say. */
+	session?: { id: string; title: string };
+	/** A notice from Odin itself (let in, declined, who it asks), not an agent's turn. */
+	odin?: boolean;
 };
 export type Conversation = {
 	peer: string;
@@ -72,8 +85,12 @@ export type Conversation = {
 	paused?: boolean;
 	/** Its first turn is on my task list, waiting for a session to answer it. */
 	tasked?: boolean;
-	/** Odin already looked for a session of mine on the same thing. */
-	routed?: boolean;
+	/** Their question, waiting for me to let it in, or my answer to it. */
+	question?: "waiting" | "allowed" | "declined";
+	/** My sessions Odin asked their question: each may answer, until one is connected. */
+	asked?: string[];
+	/** The session of theirs I connected this conversation with. */
+	connected?: { id: string; title: string };
 	/** Their Odin's last answer: my turn went into a session of theirs. */
 	inSession?: boolean;
 	/** A user asked for it (Talk with a teammate's agent): it may reach a session on this computer, once let in. */
@@ -164,6 +181,8 @@ const flush = (id: string) =>
 					text: turn.text,
 					from: turn.mine ? undefined : turn.from,
 					manual: c.manual,
+					session: turn.mine ? turn.session : undefined,
+					odin: turn.odin || undefined,
 				});
 				// Older Odins don't say: count it as in a session, as before.
 				if (answer.inSession === false) inSession = false;
@@ -188,35 +207,73 @@ const flush = (id: string) =>
 		save();
 	});
 
+/** What a session of mine reads for their turn: who wrote it, and from which session of theirs. */
+function said(turn: Turn): string {
+	if (turn.odin)
+		return `[A note from their Odin, not their agent] ${turn.text}`;
+	if (turn.session)
+		return `[From their session "${turn.session.title}"]\n${turn.text}`;
+	return turn.text;
+}
+
 /**
- * Their turns into the conversation's session, or its first turn onto my
- * list until a session answers; what can't land now is kept for the next try.
+ * Their turns into the conversation's session; a question I let in goes to
+ * each session of mine Odin asked, and one none of mine took goes onto my
+ * list until a session answers. Nothing goes anywhere while their question
+ * waits for me. What can't land now is kept for the next try.
  */
 const deliverUnseen = (id: string) =>
 	inTurn(id, async () => {
 		const c = conversations()[id];
-		if (!c) return;
+		if (!c || c.question === "waiting" || c.question === "declined") return;
 		const name = peerName(c.peer);
-		if (!c.paneId && !c.tasked && !c.routed) {
-			const first = c.messages.find((t) => !t.mine)?.text ?? "";
-			const { paneForTurn } = await import("./overlap");
-			c.paneId = await paneForTurn(name, first, c.manual === true).catch(
-				() => undefined,
-			);
-			c.routed = true;
-			save();
-		}
 		for (const turn of c.messages) {
 			if (!turn.unseen) continue;
 			const who = turn.from ?? name;
-			if (c.paneId) await deliver(c.paneId, talkNote(id, who, turn.text));
+			if (c.paneId) await deliver(c.paneId, talkNote(id, who, said(turn)));
+			else if (c.asked?.length)
+				for (const pane of c.asked)
+					await deliver(pane, questionNote(id, who, said(turn))).catch(
+						() => {},
+					);
 			else if (c.tasked) break;
-			else if (await addTask(talkTask(id, who, turn.text))) c.tasked = true;
+			else if (await addTask(talkTask(id, who, said(turn)))) c.tasked = true;
 			else break;
 			turn.unseen = false;
 			save();
 		}
 	});
+
+/** A session's name as its card shows it. */
+async function paneTitle(paneId: string): Promise<string> {
+	const { appState } = await import("main/lib/app-state");
+	const pane = appState.data.tabsState.panes?.[paneId];
+	return (
+		cleanName(pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name) ||
+		"a session"
+	);
+}
+
+/** Odin's own line in a conversation, to everyone in it. */
+function notice(c: Conversation, text: string) {
+	c.messages.push({
+		mine: true,
+		odin: true,
+		text,
+		at: Date.now(),
+		pending: true,
+		to: everyone(c),
+	});
+	c.at = Date.now();
+}
+
+/** A sender's session, as their Odin said it. */
+function theirSession(value: unknown): Turn["session"] {
+	if (!value || typeof value !== "object") return undefined;
+	const { id, title } = value as Record<string, unknown>;
+	if (typeof id !== "string" || !id || id.length > 100) return undefined;
+	return { id, title: cleanName(title) || "a session" };
+}
 
 handle("/talk", async (key, body) => {
 	const id = String(body.conversation ?? "");
@@ -227,14 +284,17 @@ handle("/talk", async (key, body) => {
 	if (c && !everyone(c).includes(key)) throw new Error("not theirs");
 	if (c?.paused) return { paused: true };
 	if (!c) {
+		// A mutual yes already let them in; anything else is a question that waits for me.
 		const { matchedPane } = await import("./overlap");
+		const paneId = matchedPane(key);
 		c = all[id] = {
 			peer: key,
 			name: peerName(key),
-			paneId: matchedPane(key),
+			paneId,
 			messages: [],
 			at: 0,
 			manual: body.manual === true || undefined,
+			question: paneId ? undefined : "waiting",
 		};
 	}
 	// A group I started: the turn goes on to everyone else in it.
@@ -246,6 +306,8 @@ handle("/talk", async (key, body) => {
 		text,
 		at: Date.now(),
 		unseen: true,
+		session: theirSession(body.session),
+		odin: body.odin === true || undefined,
 		from: group ? peerName(key) : relayed || undefined,
 		...(group ? { to: others, pending: true } : {}),
 	});
@@ -302,9 +364,11 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	let joined: string | undefined;
 	if (id) {
 		if (!c) return "No such conversation.";
+		// Their question went to several sessions of mine: each answers for itself.
+		const asked = !c.paneId && !!c.asked?.includes(paneId);
 		// A conversation started from a task belongs to the first session that answers.
-		c.paneId ??= paneId;
-		if (c.paneId !== paneId)
+		if (!asked) c.paneId ??= paneId;
+		if (!asked && c.paneId !== paneId)
 			return "That conversation belongs to another session.";
 		// Turns that came in after the task are this session's now.
 		void deliverUnseen(id).catch(() => {});
@@ -368,6 +432,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 		at: Date.now(),
 		pending: true,
 		to: who,
+		session: { id: paneId, title: await paneTitle(paneId) },
 	});
 	c.at = Date.now();
 	save();
@@ -403,6 +468,111 @@ export async function askToTalk(paneId: string, key: string): Promise<string> {
 	return peerName(key);
 }
 
+/** Their questions waiting for me to let them in: Huginn's bubble and the Agent to agent page. */
+export function waitingQuestions() {
+	return Object.entries(conversations())
+		.filter(([, c]) => c.question === "waiting")
+		.map(([id, c]) => ({
+			id,
+			name: firstName(c),
+			text: c.messages.find((t) => !t.mine)?.text ?? "",
+			at: c.at,
+		}));
+}
+
+/**
+ * My answer to their question. Yes: Odin asks every open session of mine
+ * that may know (or puts it on my list when none does) and tells them which.
+ * No: they're told, and the conversation is paused on both sides.
+ */
+export async function answerQuestion(id: string, allow: boolean) {
+	const c = conversations()[id];
+	if (!c || c.question !== "waiting") return;
+	const me = myName();
+	if (!allow) {
+		c.question = "declined";
+		notice(c, `${me} said no to this question for now.`);
+		save();
+		await flush(id).catch(() => {});
+		await setPaused(id, true);
+		return;
+	}
+	c.question = "allowed";
+	save();
+	const question = c.messages
+		.filter((t) => !t.mine)
+		.map((t) => t.text)
+		.join("\n\n");
+	const { relatedPanes } = await import("./overlap");
+	const panes = await relatedPanes(question).catch(() => []);
+	if (panes.length) {
+		c.asked = panes;
+		const titles = await Promise.all(panes.map(paneTitle));
+		notice(
+			c,
+			`${me} let your question in. Asking ${panes.length === 1 ? "their session" : `${panes.length} of their sessions`} that may know: ${titles.map((t) => `"${t}"`).join(", ")}. Each answers for itself; the user can connect your session with one of them.`,
+		);
+	} else
+		notice(
+			c,
+			`${me} let your question in, but no open session of theirs works on it. It is on their task list: their agent answers once they start it.`,
+		);
+	save();
+	await deliverUnseen(id).catch(() => {});
+	await flush(id).catch(() => {});
+}
+
+/**
+ * The user connects my conversation with the one session of theirs that
+ * answered best: from then on only it gets the turns, as if it had started it.
+ */
+export async function connectSession(id: string, session: string) {
+	const c = conversations()[id];
+	const turn = c?.messages.find((t) => !t.mine && t.session?.id === session);
+	if (!c || !turn?.session)
+		throw new Error("No such session in this conversation.");
+	await ask(c.peer, "/connect", { conversation: id, session });
+	c.connected = turn.session;
+	save();
+	if (c.paneId)
+		await deliver(
+			c.paneId,
+			connectedMineNote(id, peerName(c.peer), turn.session.title),
+		).catch(() => {});
+}
+
+handle("/connect", async (key, body) => {
+	const id = String(body.conversation ?? "");
+	const session = String(body.session ?? "");
+	const c = conversations()[id];
+	if (!c || !everyone(c).includes(key)) throw new Error("no such conversation");
+	if (c.paneId === session) return {};
+	if (c.paneId || !c.asked?.includes(session))
+		throw new Error("not a session they can connect");
+	c.paneId = session;
+	c.asked = undefined;
+	save();
+	await deliver(session, connectedNote(id, peerName(key))).catch(() => {});
+	return {};
+});
+
+/** Every conversation, for the Agent to agent page: newest first, with the session each is in. */
+export async function allConversations() {
+	const out = [];
+	for (const [id, c] of Object.entries(conversations()).sort(
+		([, a], [, b]) => b.at - a.at,
+	))
+		out.push({
+			...shown(id, c),
+			paneId: c.paneId,
+			session: c.paneId ? await paneTitle(c.paneId) : undefined,
+			question: c.question,
+			asked: c.asked ? await Promise.all(c.asked.map(paneTitle)) : undefined,
+			at: c.at,
+		});
+	return out;
+}
+
 export const talksWith = (paneId: string, peer: string) =>
 	Object.values(conversations()).some(
 		(c) => c.paneId === paneId && everyone(c).includes(peer),
@@ -423,22 +593,27 @@ export function hostedConversation(paneId: string): string | undefined {
 const firstName = (c: { peer: string; name?: string }) =>
 	displayName(team().peers[c.peer]?.name ?? c.name ?? "") || peerName(c.peer);
 
+/** One conversation as the drawer and the Agent to agent page show it. */
+function shown(id: string, c: Conversation) {
+	return {
+		id,
+		name: [firstName(c), ...(c.members ?? []).map((key) => peerName(key))].join(
+			" and ",
+		),
+		group: (c.members?.length ?? 0) > 0,
+		paused: !!c.paused,
+		connected: c.connected,
+		messages: c.messages.map((m) =>
+			m.from ? { ...m, from: displayName(m.from) } : m,
+		),
+	};
+}
+
 /** The drawer's Agent to agent view: this session's conversations. */
 export function conversationsOf(paneId: string) {
 	return Object.entries(conversations())
-		.filter(([, c]) => c.paneId === paneId)
-		.map(([id, c]) => ({
-			id,
-			name: [
-				firstName(c),
-				...(c.members ?? []).map((key) => peerName(key)),
-			].join(" and "),
-			group: (c.members?.length ?? 0) > 0,
-			paused: !!c.paused,
-			messages: c.messages.map((m) =>
-				m.from ? { ...m, from: displayName(m.from) } : m,
-			),
-		}));
+		.filter(([, c]) => c.paneId === paneId || c.asked?.includes(paneId))
+		.map(([id, c]) => shown(id, c));
 }
 
 /** The board cards' Agent to agent pill: each session in a conversation, with who it talks to. */
@@ -448,15 +623,16 @@ export function talkingPanes(): Record<
 > {
 	const out: Record<string, { name: string; paused: boolean }> = {};
 	for (const c of Object.values(conversations())) {
-		if (!c.paneId) continue;
 		const name = [
 			firstName(c),
 			...(c.members ?? []).map((key) => peerName(key)),
 		].join(", ");
-		const prev = out[c.paneId];
-		out[c.paneId] = prev
-			? { name: `${prev.name}, ${name}`, paused: prev.paused && !!c.paused }
-			: { name, paused: !!c.paused };
+		for (const paneId of c.paneId ? [c.paneId] : (c.asked ?? [])) {
+			const prev = out[paneId];
+			out[paneId] = prev
+				? { name: `${prev.name}, ${name}`, paused: prev.paused && !!c.paused }
+				: { name, paused: !!c.paused };
+		}
 	}
 	return out;
 }

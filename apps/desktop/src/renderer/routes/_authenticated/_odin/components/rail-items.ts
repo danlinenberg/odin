@@ -43,6 +43,12 @@ export const RAIL_ITEMS = [
 		label: "Review",
 		Icon: LuScale,
 	},
+	// Teammates' agents asking yours, and every conversation between them.
+	{
+		to: "/agent-talk" as const,
+		label: "Agent to agent",
+		Icon: LuBot,
+	},
 	{
 		to: "/insights" as const,
 		hotkey: "ODIN_INSIGHTS" as const,
@@ -64,6 +70,7 @@ export const SETTINGS_ITEM = {
 };
 
 import {
+	LuBot,
 	LuChartColumn,
 	LuClipboardCheck,
 	LuColumns3,

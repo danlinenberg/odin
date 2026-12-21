@@ -5,9 +5,11 @@ import {
 	matchIdFor,
 	overlapPrompt,
 	parseMatches,
+	parseRelated,
 	plainLine,
 	progressOf,
 	recentSessions,
+	relatedPrompt,
 	revealNote,
 } from "./overlap-logic";
 
@@ -114,5 +116,27 @@ describe("matchIdFor", () => {
 		expect(matchIdFor(matches, "theirs", "alex", "pane-b")).toBe("two");
 		expect(matchIdFor(matches, "theirs", "alex", "pane-z")).toBeUndefined();
 		expect(matchIdFor(matches, "theirs", "riley", "pane-b")).toBeUndefined();
+	});
+});
+
+describe("a teammate's question", () => {
+	const mine = [
+		{ id: "a", summary: "fix login" },
+		{ id: "b", summary: "billing export" },
+		{ id: "c", summary: "c" },
+		{ id: "d", summary: "d" },
+	];
+
+	test("picks only sessions that exist, once each, at most three", () => {
+		expect(
+			parseRelated('ok {"sessions":["b","zz","b","a","c","d"]}', mine),
+		).toEqual(["b", "a", "c"]);
+		expect(parseRelated("no json", mine)).toEqual([]);
+	});
+
+	test("the prompt carries the question and every session", () => {
+		const prompt = relatedPrompt("Which env ran the migration?", mine);
+		expect(prompt).toContain("Which env ran the migration?");
+		expect(prompt).toContain("[b] billing export");
 	});
 });

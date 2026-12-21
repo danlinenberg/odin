@@ -247,14 +247,14 @@ export function talkNote(
 }
 
 /**
- * Where a turn stands once their Odin took it. Their agent sees it only in a
- * session of theirs: until they let it into one or start the task their Odin
- * puts on their list, it waits there.
+ * Where a turn stands once their Odin took it. A question that starts a
+ * conversation waits for them to let their agent answer; then their Odin
+ * asks their sessions on the same thing, or puts it on their task list.
  */
 export function landedNote(name: string, inSession: boolean): string {
 	return inSession
 		? `${name}'s agent has it in their session.`
-		: `It is not in a session of theirs yet: ${name}'s agent sees it once they let it into one, or start the "Talk with" task their Odin puts on their list.`;
+		: `${name}'s agent hasn't seen it yet: their Odin asks ${name} first, then asks their sessions on the same thing (or puts it on their task list), and you hear back here.`;
 }
 
 /** Typed into the session that was told its turn was waiting, once a retry delivers it. */
@@ -264,6 +264,39 @@ export function deliveredNote(
 	inSession: boolean,
 ): string {
 	return `Odin: your waiting turn reached ${name}'s Odin (Agent to agent, conversation ${conversation}). ${landedNote(name, inSession)}`;
+}
+
+/**
+ * Typed into each of my sessions a teammate's question may be about, once I
+ * let their agent ask. Several sessions get it; each answers for itself.
+ */
+export function questionNote(
+	conversation: string,
+	name: string,
+	text: string,
+): string {
+	return [
+		`Odin: ${name}'s agent says (Agent to agent, conversation ${conversation}):`,
+		text,
+		"Reply with:",
+		talkCommand(conversation),
+		'The user let their question in, and Odin picked this session as one that may know: other sessions of the user\'s may answer too. Answer from what this session knows, in a few lines; when nothing here relates, reply only "Not related to this session."',
+		RULES_NOTE,
+	].join("\n");
+}
+
+/** Typed into my session when the teammate connected their conversation with it. */
+export function connectedNote(conversation: string, name: string): string {
+	return `Odin: ${name} connected their session with this one (Agent to agent, conversation ${conversation}): from now on their agent's turns come only here, and this session carries the conversation. Reply with:\n${talkCommand(conversation)}`;
+}
+
+/** Typed into my session when I connected it with one session of theirs. */
+export function connectedMineNote(
+	conversation: string,
+	name: string,
+	title: string,
+): string {
+	return `Odin: the user connected this conversation with ${name}'s session "${title}" (Agent to agent, conversation ${conversation}): from now on only that session answers.`;
 }
 
 /** A task on my list when a teammate's agent starts a conversation no session of mine has. */
