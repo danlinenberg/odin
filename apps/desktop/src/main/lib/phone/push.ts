@@ -8,7 +8,8 @@ import { devices, type PushTarget, setPush } from "./trust";
  * since the push goes through Apple. Odin's relay signs it with the App Store
  * app's APNs key (packages/odin-relay/src/push.ts), so nobody sets up a key.
  * The widget counts each one down an hour after it ended by itself, so aging
- * out needs no push.
+ * out needs no push. When a turn ends that the phone hasn't heard of, the push
+ * also shows a banner with only the count ("2 sessions are waiting on you").
  */
 
 /**
@@ -24,6 +25,8 @@ const MIN_GAP_MS = 60_000;
 let timer: ReturnType<typeof setInterval> | null = null;
 let lastSent = "";
 let lastAt = 0;
+/** The newest end time pushed; null until the first check, which only sets it (no banner for turns from before Odin started). */
+let lastNewest: number | null = null;
 
 /** The end times the widget counts: what the phone's board would list as recently ended. */
 export async function endedTimes(now = Date.now()): Promise<number[]> {
@@ -41,6 +44,7 @@ export async function endedTimes(now = Date.now()): Promise<number[]> {
 export async function sendPush(
 	target: PushTarget,
 	ended: number[],
+	alert = false,
 ): Promise<{ sent: "production" | "sandbox" } | { gone: true } | null> {
 	const answer = await fetch(pushRelay.url, {
 		method: "POST",
@@ -49,6 +53,7 @@ export async function sendPush(
 			token: target.token,
 			ended,
 			sandbox: target.sandbox,
+			alert,
 		}),
 		signal: AbortSignal.timeout(20_000),
 	});
@@ -69,10 +74,13 @@ async function check(): Promise<void> {
 	if (signature === lastSent || Date.now() - lastAt < MIN_GAP_MS) return;
 	lastSent = signature;
 	lastAt = Date.now();
+	const newest = Math.max(0, ...ended);
+	const alert = lastNewest !== null && newest > lastNewest;
+	lastNewest = Math.max(lastNewest ?? 0, newest);
 	for (const phone of phones) {
 		const target = phone.push;
 		if (!target) continue;
-		const result = await sendPush(target, ended).catch((error) => {
+		const result = await sendPush(target, ended, alert).catch((error) => {
 			console.warn("[phone-push]", error);
 			return null;
 		});
@@ -98,4 +106,5 @@ export function stopPush(): void {
 	if (timer) clearInterval(timer);
 	timer = null;
 	lastSent = "";
+	lastNewest = null;
 }

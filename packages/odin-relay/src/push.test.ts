@@ -72,3 +72,29 @@ test("bad input, a deleted app, and a relay without the key", async () => {
 		503,
 	);
 });
+
+test("with alert, the push shows a banner with only the count", async () => {
+	const sent: { headers: Record<string, string>; body: string }[] = [];
+	const push = pushRoute(config, async (_host, _path, headers, body) => {
+		sent.push({ headers, body });
+		return { status: 200 };
+	});
+	await push(post({ token, ended: [1, 2], sandbox: false, alert: true }), "ip");
+	expect(sent[0].headers["apns-push-type"]).toBe("alert");
+	expect(sent[0].headers["apns-priority"]).toBe("10");
+	expect(JSON.parse(sent[0].body)).toEqual({
+		aps: {
+			alert: { title: "Odin", body: "2 sessions are waiting on you" },
+			sound: "default",
+			"content-available": 1,
+		},
+		ended: [1, 2],
+	});
+	// Nothing waits: no banner, whatever Odin asked.
+	const other = "cd".repeat(32);
+	await push(
+		post({ token: other, ended: [], sandbox: false, alert: true }),
+		"ip",
+	);
+	expect(sent[1].headers["apns-push-type"]).toBe("background");
+});
