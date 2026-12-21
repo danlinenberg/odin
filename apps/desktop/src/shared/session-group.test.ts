@@ -18,6 +18,7 @@ import {
 	withGroupNotify,
 	withLeader,
 	withOfferedUpdate,
+	withoutLoneParents,
 	withPlaceOf,
 	withStartedBy,
 } from "./session-group";
@@ -240,6 +241,63 @@ describe("a session that starts sessions", () => {
 		const next = withStartedBy(taken, "lead", "a");
 		expect(next.lead.odinGroup?.name).toBe("Work every open ticket 2");
 		expect(next.b.odinGroup?.leader).toBeUndefined();
+	});
+});
+
+describe("withoutLoneParents", () => {
+	type T = P & { odinTaskTitle?: string };
+	const without = (board: Record<string, T>, ...ids: string[]) =>
+		Object.fromEntries(
+			Object.entries(board).filter(([id]) => !ids.includes(id)),
+		);
+	const started = (): Record<string, T> =>
+		withStartedBy(
+			withStartedBy(
+				{
+					lead: { id: "lead", odinTaskTitle: "Run" },
+					a: { id: "a" },
+					b: { id: "b" },
+				},
+				"lead",
+				"a",
+			),
+			"lead",
+			"b",
+		);
+
+	it("removes the group once its last child session closes", () => {
+		const board = started();
+		const oneLeft = withoutLoneParents(board, without(board, "a"));
+		expect(oneLeft.lead.odinGroup?.leader).toBe(true);
+		const none = withoutLoneParents(oneLeft, without(oneLeft, "b"));
+		expect(none.lead).toEqual({ id: "lead", odinTaskTitle: "Run" });
+		expect(listGroups(none)).toHaveLength(0);
+	});
+
+	it("keeps a group with no parent, and one still being made", () => {
+		const byHand = withGroup(
+			withGroup(panes("x", "y"), "x", "Mine"),
+			"y",
+			"Mine",
+		);
+		expect(
+			withoutLoneParents(byHand, without(byHand, "y")).x.odinGroup?.name,
+		).toBe("Mine");
+		const led = withLeader(byHand, "x", true);
+		// Taken out from the menu, not closed: the group stays.
+		const out = withGroup(led, "y", undefined);
+		expect(withoutLoneParents(led, out)).toBe(out);
+	});
+
+	it("follows the same rule for a hand-made group with a parent", () => {
+		const led = withLeader(
+			withGroup(withGroup(panes("x", "y"), "x", "Mine"), "y", "Mine"),
+			"x",
+			true,
+		);
+		expect(
+			withoutLoneParents(led, without(led, "y")).x.odinGroup,
+		).toBeUndefined();
 	});
 });
 

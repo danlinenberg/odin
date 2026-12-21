@@ -502,3 +502,25 @@ export function keepGroupsTogether<
 	});
 	return out;
 }
+
+/**
+ * Sessions left the board (closed, finished or deleted): a group they were in
+ * that now holds only its parent goes away, so the parent card is no longer
+ * shown in a group with no one else in it. A group with no parent, made by
+ * hand, stays as it is. Only panes gone from `next` count: taking a session
+ * out of its group from the menu, or a group still being made, leaves it.
+ */
+export function withoutLoneParents<T extends Grouped>(
+	previous: Record<string, T>,
+	next: Record<string, T>,
+): Record<string, T> {
+	const emptied = new Set<string>();
+	for (const [paneId, pane] of Object.entries(previous))
+		if (pane?.odinGroup && !next[paneId]) emptied.add(pane.odinGroup.name);
+	if (!emptied.size) return next;
+	let out = next;
+	for (const group of listGroups(next))
+		if (emptied.has(group.name) && group.count === 1 && group.leaderPaneId)
+			out = withGroup(out, group.leaderPaneId, undefined);
+	return out;
+}
