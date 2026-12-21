@@ -61,9 +61,16 @@ const PRUNED = [
 	".*",
 ];
 
-export async function scanRepos(home: string = homedir()): Promise<string[]> {
+export async function scanRepos(
+	home: string = homedir(),
+	timeoutMs = 30_000,
+): Promise<string[]> {
 	const args = [
 		home,
+		// Stay on home's own disk: a dead network mount under home (an NFS
+		// share whose server quit) hangs `find` for good, and every remote
+		// launch waited on it.
+		"-xdev",
 		"-maxdepth",
 		"6",
 		// The .git test comes first, so pruning dot-dirs doesn't eat it.
@@ -85,9 +92,17 @@ export async function scanRepos(home: string = homedir()): Promise<string[]> {
 	];
 	// `find` exits non-zero on any unreadable directory but still prints the
 	// rest, so a partial result is the normal case, not a failure.
-	const stdout = await run("find", args, { maxBuffer: 16 * 1024 * 1024 })
-		.then((result) => result.stdout)
-		.catch((error: { stdout?: string }) => error.stdout ?? "");
+	// A `find` stuck in the kernel on a hung disk can't be killed, so the
+	// scan gives up on it rather than wait: no repos beats a launch that hangs.
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const stdout = await Promise.race([
+		run("find", args, { maxBuffer: 16 * 1024 * 1024 })
+			.then((result) => result.stdout)
+			.catch((error: { stdout?: string }) => error.stdout ?? ""),
+		new Promise<string>((resolve) => {
+			timer = setTimeout(() => resolve(""), timeoutMs);
+		}),
+	]).finally(() => clearTimeout(timer));
 	return [...new Set(stdout.split("\n").filter(Boolean).map(dirname))].sort();
 }
 
