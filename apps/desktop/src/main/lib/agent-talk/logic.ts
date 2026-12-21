@@ -374,6 +374,13 @@ export function localRefusal(s: {
  * or the first session to answer the task it went on my list as ("claim").
  * Any other session may not: it never takes a conversation over.
  */
+/** An asked session's "Not related to this session." reply: it never goes to the asker. */
+export const notRelated = (text: string) =>
+	text
+		.replace(/[^a-z ]/gi, "")
+		.trim()
+		.toLowerCase() === "not related to this session";
+
 export function mayAnswer(
 	c: { paneId?: string; asked?: string[]; tasked?: boolean },
 	paneId: string,

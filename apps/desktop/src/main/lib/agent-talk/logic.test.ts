@@ -8,6 +8,7 @@ import {
 	MAX_TURNS,
 	mayAnswer,
 	mergeHostTeam,
+	notRelated,
 	type Peer,
 	parseTeamLink,
 	pickPerson,
@@ -268,5 +269,15 @@ describe("mayAnswer", () => {
 		expect(mayAnswer({ tasked: true }, "p4")).toBe("claim");
 		// A question still waiting for the user, or declined: no session takes it.
 		expect(mayAnswer({}, "p4")).toBeNull();
+	});
+});
+
+describe("notRelated", () => {
+	test("an asked session's not-related reply, quoted or not, never reaches the asker", () => {
+		expect(notRelated("Not related to this session.")).toBe(true);
+		expect(notRelated(' "not related to this session" ')).toBe(true);
+		expect(notRelated("Not related to this session, but try infra.")).toBe(
+			false,
+		);
 	});
 });
