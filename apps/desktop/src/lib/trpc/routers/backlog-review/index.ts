@@ -348,6 +348,7 @@ export const createBacklogReviewRouter = () => {
 			.input(
 				z.object({
 					name: z.string(),
+					rule: z.string().max(1000).optional(),
 					inProject: z.array(z.string()),
 					items: z.array(
 						z.object({

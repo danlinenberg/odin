@@ -343,6 +343,13 @@ export const useTaskMeta = create<{
 	/** Sections folded away on every project's page; stays until unfolded. */
 	projectFolds: ProjectFold[];
 	toggleProjectFold: (fold: ProjectFold) => void;
+	/** Each project's "Assign here": the tasks you want filed under it, in your words. */
+	projectRules: Record<string, string>;
+	/** Set a project's rule; empty turns it off. */
+	setProjectRule: (id: string, rule: string) => void;
+	/** Rows a project's rule already judged, as "<project id> <row key>", so a row you take out stays out. Capped at KEEP. */
+	ruleJudged: string[];
+	markRuleJudged: (entries: readonly string[]) => void;
 	setStatus: (key: string, status: TaskStatus | null) => void;
 	setType: (key: string, type: TaskType | null) => void;
 	setProject: (key: string, project: TaskProject | null) => void;
@@ -427,6 +434,18 @@ export const useTaskMeta = create<{
 					projectFolds: s.projectFolds.includes(fold)
 						? s.projectFolds.filter((f) => f !== fold)
 						: [...s.projectFolds, fold],
+				})),
+			projectRules: {},
+			setProjectRule: (id, rule) =>
+				set((s) => ({
+					projectRules: put(s.projectRules, id, rule.trim() || null),
+					// A new rule reads every task in no project again.
+					ruleJudged: s.ruleJudged.filter((e) => !e.startsWith(`${id} `)),
+				})),
+			ruleJudged: [],
+			markRuleJudged: (entries) =>
+				set((s) => ({
+					ruleJudged: [...s.ruleJudged, ...entries].slice(-KEEP),
 				})),
 			customStatuses: [],
 			customTypes: [],
@@ -514,6 +533,7 @@ export const useTaskMeta = create<{
 				if (!isCustomOption(id)) return;
 				const { list: listKey, map: mapKey } = META_KINDS[kind];
 				set((s) => ({
+					projectRules: drop(s.projectRules, id),
 					[listKey]: s[listKey].filter((o) => o.id !== id),
 					[mapKey]: Object.fromEntries(
 						Object.entries(s[mapKey]).filter(([, v]) => v !== id),

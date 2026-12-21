@@ -1743,33 +1743,28 @@ function UserBubble(props: Parameters<typeof YourBubble>[0]) {
 	if (isGsdMessage(props.text) && !props.lost)
 		return <GsdRow text={props.text} />;
 	const talk = agentTalkMessage(props.text);
-	if (talk && !props.lost)
-		return <AgentTalkBubble {...talk} text={props.text} at={props.at} />;
+	if (talk && !props.lost) return <AgentTalkBubble {...talk} at={props.at} />;
 	return <YourBubble {...props} />;
 }
 
 /**
  * A teammate's agent's turn: on the left, in its own color and named, so it
  * never reads as something you typed. Odin's reply command and rules for
- * Claude stay behind a button.
+ * Claude stay out of it.
  */
 function AgentTalkBubble({
 	name,
 	conversation,
 	said,
-	text,
 	at,
 }: {
 	name: string;
 	conversation: string;
 	said: string;
-	text: string;
 	at?: number;
 }) {
 	const [open, setOpen] = useState(false);
-	const [full, setFull] = useState(false);
-	const shown = full ? text : said;
-	const long = shown.length > 300 || shown.split("\n").length > 4;
+	const long = said.length > 300 || said.split("\n").length > 4;
 	return (
 		<div
 			className={cn(
@@ -1789,7 +1784,7 @@ function AgentTalkBubble({
 			</div>
 			<div className={cn(long && !open && "line-clamp-3")}>
 				<MarkdownRenderer
-					content={withReplyLinks(shown)}
+					content={withReplyLinks(said)}
 					style="default"
 					allowHtml={false}
 					className={cn(
@@ -1798,24 +1793,15 @@ function AgentTalkBubble({
 					)}
 				/>
 			</div>
-			<div className="mt-1 flex gap-3 text-[12px]">
-				{long && (
-					<button
-						type="button"
-						onClick={() => setOpen(!open)}
-						className="text-link hover:underline"
-					>
-						{open ? "Show less" : "Show more"}
-					</button>
-				)}
+			{long && (
 				<button
 					type="button"
-					onClick={() => setFull(!full)}
-					className="text-link hover:underline"
+					onClick={() => setOpen(!open)}
+					className="mt-1 text-[12px] text-link hover:underline"
 				>
-					{full ? "Hide Odin's note" : "Show Odin's note"}
+					{open ? "Show less" : "Show more"}
 				</button>
-			</div>
+			)}
 			<MessageTime at={at} className="mt-1" />
 		</div>
 	);

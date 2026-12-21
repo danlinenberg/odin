@@ -256,6 +256,8 @@ function ProjectPage() {
 				/>
 			</div>
 
+			<AssignRule projectId={project.id} />
+
 			{suggested.length > 0 && (
 				<section
 					aria-label="Suggested tasks"
@@ -455,6 +457,52 @@ function ProjectPage() {
 				/>
 			)}
 		</div>
+	);
+}
+
+/**
+ * "Assign here": the tasks you want in this project, in your words. Odin files
+ * each open task in no project that fits it, now and as new ones arrive.
+ */
+function AssignRule({ projectId }: { projectId: string }) {
+	const saved = useTaskMeta((s) => s.projectRules[projectId] ?? "");
+	const [draft, setDraft] = useState(saved);
+	useEffect(() => setDraft(saved), [saved]);
+	const save = () => {
+		if (draft.trim() === saved) return;
+		useTaskMeta.getState().setProjectRule(projectId, draft);
+		toast.success(
+			draft.trim()
+				? "Saved. Matching tasks get filed here as they come in"
+				: "Assign here is off",
+		);
+	};
+	return (
+		<label className="flex items-start gap-2 border-b border-border px-[18px] py-2">
+			<span
+				title="Tasks in no project that fit this get filed here on their own, the ones on your list now and each new one. A task you take out stays out."
+				className="shrink-0 pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+			>
+				Assign here
+			</span>
+			<textarea
+				aria-label="Assign here"
+				value={draft}
+				maxLength={1000}
+				rows={1}
+				placeholder="Which tasks belong here, in your words - e.g. every PR in the billing repo and any ticket about invoices"
+				onChange={(event) => setDraft(event.target.value)}
+				onBlur={save}
+				onKeyDown={(event) => {
+					if (event.key === "Enter" && !event.shiftKey) {
+						event.preventDefault();
+						event.currentTarget.blur();
+					}
+					if (event.key === "Escape") setDraft(saved);
+				}}
+				className="field-sizing-content min-h-6 flex-1 resize-none rounded-md bg-transparent px-1.5 py-1 text-[13px] text-foreground outline-none placeholder:text-faint-foreground focus:bg-card focus:ring-1 focus:ring-primary"
+			/>
+		</label>
 	);
 }
 
