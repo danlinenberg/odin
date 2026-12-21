@@ -11,6 +11,7 @@ import {
 	pathsMatch,
 	retargetAbsolutePath,
 } from "shared/absolute-paths";
+import { withoutLoneParents } from "shared/session-group";
 import { acknowledgedStatus } from "shared/tabs-types";
 import { create } from "zustand";
 import { devtools, persist } from "zustand/middleware";
@@ -2439,4 +2440,11 @@ useTabsStore.subscribe((state) => {
 			Object.entries(s.panes).filter(([, pane]) => isWholePane(pane)),
 		),
 	}));
+});
+
+// A group whose last child left the board goes with it, however the card went.
+useTabsStore.subscribe((state, previous) => {
+	if (state.panes === previous.panes) return;
+	const panes = withoutLoneParents(previous.panes, state.panes);
+	if (panes !== state.panes) useTabsStore.setState({ panes });
 });
