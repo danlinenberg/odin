@@ -20,6 +20,10 @@ const ATTACHMENT_SCHEME = "odin-attachment";
 /** An image path an agent wrote, e.g. a screenshot it saved: main serves it under the scheme. */
 const LOCAL_IMAGE = /^(?:file:\/\/)?(\/[^?#]+\.(?:png|jpe?g|gif|webp))$/i;
 
+/** An image pasted into a GitHub comment: a private repo's needs GitHub sign-in, which main has. */
+const GITHUB_ASSET =
+	/^https:\/\/github\.com\/user-attachments\/assets\/[\w-]+$/;
+
 const safeDecode = (value: string) => {
 	try {
 		return decodeURI(value);
@@ -32,6 +36,8 @@ const safeDecode = (value: string) => {
 export const keepAttachmentUrls = (url: string, key?: string) => {
 	if (url.startsWith(`${ATTACHMENT_SCHEME}://`)) return url;
 	const localPath = key === "src" && url.match(LOCAL_IMAGE)?.[1];
+	if (key === "src" && GITHUB_ASSET.test(url))
+		return `${ATTACHMENT_SCHEME}://github/${encodeURIComponent(url)}`;
 	if (localPath)
 		return `${ATTACHMENT_SCHEME}://local${encodeURI(safeDecode(localPath))}`;
 	// A file an agent links to (a report it saved): main opens it on click.
