@@ -18,6 +18,7 @@ import {
 	withGroupNotify,
 	withLeader,
 	withOfferedUpdate,
+	withPlaceOf,
 	withStartedBy,
 } from "./session-group";
 
@@ -302,5 +303,38 @@ describe("keepGroupsTogether", () => {
 		expect(keepGroupsTogether(cards, rank)).toEqual(
 			cards.map((c) => ({ ...c, place: c.status })),
 		);
+	});
+
+	it("a start-over takes the old card's group, parent role, star and priority", () => {
+		const group: SessionGroup = {
+			name: "review",
+			color: "purple",
+			leader: true,
+		};
+		const before = {
+			old: {
+				id: "old",
+				odinGroup: group,
+				odinStarred: true,
+				odinPriority: "high",
+			},
+			kid: {
+				id: "kid",
+				odinGroup: { name: "review", color: "purple" as const },
+			},
+			fresh: { id: "fresh" },
+		} as Record<string, P & { odinStarred?: boolean; odinPriority?: string }>;
+		const after = withPlaceOf(before, "old", "fresh");
+		expect(after.fresh).toEqual({
+			id: "fresh",
+			odinGroup: group,
+			odinStarred: true,
+			odinPriority: "high",
+		});
+		const { old: _, ...rest } = after;
+		expect(memberNoteTarget(rest, "kid")).toBe("fresh");
+		// Nothing to carry: the same object back.
+		const plain = panes("a", "b");
+		expect(withPlaceOf(plain, "a", "b")).toBe(plain);
 	});
 });

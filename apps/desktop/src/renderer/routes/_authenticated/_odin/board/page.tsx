@@ -185,6 +185,7 @@ import {
 	withGroupColor,
 	withGroupNotify,
 	withLeader,
+	withPlaceOf,
 } from "shared/session-group";
 import {
 	PRIORITY_LABEL,
@@ -7676,6 +7677,10 @@ function DevBoardPage() {
 		usePaneMeta.getState().setBrief(result.paneId, prompt || title);
 		usePaneMeta.getState().setTitle(result.paneId, title);
 		usePaneMeta.getState().setSessionId(result.paneId, result.sessionId);
+		// It keeps the lost card's group (and parent role), star and priority.
+		useTabsStore.setState((state) => ({
+			panes: withPlaceOf(state.panes, card.pane.id, result.paneId),
+		}));
 		// The new card replaces the lost one: left behind, every start-over
 		// added a card and the board filled with copies of one task.
 		useTabsStore.getState().removePane(card.pane.id);

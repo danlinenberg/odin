@@ -407,6 +407,35 @@ export function withStartedBy<T extends Grouped & { odinTaskTitle?: string }>(
 	return withGroup(next, childPaneId, next[starterPaneId]?.odinGroup?.name);
 }
 
+/**
+ * A new session that replaces `fromPaneId` (a start-over of a card whose
+ * conversation is gone) takes its place: its group, its parent role in it,
+ * its star and its priority. Without this the group lost the member when the
+ * old card was removed.
+ */
+export function withPlaceOf<
+	T extends Grouped & { odinStarred?: boolean; odinPriority?: unknown },
+>(
+	panes: Record<string, T>,
+	fromPaneId: string,
+	toPaneId: string,
+): Record<string, T> {
+	const from = panes[fromPaneId];
+	const to = panes[toPaneId];
+	if (!from || !to || fromPaneId === toPaneId) return panes;
+	const { odinGroup, odinStarred, odinPriority } = from;
+	if (!odinGroup && !odinStarred && !odinPriority) return panes;
+	return {
+		...panes,
+		[toPaneId]: {
+			...to,
+			...(odinGroup && { odinGroup }),
+			...(odinStarred && { odinStarred }),
+			...(odinPriority ? { odinPriority } : {}),
+		},
+	};
+}
+
 /** The line a started session's prompt gets: who leads its group, and how it reports. */
 export function ledByLine(leaderTitle: string, group: string): string {
 	return `The Odin session "${leaderTitle}" started this session and leads its session group "${group}". Report to it: when your turn ends, Odin types your last reply into that session for you. To send it something now (when I ask you to tell or send the parent something), run \`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=tell-parent --data-urlencode from=$ODIN_PANE_ID --data-urlencode "text=<message>"\`.`;
