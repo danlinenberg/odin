@@ -65,6 +65,7 @@ import {
 import { useRemoteAutoStart } from "./hooks/useRemoteAutoStart";
 import { useSlackAutoLaunch } from "./hooks/useStartReaction";
 import { NewProjectDialog } from "./projects/NewProjectDialog";
+import { useApplyProjectRules } from "./projects/project-rules";
 import { useReviewRows } from "./review/use-review-rows";
 
 /**
@@ -220,6 +221,8 @@ const ShellRunners = memo(function ShellRunners({
 	);
 	// "Drop tasks like this" rules put new matching rows away as they arrive.
 	useApplyDropRules();
+	// A project's "Assign here" rule files the new tasks it describes.
+	useApplyProjectRules();
 	// Due dates ping from the shell, not from the feed that set them: the feed
 	// you set it on is the one you're least likely to have open on the day.
 	// Jira's own Due Date rides along, so a deadline nobody retyped into Odin
