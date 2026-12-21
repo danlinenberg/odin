@@ -4,6 +4,7 @@ import { loadReactDevToolsExtension } from "main/lib/extensions";
 import { attachInAppBrowserContextMenu } from "main/lib/in-app-browser-context-menu";
 import { menuEmitter } from "main/lib/menu-events";
 import { IN_APP_BROWSER_PARTITION, PLATFORM } from "shared/constants";
+import { plainChromeUserAgent } from "shared/in-app-browser-user-agent";
 import { opensInOdin } from "shared/in-odin-links";
 import { isGooglePasskeyPage } from "shared/passkey-page";
 import { makeAppId } from "shared/utils";
@@ -49,6 +50,8 @@ export async function makeAppSetup(
 	// and Electron grants every permission by default: without this, it would
 	// post a second copy of every notification Slack's own app already shows.
 	const inAppBrowser = session.fromPartition(IN_APP_BROWSER_PARTITION);
+	// One user agent for every window on these cookies, not only the panel's.
+	inAppBrowser.setUserAgent(plainChromeUserAgent(process.versions.chrome));
 	inAppBrowser.setPermissionCheckHandler(
 		(_, permission) => permission !== "notifications",
 	);
