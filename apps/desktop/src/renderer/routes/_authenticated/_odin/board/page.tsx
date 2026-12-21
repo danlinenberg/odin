@@ -8311,7 +8311,19 @@ function DevBoardPage() {
 		);
 		const title = sessionTitle(prompt, cardTitle(first));
 		clearPicked();
+		// The merged rows go to Done now, not after the slow part of the launch:
+		// left up, they could be ticked and merged again into a duplicate.
+		const undos = cards
+			.map((card) => toDone.end(card))
+			.filter((undo): undo is () => void => undo !== undefined);
+		const undoAll = () => {
+			for (const undo of undos) undo();
+		};
 		const result = await launch({
+			key: `merge:${cards
+				.map((card) => card.pane.id)
+				.sort()
+				.join(",")}`,
 			workspaceId: first.workspaceId,
 			title,
 			description: prompt,
@@ -8324,25 +8336,17 @@ function DevBoardPage() {
 			brief: prompt,
 		});
 		if (!result.ok) {
+			undoAll();
 			toast.error(result.error);
 			return;
 		}
 		usePaneMeta.getState().setBrief(result.paneId, prompt);
 		usePaneMeta.getState().setTitle(result.paneId, title);
 		usePaneMeta.getState().setSessionId(result.paneId, result.sessionId);
-		const undos = cards
-			.map((card) => toDone.end(card))
-			.filter((undo): undo is () => void => undo !== undefined);
 		usePendingFocus.getState().focus(result.paneId);
 		toast.success(
 			`Merged ${sessions(cards.length)} into one`,
-			undoAction(
-				undos.length
-					? () => {
-							for (const undo of undos) undo();
-						}
-					: undefined,
-			),
+			undoAction(undos.length ? undoAll : undefined),
 		);
 	};
 	const liveCard = (paneId: string | undefined) =>
