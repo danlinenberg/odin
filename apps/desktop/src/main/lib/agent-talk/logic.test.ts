@@ -8,6 +8,7 @@ import {
 	MAX_TURNS,
 	mayAnswer,
 	mergeHostTeam,
+	notRelated,
 	notSentNote,
 	type Peer,
 	parseTeamLink,
@@ -298,5 +299,15 @@ describe("a reply that never went", () => {
 		expect(quietSince([mine, { mine: false, at: now }], now)).toBeNull();
 		// Still waiting for their Odin: the turn itself says so.
 		expect(quietSince([{ ...mine, pending: true }], now)).toBeNull();
+	});
+});
+
+describe("notRelated", () => {
+	test("an asked session's not-related reply, quoted or not, never reaches the asker", () => {
+		expect(notRelated("Not related to this session.")).toBe(true);
+		expect(notRelated(' "not related to this session" ')).toBe(true);
+		expect(notRelated("Not related to this session, but try infra.")).toBe(
+			false,
+		);
 	});
 });

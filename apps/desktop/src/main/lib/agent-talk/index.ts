@@ -13,6 +13,7 @@ import {
 	landedNote,
 	localRefusal,
 	mayAnswer,
+	notRelated,
 	notSentNote,
 	pickPerson,
 	questionNote,
@@ -382,6 +383,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 		}
 		// A conversation started from a task belongs to the first session that answers it.
 		if (may === "claim") c.paneId = paneId;
+		if (may === "asked" && notRelated(text)) return notMine(id, c, paneId);
 		// Turns that came in after the task are this session's now.
 		void deliverUnseen(id).catch(() => {});
 		if (invite) {
@@ -498,6 +500,32 @@ async function tellNotSent(
 	notice(c, text);
 	save();
 	await flush(id).catch(() => {});
+}
+
+/**
+ * An asked session said the question isn't about it: nothing goes to the
+ * asker. When none of the asked sessions knew, the question goes onto my
+ * list like one no session took, and the asker hears so.
+ */
+async function notMine(id: string, c: Conversation, paneId: string) {
+	c.asked = c.asked?.filter((p) => p !== paneId);
+	if (c.asked?.length) {
+		save();
+		return "Not sent: Odin's other picks still answer.";
+	}
+	c.asked = undefined;
+	for (const t of c.messages) if (!t.mine) t.unseen = true;
+	save();
+	await deliverUnseen(id).catch(() => {});
+	notice(
+		c,
+		c.tasked
+			? `None of ${myName()}'s sessions knew. It is on their task list: their agent answers once they start it.`
+			: `None of ${myName()}'s sessions knew. Their agent answers once a session of theirs takes it.`,
+	);
+	save();
+	await flush(id).catch(() => {});
+	return "Not sent. None of the sessions Odin asked knew, so it is on the user's task list now.";
 }
 
 /** Sessions the user asked to talk (askToTalk): they may start one, on this computer too. */
