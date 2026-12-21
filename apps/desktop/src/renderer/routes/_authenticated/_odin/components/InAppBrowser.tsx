@@ -39,14 +39,6 @@ import { browserZoomFor } from "shared/text-size";
 import { OnePasswordButton } from "./OnePasswordButton";
 import { BUTTON } from "./pill";
 
-const CHROME_MAJOR = navigator.userAgent.match(/Chrome\/(\d+)/)?.[1];
-
-/**
- * Plain Chrome's user agent. Google turns away sign-ins from browsers it can
- * tell are embedded, and Slack's and Jira's SSO both go through it.
- */
-const USER_AGENT = `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_MAJOR}.0.0.0 Safari/537.36`;
-
 const close = () => useInAppBrowser.setState({ url: null });
 
 /** From now on links skip this panel; Undo, or Settings → Appearance, brings it back. */
@@ -898,7 +890,6 @@ export function InAppBrowser() {
 									// app settings) otherwise shows Odin's dark panel behind its
 									// dark text. Chromium paints the canvas from the page's color-scheme.
 									webpreferences="transparent=false"
-									useragent={USER_AGENT}
 									// Only read as present or absent; React drops a boolean
 									// `true` on an attribute it doesn't know, so it has to be a
 									// string.
