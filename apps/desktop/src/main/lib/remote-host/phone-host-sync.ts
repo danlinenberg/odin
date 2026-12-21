@@ -115,7 +115,6 @@ async function takeStars(client: Client): Promise<Map<string, boolean>> {
  * off: there are no phones to send.
  */
 export async function sendPhoneHost(host: Host, client: Client): Promise<void> {
-	if (!host.ownsAccount) return;
 	const relay = phoneRelay();
 	if (!phoneEnabled() || !relay) throw new Error("Turn on Phone access first.");
 	const stars = await takeStars(client);

@@ -525,8 +525,7 @@ async function setUpMissingUser(
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<void> {
 	const fix = `Your AWS role needs the permissions in docs/remote-host.md (Who can use a host); ask an administrator to add them.`;
-	// Creating a user changes the machine: only on a host Odin set up.
-	if (userSetUpTried || !spec.ownsAccount)
+	if (userSetUpTried)
 		throw new Error(
 			`${hostLabel(spec)} has no Linux user ${spec.user}. ${fix}`,
 		);

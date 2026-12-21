@@ -180,7 +180,6 @@ export const postToServiceScript = (path: string) =>
  * A service from before /team answers 404, and nothing changes.
  */
 export async function syncHostTeam(host: Host, client: Client): Promise<void> {
-	if (!host.ownsAccount) return;
 	const { mergeHostMates, myLink, talkOn } = await import(
 		"../agent-talk/peers"
 	);
@@ -223,7 +222,6 @@ async function ensureHostService(
 
 /** Installs this Odin's service script for the host user, over the instance's own (administrator) login. */
 export async function updateHostService(host: Host): Promise<void> {
-	if (!host.ownsAccount) return;
 	const admin = await host.asAdmin().connect();
 	try {
 		await runOnHost(
@@ -254,7 +252,6 @@ export async function pushHostTokens(
 	connectors: readonly HostConnector[],
 ): Promise<string[]> {
 	// The service, sign-ins, git identity and files all change the account's setup.
-	if (!host.ownsAccount) return [];
 	const tokens = await hostTokens(connectors);
 	// The AWS profiles picked for the host, on its role, with this computer's region for each.
 	const regions = new Map(localAwsProfiles().map((p) => [p.name, p.region]));
@@ -375,7 +372,6 @@ export async function pushHostMcpSignIn(
 	key: string,
 	entry: Record<string, unknown>,
 ): Promise<void> {
-	if (!host.ownsAccount) return;
 	const client = await host.connect();
 	try {
 		await runOnHost(
@@ -402,7 +398,6 @@ export async function pushHostOwnPair(
 	service: "jira" | "notion",
 	pair: HostJiraPair | HostNotionPair,
 ): Promise<void> {
-	if (!host.ownsAccount) return;
 	const client = await host.connect();
 	try {
 		await ensureHostService(host, client, false);
@@ -431,7 +426,6 @@ export async function pushHostGithubPair(
 	login: string,
 	pair: HostGithubPair,
 ): Promise<void> {
-	if (!host.ownsAccount) return;
 	hostGithubLoginFile(login);
 	const client = await host.connect();
 	try {

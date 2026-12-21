@@ -7,9 +7,6 @@ import { awsClientConfig, keyRefused, openSsmLogin } from "./ssm";
 
 /** A host that is an EC2 instance, reached over SSM with a one-time key. */
 export class AwsHost extends RemoteHost {
-	get ownsAccount(): boolean {
-		return true;
-	}
 	connect(): Promise<Client> {
 		return connectAws(this);
 	}

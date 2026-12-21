@@ -608,7 +608,6 @@ export async function ensureNightRunner(
 	client: Client,
 	host: Host,
 ): Promise<void> {
-	if (!host.ownsAccount) return;
 	const installed = await runOnHost(
 		client,
 		`[ -f ${nightUnit(host.user)}.timer ] && cmp -s /usr/local/lib/odin/night-runner.py - && echo yes; true`,
@@ -639,7 +638,6 @@ export async function pushNightPlan(
 	secrets: string,
 	files: { local: string; remote: string }[],
 ): Promise<void> {
-	if (!host.ownsAccount) return;
 	const client = await host.connect();
 	try {
 		await ensureNightRunner(client, host);

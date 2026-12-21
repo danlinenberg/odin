@@ -286,7 +286,6 @@ export function machineSettingsScript(dir: string): string {
  * zsh can't be installed there.
  */
 export async function bringShellToHost(host: Host): Promise<void> {
-	if (!host.ownsAccount) return;
 	if (!/zsh$/.test(process.env.SHELL ?? "")) return;
 	const files = ZSH_FILES.map((name) => join(os.homedir(), name)).filter(
 		(path) => existsSync(path),

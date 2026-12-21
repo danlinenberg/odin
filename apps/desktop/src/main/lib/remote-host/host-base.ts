@@ -18,15 +18,6 @@ export abstract class RemoteHost implements HostLogin {
 	declare user: string;
 	declare adminUser?: string | null;
 
-	/**
-	 * Odin set up this account, so it may change how the account is set up:
-	 * its gh and git config, its Claude settings and sign-in, services and
-	 * runners, and cleanup of old worktrees. False: Odin only adds to what is
-	 * there - its own files under ~/.odin, tmux sessions, worktrees in the
-	 * repos folder, and its own sessions' environment. Steps that change the
-	 * setup aren't offered on such a host, and do nothing if called there.
-	 */
-	abstract get ownsAccount(): boolean;
 	/** A logged-in SSH connection to the host, as `user`. */
 	abstract connect(): Promise<Client>;
 	/**
