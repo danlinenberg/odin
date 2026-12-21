@@ -1949,7 +1949,11 @@ function Pair() {
 
 /** The Night Agent's page: read from the Mac, with its switch. */
 function NightAgent() {
-	const night = phone.night.useQuery(undefined, { refetchInterval: 15_000 });
+	// No retry: with the Mac away a second try only holds the page blank longer.
+	const night = phone.night.useQuery(undefined, {
+		refetchInterval: 15_000,
+		retry: false,
+	});
 	const toggle = phone.setNight.useMutation({
 		onSuccess: () => void night.refetch(),
 	});
@@ -1962,6 +1966,7 @@ function NightAgent() {
 	return (
 		<NightPage
 			data={night.data}
+			loading={night.isLoading}
 			error={<ErrorLine error={night.error ?? toggle.error ?? resume.error} />}
 			onToggle={(enabled) => toggle.mutate({ enabled })}
 			toggling={toggle.isPending}
