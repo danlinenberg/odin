@@ -98,6 +98,46 @@ writeFileSync(
 	}),
 );
 
+// Agent to agent: a teammate's question waiting for a Let it in, and a
+// conversation of this Odin's whose answer came from one of their sessions.
+const now = Date.now();
+writeFileSync(
+	join(home, ".odin", "agent-talk.json"),
+	JSON.stringify({
+		conversations: {
+			aaaaaaaaaaaaaaaaaaaaaaaa: {
+				peer: "teammate-alex",
+				name: "Alex",
+				question: "waiting",
+				at: now,
+				messages: [
+					{
+						mine: false,
+						unseen: true,
+						at: now,
+						text: "Smoke migration question: which env ran it?",
+					},
+				],
+			},
+			bbbbbbbbbbbbbbbbbbbbbbbb: {
+				peer: "teammate-riley",
+				name: "Riley",
+				paneId: "pane-smoke-question",
+				at: now - 1,
+				messages: [
+					{ mine: true, at: now - 3, text: "Smoke ask to Riley" },
+					{
+						mine: false,
+						at: now - 2,
+						text: "Smoke answer from Riley's session",
+						session: { id: "pane-r1", title: "Smoke refund job" },
+					},
+				],
+			},
+		},
+	}),
+);
+
 // Phone access off, and a relay on a dead local port: the phone step must
 // not dial Odin's real relay from CI.
 writeFileSync(
@@ -448,6 +488,7 @@ const SCREENS: [string, string][] = [
 	["Automations", "add automation"],
 	["Insights", "who asks"],
 	["Night Agent", "after the picks"],
+	["Agent to agent", "conversations"],
 	["Done", "every session odin launched"],
 	["Dev Board", "next in line"],
 ];
@@ -457,6 +498,38 @@ for (const [label, line] of SCREENS) {
 		await waitForText(line);
 	});
 }
+
+await step(
+	"Agent to agent: a teammate's question waits for Let it in, an answer offers Connect",
+	async () => {
+		await rail("Agent to agent");
+		await waitForText("waiting for you");
+		await waitForText("smoke migration question");
+		await waitForText("smoke answer from riley's session");
+		await waitForText("smoke refund job");
+		await waitForText("connect with this session");
+		// Huginn asks too, whichever screen is open.
+		await waitForText("asks your sessions something. let it in?");
+		if (SHOTS) {
+			const { data } = await send("Page.captureScreenshot");
+			await Bun.write(
+				join(SHOTS, "agent-to-agent.png"),
+				Buffer.from(data as string, "base64"),
+			);
+		}
+		// No in the bubble: the question leaves the page and the bubble goes.
+		const no = await page<boolean>(`(() => {
+			const e = document.querySelector("[data-sonner-toast] button[data-cancel]");
+			e?.click();
+			return !!e;
+		})()`);
+		if (!no) throw new Error("no No button in Huginn's bubble");
+		await waitForText("asks your sessions something. let it in?", false);
+		await waitForText("waiting for you", false);
+		await waitForText("you said no");
+		await rail("Dev Board");
+	},
+);
 
 await step("the Today view opens from the top bar and back", async () => {
 	const header = `!!document.querySelector('section[aria-label="Today"] h1')`;

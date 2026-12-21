@@ -34,7 +34,9 @@ you (Needs you or Final Review); a tap opens that list (`odin://ended`). The
 app writes the count to the App Group (`group.$(ODIN_BUNDLE_ID)`) each time
 the board loads. With the phone locked, Odin sends a silent push with the end
 times when a turn ends, through Odin's relay, which signs it with the app's
-APNs key (`packages/odin-relay`, `APNS_*`). Nobody sets up a key.
+APNs key (`packages/odin-relay`, `APNS_*`). Nobody sets up a key. When a
+turn ends, that push also shows a notification with only the count of
+sessions waiting (iOS asks to allow it once).
 
 ## Walk the screens end to end, with no phone
 

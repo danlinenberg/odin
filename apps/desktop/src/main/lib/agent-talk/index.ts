@@ -12,6 +12,7 @@ import {
 	deliveredNote,
 	landedNote,
 	localRefusal,
+	mayAnswer,
 	pickPerson,
 	questionNote,
 	sendTurns,
@@ -364,12 +365,10 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	let joined: string | undefined;
 	if (id) {
 		if (!c) return "No such conversation.";
-		// Their question went to several sessions of mine: each answers for itself.
-		const asked = !c.paneId && !!c.asked?.includes(paneId);
-		// A conversation started from a task belongs to the first session that answers.
-		if (!asked) c.paneId ??= paneId;
-		if (!asked && c.paneId !== paneId)
-			return "That conversation belongs to another session.";
+		const may = mayAnswer(c, paneId);
+		if (!may) return "That conversation belongs to another session.";
+		// A conversation started from a task belongs to the first session that answers it.
+		if (may === "claim") c.paneId = paneId;
 		// Turns that came in after the task are this session's now.
 		void deliverUnseen(id).catch(() => {});
 		if (invite) {
