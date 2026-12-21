@@ -13,8 +13,11 @@ import {
 	landedNote,
 	localRefusal,
 	mayAnswer,
+	notSentNote,
 	pickPerson,
 	questionNote,
+	quietSince,
+	secretIn,
 	sendTurns,
 	talkNote,
 	talkTask,
@@ -366,7 +369,17 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	if (id) {
 		if (!c) return "No such conversation.";
 		const may = mayAnswer(c, paneId);
-		if (!may) return "That conversation belongs to another session.";
+		if (!may) {
+			// Their question: the asker waits on my sessions' answers.
+			if (!c.messages[0]?.mine)
+				await tellNotSent(
+					id,
+					c,
+					paneId,
+					"the conversation is with another session of theirs",
+				);
+			return "That conversation belongs to another session.";
+		}
 		// A conversation started from a task belongs to the first session that answers it.
 		if (may === "claim") c.paneId = paneId;
 		// Turns that came in after the task are this session's now.
@@ -402,8 +415,18 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 			manual: manual || undefined,
 		};
 	}
+	const answering = all[id] === c;
 	const why = turnRefusal(c, text);
-	if (why) return why;
+	if (why) {
+		if (answering && secretIn(text))
+			await tellNotSent(
+				id,
+				c,
+				paneId,
+				"it looked like it held a key, token or password",
+			);
+		return why;
+	}
 	// Autopilot: nobody is watching, so the adversarial reviewer decides
 	// whether the turn goes out. No verdict is no turn.
 	const { inGsdMode } = await import("main/lib/gsd-guard");
@@ -417,8 +440,17 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 				text: t.text,
 			})),
 		).catch(() => "the reviewer could not check it");
-		if (held)
-			return `Not sent - Autopilot's reviewer held it: ${held}. Don't send it another way. Leave it as an action item for the user and go on.`;
+		if (held) {
+			// The asker hears it was held, never what it said or why the reviewer held it.
+			if (answering)
+				await tellNotSent(
+					id,
+					c,
+					paneId,
+					`Autopilot held it for ${myName()} to check`,
+				);
+			return `Not sent - Autopilot's reviewer held it: ${held}. ${answering ? "Odin told them it was held, without its text. " : ""}Don't send it another way. Leave it as an action item for the user and go on.`;
+		}
 	}
 	all[id] = c;
 	if (joined) c.members = [...(c.members ?? []), joined];
@@ -447,6 +479,25 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 		if (turn.mine && turn.pending) turn.waiting = true;
 	save();
 	return `Not every Odin in it is open right now: the turn waits and goes to ${agents} once each one is (conversation ${id}); Odin tells this session when it does. Odin types their replies into this session when they come.`;
+}
+
+/**
+ * A reply this session wrote to a conversation that did not go: everyone in
+ * it hears why from Odin, so the asker doesn't wait for it forever. Not
+ * while paused or out of turns, and not twice in a row.
+ */
+async function tellNotSent(
+	id: string,
+	c: Conversation,
+	paneId: string,
+	why: string,
+) {
+	if (c.paused || c.messages.length >= turnLimit(c)) return;
+	const text = notSentNote(myName(), await paneTitle(paneId), why);
+	if (c.messages.at(-1)?.text === text) return;
+	notice(c, text);
+	save();
+	await flush(id).catch(() => {});
 }
 
 /** Sessions the user asked to talk (askToTalk): they may start one, on this computer too. */
@@ -602,6 +653,7 @@ function shown(id: string, c: Conversation) {
 		group: (c.members?.length ?? 0) > 0,
 		paused: !!c.paused,
 		connected: c.connected,
+		quietSince: c.paused ? null : quietSince(c.messages, Date.now()),
 		messages: c.messages.map((m) =>
 			m.from ? { ...m, from: displayName(m.from) } : m,
 		),

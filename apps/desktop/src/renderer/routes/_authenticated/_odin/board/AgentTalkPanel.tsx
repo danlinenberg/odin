@@ -120,6 +120,17 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 							{c.paused ? "Resume replies" : "Pause replies"}
 						</button>
 					</div>
+					{c.quietSince && (
+						<p className="ml-[3.25rem] cursor-text select-text text-xs text-muted-foreground">
+							No reply since{" "}
+							{new Date(c.quietSince).toLocaleTimeString(undefined, {
+								hour: "2-digit",
+								minute: "2-digit",
+							})}
+							. Their Odin may be closed (a reply waits there until it reaches
+							yours), or they have not answered yet.
+						</p>
+					)}
 					{open && (
 						<ConversationTurns
 							c={c}
