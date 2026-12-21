@@ -12,7 +12,14 @@ import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { LuArrowLeft, LuListPlus, LuPencil, LuTrash2 } from "react-icons/lu";
+import {
+	LuArrowLeft,
+	LuFolderKanban,
+	LuListPlus,
+	LuPencil,
+	LuTrash2,
+	LuWandSparkles,
+} from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import type { AllItem } from "../../all/all-items";
 import { ComposeTask } from "../../all/ComposeTask";
@@ -43,6 +50,11 @@ export const Route = createFileRoute(
 
 const HEADER_BUTTON =
 	"flex items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-xs font-semibold";
+/** A card in the area over the table: Assign here and Suggested. */
+const PANEL =
+	"rounded-[10px] bg-card/60 px-3 py-2 ring-1 ring-inset ring-border";
+const PANEL_TITLE =
+	"text-[11px] font-semibold uppercase tracking-[.06em] text-faint-foreground";
 
 /**
  * One project: its open tasks in All's table, the finished ones listed under
@@ -190,15 +202,19 @@ function ProjectPage() {
 
 	return (
 		<div className="flex h-full flex-col">
-			<div className="flex items-center gap-3 border-b border-border px-[18px] py-2.5">
+			<div className="flex items-center gap-3 border-b border-border px-[18px] py-3">
 				{back}
 				<span className="text-faint-foreground">/</span>
+				<LuFolderKanban
+					className="size-4 shrink-0 text-primary-ink"
+					aria-hidden
+				/>
 				{draftName === null ? (
 					<button
 						type="button"
 						title="Rename this project"
 						onClick={() => setDraftName(project.label)}
-						className="group flex min-w-0 items-center gap-1.5 text-[14px] font-semibold text-foreground"
+						className="group flex min-w-0 items-center gap-1.5 text-[16px] font-semibold tracking-tight text-foreground"
 					>
 						<span className="truncate">{project.label}</span>
 						<LuPencil
@@ -219,10 +235,25 @@ function ProjectPage() {
 							if (event.key === "Enter") rename();
 							if (event.key === "Escape") setDraftName(null);
 						}}
-						className="w-[240px] rounded-md border border-primary bg-card px-2 py-0.5 text-[14px] font-semibold text-foreground outline-none"
+						className="w-[240px] rounded-md border border-primary bg-card px-2 py-0.5 text-[16px] font-semibold text-foreground outline-none"
 					/>
 				)}
-				<span className="shrink-0 text-[12px] text-muted-foreground">
+				<div
+					className="h-1 w-24 shrink-0 overflow-hidden rounded-full bg-secondary"
+					role="progressbar"
+					aria-label="Tasks done"
+					aria-valuemin={0}
+					aria-valuemax={items.length + done.length}
+					aria-valuenow={done.length}
+				>
+					<div
+						className="h-full rounded-full bg-success transition-[width]"
+						style={{
+							width: `${(done.length / Math.max(1, items.length + done.length)) * 100}%`,
+						}}
+					/>
+				</div>
+				<span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">
 					{items.length} open · {done.length} done
 				</span>
 				<span className="flex-1" />
@@ -240,95 +271,96 @@ function ProjectPage() {
 					type="button"
 					title="Take this project off the list. Its tasks stay on your list."
 					onClick={remove}
-					className={`${HEADER_BUTTON} ${BUTTON.secondary}`}
+					className={`${HEADER_BUTTON} text-muted-foreground hover:bg-danger/10 hover:text-danger-ink`}
 				>
 					<LuTrash2 className="size-3.5" aria-hidden />
 					Delete project
 				</button>
 			</div>
 
-			<div className="border-b border-border px-[18px] py-2">
+			<div className="flex flex-col gap-2 border-b border-border px-[18px] py-3">
 				<ComposeTask
 					draftKey={`project-box:${project.id}`}
 					project={project.id}
 					onRun={setRunning}
 					placeholder={`New task in ${project.label}`}
 				/>
-			</div>
 
-			<AssignRule projectId={project.id} />
+				<AssignRule projectId={project.id} />
 
-			{suggested.length > 0 && (
-				<section
-					aria-label="Suggested tasks"
-					className="border-b border-border px-[18px] py-2"
-				>
-					<h2
-						title="Open tasks in no project that look like part of this project, by what they are about or by a shared word or ticket"
-						className="mb-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
-					>
-						Suggested
-						<button
-							type="button"
-							aria-expanded={isSuggestedShown}
-							onClick={() => toggleFold("suggested")}
-							className="font-semibold normal-case tracking-normal hover:text-foreground"
+				{suggested.length > 0 && (
+					<section aria-label="Suggested tasks" className={PANEL}>
+						<h2
+							title="Open tasks in no project that look like part of this project, by what they are about or by a shared word or ticket"
+							className={cn(
+								PANEL_TITLE,
+								"flex items-center gap-2",
+								isSuggestedShown && "mb-1",
+							)}
 						>
-							{isSuggestedShown ? "Hide" : `Show ${suggested.length}`}
-						</button>
-					</h2>
-					{isSuggestedShown &&
-						suggested.map((item) => {
-							const Icon = SOURCE_ICON[item.to];
-							return (
-								<div
-									key={item.key}
-									data-suggested-task={item.title}
-									className="flex items-center gap-2.5 rounded-md px-2 py-1 hover:bg-accent/60"
-								>
-									{Icon && (
-										<Icon
-											className="size-3.5 shrink-0 text-muted-foreground"
-											aria-label={item.source}
-										/>
-									)}
-									<span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
-										{item.title}
-									</span>
-									<button
-										type="button"
-										aria-label={`Add "${item.title}" to ${project.label}`}
-										onClick={() => fileUnder([item.key], project.id)}
-										className={`shrink-0 rounded-[7px] px-2.5 py-0.5 text-[11px] font-semibold ${BUTTON.secondary}`}
+							Suggested
+							<button
+								type="button"
+								aria-expanded={isSuggestedShown}
+								onClick={() => toggleFold("suggested")}
+								className="font-semibold normal-case tracking-normal text-muted-foreground hover:text-foreground"
+							>
+								{isSuggestedShown ? "Hide" : `Show ${suggested.length}`}
+							</button>
+						</h2>
+						{isSuggestedShown &&
+							suggested.map((item) => {
+								const Icon = SOURCE_ICON[item.to];
+								return (
+									<div
+										key={item.key}
+										data-suggested-task={item.title}
+										className="-mx-1.5 flex items-center gap-2.5 rounded-md px-1.5 py-1 hover:bg-accent/60"
 									>
-										Add
-									</button>
-									<button
-										type="button"
-										aria-label={`Hide "${item.title}" from ${project.label}'s suggestions`}
-										onClick={() => {
-											const entry = `${project.id} ${item.key}`;
-											const { hideSuggested } = useTaskMeta.getState();
-											hideSuggested(entry);
-											toast.success(
-												`Hidden from "${project.label}" suggestions`,
-												{
-													action: {
-														label: "Undo",
-														onClick: () => hideSuggested(entry, false),
+										{Icon && (
+											<Icon
+												className="size-3.5 shrink-0 text-muted-foreground"
+												aria-label={item.source}
+											/>
+										)}
+										<span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
+											{item.title}
+										</span>
+										<button
+											type="button"
+											aria-label={`Add "${item.title}" to ${project.label}`}
+											onClick={() => fileUnder([item.key], project.id)}
+											className={`shrink-0 rounded-[7px] px-2.5 py-0.5 text-[11px] font-semibold ${BUTTON.secondary}`}
+										>
+											Add
+										</button>
+										<button
+											type="button"
+											aria-label={`Hide "${item.title}" from ${project.label}'s suggestions`}
+											onClick={() => {
+												const entry = `${project.id} ${item.key}`;
+												const { hideSuggested } = useTaskMeta.getState();
+												hideSuggested(entry);
+												toast.success(
+													`Hidden from "${project.label}" suggestions`,
+													{
+														action: {
+															label: "Undo",
+															onClick: () => hideSuggested(entry, false),
+														},
 													},
-												},
-											);
-										}}
-										className="shrink-0 rounded-[7px] px-2 py-0.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
-									>
-										Hide
-									</button>
-								</div>
-							);
-						})}
-				</section>
-			)}
+												);
+											}}
+											className="shrink-0 rounded-[7px] px-2 py-0.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+										>
+											Hide
+										</button>
+									</div>
+								);
+							})}
+					</section>
+				)}
+			</div>
 
 			<div className="flex min-h-0 flex-1">
 				<div className={TABLE_LIST}>
@@ -420,6 +452,7 @@ function ProjectPage() {
 							)}
 						</DragOverlay>
 					</DndContext>
+					<div className="mt-6 border-t border-border" />
 					<LibraryList
 						title="Resources"
 						hint="what this project's sessions published or named, and what you filed here"
@@ -478,11 +511,12 @@ function AssignRule({ projectId }: { projectId: string }) {
 		);
 	};
 	return (
-		<label className="flex items-start gap-2 border-b border-border px-[18px] py-2">
+		<label className={cn(PANEL, "flex items-start gap-2")}>
 			<span
 				title="Tasks in no project that fit this get filed here on their own, the ones on your list now and each new one. A task you take out stays out."
-				className="shrink-0 pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+				className={cn(PANEL_TITLE, "flex shrink-0 items-center gap-1.5 pt-1")}
 			>
+				<LuWandSparkles className="size-3.5 text-primary-ink" aria-hidden />
 				Assign here
 			</span>
 			<textarea
