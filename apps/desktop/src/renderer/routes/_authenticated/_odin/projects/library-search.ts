@@ -14,3 +14,27 @@ export function findLibraryItems<T>(
 		})
 		.slice(0, limit);
 }
+
+/**
+ * A row that says nothing of what it is, so Library hides it on its own: an
+ * artifact no one named ("Artifact"), or a link whose only name is its site
+ * because nothing named it and its page had no title Odin could read.
+ * A link you added yourself is never junk.
+ */
+export function isJunk(item: {
+	source: string;
+	title: string;
+	url?: string;
+	remove?: unknown;
+}): boolean {
+	if (item.remove) return false;
+	const title = item.title.trim();
+	if (item.source === "artifact") return !title || title === "Artifact";
+	if (item.source !== "link" || !item.url) return false;
+	try {
+		const host = new URL(item.url).hostname.replace(/^www\./, "");
+		return !title || title === item.url || title.replace(/^www\./, "") === host;
+	} catch {
+		return false;
+	}
+}
