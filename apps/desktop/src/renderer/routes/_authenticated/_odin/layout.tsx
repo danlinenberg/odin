@@ -23,6 +23,7 @@ import {
 	machineLoad,
 } from "shared/machine-load";
 import { useApplyDropRules } from "./all/drop-rules";
+import { RowPreview } from "./all/row-preview";
 import { useWakeWaiting } from "./all/use-wake-waiting";
 import { GsdBackground } from "./board/GsdBackground";
 import { ClaudeSignInBanner } from "./components/ClaudeSignInBanner";
@@ -64,6 +65,7 @@ import {
 import { useRemoteAutoStart } from "./hooks/useRemoteAutoStart";
 import { useSlackAutoLaunch } from "./hooks/useStartReaction";
 import { NewProjectDialog } from "./projects/NewProjectDialog";
+import { useApplyProjectRules } from "./projects/project-rules";
 import { useReviewRows } from "./review/use-review-rows";
 
 /**
@@ -219,6 +221,8 @@ const ShellRunners = memo(function ShellRunners({
 	);
 	// "Drop tasks like this" rules put new matching rows away as they arrive.
 	useApplyDropRules();
+	// A project's "Assign here" rule files the new tasks it describes.
+	useApplyProjectRules();
 	// Due dates ping from the shell, not from the feed that set them: the feed
 	// you set it on is the one you're least likely to have open on the day.
 	// Jira's own Due Date rides along, so a deadline nobody retyped into Odin
@@ -487,6 +491,15 @@ function OdinShell() {
 	}, [newTaskChord]);
 	electronTrpc.menu.subscribe.useSubscription(undefined, {
 		onData: (event) => {
+			if (event.type === "passkey-page") {
+				toast("Passkeys don't work in Odin's browser", {
+					id: "passkey-page",
+					description:
+						"Click Try another way and pick your password or a phone prompt.",
+					duration: 30_000,
+				});
+				return;
+			}
 			if (event.type !== "new-task") return;
 			setHideOnQuickAddClose(event.data.fromElsewhere);
 			setIsQuickAddOpen(true);
@@ -683,8 +696,11 @@ function OdinShell() {
 				{/* `relative`: the page drawers anchor to this area, not the viewport,
 				    so they can't slide under the native traffic lights. */}
 				<div className="relative min-w-0 flex-1 overflow-hidden">
-					<div className="h-full">
-						<Outlet />
+					<div className="flex h-full">
+						<div className="h-full min-w-0 flex-1">
+							<Outlet />
+						</div>
+						<RowPreview />
 					</div>
 					<GettingStarted
 						onAddTask={() => setIsQuickAddOpen(true)}

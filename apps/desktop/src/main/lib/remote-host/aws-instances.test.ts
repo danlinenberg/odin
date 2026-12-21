@@ -68,6 +68,7 @@ const {
 	profileNames,
 	HIDE_OTHERS_PROCESSES_SCRIPT,
 	HOST_MEMORY_GUARD_SCRIPT,
+	HOST_SSH_KEEPALIVE_SCRIPT,
 	setUpScript,
 	tagChoices,
 	toInstances,
@@ -264,6 +265,14 @@ describe("aws-instances", () => {
 		expect(setUpScript("odin-dan")).toContain(HOST_MEMORY_GUARD_SCRIPT);
 		expect(HOST_MEMORY_GUARD_SCRIPT).toContain("MemoryMax=80%%");
 		expect(HOST_MEMORY_GUARD_SCRIPT).toContain("OOMScoreAdjust=-1000");
+	});
+
+	test("setup makes sshd drop silent clients, so a dead pane frees the laptop tunnel's port", () => {
+		expect(setUpScript("odin-dan")).toContain(HOST_SSH_KEEPALIVE_SCRIPT);
+		expect(HOST_SSH_KEEPALIVE_SCRIPT).toContain("ClientAliveInterval 15");
+		expect(HOST_SSH_KEEPALIVE_SCRIPT).toContain("ClientAliveCountMax 3");
+		// A config sshd rejects is removed, never reloaded.
+		expect(HOST_SSH_KEEPALIVE_SCRIPT).toMatch(/if sshd -t .* else rm -f/);
 	});
 
 	test("setup hides other users' processes, now and after a reboot, with one /proc line in fstab", () => {

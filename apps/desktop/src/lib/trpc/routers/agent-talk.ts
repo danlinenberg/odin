@@ -6,22 +6,23 @@ const talk = () => import("main/lib/agent-talk");
 const peers = () => import("main/lib/agent-talk/peers");
 
 /**
- * Settings > Advanced > Agent to agent, and the drawer's Agent to agent view
+ * Settings > Remote > Agent to agent, and the drawer's Agent to agent view
  * (main/lib/agent-talk).
  */
 export const createAgentTalkRouter = () =>
 	router({
 		settings: publicProcedure.query(async () => {
 			const { myName, myLink, team } = await peers();
+			const { displayName } = await import("main/lib/agent-talk/overlap-logic");
 			const state = team();
 			const list = (from: typeof state.peers) =>
 				Object.entries(from).map(([key, p]) => ({
 					key,
-					name: p.name,
+					name: displayName(p.name),
 					onHost: !!p.hosts?.length,
 				}));
 			return {
-				on: readOdinConfig().agentTalk?.on === true,
+				on: readOdinConfig().agentTalk?.on !== false,
 				name: myName(),
 				link: await myLink(),
 				teammates: list(state.peers),
@@ -37,19 +38,14 @@ export const createAgentTalkRouter = () =>
 			)
 			.mutation(({ input }) => {
 				// Leaving name out keeps the saved one.
-				const name =
-					input.name === undefined
-						? readOdinConfig().agentTalk?.name
-						: input.name.trim();
+				const saved = readOdinConfig().agentTalk;
+				const name = input.name === undefined ? saved?.name : input.name.trim();
 				updateOdinConfig({
-					// Off turns everything under it off.
-					agentTalk:
-						input.on || name
-							? {
-									on: input.on || undefined,
-									name: name || undefined,
-								}
-							: undefined,
+					// On by default: only an explicit off is saved. Off turns everything under it off.
+					agentTalk: {
+						on: input.on ? undefined : false,
+						name: name || undefined,
+					},
 				});
 				// Teammates on my hosts find me now, and lose me when it's off.
 				void import("./remote-host")
@@ -73,18 +69,49 @@ export const createAgentTalkRouter = () =>
 		conversations: publicProcedure
 			.input(z.object({ paneId: z.string() }))
 			.query(async ({ input }) => (await talk()).conversationsOf(input.paneId)),
+		talking: publicProcedure.query(async () => (await talk()).talkingPanes()),
 		/** Teammate matches waiting for Connect or No: Huginn's bubble and the session's bar. */
 		matches: publicProcedure.query(async () =>
 			(await import("main/lib/agent-talk/overlap")).pendingMatches(),
 		),
 		answerMatch: publicProcedure
-			.input(z.object({ id: z.string(), yes: z.boolean() }))
+			.input(
+				z.object({
+					id: z.string(),
+					yes: z.boolean(),
+					reason: z.string().max(1000).optional(),
+				}),
+			)
 			.mutation(async ({ input }) =>
 				(await import("main/lib/agent-talk/overlap")).answerMatch(
 					input.id,
 					input.yes,
+					input.reason,
 				),
 			),
+		/** The session menu's Talk with a teammate's agent: the session starts the conversation. */
+		connect: publicProcedure
+			.input(z.object({ paneId: z.string(), key: z.string() }))
+			.mutation(async ({ input }) =>
+				(await talk()).askToTalk(input.paneId, input.key),
+			),
+		/** Teammates' questions waiting for Let in or No: Huginn's bubble and the Agent to agent page. */
+		questions: publicProcedure.query(async () =>
+			(await talk()).waitingQuestions(),
+		),
+		answerQuestion: publicProcedure
+			.input(z.object({ id: z.string(), allow: z.boolean() }))
+			.mutation(async ({ input }) =>
+				(await talk()).answerQuestion(input.id, input.allow),
+			),
+		/** Connect a conversation with the one session of theirs that answered. */
+		connectSession: publicProcedure
+			.input(z.object({ id: z.string(), session: z.string() }))
+			.mutation(async ({ input }) =>
+				(await talk()).connectSession(input.id, input.session),
+			),
+		/** The Agent to agent page: every conversation, newest first. */
+		all: publicProcedure.query(async () => (await talk()).allConversations()),
 		pause: publicProcedure
 			.input(z.object({ id: z.string(), paused: z.boolean() }))
 			.mutation(async ({ input }) =>

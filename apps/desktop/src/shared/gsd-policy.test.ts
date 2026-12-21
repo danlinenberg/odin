@@ -3,10 +3,12 @@ import {
 	GSD_ALLOW_NOTHING,
 	GSD_NEVER_SEND,
 	GSD_NO_WINDOWS,
+	GSD_OWN_RULES,
 	GSD_READS,
 	gsdBrief,
 	gsdHeld,
 	gsdLimitsLine,
+	isForbiddenItem,
 	isMergeItem,
 	isSendItem,
 } from "./gsd-policy";
@@ -84,7 +86,7 @@ test("some commands stay held with every setting on", () => {
 test("the limits are told in words, and nothing when all are lifted", () => {
 	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain("don't merge");
 	expect(gsdLimitsLine(all)).toBe(
-		`${GSD_READS} ${GSD_NEVER_SEND} ${GSD_NO_WINDOWS}`,
+		`${GSD_READS} ${GSD_OWN_RULES} ${GSD_NEVER_SEND} ${GSD_NO_WINDOWS}`,
 	);
 	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain("never send or submit");
 	expect(isMergeItem("Merge PR #12")).toBe(true);
@@ -140,4 +142,21 @@ test("the brief has Claude answer its own questions before it asks anyone", () =
 	expect(brief).toContain("Ask only what that person alone knows");
 	expect(brief).toContain("is not the job done");
 	expect(brief).toContain("Architecture decision:");
+});
+
+test("an action item the session's own rules forbid is not Autopilot's to push", () => {
+	expect(
+		isForbiddenItem(
+			"Run table 1's statements in your DB client, then tell me done",
+		),
+	).toBe(true);
+	expect(isForbiddenItem("Apply the schema change on prod (you only)")).toBe(
+		true,
+	);
+	expect(isForbiddenItem("Run the ALTER statements for the next table")).toBe(
+		true,
+	);
+	expect(isForbiddenItem("Restart the worker - my rules forbid it")).toBe(true);
+	expect(isForbiddenItem("Pick the export format [CSV | page]")).toBe(false);
+	expect(isForbiddenItem("Update the docs page for the new flag")).toBe(false);
 });

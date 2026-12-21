@@ -15,6 +15,10 @@ import {
 	SLACK_SEND_HOOK_MARKER,
 	SLACK_SEND_HOOK_MATCHER,
 } from "../agent-setup/slack-tools";
+import {
+	SECRET_SCRUB_SCRIPT,
+	SECRET_SCRUB_SCRIPT_NAME,
+} from "../session-secrets/scrub";
 import { anySessionMaySendSlack } from "../slack-send-panes";
 import type { Host } from "./host-base";
 import { HOST_PORT_SH } from "./host-service";
@@ -350,12 +354,28 @@ export const pruneInstallScript = (text: string | null) =>
  * loop, the lock and the timestamp make one of them do it. A session's first
  * pass runs as it starts: a host restart, or sessions that live under 10 min,
  * otherwise go without one. The last pass's
- * output stays in ~/.odin/prune.log.
+ * output stays in ~/.odin/prune.log. Host sessions sit idle for weeks, so
+ * on a host a worktree whose work hasn't landed loses its installs after
+ * IDLE_SLIM_DAYS and goes after IDLE_REMOVE_DAYS (its branch keeps the
+ * commits; scripts/prune-worktrees.sh), and once a week the package caches
+ * are trimmed (TRIM_CACHES): nothing else bounded the disk.
  */
+const IDLE_SLIM_DAYS = 3;
+const IDLE_REMOVE_DAYS = 14;
+/**
+ * Package caches, trimmed at most once a week: each tool's own command, so a
+ * cache is never left half there. An install fetches what it needs again.
+ */
+const TRIM_CACHES = `[ -n "$(find "$HOME/.odin/caches-trimmed-at" -mtime -7 2>/dev/null)" ] || { touch "$HOME/.odin/caches-trimmed-at"; cd "$HOME"; ! command -v pnpm >/dev/null || pnpm store prune; ! command -v bun >/dev/null || bun pm cache rm; ! command -v npm >/dev/null || npm cache clean --force; ! command -v uv >/dev/null || uv cache prune; }`;
 export const prunePass = (root: string) =>
-	`[ -n "$(find "$HOME/.odin/pruned-at" -mmin -10 2>/dev/null)" ] && exit; touch "$HOME/.odin/pruned-at"; exec >"$HOME/.odin/prune.log" 2>&1; seen=; for g in ${root}/*/.git "$HOME"/repos/*/.git; do [ -d "$g/worktrees" ] || continue; r=$(cd "\${g%/.git}" && pwd -P) || continue; case " $seen " in *" $r "*) continue ;; esac; seen="$seen $r"; bash ${PRUNE_SCRIPT} "$r"; done`;
+	`[ -n "$(find "$HOME/.odin/pruned-at" -mmin -10 2>/dev/null)" ] && exit; touch "$HOME/.odin/pruned-at"; exec >"$HOME/.odin/prune.log" 2>&1; seen=; for g in ${root}/*/.git "$HOME"/repos/*/.git; do [ -d "$g/worktrees" ] || continue; r=$(cd "\${g%/.git}" && pwd -P) || continue; case " $seen " in *" $r "*) continue ;; esac; seen="$seen $r"; PRUNE_IDLE_SLIM_DAYS=${IDLE_SLIM_DAYS} PRUNE_IDLE_REMOVE_DAYS=${IDLE_REMOVE_DAYS} bash ${PRUNE_SCRIPT} "$r"; done; ${TRIM_CACHES}`;
+/**
+ * The pass goes on disk too, for the host's hourly prune of every user
+ * (host-service.ts HOST_PRUNE_ALL_SH): a user with no open session gets it.
+ */
+const PRUNE_PASS = '"$HOME/.odin/prune-pass.sh"';
 const pruneLoop = (root: string) =>
-	`( while kill -0 $$ 2>/dev/null; do [ -f ${PRUNE_SCRIPT} ] && flock -n "$HOME/.odin/prune.lock" bash -c ${sh(prunePass(root))}; sleep 600; done ) >/dev/null 2>&1 &`;
+	`( ${installFile(PRUNE_PASS, prunePass(root))}; while kill -0 $$ 2>/dev/null; do [ -f ${PRUNE_SCRIPT} ] && flock -n "$HOME/.odin/prune.lock" bash -c ${sh(prunePass(root))}; sleep 600; done ) >/dev/null 2>&1 &`;
 
 /**
  * Puts the helper and the wrapper on disk and names the helper in the user's
@@ -602,21 +622,72 @@ const notify = (matcher?: string) => ({
 	],
 });
 
+/**
+ * Claude Code saves a hook's added context past 10,000 characters to a file
+ * and shows the agent a 2 KB preview, so a long host note goes out in parts,
+ * one SessionStart hook each. Part 0 is $ODIN_RULES_START, part i
+ * ${ODIN_RULES_START%.json}-i.json.
+ */
+export const START_NOTE_PART_CHARS = 9000;
+export const START_NOTE_PARTS = 8;
+const startNotePart = (i: number) =>
+	i === 0 ? '"$ODIN_RULES_START"' : `"\${ODIN_RULES_START%.json}-${i}.json"`;
+
+/** The note split on line ends into parts of at most START_NOTE_PART_CHARS. */
+export function splitStartNote(note: string): string[] {
+	const parts: string[] = [];
+	let part = "";
+	for (const line of note.trim().split("\n")) {
+		for (let rest = line; ; ) {
+			const room = START_NOTE_PART_CHARS - (part ? part.length + 1 : 0);
+			if (rest.length <= room) {
+				part = part ? `${part}\n${rest}` : rest;
+				break;
+			}
+			if (part) {
+				parts.push(part);
+				part = "";
+				continue;
+			}
+			parts.push(rest.slice(0, START_NOTE_PART_CHARS));
+			rest = rest.slice(START_NOTE_PART_CHARS);
+		}
+	}
+	if (part) parts.push(part);
+	return parts.slice(0, START_NOTE_PARTS);
+}
+
+const startNoteHooks = Array.from({ length: START_NOTE_PARTS }, (_, i) => ({
+	type: "command",
+	command: `[ -s ${startNotePart(i)} ] && ! grep -qE '"source" *: *"startup"' && cat ${startNotePart(i)}; exit 0`,
+}));
+
+/** Writes the note's parts, and removes the parts a longer note left. */
+const startNoteFiles = (note: string | null | undefined) => {
+	const parts = note ? splitStartNote(note) : [];
+	return [
+		`rm -f "$ODIN_RULES_START" "\${ODIN_RULES_START%.json}"-*.json`,
+		...parts.map(
+			(additionalContext, i) =>
+				`printf %s ${sh(
+					Buffer.from(
+						JSON.stringify({
+							hookSpecificOutput: {
+								hookEventName: "SessionStart",
+								additionalContext,
+							},
+						}),
+					).toString("base64"),
+				)} | base64 -d > ${startNotePart(i)}`,
+		),
+	];
+};
+
 export const hostSettings = JSON.stringify({
 	hooks: {
 		// The launch prompt has the host note; a resume, /clear or compaction
 		// gets it again here (the laptop's shell-rule.sh needs ODIN_HOME_DIR).
-		SessionStart: [
-			{
-				hooks: [
-					{
-						type: "command",
-						command:
-							'[ -s "$ODIN_RULES_START" ] && ! grep -qE \'"source" *: *"startup"\' && cat "$ODIN_RULES_START"; exit 0',
-					},
-				],
-			},
-		],
+		SessionStart: [{ hooks: startNoteHooks }],
 		UserPromptSubmit: [
 			notify(),
 			{
@@ -857,6 +928,9 @@ export function runScript(
 		SESSION_CLEANUP,
 		`if [ -f ${sh(secretsDir)}/env ]; then set -a; . ${sh(secretsDir)}/env; set +a; fi`,
 		`rm -rf ${sh(secretsDir)}`,
+		// Secrets a session asks for reach only its commands, through the scrub
+		// (session-secrets/scrub.ts); without it the session has none.
+		`mkdir -p "$HOME/.odin" && printf %s ${sh(Buffer.from(SECRET_SCRUB_SCRIPT).toString("base64"))} | base64 -d > "$HOME/.odin/${SECRET_SCRUB_SCRIPT_NAME}.$$" && chmod 755 "$HOME/.odin/${SECRET_SCRUB_SCRIPT_NAME}.$$" && mv -f "$HOME/.odin/${SECRET_SCRUB_SCRIPT_NAME}.$$" "$HOME/.odin/${SECRET_SCRUB_SCRIPT_NAME}" && [ -z "\${CLAUDE_CODE_SHELL_PREFIX:-}" ] && export CLAUDE_CODE_SHELL_PREFIX="$HOME/.odin/${SECRET_SCRUB_SCRIPT_NAME}"; true`,
 		// Sessions starting together take turns at setup: clone, fetch and
 		// worktree add on one repo, the Claude login and turn-end.py all
 		// break when two runs write them at once. Waits 2 min at most.
@@ -912,16 +986,7 @@ export function runScript(
 		`export ODIN_RULES="$HOME/.odin/rules-"${sh(spec.pane)}.json ODIN_RULES_TURN="$HOME/.odin/rules-"${sh(spec.pane)}-turn.json ODIN_RULES_START="$HOME/.odin/rules-"${sh(spec.pane)}-start.json`,
 		ruleFile("ODIN_RULES", spec.rules?.pr),
 		ruleFile("ODIN_RULES_TURN", spec.rules?.turn),
-		ruleFile(
-			"ODIN_RULES_START",
-			spec.startNote &&
-				JSON.stringify({
-					hookSpecificOutput: {
-						hookEventName: "SessionStart",
-						additionalContext: spec.startNote.trim(),
-					},
-				}),
-		),
+		...startNoteFiles(spec.startNote),
 		`rm -f ${idleMarker(spec.pane)}`,
 		'[ -n "$TMUX_PANE" ] && command -v pgrep >/dev/null && ' +
 			idleWatcher(spec.pane),
@@ -1062,6 +1127,26 @@ export function httpsCloneUrl(origin: string): string | null {
 	const scp = url.match(/^(?:ssh:\/\/)?git@([^:/]+)[:/](.+)$/);
 	if (scp) return `https://${scp[1]}/${scp[2]}`;
 	return /^https:\/\//.test(url) ? url : null;
+}
+
+/**
+ * The `origin` url a git config file names, or null - what `git remote
+ * get-url origin` prints, read without spawning git (a spawn from Odin's main
+ * process can hold it for a second on a busy Mac, and listing every repo
+ * spawned one per repo).
+ */
+export function originFromGitConfig(config: string): string | null {
+	let inOrigin = false;
+	for (const raw of config.split("\n")) {
+		const line = raw.trim();
+		if (line.startsWith("[")) {
+			inOrigin = /^\[remote\s+"origin"\]/.test(line);
+			continue;
+		}
+		const url = inOrigin ? line.match(/^url\s*=\s*(.+)$/) : null;
+		if (url?.[1]) return url[1].trim().replace(/^"(.*)"$/, "$1");
+	}
+	return null;
 }
 
 /** A Claude sign-in for the host; `id` tells the host a new one arrived. */

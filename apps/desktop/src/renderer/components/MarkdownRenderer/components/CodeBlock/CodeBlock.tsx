@@ -143,7 +143,8 @@ export function QuoteBlock({ children }: { children?: ReactNode }) {
 			dir={rtl ? "rtl" : "ltr"}
 			className="relative my-4 border-s-4 border-muted-foreground/30 py-1 ps-4 pe-20"
 		>
-			<blockquote ref={ref} className="italic">
+			{/* A draft's line breaks are the message's own: keep them on screen and in Copy. */}
+			<blockquote ref={ref} className="italic [&_p]:whitespace-pre-line">
 				{children}
 			</blockquote>
 			<TuneVoice
@@ -490,7 +491,8 @@ export function PasteBlock({ text }: { text: string }) {
 			dir={isRtlText(text) ? "rtl" : "ltr"}
 			className="group relative my-4 rounded-md border border-border border-s-2 border-s-primary/60 bg-muted/30 py-3 ps-4 pe-20"
 		>
-			<div className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-foreground">
+			{/* Selectable on its own: a saved Slack draft sits in a tool row, outside any select-text reply. */}
+			<div className="select-text cursor-text whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-foreground">
 				{text.split(/<@([UW][A-Z0-9]+)>/).map((part, i) =>
 					i % 2 ? (
 						// A mention reads as the person it tags, like Slack shows it.

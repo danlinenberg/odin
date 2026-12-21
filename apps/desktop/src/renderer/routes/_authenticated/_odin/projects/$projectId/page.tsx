@@ -17,6 +17,7 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import type { AllItem } from "../../all/all-items";
 import { ComposeTask } from "../../all/ComposeTask";
 import { useMetaOptions } from "../../all/MetaOptionSelect";
+import { TaskSidePanel } from "../../all/TaskSidePanel";
 import {
 	SOURCE_ICON,
 	TABLE_LIST,
@@ -27,8 +28,10 @@ import {
 import { useTaskMeta } from "../../all/task-meta";
 import { ROW_LINK_BUTTON } from "../../components/FeedChrome";
 import { BUTTON } from "../../components/pill";
+import { usePendingFocus } from "../../hooks/usePendingFocus";
 import { AddTasksDialog } from "../AddTasksDialog";
-import { fileUnder } from "../file-under";
+import { deleteProject, fileUnder } from "../file-under";
+import { LibraryList, useLibraryItems, useResourceProject } from "../library";
 import { suggestedTasks } from "../suggested-tasks";
 import { useProjectItems } from "../use-project-items";
 
@@ -57,7 +60,15 @@ function ProjectPage() {
 	const { open, every, onBoard, sessions } = useProjectItems();
 	const rows = useTaskRows();
 	const now = Date.now();
+	// A row opens in All's side panel here, beside the project's list.
+	const [openKey, setOpenKey] = useState<string | null>(null);
+	const toggleOpen = (key: string) => setOpenKey(key === openKey ? null : key);
 	const [isAdding, setIsAdding] = useState(false);
+	const library = useLibraryItems();
+	const projectOfItem = useResourceProject();
+	const resources = library.items.filter(
+		(item) => projectOfItem(item) === projectId,
+	);
 	// Folding Suggested or the done list holds on every project, across restarts.
 	const folds = useTaskMeta((s) => s.projectFolds);
 	const toggleFold = useTaskMeta((s) => s.toggleProjectFold);
@@ -142,6 +153,8 @@ function ProjectPage() {
 			]),
 		].slice(0, Math.max(0, limit));
 	}, [name, items, done, candidates, related.data, limit]);
+	const openItem =
+		[...items, ...done].find((item) => item.key === openKey) ?? null;
 
 	const back = (
 		<Link
@@ -149,7 +162,7 @@ function ProjectPage() {
 			className="flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground"
 		>
 			<LuArrowLeft className="size-3.5" aria-hidden />
-			Projects
+			Library
 		</Link>
 	);
 	if (!project)
@@ -171,17 +184,8 @@ function ProjectPage() {
 		setDraftName(null);
 	};
 	const remove = () => {
-		const { customProjects, projects: filed } = useTaskMeta.getState();
-		useTaskMeta.getState().removeCustomOption("project", project.id);
+		deleteProject(project.id);
 		void navigate({ to: "/projects" });
-		toast.success(`Deleted project "${project.label}"`, {
-			description: "Its tasks stay on your list",
-			action: {
-				label: "Undo",
-				onClick: () =>
-					useTaskMeta.setState({ customProjects, projects: filed }),
-			},
-		});
 	};
 
 	return (
@@ -251,6 +255,8 @@ function ProjectPage() {
 					placeholder={`New task in ${project.label}`}
 				/>
 			</div>
+
+			<AssignRule projectId={project.id} />
 
 			{suggested.length > 0 && (
 				<section
@@ -324,81 +330,118 @@ function ProjectPage() {
 				</section>
 			)}
 
-			<div className={TABLE_LIST}>
-				{items.length === 0 && done.length === 0 ? (
-					<div className="flex flex-col items-center gap-3 px-2 py-12 text-center text-xs text-muted-foreground">
-						No tasks in this project yet. Write a new one above, or pick from
-						the tasks already on your list.
-						<button
-							type="button"
-							onClick={() => setIsAdding(true)}
-							className={`${HEADER_BUTTON} ${BUTTON.secondary}`}
-						>
-							<LuListPlus className="size-3.5" aria-hidden />
-							Add existing tasks
-						</button>
-					</div>
-				) : (
-					<TaskTableHeader />
-				)}
-				<DndContext
-					sensors={sensors}
-					onDragStart={({ active }) =>
-						setDragging(
-							[...items, ...done].find((row) => row.key === active.id) ?? null,
-						)
-					}
-					onDragEnd={onDragEnd}
-					onDragCancel={() => setDragging(null)}
-				>
-					<DropZone id="open">
-						{items.map((item) => (
-							<DragRow key={item.key} id={item.key}>
-								<TaskRow item={item} rows={rows} now={now} />
-							</DragRow>
-						))}
-						{items.length === 0 && done.length > 0 && (
-							<div className="px-2 py-6 text-center text-xs text-muted-foreground">
-								Every task in this project is done.
-							</div>
-						)}
-					</DropZone>
-					<DropZone id="done">
-						{done.length === 0 && dragging && (
-							<div className="px-2 py-4 text-center text-xs text-muted-foreground">
-								Drop here to mark it done
-							</div>
-						)}
-						{done.length > 0 && (
+			<div className="flex min-h-0 flex-1">
+				<div className={TABLE_LIST}>
+					{items.length === 0 && done.length === 0 ? (
+						<div className="flex flex-col items-center gap-3 px-2 py-12 text-center text-xs text-muted-foreground">
+							No tasks in this project yet. Write a new one above, or pick from
+							the tasks already on your list.
 							<button
 								type="button"
-								aria-expanded={isDoneShown}
-								onClick={() => toggleFold("done")}
-								className={`${ROW_LINK_BUTTON} mt-2 self-start px-3.5`}
+								onClick={() => setIsAdding(true)}
+								className={`${HEADER_BUTTON} ${BUTTON.secondary}`}
 							>
-								{isDoneShown ? "Hide" : "Show"} {done.length} done
+								<LuListPlus className="size-3.5" aria-hidden />
+								Add existing tasks
 							</button>
-						)}
-						{isDoneShown &&
-							done.map((item) => (
+						</div>
+					) : (
+						<TaskTableHeader />
+					)}
+					<DndContext
+						sensors={sensors}
+						onDragStart={({ active }) =>
+							setDragging(
+								[...items, ...done].find((row) => row.key === active.id) ??
+									null,
+							)
+						}
+						onDragEnd={onDragEnd}
+						onDragCancel={() => setDragging(null)}
+					>
+						<DropZone id="open">
+							{items.map((item) => (
 								<DragRow key={item.key} id={item.key}>
-									<TaskRow item={item} rows={rows} now={now} done />
+									<TaskRow
+										item={item}
+										rows={rows}
+										now={now}
+										open={item.key === openKey}
+										onOpen={() => toggleOpen(item.key)}
+									/>
 								</DragRow>
 							))}
-					</DropZone>
-					<DragOverlay dropAnimation={null}>
-						{dragging && (
-							<div className="bg-background shadow-lg">
-								<TaskRow
-									item={dragging}
-									rows={rows}
-									now={now}
-									done={done.some((row) => row.key === dragging.key)}
-								/>
-							</div>
-						)}
-					</DragOverlay>
-				</DndContext>
+							{items.length === 0 && done.length > 0 && (
+								<div className="px-2 py-6 text-center text-xs text-muted-foreground">
+									Every task in this project is done.
+								</div>
+							)}
+						</DropZone>
+						<DropZone id="done">
+							{done.length === 0 && dragging && (
+								<div className="px-2 py-4 text-center text-xs text-muted-foreground">
+									Drop here to mark it done
+								</div>
+							)}
+							{done.length > 0 && (
+								<button
+									type="button"
+									aria-expanded={isDoneShown}
+									onClick={() => toggleFold("done")}
+									className={`${ROW_LINK_BUTTON} mt-2 self-start px-3.5`}
+								>
+									{isDoneShown ? "Hide" : "Show"} {done.length} done
+								</button>
+							)}
+							{isDoneShown &&
+								done.map((item) => (
+									<DragRow key={item.key} id={item.key}>
+										<TaskRow
+											item={item}
+											rows={rows}
+											now={now}
+											done
+											open={item.key === openKey}
+											onOpen={() => toggleOpen(item.key)}
+										/>
+									</DragRow>
+								))}
+						</DropZone>
+						<DragOverlay dropAnimation={null}>
+							{dragging && (
+								<div className="bg-background shadow-lg">
+									<TaskRow
+										item={dragging}
+										rows={rows}
+										now={now}
+										done={done.some((row) => row.key === dragging.key)}
+									/>
+								</div>
+							)}
+						</DragOverlay>
+					</DndContext>
+					<LibraryList
+						title="Resources"
+						hint="what this project's sessions published or named, and what you filed here"
+						items={resources}
+						loading={library.loading}
+						project={project}
+						pool={library.items}
+						empty="None yet. Artifacts and Notion pages from this project's sessions show here, and so does anything you add: a link, or a search of Library."
+					/>
+				</div>
+				{openItem && (
+					<TaskSidePanel
+						key={openItem.key}
+						item={openItem}
+						onGoTo={(paneId) => {
+							usePendingFocus.getState().focus(paneId);
+							void navigate({ to: "/board" });
+						}}
+						onClose={() => setOpenKey(null)}
+						onOpenFeed={() => void navigate({ to: openItem.to })}
+					/>
+				)}
 			</div>
 
 			{isAdding && (
@@ -414,6 +457,52 @@ function ProjectPage() {
 				/>
 			)}
 		</div>
+	);
+}
+
+/**
+ * "Assign here": the tasks you want in this project, in your words. Odin files
+ * each open task in no project that fits it, now and as new ones arrive.
+ */
+function AssignRule({ projectId }: { projectId: string }) {
+	const saved = useTaskMeta((s) => s.projectRules[projectId] ?? "");
+	const [draft, setDraft] = useState(saved);
+	useEffect(() => setDraft(saved), [saved]);
+	const save = () => {
+		if (draft.trim() === saved) return;
+		useTaskMeta.getState().setProjectRule(projectId, draft);
+		toast.success(
+			draft.trim()
+				? "Saved. Matching tasks get filed here as they come in"
+				: "Assign here is off",
+		);
+	};
+	return (
+		<label className="flex items-start gap-2 border-b border-border px-[18px] py-2">
+			<span
+				title="Tasks in no project that fit this get filed here on their own, the ones on your list now and each new one. A task you take out stays out."
+				className="shrink-0 pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+			>
+				Assign here
+			</span>
+			<textarea
+				aria-label="Assign here"
+				value={draft}
+				maxLength={1000}
+				rows={1}
+				placeholder="Which tasks belong here, in your words - e.g. every PR in the billing repo and any ticket about invoices"
+				onChange={(event) => setDraft(event.target.value)}
+				onBlur={save}
+				onKeyDown={(event) => {
+					if (event.key === "Enter" && !event.shiftKey) {
+						event.preventDefault();
+						event.currentTarget.blur();
+					}
+					if (event.key === "Escape") setDraft(saved);
+				}}
+				className="field-sizing-content min-h-6 flex-1 resize-none rounded-md bg-transparent px-1.5 py-1 text-[13px] text-foreground outline-none placeholder:text-faint-foreground focus:bg-card focus:ring-1 focus:ring-primary"
+			/>
+		</label>
 	);
 }
 

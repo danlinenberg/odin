@@ -16,7 +16,8 @@ type MenuEvent =
 	| { type: "open-workspace"; data: OpenWorkspaceEvent }
 	| { type: "open-project" }
 	| { type: "toggle-presets-bar" }
-	| { type: "new-task"; data: { fromElsewhere: boolean } };
+	| { type: "new-task"; data: { fromElsewhere: boolean } }
+	| { type: "passkey-page" };
 
 export const createMenuRouter = () => {
 	return router({
@@ -46,7 +47,10 @@ export const createMenuRouter = () => {
 				menuEmitter.on("open-workspace", onOpenWorkspace);
 				menuEmitter.on("open-project", onOpenProject);
 				menuEmitter.on("toggle-presets-bar", onTogglePresetsBar);
+				const onPasskeyPage = () => emit.next({ type: "passkey-page" });
+
 				menuEmitter.on("new-task", onNewTask);
+				menuEmitter.on("passkey-page", onPasskeyPage);
 
 				return () => {
 					menuEmitter.off("open-settings", onOpenSettings);
@@ -54,6 +58,7 @@ export const createMenuRouter = () => {
 					menuEmitter.off("open-project", onOpenProject);
 					menuEmitter.off("toggle-presets-bar", onTogglePresetsBar);
 					menuEmitter.off("new-task", onNewTask);
+					menuEmitter.off("passkey-page", onPasskeyPage);
 				};
 			});
 		}),

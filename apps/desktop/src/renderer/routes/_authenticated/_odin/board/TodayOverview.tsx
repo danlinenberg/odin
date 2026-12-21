@@ -3,6 +3,7 @@ import { cn } from "@odin/ui/utils";
 import { Link } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
 	LuCalendar,
 	LuCircleCheck,
@@ -33,6 +34,8 @@ import { ROW_LIVE_BUTTON } from "../components/FeedChrome";
 import { BUTTON } from "../components/pill";
 import { daysUntil, effectiveDue, useReminders } from "../components/Reminders";
 import {
+	ALLOW_ONCE_REPLY,
+	isAllowOnceItem,
 	isAnswerItem,
 	isApprovalItem,
 	isDoneItem,
@@ -68,6 +71,7 @@ import {
 } from "./today";
 import {
 	linkParts,
+	meetingPrepAsk,
 	moveSelection,
 	type SideRow,
 	todaySide,
@@ -242,7 +246,171 @@ function Warm({ cards }: { cards: TodayCard[] }) {
 	const board = useTodayItems(cards);
 	const items = useMemo(() => rankToday(board, today), [board, today]);
 	useTodayWrite(items, false);
+	const side = useTodaySide();
+	return (
+		<>
+			{side.due.map((row) => {
+				const meeting = side.byKey.get(row.key);
+				return meeting?.source === "Calendar" ? (
+					<PrepWarm key={row.key} meeting={meeting} side={side} cards={cards} />
+				) : null;
+			})}
+		</>
+	);
+}
+
+function PrepWarm(props: {
+	meeting: AllItem;
+	side: ReturnType<typeof useTodaySide>;
+	cards: TodayCard[];
+}) {
+	useMeetingPrep(props.meeting, props.side, props.cards);
 	return null;
+}
+
+/**
+ * The meeting's prep, which Odin writes by itself (no session) from what it
+ * already has, and keeps. Main writes each meeting once at a time and serves
+ * the kept prep after, so asking again is free.
+ */
+function useMeetingPrep(
+	meeting: AllItem,
+	side: ReturnType<typeof useTodaySide>,
+	cards: TodayCard[],
+) {
+	const ask = useMemo(
+		() =>
+			meetingPrepAsk(
+				meeting,
+				[...side.byKey.values()],
+				cards.flatMap((card) =>
+					card.sessionId
+						? [{ sessionId: card.sessionId, title: card.title }]
+						: [],
+				),
+			),
+		[meeting, side.byKey, cards],
+	);
+	return electronTrpc.terminal.meetingPrep.useQuery(ask, {
+		staleTime: 30 * 60_000,
+		retry: false,
+		refetchOnWindowFocus: false,
+		placeholderData: (previous) =>
+			previous?.id === ask.id ? previous : undefined,
+	});
+}
+
+/** See prep once Odin wrote the meeting's prep, Preparing... while it writes. */
+function MeetingPrepLink({
+	meeting,
+	side,
+	cards,
+	onSee,
+	onAsk,
+}: {
+	meeting: AllItem;
+	side: ReturnType<typeof useTodaySide>;
+	cards: TodayCard[];
+	onSee: (text: string, writtenAt: number) => void;
+	onAsk: () => void;
+}) {
+	const { data, isFetching, error } = useMeetingPrep(meeting, side, cards);
+	if (data?.text)
+		return (
+			<button
+				type="button"
+				title="Read the prep Odin wrote for this meeting"
+				onClick={() => onSee(data.text, data.writtenAt)}
+				className={cn(LINK, "text-[13px] text-success-ink")}
+			>
+				See prep
+			</button>
+		);
+	if (isFetching)
+		return (
+			<span className="text-[13px] text-muted-foreground">Preparing...</span>
+		);
+	return (
+		<button
+			type="button"
+			title={
+				error ? `Odin could not write the prep: ${error.message}` : undefined
+			}
+			onClick={onAsk}
+			className={cn(LINK, "text-[13px]")}
+		>
+			Prepare
+		</button>
+	);
+}
+
+/**
+ * Your standing instructions for this meeting's prep, kept by its title so a
+ * repeating meeting keeps them. Saving has Odin write the prep again with them.
+ */
+function PrepNote({ title, onSaved }: { title: string; onSaved: () => void }) {
+	const utils = electronTrpc.useUtils();
+	const { data: kept = "" } = electronTrpc.terminal.meetingPrepNote.useQuery({
+		title,
+	});
+	const save = electronTrpc.terminal.setMeetingPrepNote.useMutation();
+	const [text, setText] = useState<string | null>(null);
+	if (text === null)
+		return (
+			<button
+				type="button"
+				onClick={() => setText(kept)}
+				title={kept || undefined}
+				className={cn(LINK, "mt-2 text-[12px]")}
+			>
+				{kept ? "Edit prep instructions" : "Add prep instructions"}
+			</button>
+		);
+	return (
+		<div className="mt-2">
+			<textarea
+				aria-label="Prep instructions"
+				value={text}
+				onChange={(event) => setText(event.target.value)}
+				placeholder="What should every prep of this meeting cover? e.g. Check each open item from last time against its ticket"
+				rows={3}
+				maxLength={3000}
+				className="w-full rounded-md border border-border bg-background px-2 py-1 text-[12px] outline-none focus-visible:border-primary"
+			/>
+			<div className="mt-1 flex gap-3 text-[12px]">
+				<button
+					type="button"
+					disabled={save.isPending}
+					onClick={async () => {
+						try {
+							await save.mutateAsync({ title, text });
+						} catch (error) {
+							toast.error(
+								`Could not save: ${error instanceof Error ? error.message : error}`,
+							);
+							return;
+						}
+						await utils.terminal.meetingPrepNote.invalidate({ title });
+						await utils.terminal.meetingPrep.invalidate();
+						toast.success(
+							"Saved - Odin writes this meeting's prep again with it",
+						);
+						onSaved();
+					}}
+					className={LINK}
+				>
+					Save
+				</button>
+				<button
+					type="button"
+					onClick={() => setText(null)}
+					className="text-muted-foreground hover:text-foreground"
+				>
+					Cancel
+				</button>
+			</div>
+		</div>
+	);
 }
 
 const GROUP_MARK: Record<
@@ -262,9 +430,31 @@ const MOVING_FOLD = 3;
 const LINK =
 	"font-medium text-primary-ink underline-offset-2 hover:underline disabled:opacity-50";
 
-/** Overdue and due within a day stand out; later dates read as plain text. */
+/** A summary bullet, "Task: what you do": what you do stands out in the
+ * Waiting on you color. The "Odin or others have" and "On hold" bullets need
+ * nothing from you, so they read muted; a bullet with no task name before a
+ * colon is all action. */
+function SummaryLine({ line }: { line: string }) {
+	if (/^(Odin or others have|On hold):/.test(line))
+		return <span className="text-muted-foreground">{line}</span>;
+	const at = line.indexOf(": ");
+	if (at < 0) return <span className="text-attention-ink">{line}</span>;
+	return (
+		<>
+			{line.slice(0, at + 1)}{" "}
+			<span className="text-attention-ink">{line.slice(at + 2)}</span>
+		</>
+	);
+}
+
+/** Overdue and due today stand out; tomorrow and later read muted, so today is
+ * never confused with tomorrow at a glance. */
 const dueTone = (left: number) =>
-	left < 0 ? "text-danger-ink" : left <= 1 ? "text-attention-ink" : "";
+	left < 0
+		? "border-danger/35 text-danger-ink"
+		: left === 0
+			? "border-attention/35 bg-attention/15 text-attention-ink"
+			: "text-muted-foreground";
 
 /**
  * Today: your open work as one page of plain text. A paragraph over all of
@@ -378,6 +568,8 @@ export function TodayOverview({
 	const [selected, setSelected] = useState(-1);
 	// The task whose summary is open beside the page, like Tasks' side panel.
 	const [shown, setShown] = useState<string | null>(null);
+	// Where Coming up's See prep panel goes: beside the list, like a task's panel.
+	const [panelSlot, setPanelSlot] = useState<HTMLDivElement | null>(null);
 	const shownTask = tasks.find((task) => task.id === shown) ?? null;
 	// The task its session was started from opens in Tasks' own side panel,
 	// with a link to the session; a session started from nothing keeps
@@ -465,9 +657,19 @@ export function TodayOverview({
 								Refresh
 							</button>
 						</div>
-						<p className="max-w-[95ch] select-text cursor-text text-[16px] leading-relaxed">
-							{data?.summary ?? `${todayCounts(items)}.`}
-						</p>
+						{data?.summary?.includes("\n") ? (
+							<ul className="max-w-[95ch] list-disc space-y-1.5 pl-5 select-text cursor-text text-[16px] leading-relaxed">
+								{data.summary.split("\n").map((line) => (
+									<li key={line}>
+										<SummaryLine line={line} />
+									</li>
+								))}
+							</ul>
+						) : (
+							<p className="max-w-[95ch] select-text cursor-text text-[16px] leading-relaxed">
+								{data?.summary ?? `${todayCounts(items)}.`}
+							</p>
+						)}
 						{isFetching && !data && items.length > 0 && (
 							<p className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
 								<LuLoaderCircle className="size-3 animate-spin" />
@@ -583,12 +785,22 @@ export function TodayOverview({
 										)}
 									</section>
 								)}
-								<ComingUp side={side} cards={cards} onOpen={openSession} />
+								<ComingUp
+									side={side}
+									cards={cards}
+									onOpen={openSession}
+									panelSlot={panelSlot}
+								/>
 							</div>
 						</div>
 					)}
 					{tasks.length === 0 && (
-						<ComingUp side={side} cards={cards} onOpen={openSession} />
+						<ComingUp
+							side={side}
+							cards={cards}
+							onOpen={openSession}
+							panelSlot={panelSlot}
+						/>
 					)}
 
 					<label className="flex items-center gap-2 border-t border-border pt-3 text-[12px] text-muted-foreground">
@@ -602,6 +814,7 @@ export function TodayOverview({
 					</label>
 				</div>
 			</div>
+			<div ref={setPanelSlot} className="contents" />
 			{shownTask && shownRow && (
 				<TaskSidePanel
 					key={shownRow.key}
@@ -966,7 +1179,7 @@ function AnswerItem({
 		!isApprovalItem(item) &&
 		!isDoneItem(item) &&
 		!options.length &&
-		(asks || isYouOnly(item));
+		(asks || (isYouOnly(item) && !isAllowOnceItem(item)));
 	const reply = (message: string) => {
 		setSent(true);
 		send(paneId, message)
@@ -1040,6 +1253,14 @@ function AnswerItem({
 								{option}
 							</button>
 						))
+					) : isAllowOnceItem(item) ? (
+						<button
+							type="button"
+							className={button}
+							onClick={() => answerWith(ALLOW_ONCE_REPLY)}
+						>
+							Allow once
+						</button>
 					) : isYouOnly(item) ? null : (
 						<button
 							type="button"
@@ -1341,6 +1562,7 @@ function useTodaySide() {
 			url: row.url,
 			due: effectiveDue(row.key, reminders, row.dueDate),
 			started: livePanesOn(all, row).length > 0,
+			important: row.source === "Email" && row.urgency === "high",
 		}));
 		const now = Date.now();
 		const side = todaySide({
@@ -1355,7 +1577,8 @@ function useTodaySide() {
 }
 
 /**
- * Not started yet: tasks no session works on yet - due this week or late, the top
+ * Not started yet: tasks no session works on yet - due this week or late, important
+ * mail, the top
  * of Up next, and what waits on someone else - one line each, with Start
  * and a link to where it came from. A meeting shows a calendar and its time,
  * and Prepare in place of Start: it stays listed once a session prepares it,
@@ -1365,12 +1588,19 @@ function ComingUp({
 	side,
 	cards,
 	onOpen,
+	panelSlot,
 }: {
 	side: ReturnType<typeof useTodaySide>;
 	cards: TodayCard[];
 	onOpen: (paneId: string) => void;
+	panelSlot: HTMLDivElement | null;
 }) {
 	const [preparing, setPreparing] = useState<AllItem | null>(null);
+	const [seeing, setSeeing] = useState<{
+		row: AllItem;
+		text: string;
+		writtenAt: number;
+	} | null>(null);
 	const { start, isLaunching } = useStartAllItem();
 	const panes = useTabsStore((s) => s.panes);
 	const now = Date.now();
@@ -1382,12 +1612,22 @@ function ComingUp({
 	const due = side.due.filter(
 		(row) => (!row.started || row.source === "Calendar") && shown(row),
 	);
+	const mail = side.mail.filter(shown);
 	const upNext = side.upNext.filter(shown);
 	const waiting = side.waiting.filter(shown);
-	const hiddenCount = [...side.due, ...side.upNext, ...side.waiting].filter(
-		(row) => hidden.has(row.key),
-	).length;
-	if (!due.length && !upNext.length && !waiting.length && !hiddenCount)
+	const hiddenCount = [
+		...side.due,
+		...side.mail,
+		...side.upNext,
+		...side.waiting,
+	].filter((row) => hidden.has(row.key)).length;
+	if (
+		!due.length &&
+		!mail.length &&
+		!upNext.length &&
+		!waiting.length &&
+		!hiddenCount
+	)
 		return null;
 	const links = (
 		key: string,
@@ -1403,7 +1643,17 @@ function ComingUp({
 		return (
 			<>
 				<span className="whitespace-nowrap">
-					{meeting ? (
+					{meeting && !prepId ? (
+						<MeetingPrepLink
+							meeting={meeting}
+							side={side}
+							cards={cards}
+							onSee={(text, writtenAt) =>
+								setSeeing({ row: meeting, text, writtenAt })
+							}
+							onAsk={() => setPreparing(meeting)}
+						/>
+					) : meeting ? (
 						<button
 							type="button"
 							disabled={isLaunching}
@@ -1515,10 +1765,36 @@ function ComingUp({
 							•
 						</span>
 						<div>
+							{name(row.key, row.title)}{" "}
+							<span
+								className={cn(
+									CHIP,
+									"whitespace-nowrap text-[12px] font-semibold",
+									dueTone(row.daysLeft),
+								)}
+							>
+								{dueLabel(row.due ?? "", row.daysLeft)}
+							</span>
+						</div>
+						{links(row.key, row.url, row.source, row.started)}
+					</li>
+				))}
+				{mail.map((row) => (
+					<li
+						key={`mail-${row.key}`}
+						className="col-span-full grid grid-cols-subgrid items-baseline"
+					>
+						<span aria-hidden className="text-muted-foreground">
+							•
+						</span>
+						<div>
 							{name(row.key, row.title)}
-							{" - "}
-							<span className={cn("font-medium", dueTone(row.daysLeft))}>
-								{dueLabel(row.due ?? "", row.daysLeft).toLowerCase()}
+							<span className="text-muted-foreground">
+								{" - "}
+								important email
+								{side.byKey.get(row.key)?.person
+									? ` from ${side.byKey.get(row.key)?.person}`
+									: ""}
 							</span>
 						</div>
 						{links(row.key, row.url, row.source, row.started)}
@@ -1566,6 +1842,48 @@ function ComingUp({
 					);
 				})}
 			</ul>
+			{seeing &&
+				panelSlot &&
+				createPortal(
+					<TaskSidePanel
+						key={seeing.row.key}
+						item={seeing.row}
+						onGoTo={onOpen}
+						onClose={() => setSeeing(null)}
+						onBoard
+						top={
+							<div className="mb-3 rounded-md border border-border bg-card p-3">
+								<div className="mb-1 flex items-baseline gap-2 text-[12px] text-muted-foreground">
+									<span className="font-semibold text-foreground">Prep</span>
+									written{" "}
+									{new Date(seeing.writtenAt).toLocaleString(undefined, {
+										weekday: "short",
+										hour: "2-digit",
+										minute: "2-digit",
+									})}
+									<button
+										type="button"
+										onClick={() => {
+											setPreparing(seeing.row);
+											setSeeing(null);
+										}}
+										className={cn(LINK, "ml-auto text-[12px]")}
+									>
+										Dig deeper
+									</button>
+								</div>
+								<p className="select-text cursor-text whitespace-pre-wrap text-[13px] leading-relaxed">
+									{seeing.text}
+								</p>
+								<PrepNote
+									title={seeing.row.title}
+									onSaved={() => setSeeing(null)}
+								/>
+							</div>
+						}
+					/>,
+					panelSlot,
+				)}
 			{preparing && (
 				<PrepareMeeting
 					title={preparing.title}

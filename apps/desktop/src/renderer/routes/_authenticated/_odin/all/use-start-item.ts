@@ -198,10 +198,10 @@ export function useStartAllItem(
 		if (focusStarted(result.paneId, asked, stayOnList))
 			navigate({ to: "/board" });
 		else
-			toast.success(
-				"Started in the background",
-				stayOnList ? openOnBoard(result.paneId) : undefined,
-			);
+			toast.success("Started in the background", {
+				description: item.launch.title,
+				...(stayOnList ? openOnBoard(result.paneId) : {}),
+			});
 		return started;
 	};
 

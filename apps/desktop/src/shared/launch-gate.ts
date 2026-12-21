@@ -136,6 +136,13 @@ export const HOST_LOAD_FRESH_MS = 2 * 60_000;
 export const MIN_HOST_FREE_MEMORY_SHARE = 0.25;
 
 /**
+ * Free disk in GB below which a launch on a remote host waits: where the top
+ * bar turns the host amber. Each session adds a worktree and its installs, so
+ * a cluster sends new sessions to a host with room instead.
+ */
+export const MIN_HOST_FREE_DISK_GB = 30;
+
+/**
  * Is it safe to start another session on the remote host `name`, and if not,
  * why not. Sessions there share one machine: too many ran it out of memory,
  * every session died with it, and SSM stopped answering. A missing or stale
@@ -151,6 +158,8 @@ export function remoteLaunchBlocker(
 		return `${name} has ${(reading.memAvailableMb / 1024).toFixed(1)} GB free`;
 	if (reading.load1 > reading.cores)
 		return `${name} is busy (load ${reading.load1.toFixed(1)} on ${reading.cores} cores)`;
+	if (reading.diskFreeGb != null && reading.diskFreeGb < MIN_HOST_FREE_DISK_GB)
+		return `${name} has only ${Math.floor(reading.diskFreeGb)} GB of disk free`;
 	return null;
 }
 

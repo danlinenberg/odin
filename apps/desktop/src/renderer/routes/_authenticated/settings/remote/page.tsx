@@ -15,6 +15,7 @@ import {
 	SettingsPage,
 	SettingsSection,
 } from "../components/SettingsPage";
+import { AgentToAgentSection } from "./components/AgentToAgentSection";
 import { AutoStartSection } from "./components/AutoStartSection";
 import { PhoneSection } from "./components/PhoneSection";
 import { RemoteHostSection } from "./components/RemoteHostSection";
@@ -26,17 +27,18 @@ export const Route = createFileRoute("/_authenticated/settings/remote/")({
 /**
  * Settings > Remote: everything about sessions when you're away from this
  * Mac - a host that runs them with the lid shut, the iPhone app that shows
- * the board, and the Claude app that follows a session.
+ * the board, your teammates' agents, and the Claude app that follows a session.
  */
 function RemoteSettingsPage() {
 	return (
 		<SettingsPage
 			title="Remote"
-			description="Your sessions when you're not at this computer: run them on a host that stays up, see the board from your phone, follow them in the Claude app."
+			description="Your sessions when you're not at this computer: run them on a host that stays up, see the board from your phone, let them talk with your teammates' sessions, follow them in the Claude app."
 		>
 			<RemoteHostSection />
 			<AutoStartSection />
 			<PhoneSection />
+			<AgentToAgentSection />
 			<SettingsSection
 				title="Claude app"
 				description="Sessions in claude.ai/code and the Claude app on your phone."

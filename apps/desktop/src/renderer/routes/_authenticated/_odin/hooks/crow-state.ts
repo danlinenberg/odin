@@ -111,21 +111,26 @@ const merge = (base: unknown, patch: unknown): unknown =>
 			)
 		: patch;
 
-/** Lists keep only the items whose JSON mentions `q`, so one rule or task is one call. */
+/**
+ * Lists keep only the items whose JSON mentions `q`, so one rule or task is
+ * one call. Lists nested in objects (a profile's swept rows) are filtered too.
+ */
 export const matching = (
 	data: Record<string, unknown>,
 	q: string,
 ): Record<string, unknown> =>
 	Object.fromEntries(
-		Object.entries(data).map(([key, value]) => [
-			key,
-			Array.isArray(value)
-				? value.filter((item) =>
-						JSON.stringify(item).toLowerCase().includes(q.toLowerCase()),
-					)
-				: value,
-		]),
+		Object.entries(data).map(([key, value]) => [key, matchValue(value, q)]),
 	);
+
+const matchValue = (value: unknown, q: string): unknown =>
+	Array.isArray(value)
+		? value.filter((item) =>
+				JSON.stringify(item).toLowerCase().includes(q.toLowerCase()),
+			)
+		: isPlain(value)
+			? matching(value, q)
+			: value;
 
 /** action=state: the store names, or one store's data (or one `key` of it, or only the list items matching `q`). */
 export function readState(args: Record<string, string>): string {

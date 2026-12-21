@@ -34,7 +34,8 @@ import {
 	pullRequests,
 } from "main/lib/feeds";
 import { githubAccessToken, githubApiFetch } from "main/lib/github-token";
-import { searchGmail } from "main/lib/gmail-imap";
+import { type FoundEmail, searchGmail } from "main/lib/gmail-imap";
+import { isGmailAuthFailure, plainText } from "main/lib/gmail-service";
 import { hasJiraOAuth, jiraRequestContext } from "main/lib/jira-token";
 import { clickupFetch } from "main/lib/read-link";
 import { z } from "zod";
@@ -105,6 +106,8 @@ export interface EmailRow {
 	at: string | null;
 	/** The model's verdict (calendar mail always junk); null = it couldn't say. */
 	junk?: boolean | null;
+	/** The model's call: it needs your reply or action soon. Today lists it. */
+	important?: boolean | null;
 }
 
 export interface GmailCredentials {
@@ -186,6 +189,34 @@ export function parseGmailAtom(xml: string): EmailRow[] {
 			at: tag("issued") || tag("modified") || null,
 		};
 	});
+}
+
+/**
+ * One email a Gmail search found → a row like the inbox feed's, opening at the
+ * URL Gmail uses itself in `address`'s account. No id (Gmail didn't send one)
+ * falls back to a search for its subject.
+ */
+export function foundEmailRow(email: FoundEmail, address: string): EmailRow {
+	const fromEmail =
+		email.from.match(/<([^>]+)>/)?.[1] ??
+		(email.from.includes("@") ? email.from.trim() : null);
+	const from =
+		email.from
+			.replace(/<[^>]*>/, "")
+			.replace(/"/g, "")
+			.trim() || fromEmail;
+	const base = `https://mail.google.com/mail/u/${encodeURIComponent(address)}/`;
+	return {
+		id: email.id ?? `${email.receivedAt}:${email.subject}`,
+		url: email.id
+			? `${base}#all/${email.id}`
+			: `${base}#search/${encodeURIComponent(`subject:"${email.subject}"`)}`,
+		subject: email.subject || "(no subject)",
+		snippet: plainText(email.body).slice(0, 200),
+		from,
+		fromEmail,
+		at: email.receivedAt,
+	};
 }
 
 /** The newest reply on a watched thread, or a watched PR's approval. */
@@ -691,11 +722,40 @@ export const createWorkRouter = () => {
 				return {
 					emails: emails.map((email) => ({
 						...email,
-						junk: verdicts.get(email.id) ?? null,
+						junk: verdicts.get(email.id)?.junk ?? null,
+						important: verdicts.get(email.id)?.important ?? null,
 					})),
 				};
 			},
 		),
+
+		/**
+		 * The Email tab's search: Gmail's own search words over All Mail (read,
+		 * archived, any age), newest first. Over IMAP with the same app password.
+		 */
+		searchEmails: publicProcedure
+			.input(z.object({ query: z.string().trim().min(1).max(500) }))
+			.query(async ({ input }): Promise<{ emails: EmailRow[] }> => {
+				const credentials = gmailCredentials();
+				if (!credentials) {
+					throw new TRPCError({
+						code: "PRECONDITION_FAILED",
+						message:
+							"Gmail isn't connected - add it in Settings → Connections.",
+					});
+				}
+				try {
+					const found = await searchGmail(credentials, input.query, 50);
+					return {
+						emails: found.map((email) =>
+							foundEmailRow(email, credentials.address),
+						),
+					};
+				} catch (error) {
+					const text = error instanceof Error ? error.message : String(error);
+					throw feedError("Gmail", isGmailAuthFailure(error) ? 401 : 502, text);
+				}
+			}),
 
 		/** Right-click "Ignore mail like this": its sender is junk from now on, and the model learns from it. */
 		ignoreEmail: publicProcedure

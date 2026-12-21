@@ -36,6 +36,7 @@ import { setWorkspaceDockIcon } from "./lib/dock-icon";
 import { startDoubleTap } from "./lib/double-tap";
 import { loadWebviewBrowserExtension } from "./lib/extensions";
 import { startMainStallLog } from "./lib/freeze-log";
+import { githubImage } from "./lib/github-image";
 import { getHostServiceCoordinator } from "./lib/host-service-coordinator";
 import { completeJiraOAuth, isJiraOAuthCallback } from "./lib/jira-oauth";
 import { localDb } from "./lib/local-db";
@@ -470,6 +471,14 @@ if (!gotTheLock) {
 				return res?.headers.get("content-type")?.startsWith("image/")
 					? res
 					: new Response("Not found", { status: 404 });
+			}
+			// github/<user-attachments link>: an image posted in a private repo's
+			// comment, which only loads signed in to GitHub.
+			if (url.host === "github") {
+				const res = await githubImage(requested.replace(/^\//, "")).catch(
+					() => null,
+				);
+				return res ?? new Response("Not found", { status: 404 });
 			}
 			if (!/\.(png|jpe?g|gif|webp|heic)$/i.test(requested)) {
 				return new Response("Not found", { status: 404 });

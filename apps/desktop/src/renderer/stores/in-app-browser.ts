@@ -1,5 +1,9 @@
 import { electronTrpcClient } from "renderer/lib/trpc-client";
-import { type LinkSiteId, linkSite } from "shared/in-odin-links";
+import {
+	isClaudeArtifact,
+	type LinkSiteId,
+	linkSite,
+} from "shared/in-odin-links";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -118,6 +122,10 @@ export function openUrl(url: string): void {
 	const open = ++opens;
 	const site = linkSite(url);
 	const { external, browserSites } = useInAppBrowser.getState();
+	if (!external && isClaudeArtifact(url)) {
+		useInAppBrowser.setState({ url });
+		return;
+	}
 	if (site && !external && !browserSites.includes(site)) {
 		if (site !== "slack") {
 			useInAppBrowser.setState({ url });

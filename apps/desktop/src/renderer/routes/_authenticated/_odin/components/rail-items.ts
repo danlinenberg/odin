@@ -20,8 +20,8 @@ export const RAIL_ITEMS = [
 	// Its own entry, not a feed tab: it cuts every feed's tasks by project.
 	{
 		to: "/projects" as const,
-		label: "Projects",
-		Icon: LuFolderKanban,
+		label: "Library",
+		Icon: LuLibrary,
 	},
 	// Its own entry, not a feed tab: an automation isn't waiting on you, it runs itself.
 	{
@@ -42,6 +42,12 @@ export const RAIL_ITEMS = [
 		hotkey: "ODIN_REVIEW" as const,
 		label: "Review",
 		Icon: LuScale,
+	},
+	// Teammates' agents asking yours, and every conversation between them.
+	{
+		to: "/agent-talk" as const,
+		label: "Agent to agent",
+		Icon: LuBot,
 	},
 	{
 		to: "/insights" as const,
@@ -64,10 +70,11 @@ export const SETTINGS_ITEM = {
 };
 
 import {
+	LuBot,
 	LuChartColumn,
 	LuClipboardCheck,
 	LuColumns3,
-	LuFolderKanban,
+	LuLibrary,
 	LuMoon,
 	LuScale,
 	LuSettings,

@@ -5,6 +5,7 @@ import {
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { WINDOW_STATE_PATH } from "../app-environment";
 
@@ -55,6 +56,25 @@ export function saveWindowState(state: WindowState): void {
 		try {
 			unlinkSync(tempPath);
 		} catch {}
+		console.error("[window-state] Failed to save:", error);
+	}
+}
+
+/**
+ * saveWindowState off the main thread, for saves while the app runs: a slow
+ * disk held main (and the window) for over a second on a plain resize. The
+ * quit-time flush stays sync so it lands before exit.
+ */
+export async function saveWindowStateAsync(state: WindowState): Promise<void> {
+	const tempPath = join(
+		dirname(WINDOW_STATE_PATH),
+		`.window-state.${Date.now()}.tmp`,
+	);
+	try {
+		await writeFile(tempPath, JSON.stringify(state, null, 2), "utf-8");
+		await rename(tempPath, WINDOW_STATE_PATH);
+	} catch (error) {
+		await unlink(tempPath).catch(() => {});
 		console.error("[window-state] Failed to save:", error);
 	}
 }

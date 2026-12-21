@@ -1,4 +1,13 @@
 import { ODIN_REPLY_TLDR_DEFAULT } from "@odin/shared/constants";
+import {
+	AlertDialog,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@odin/ui/alert-dialog";
+import { Button } from "@odin/ui/button";
 import { toast } from "@odin/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
@@ -29,6 +38,7 @@ import {
 	LuDownload,
 	LuFile,
 	LuGlobe,
+	LuKeyboard,
 	LuLaptop,
 	LuLink,
 	LuLoaderCircle,
@@ -68,7 +78,6 @@ import {
 	useGroupUpdates,
 } from "renderer/stores/group-updates";
 import { gsdAllow } from "renderer/stores/gsd-limits";
-import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { type HostEvent, useHostEvents } from "renderer/stores/host-connection";
 import {
 	currentHostScreen,
@@ -118,7 +127,13 @@ import {
 	announceClaudeSignedIn,
 	useClaudeSignIn,
 } from "../components/ClaudeSignInBanner";
-import { fileToken, insertFile, matchFiles } from "../components/file-picker";
+import {
+	fileToken,
+	insertFile,
+	insertMention,
+	matchFiles,
+	matchLibrary,
+} from "../components/file-picker";
 import { huginnToast } from "../components/huginn-toast";
 import {
 	BUILT_IN_COMMANDS,
@@ -131,9 +146,13 @@ import { attachmentPaths } from "../components/TaskBox";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { replyTodoText, usePaneMeta } from "../hooks/usePaneMeta";
 import { usePendingFocus } from "../hooks/usePendingFocus";
+import { LIBRARY_BADGE, siteOf, useLibraryItems } from "../projects/library";
+import { AGENT_TALK, AgentTalkIcon } from "./AgentTalkPanel";
 import {
+	ALLOW_ONCE_REPLY,
 	actionItemEntries,
 	actionItemList,
+	agentTalkMessage,
 	autoRunCommands,
 	bangCommandNotes,
 	bangCommands,
@@ -141,12 +160,14 @@ import {
 	commandLabel,
 	commandScore,
 	describeCommand,
+	doAllMessage,
 	downloadPath,
 	GSD_RAN,
 	gsdOpen,
 	gsdPush,
 	gsdTold as gsdSent,
 	gsdYouOnly,
+	isAllowOnceItem,
 	isAnswerItem,
 	isApprovalItem,
 	isDoneItem,
@@ -1348,6 +1369,8 @@ interface ItemViewProps {
 	/** Changes only when a new ref appears - the memo's cue to re-link. */
 	refsKey: string;
 	onDo?: DoItem;
+	/** The card's "Do all": approves its commands and hands every item back at once. */
+	onDoAll?: DoAll;
 	/** Types a message into the session - the AWS sign-in retries with it. */
 	onSend?: (text: string) => void;
 	/** Quits Claude and reopens the conversation - the Claude sign-in card's last step. */
@@ -1369,6 +1392,7 @@ function sameItemView(prev: ItemViewProps, next: ItemViewProps): boolean {
 		prev.workspaceId === next.workspaceId &&
 		prev.paneId === next.paneId &&
 		prev.onDo === next.onDo &&
+		prev.onDoAll === next.onDoAll &&
 		prev.onSend === next.onSend &&
 		prev.onRestart === next.onRestart &&
 		prev.onRun === next.onRun &&
@@ -1718,7 +1742,69 @@ function UserBubble(props: Parameters<typeof YourBubble>[0]) {
 	// One Odin could not deliver keeps its bubble, with Resend and Dismiss.
 	if (isGsdMessage(props.text) && !props.lost)
 		return <GsdRow text={props.text} />;
+	const talk = agentTalkMessage(props.text);
+	if (talk && !props.lost) return <AgentTalkBubble {...talk} at={props.at} />;
 	return <YourBubble {...props} />;
+}
+
+/**
+ * A teammate's agent's turn: on the left, in its own color and named, so it
+ * never reads as something you typed. Odin's reply command and rules for
+ * Claude stay out of it.
+ */
+function AgentTalkBubble({
+	name,
+	conversation,
+	said,
+	at,
+}: {
+	name: string;
+	conversation: string;
+	said: string;
+	at?: number;
+}) {
+	const [open, setOpen] = useState(false);
+	const long = said.length > 300 || said.split("\n").length > 4;
+	return (
+		<div
+			className={cn(
+				"mt-5 mb-1 mr-auto max-w-[75%] select-text cursor-text break-words rounded-2xl rounded-bl-md border px-4 py-2.5 text-[14px] leading-relaxed text-foreground shadow-sm first:mt-0",
+				AGENT_TALK.surface,
+			)}
+		>
+			<div
+				className={cn(
+					"mb-1 flex items-center gap-1.5 text-[12px] font-medium",
+					AGENT_TALK.text,
+				)}
+				title={`Agent to agent, conversation ${conversation}`}
+			>
+				<AgentTalkIcon className="size-3.5 shrink-0" />
+				{name}'s agent
+			</div>
+			<div className={cn(long && !open && "line-clamp-3")}>
+				<MarkdownRenderer
+					content={withReplyLinks(said)}
+					style="default"
+					allowHtml={false}
+					className={cn(
+						COMPACT_MARKDOWN,
+						"text-[14px] text-foreground [&_li]:whitespace-pre-wrap [&_p]:whitespace-pre-wrap",
+					)}
+				/>
+			</div>
+			{long && (
+				<button
+					type="button"
+					onClick={() => setOpen(!open)}
+					className="mt-1 text-[12px] text-link hover:underline"
+				>
+					{open ? "Show less" : "Show more"}
+				</button>
+			)}
+			<MessageTime at={at} className="mt-1" />
+		</div>
+	);
 }
 
 /**
@@ -2457,6 +2543,9 @@ type DoItem = (
 	answer?: string,
 ) => void;
 
+/** Sends Claude the go for every item, its `!` commands counted as approved. */
+type DoAll = (message: string, commands: string[]) => void;
+
 const ACTION_BUTTON =
 	"shrink-0 rounded-md border border-attention/40 px-2 py-0.5 text-[11px] font-medium text-attention hover:bg-attention/15 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent";
 
@@ -2496,6 +2585,7 @@ function ActionItemRow({
 	const approve = isApprovalItem(item);
 	const done = !approve && isDoneItem(item);
 	const asks = !approve && (isAnswerItem(item) || options.length > 0);
+	const once = isAllowOnceItem(item);
 	const send = (reply?: string) => {
 		setSent(true);
 		onDo(text, number, approve, reply);
@@ -2540,36 +2630,41 @@ function ActionItemRow({
 						{settled === "MERGED" ? "Merged" : "Closed"}
 					</span>
 				)
-			) : isYouOnly(item) ? (
+			) : isYouOnly(item) && !once ? (
 				buttonColumn && <span className="@max-md:hidden" />
 			) : (
 				<button
 					type="button"
 					title={
-						move
-							? "Copy this conversation and its code from the remote host and continue it on this computer"
-							: approve
-								? "Tell Odin you approve and to go ahead"
-								: asks && answer.trim()
-									? "Send your answer to Odin"
-									: done
-										? "Tell Odin this is done"
-										: runs
-											? "Run this item's command in the session"
-											: "Ask Odin to do this for you"
+						once
+							? "Let Odin do this one item itself, as a one-time exception to the rule that stopped it"
+							: move
+								? "Copy this conversation and its code from the remote host and continue it on this computer"
+								: approve
+									? "Tell Odin you approve and to go ahead"
+									: asks && answer.trim()
+										? "Send your answer to Odin"
+										: done
+											? "Tell Odin this is done"
+											: runs
+												? "Run this item's command in the session"
+												: "Ask Odin to do this for you"
 					}
 					disabled={sent}
 					onClick={() => {
 						if (move) {
 							setSent(true);
 							moveHere?.();
-						} else if (runs) void runAll();
+						} else if (once) send(ALLOW_ONCE_REPLY);
+						else if (runs) void runAll();
 						else send(itemReply(item, answer));
 					}}
 					className={cn(
 						ACTION_BUTTON,
 						"w-[64px] @max-md:col-start-2 @max-md:row-start-2",
 						move && "flex items-center justify-center gap-1",
+						// "Allow once" fits the 64px column only on one line with less padding.
+						once && "whitespace-nowrap px-0 tracking-tight",
 					)}
 				>
 					{move && !sent && <LuLaptop className="size-3" aria-hidden />}
@@ -2579,13 +2674,15 @@ function ActionItemRow({
 							: runs
 								? "Started"
 								: "Sent"
-						: move
-							? "Move"
-							: approve
-								? "Approve"
-								: done
-									? "Done"
-									: "Do it"}
+						: once
+							? "Allow once"
+							: move
+								? "Move"
+								: approve
+									? "Approve"
+									: done
+										? "Done"
+										: "Do it"}
 				</button>
 			)}
 			<span className="pt-px text-right text-[13px] tabular-nums text-muted-foreground">
@@ -2712,6 +2809,7 @@ export function ActionItems({
 	text,
 	body = "",
 	onDo,
+	onDoAll,
 	paneId,
 	tldr,
 	commands = [],
@@ -2727,6 +2825,8 @@ export function ActionItems({
 	/** The reply above the items, where each one's explanation is looked up. */
 	body?: string;
 	onDo?: DoItem;
+	/** Shows "Do all" in the header when two or more items are still open. */
+	onDoAll?: DoAll;
 	/** Where dismissed items are kept; no X without it. */
 	paneId?: string;
 	/** The latest reply's TL;DR, which leads this card instead of a box of its own. */
@@ -2762,7 +2862,9 @@ export function ActionItems({
 		{ enabled: prUrls.length > 0, retry: false, staleTime: 30_000 },
 	);
 	const settled = (item: string) => settledItem(item, prStates ?? undefined);
-	const buttonColumn = !items.every(({ item }) => isYouOnly(item));
+	const buttonColumn = !items.every(
+		({ item }) => isYouOnly(item) && !isAllowOnceItem(item),
+	);
 	const homes = commands.map((command) =>
 		commandItem(
 			command,
@@ -2780,9 +2882,27 @@ export function ActionItems({
 		...earlier.filter((_, i) => earlierHomes[i] === index),
 	];
 	const footCommands = onDo && entries.length > 0 ? commandsAt(-1) : commands;
-	const count = onDo
-		? items.filter(({ item }) => !settled(item)).length
-		: actionItemList(text).length;
+	const open = items.filter(({ item }) => !settled(item));
+	const count = onDo ? open.length : actionItemList(text).length;
+	const [allSent, setAllSent] = useState(false);
+	const doAll =
+		onDoAll && open.length > 1 && !folded
+			? () => {
+					setAllSent(true);
+					onDoAll(
+						doAllMessage(
+							open.map(({ item, number }) => ({
+								number,
+								text: itemOptions(item).text,
+							})),
+						),
+						[
+							...open.flatMap(({ number }) => commandsAt(number - 1)),
+							...footCommands,
+						],
+					);
+				}
+			: undefined;
 	return (
 		<div
 			data-action-items
@@ -2790,6 +2910,17 @@ export function ActionItems({
 		>
 			<div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.08em] text-attention">
 				Action items
+				{doAll && (
+					<button
+						type="button"
+						title="Approve every item and its commands, also the ones marked (you only) or held by Autopilot, and have Odin do them all - fixing and retrying a step that fails until each one works. Turns on Autopilot for this session, so the commands run without a click."
+						disabled={allSent}
+						onClick={doAll}
+						className={cn(ACTION_BUTTON, "normal-case tracking-normal")}
+					>
+						{allSent ? "Sent" : "Do all"}
+					</button>
+				)}
 				{count > 0 && (
 					<button
 						type="button"
@@ -3311,8 +3442,21 @@ export function needsAwsSsoLogin(text: string): boolean {
 /** Commands you ran yourself with their Run button (`paneId:command`): your approval, so Autopilot runs the same one from then on. */
 const gsdApproved = new Set<string>();
 
-/** Replies Autopilot already ran (`paneId:replyId`), so a remount doesn't run them twice. */
-const dangerRan = new Set<string>();
+/**
+ * Replies Autopilot already ran (`paneId:replyId`), so a remount doesn't run
+ * them twice. Kept across restarts: a reply whose `!local` restarts Odin ran
+ * again on every boot, restarting Odin forever.
+ */
+const dangerRan = new Set<string>(
+	JSON.parse(globalThis.localStorage?.getItem("odin.autopilot-ran") ?? "[]"),
+);
+function markDangerRan(key: string): void {
+	dangerRan.add(key);
+	globalThis.localStorage?.setItem(
+		"odin.autopilot-ran",
+		JSON.stringify([...dangerRan].slice(-500)),
+	);
+}
 
 /**
  * Sessions Odin sent something to since Autopilot was last turned on. What Autopilot
@@ -3640,6 +3784,7 @@ const ItemView = memo(function ItemView({
 	item,
 	refs,
 	onDo,
+	onDoAll,
 	onSend,
 	onRestart,
 	onRun,
@@ -3767,6 +3912,7 @@ const ItemView = memo(function ItemView({
 							text={cardActions}
 							body={body}
 							onDo={onDo}
+							onDoAll={onDoAll}
 							paneId={paneId}
 							tldr={placement === "action-items" ? shown : null}
 							commands={commands}
@@ -4414,6 +4560,16 @@ export function ChatView({
 		},
 		[sendToClaude],
 	);
+	// "Do all" is your click on every Run button of the card at once, and
+	// Autopilot then runs them, and Claude's retries, without waiting on you.
+	const doAll = useCallback(
+		(message: string, commands: string[]) => {
+			for (const command of commands) gsdApproved.add(`${paneId}:${command}`);
+			useDangerMode.getState().toggle(paneId, true);
+			sendToClaude(message);
+		},
+		[paneId, sendToClaude],
+	);
 	const lastText = items.findLast(
 		(item): item is Extract<Item, { kind: "text" }> => item.kind === "text",
 	);
@@ -4476,7 +4632,7 @@ export function ChatView({
 		if (lastItemId !== lastText.id) return;
 		const key = `${paneId}:${lastText.id}`;
 		if (dangerRan.has(key)) return;
-		dangerRan.add(key);
+		markDangerRan(key);
 		// What the settings don't let Autopilot do is never run: those commands
 		// keep their buttons, and Claude is told to leave them to you.
 		const allow = gsdAllow();
@@ -4492,7 +4648,10 @@ export function ChatView({
 		// What you said yourself, newest last: the reviewer reads it for an approval.
 		const own = itemsRef.current
 			.flatMap((item) =>
-				item.kind === "user" && !item.shell && !isGsdMessage(item.text)
+				item.kind === "user" &&
+				!item.shell &&
+				!isGsdMessage(item.text) &&
+				!agentTalkMessage(item.text)
 					? [item.text]
 					: [],
 			)
@@ -4575,6 +4734,12 @@ export function ChatView({
 			if (push)
 				setDangerStep({
 					text: `The session stopped on the same things ${GSD_PUSH_MAX} times in a row, so Odin stopped handing them back. Tell it what's next.`,
+					since: Date.now(),
+					stopped: true,
+				});
+			else if (hasOpenItems(lastText.text))
+				setDangerStep({
+					text: GSD_LEFT_FOR_YOU,
 					since: Date.now(),
 					stopped: true,
 				});
@@ -4725,6 +4890,16 @@ export function ChatView({
 	const lastKind = items.at(-1)?.kind;
 	const waitingOnMenu = !!prompt || !!screenMenu || !!screenDialog;
 	const sending = pending.some((sent) => !sent.lost);
+	// A reply Autopilot already went through and left items on says so, also
+	// in a chat opened after the background runner handled it.
+	const leftForYou =
+		danger &&
+		!working &&
+		!sending &&
+		!!lastText &&
+		lastItemId === lastText.id &&
+		dangerRan.has(`${paneId}:${lastText.id}`) &&
+		hasOpenItems(lastText.text);
 	useEffect(() => {
 		if (!danger || parked || working || !onShowTerminal || !lastItemId) return;
 		if (lastKind === "text" || waitingOnMenu || sending) return;
@@ -4732,7 +4907,7 @@ export function ChatView({
 		if (dangerRan.has(key)) return;
 		const timer = setTimeout(() => {
 			if (!useDangerMode.getState().on[paneId]) return;
-			dangerRan.add(key);
+			markDangerRan(key);
 			const pushes = gsdPushes.get(paneId) ?? 0;
 			if (pushes >= GSD_PUSH_MAX) {
 				setDangerStep({
@@ -5225,6 +5400,9 @@ export function ChatView({
 											workspaceId={workspaceId}
 											paneId={paneId}
 											onDo={onShowTerminal || onResumeWith ? doItem : undefined}
+											onDoAll={
+												onShowTerminal || onResumeWith ? doAll : undefined
+											}
 											hideActions={segment.id !== actionsId}
 											earlierText={
 												segment.id === actionsId ? earlierText : undefined
@@ -5644,6 +5822,7 @@ export function ChatView({
 								working={working}
 								waits={gsdWaits}
 								stillSince={screenMovedAt}
+								leftForYou={leftForYou}
 							/>
 						)}
 						{/* While a menu, /btw or a sign-in waits, typed text would land in it - the card answers. */}
@@ -5987,36 +6166,95 @@ export async function hostPathsOf(
  * attachment and a video stays a path (Claude takes no video). Any other
  * file goes into the draft as its path, as the terminal does with a drop.
  */
+/** Set once you agree to Autopilot's warning, so it shows only the first time. */
+const AUTOPILOT_AGREED_KEY = "odin.autopilot-agreed";
+
 /** The composer's Autopilot switch: on, the session's `!` commands run without a click. */
 function DangerModeToggle({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
-	// An experiment, off until Settings > Advanced turns it on.
-	const enabled = useGsdModeEnabled((s) => s.enabled);
+	const [warn, setWarn] = useState(false);
 	// Huginn's own session, shown on the board: no Autopilot for him.
 	const crow = useTabsStore(
 		(s) => !!s.panes[paneId]?.odinTags?.includes(CROW_TAG),
 	);
-	if (!enabled || crow) return null;
+	if (crow) return null;
+	const turnOn = () => useDangerMode.getState().toggle(paneId, true);
 	return (
-		<button
-			type="button"
-			aria-pressed={on}
-			title={
-				on
-					? "Autopilot is on: Odin makes the calls itself and runs every command this session writes, without asking. Click to turn it off and stop it."
-					: "Autopilot: Odin stops waiting for you - it hands its open action items back to it, answers its questions and yes/no checks, and approves its plans - and Odin runs every command this session writes (Run, Run on my computer, Download) without asking, until you turn it off or the session ends. Only runs this session's commands on your computer, so use it on a session you trust."
-			}
-			onClick={() => useDangerMode.getState().toggle(paneId, !on)}
-			className={cn(
-				"flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px]",
-				on
-					? "bg-destructive/15 text-destructive hover:bg-destructive/25"
-					: "text-muted-foreground hover:bg-secondary hover:text-foreground",
-			)}
-		>
-			<LuZap className="size-3.5" />
-			Autopilot
-		</button>
+		<>
+			<Tooltip delayDuration={300}>
+				<TooltipTrigger asChild>
+					<button
+						type="button"
+						aria-pressed={on}
+						aria-label={
+							on
+								? "Autopilot is on. Click to turn it off."
+								: "Autopilot: off. Click to turn it on."
+						}
+						onClick={() => {
+							if (on) useDangerMode.getState().toggle(paneId, false);
+							else if (localStorage.getItem(AUTOPILOT_AGREED_KEY)) turnOn();
+							else setWarn(true);
+						}}
+						className={cn(
+							"flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px]",
+							on
+								? "bg-destructive/15 text-destructive hover:bg-destructive/25"
+								: "text-muted-foreground hover:bg-secondary hover:text-foreground",
+						)}
+					>
+						<LuZap className="size-3.5" />
+						Autopilot
+					</button>
+				</TooltipTrigger>
+				<TooltipContent side="top" className="max-w-[320px] text-left">
+					{on
+						? "Autopilot is on: Odin makes the calls and runs this session’s commands without asking. Click to turn it off."
+						: "Autopilot: Odin stops waiting for you. It answers the session’s questions, approves its plans, hands its action items back to it, and runs every command it writes (Run, Run on my computer, Download) without asking, until you turn it off or the session ends."}
+				</TooltipContent>
+			</Tooltip>
+			<AlertDialog open={warn} onOpenChange={setWarn}>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle>Turn on Autopilot?</AlertDialogTitle>
+						<AlertDialogDescription asChild>
+							<div className="space-y-2">
+								<p>
+									<strong>What you get:</strong> the session works to the end
+									without you. Odin answers its questions, approves its plans,
+									hands its action items back to it, and runs its commands, so
+									you come back to finished work instead of a waiting card.
+								</p>
+								<p>
+									<strong>The risk:</strong> nobody checks a command before it
+									runs. Commands can run on your computer, with your files and
+									sign-ins, and can change or delete things, push code or send
+									messages. By default Autopilot refuses merges, destructive
+									operations and anything that handles secrets or credentials:
+									allow them in Settings &gt; Sessions. Use it only on a session
+									you trust, and turn it off any time from this switch.
+								</p>
+							</div>
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<Button variant="outline" onClick={() => setWarn(false)}>
+							Cancel
+						</Button>
+						<Button
+							variant="destructive"
+							onClick={() => {
+								localStorage.setItem(AUTOPILOT_AGREED_KEY, "1");
+								setWarn(false);
+								turnOn();
+							}}
+						>
+							I agree
+						</Button>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+		</>
 	);
 }
 
@@ -6146,27 +6384,39 @@ function Composer({
 		() => (token === undefined || menuClosed ? [] : matchSkills(skills, token)),
 		[skills, token, menuClosed],
 	);
-	// Type `@` and the checkout's files are searchable; picking one fills in
-	// `@path `, which Claude Code reads as "look at this file". A session on
-	// the remote host has its files there, so it gets no list.
+	// Type `@` and Library's rows (artifacts, Notion pages, links, saved docs)
+	// and the checkout's files are searchable. A file fills in `@path `, which
+	// Claude Code reads as "look at this file"; a Library row fills in its
+	// link. A session on the remote host has its files there, so it gets
+	// Library's links only.
 	const remote = useTabsStore((s) => !!s.panes[paneId]?.odinRemote);
 	const fileCwd = remote ? undefined : (filesCwd ?? undefined);
-	const atToken = bash || !fileCwd ? undefined : fileToken(draft);
+	const atToken = bash ? undefined : fileToken(draft);
 	const { data: files = [], isFetched: filesFetched } =
 		electronTrpc.sessionFiles.list.useQuery(
 			{ cwd: fileCwd ?? "" },
-			{ enabled: atToken !== undefined, staleTime: 30_000 },
+			{ enabled: atToken !== undefined && !!fileCwd, staleTime: 30_000 },
 		);
+	const { items: library } = useLibraryItems();
 	const options = useMemo(() => {
 		if (menuClosed) return [];
 		if (atToken !== undefined)
-			return matchFiles(files, atToken).map((path) => ({
-				key: path,
-				label: path.slice(path.lastIndexOf("/") + 1),
-				detail: path.slice(0, path.lastIndexOf("/") + 1),
-				insert: (text: string) => insertFile(text, path),
-				enterPicks: true,
-			}));
+			return [
+				...matchLibrary(library, atToken, !remote).map(({ item, mention }) => ({
+					key: `library:${item.key}`,
+					label: item.title,
+					detail: `${LIBRARY_BADGE[item.source]} · ${siteOf(item.url) || item.from}`,
+					insert: (text: string) => insertMention(text, mention),
+					enterPicks: true,
+				})),
+				...(fileCwd ? matchFiles(files, atToken) : []).map((path) => ({
+					key: path,
+					label: path.slice(path.lastIndexOf("/") + 1),
+					detail: path.slice(0, path.lastIndexOf("/") + 1),
+					insert: (text: string) => insertFile(text, path),
+					enterPicks: true,
+				})),
+			];
 		return matches.map((skill) => ({
 			key: skill.name,
 			label: `/${skill.name}`,
@@ -6175,13 +6425,16 @@ function Composer({
 			// Enter only picks a name you were typing.
 			enterPicks: enterPicks(skill.name, token ?? ""),
 		}));
-	}, [menuClosed, atToken, files, matches, token]);
+	}, [menuClosed, atToken, files, matches, token, library, remote, fileCwd]);
 	// An `@` with nothing to pick says so, rather than showing no list at all.
 	const noFiles =
-		!menuClosed && atToken !== undefined && filesFetched && !options.length
-			? files.length
-				? `No files match @${atToken}`
-				: "No files to pick in this folder"
+		!menuClosed &&
+		atToken !== undefined &&
+		(filesFetched || !fileCwd) &&
+		!options.length
+			? files.length || library.length
+				? `Nothing in Library or files matches @${atToken}`
+				: "Nothing to pick: no files here and Library is empty"
 			: null;
 	const activeIndex = Math.min(selected, Math.max(options.length - 1, 0));
 	const pick = (option: (typeof options)[number]) => {
@@ -6331,7 +6584,7 @@ function Composer({
 											"bg-primary/15 shadow-[inset_2px_0_0_var(--primary)]",
 									)}
 								>
-									<span className="shrink-0 font-mono text-[13px] font-semibold text-foreground">
+									<span className="max-w-[70%] shrink-0 truncate font-mono text-[13px] font-semibold text-foreground">
 										{option.label}
 									</span>
 									<span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">
@@ -6514,12 +6767,26 @@ function Composer({
 							Bash mode · Backspace on empty to exit
 						</span>
 					) : (
-						<span className="ml-auto min-w-0 truncate text-right text-[11px] text-faint-foreground">
-							Enter to send · {sendNowKeys} to send now · Shift+Enter for a new
-							line · ! for bash · / for skills
-							{fileCwd && " · @ for files"}
-							{canTalk && " · hold Space to talk"}
-						</span>
+						<Tooltip delayDuration={200}>
+							<TooltipTrigger asChild>
+								<button
+									type="button"
+									aria-label="Keyboard shortcuts"
+									className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-md text-faint-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+								>
+									<LuKeyboard className="size-3.5" />
+								</button>
+							</TooltipTrigger>
+							<TooltipContent side="top" align="end" className="text-left">
+								<div>Enter to send</div>
+								<div>{sendNowKeys} to send now</div>
+								<div>Shift+Enter for a new line</div>
+								<div>! for bash</div>
+								<div>/ for skills</div>
+								<div>@ for Library and files</div>
+								{canTalk && <div>Hold Space to talk</div>}
+							</TooltipContent>
+						</Tooltip>
 					)}
 					{canTalk && (
 						<button
@@ -6581,13 +6848,23 @@ function Composer({
 
 type DangerStep = { text: string; since: number; stopped?: boolean };
 
+/** Why Autopilot stopped on a reply whose every open item waits for you. */
+const GSD_LEFT_FOR_YOU =
+	"nothing left it may do on its own. The action items above wait for you: a held command, a send, a merge or a choice only you make.";
+
+/** The reply ends with action items other than "none". */
+function hasOpenItems(text: string): boolean {
+	const { actions } = splitActionItems(text);
+	return !!actions && !noActionItems(actions);
+}
+
 /**
  * The Autopilot line, shown only when it has something to say: the command
  * running now and for how long, what the terminal asks, a screen that stopped
  * moving, or where it stopped. A run past 30 seconds says when Odin gives up
  * on it. While Claude just works, a message is on its way to it, or it finished
  * with nothing left to run, there is no line: the switch under the reply box
- * says it is on.
+ * says it is on. A reply whose items all wait for you says so.
  */
 function DangerStatus({
 	paneId,
@@ -6595,6 +6872,7 @@ function DangerStatus({
 	working,
 	waits,
 	stillSince,
+	leftForYou,
 }: {
 	paneId: string;
 	step: DangerStep | null;
@@ -6603,6 +6881,8 @@ function DangerStatus({
 	waits: string | null;
 	/** When Claude's screen last changed. */
 	stillSince: number;
+	/** The reply's action items are all ones Autopilot may not do. */
+	leftForYou: boolean;
 }) {
 	const running = step && !step.stopped ? step : null;
 	const [now, setNow] = useState(Date.now());
@@ -6623,6 +6903,7 @@ function DangerStatus({
 				? `Autopilot: the session's screen has not changed for ${still} minutes. It may be waiting on something - look in Terminal View.`
 				: null;
 	else if (step?.stopped) text = `Autopilot: ${step.text}`;
+	else if (leftForYou) text = `Autopilot: ${GSD_LEFT_FOR_YOU}`;
 	else text = null;
 	if (!text) return null;
 	return (

@@ -3,7 +3,14 @@ import { useClaudeCommand } from "renderer/stores/claude-command";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import type { Pane } from "renderer/stores/tabs/types";
 import { DEFAULT_PROFILE_ID } from "shared/odin-profile";
-import { awayProfile, crowCli, crowScreenRepair, retriedAdd } from "./useCrow";
+import {
+	awayProfile,
+	crowCli,
+	crowScreenRepair,
+	retriedAdd,
+	startedTwin,
+	tellParent,
+} from "./useCrow";
 
 test("crowCli: the raven runs on the picked model, Opus by default", () => {
 	useClaudeCommand.setState({ commands: [], active: "" });
@@ -78,4 +85,67 @@ test("retriedAdd: the same add again within half an hour is the task it made", (
 	expect(
 		retriedAdd([{ ...task, cron: "0 9 * * *" }], text, now),
 	).toBeUndefined();
+});
+
+test("startedTwin: work already started under the same opening words is found, done or not", () => {
+	const now = 2_000_000_000_000;
+	const task = {
+		id: "a",
+		title: "Green Invoice backfill: list every charge that took VAT",
+		notes: "",
+		priority: 2,
+		createdAt: now - 4 * 24 * 60 * 60_000,
+		paneId: "pane-1",
+	};
+	const text =
+		"Green Invoice backfill for Nir (item 1)\nIssue the missing documents";
+	expect(startedTwin([task], text, now)?.id).toBe("a");
+	// Never started, a month old, a schedule, or other opening words: new work.
+	expect(
+		startedTwin([{ ...task, paneId: undefined }], text, now),
+	).toBeUndefined();
+	expect(
+		startedTwin([task], text, now + 30 * 24 * 60 * 60_000),
+	).toBeUndefined();
+	expect(startedTwin([{ ...task, cron: "@daily" }], text, now)).toBeUndefined();
+	expect(
+		startedTwin([task], "Green Invoice refunds report", now),
+	).toBeUndefined();
+	// Under three words: nothing to match on.
+	expect(startedTwin([task], "Green Invoice", now)).toBeUndefined();
+});
+
+test("tellParent: a child's message goes to its group's parent, now", () => {
+	const group = (leader?: boolean) => ({ name: "G", color: "blue", leader });
+	const panes = {
+		lead: { id: "lead", name: "Lead", odinGroup: group(true) },
+		kid: { id: "kid", name: "Kid", odinGroup: group() },
+		solo: { id: "solo", name: "Solo" },
+	} as unknown as Record<string, Pane>;
+	const sent: string[][] = [];
+	const send = (from: string, to: string, text: string) => {
+		sent.push([from, to, text]);
+		return true;
+	};
+	expect(tellParent({ from: "kid", text: " hi " }, panes, send)).toContain(
+		'Sent to the parent "Lead"',
+	);
+	expect(sent).toEqual([["kid", "lead", "hi"]]);
+	expect(tellParent({ from: "kid", text: " " }, panes, send)).toStartWith(
+		"Need text",
+	);
+	expect(tellParent({ from: "solo", text: "x" }, panes, send)).toContain(
+		"no parent",
+	);
+	expect(tellParent({ from: "lead", text: "x" }, panes, send)).toContain(
+		"no parent",
+	);
+	const parked = { ...panes, lead: { ...panes.lead, odinParked: true } };
+	expect(
+		tellParent({ from: "kid", text: "x" }, parked as typeof panes, send),
+	).toContain("parked in Idle");
+	expect(tellParent({ from: "kid", text: "x" }, panes, () => false)).toContain(
+		"board isn't open",
+	);
+	expect(sent).toHaveLength(1);
 });

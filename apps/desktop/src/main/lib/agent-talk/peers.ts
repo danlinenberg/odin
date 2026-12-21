@@ -21,7 +21,7 @@ import {
 	type Teammate,
 	teamLink,
 } from "./logic";
-import { peerAddress } from "./overlap-logic";
+import { displayName, peerAddress } from "./overlap-logic";
 
 /**
  * My team in Odin, and the encrypted line to each teammate's Odin: Noise IK
@@ -58,7 +58,14 @@ export function saveTeam() {
 	writeFileSync(statePath(), JSON.stringify(team()), { mode: 0o600 });
 }
 
-export const talkOn = () => readOdinConfig().agentTalk?.on === true;
+export const talkOn = () => readOdinConfig().agentTalk?.on !== false;
+/**
+ * Whether Odin brings a session in by itself (contact notes, overlap
+ * matching, a teammate's unasked conversation): only one on a remote host.
+ * A session on this computer talks only when the user asks it to (askToTalk).
+ */
+export const talkSession = (pane: { odinRemote?: string } | undefined) =>
+	!!pane?.odinRemote;
 export const myName = () =>
 	readOdinConfig().agentTalk?.name || userInfo().username;
 export const b64 = (bytes: Uint8Array) =>
@@ -77,7 +84,10 @@ export async function myLink(): Promise<string> {
 	});
 }
 
-export const peerName = (key: string) => team().peers[key]?.name ?? "Someone";
+export const peerName = (key: string) => {
+	const name = team().peers[key]?.name;
+	return name ? displayName(name) : "Someone";
+};
 
 /** A teammate's link pasted in Settings: trust them, and ask them to trust me. */
 export async function addTeammate(link: string): Promise<Teammate> {

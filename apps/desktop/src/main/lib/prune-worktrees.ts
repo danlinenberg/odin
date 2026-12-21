@@ -21,7 +21,7 @@ import { ownerRepoOf } from "main/lib/claude-sessions";
  *
  * Every repo on the machine with a linked worktree gets a pass. The script comes
  * from the Odin checkout (`odinRepo` in odin.json, or the one a dev run runs
- * from), so an install with no checkout prunes nothing on its own. GitHub's token comes from Settings → Connections: it
+ * from), else the copy shipped in the app. GitHub's token comes from Settings → Connections: it
  * lets the script tell a merged PR from unmerged work when main has since
  * changed the same files; repos it can't see fall back to gh's own logins.
  */
@@ -35,29 +35,28 @@ let repos: Promise<string[]> | null = null;
 
 const SCRIPT = "scripts/prune-worktrees.sh";
 
-/** The checkout's script - what the 10-minute pruner runs. */
-function pruneScript(): string | null {
+/**
+ * The Odin checkout's script, else the copy shipped in the app: an install with
+ * no checkout configured must prune too, not just list in Settings → Storage.
+ */
+export function pruneScript(): string | null {
 	const odinRepo =
 		process.env.ODIN_REPO_DIR ??
 		readOdinConfig().odinRepo ??
 		// A dev run is a checkout: apps/desktop is two levels down.
 		(app.isPackaged ? undefined : path.join(app.getAppPath(), "../.."));
 	const script = odinRepo && path.join(odinRepo, SCRIPT);
-	return script && existsSync(script) ? script : null;
-}
-
-/**
- * Settings → Storage runs only when you open it or press Delete, so an install
- * with no checkout uses the copy shipped in the app.
- */
-function storageScript(): string | null {
-	const shipped = path.join(process.resourcesPath, "resources", SCRIPT);
-	return pruneScript() ?? (existsSync(shipped) ? shipped : null);
+	if (script && existsSync(script)) return script;
+	// Unset outside Electron (tests).
+	const shipped =
+		process.resourcesPath &&
+		path.join(process.resourcesPath, "resources", SCRIPT);
+	return shipped && existsSync(shipped) ? shipped : null;
 }
 
 /** The script's text, for a remote host to run itself (host-tokens). */
 export function pruneScriptText(): string | null {
-	const script = storageScript();
+	const script = pruneScript();
 	return script ? readFileSync(script, "utf8") : null;
 }
 
@@ -181,7 +180,7 @@ async function touchedAt(dir: string): Promise<number | null> {
  * it. The script's --dry-run decides; nothing here second-guesses its rules.
  */
 export async function listWorktrees(): Promise<WorktreeInfo[]> {
-	const script = storageScript();
+	const script = pruneScript();
 	if (!script) return [];
 	const perRepo = await Promise.all(
 		(await reposWithWorktrees()).map(async (repo) => {
@@ -213,7 +212,7 @@ export async function removeWorktree(
 	/** Whatever it holds: the branch stays, uncommitted files go to refs/pruned. */
 	force = false,
 ): Promise<boolean> {
-	const script = storageScript();
+	const script = pruneScript();
 	if (!script) return false;
 	const { stdout } = await runScript(script, [
 		"--only",

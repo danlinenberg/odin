@@ -1,5 +1,6 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
+import { emojify } from "renderer/lib/emoji";
 import { useDoneStore } from "renderer/stores/done";
 import {
 	droppedByHand,
@@ -34,7 +35,7 @@ export function useDropTask() {
 	) => {
 		const undo = await putAway(row, also, end);
 		if (!undo) return;
-		toast.success(`Dropped - ${row.title}`, {
+		toast.success(`Dropped - ${emojify(row.title)}`, {
 			action: { label: "Undo", onClick: undo },
 		});
 	};

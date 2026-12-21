@@ -9,13 +9,9 @@ test("a launch that failed is an error the phone shows, not an empty answer", ()
 	).toThrow("Saved, not started: No room on the host.");
 });
 
-test("a task whose session ended is not back in the phone's Backlog", () => {
+test("the phone's Tasks lists every task with no session open, as All does", () => {
 	const fresh = { id: "a", started: false, ran: false };
 	const ended = { id: "b", started: false, ran: true };
 	const open = { id: "c", started: true, ran: true };
-	const fromOlderWindow = { id: "d", started: false };
-	expect(waitingTasks([fresh, ended, open, fromOlderWindow])).toEqual([
-		fresh,
-		fromOlderWindow,
-	]);
+	expect(waitingTasks([fresh, ended, open])).toEqual([fresh, ended]);
 });

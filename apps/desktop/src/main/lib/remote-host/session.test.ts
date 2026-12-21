@@ -49,6 +49,7 @@ import {
 	NO_GIT_PROMPT,
 	NODE_ON_PATH,
 	nodeInstallScript,
+	originFromGitConfig,
 	PROMPT_TAKEN,
 	parseClaudeLogin,
 	pruneInstallScript,
@@ -61,10 +62,12 @@ import {
 	runScript,
 	SESSION_CLEANUP,
 	SKIP_FIRST_RUN,
+	START_NOTE_PART_CHARS,
 	secretsFile,
 	sendsConversation,
 	sentConversation,
 	sh,
+	splitStartNote,
 	tmuxSession,
 } from "./session";
 
@@ -80,6 +83,19 @@ const spec: RemoteSessionSpec = {
 };
 
 describe("remote session scripts", () => {
+	test("every command a session's Claude runs goes through the secret scrub", () => {
+		const line = runScript(spec, "/dev/shm/odin.X")
+			.split("\n")
+			.find((l) => l.includes("CLAUDE_CODE_SHELL_PREFIX"));
+		const home = mkdtempSync(join(tmpdir(), "scrub-home-"));
+		const out = execFileSync(
+			"/bin/bash",
+			["-c", `${line}\n"$CLAUDE_CODE_SHELL_PREFIX" 'echo ran'`],
+			{ env: { PATH: process.env.PATH, HOME: home }, encoding: "utf8" },
+		);
+		expect(out).toBe("ran\n");
+	});
+
 	test("every Claude the host starts skips permission prompts, like a session on this computer", () => {
 		const run = runScript(
 			hostFrom({ ...spec, claudeArgs: "--resume abc" }),
@@ -1353,8 +1369,19 @@ test("the host's prune pass runs the script once per repo with worktrees, at mos
 	const a = repo("repos/a", true);
 	repo("repos/b", false);
 	const c = repo("clones/c", true);
+	// Stand-in package tools that only record what they were asked.
+	const bin = join(home, "bin");
+	mkdirSync(bin);
+	for (const tool of ["pnpm", "bun", "npm", "uv"])
+		writeFileSync(
+			join(bin, tool),
+			`#!/bin/sh\necho "${tool} $*" >> "$HOME/tools"\n`,
+			{ mode: 0o755 },
+		);
 	const bash = (script: string) =>
-		execFileSync("bash", ["-c", `HOME=${home}\n${script}`]);
+		execFileSync("bash", ["-c", `HOME=${home}\n${script}`], {
+			env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` },
+		});
 	mkdirSync(join(home, ".odin"));
 	bash(pruneInstallScript('echo "$1" >> "$HOME/ran"'));
 	expect(pruneInstallScript(null)).toBe("");
@@ -1369,6 +1396,16 @@ test("the host's prune pass runs the script once per repo with worktrees, at mos
 	rmSync(join(home, ".odin", "pruned-at"));
 	bash(prunePass('"$HOME"/repos'));
 	expect(ran().slice(2)).toEqual([a]);
+	// Package caches are trimmed once a week, not at every pass.
+	expect(readFileSync(join(home, "tools"), "utf8")).toBe(
+		"pnpm store prune\nbun pm cache rm\nnpm cache clean --force\nuv cache prune\n",
+	);
+	// Idle worktrees there lose their installs after 3 days, and go after 14.
+	expect(prunePass("/r")).toContain(
+		"PRUNE_IDLE_SLIM_DAYS=3 PRUNE_IDLE_REMOVE_DAYS=14 bash",
+	);
+	// The session leaves its pass on disk, for the host's hourly prune of every user.
+	expect(runScript(spec, "/s")).toContain('"$HOME/.odin/prune-pass.sh"');
 });
 
 test("a host session gets the host note back after a compaction, a resume or /clear", () => {
@@ -1400,6 +1437,53 @@ test("a host session gets the host note back after a compaction, a resume or /cl
 	expect(runScript(hostFrom({ ...spec, pane: "abc" }), "/s")).toContain(
 		'rm -f "$ODIN_RULES_START"',
 	);
+});
+
+test("a host note too long for one hook goes back in parts, each under Claude Code's cap", () => {
+	const line = (i: number) => `rule ${i}: ${"x".repeat(80)}`;
+	const note = Array.from({ length: 300 }, (_, i) => line(i)).join("\n");
+	const dir = mkdtempSync(join(tmpdir(), "start-"));
+	const vars = {
+		PATH: process.env.PATH,
+		ODIN_RULES_START: join(dir, "start.json"),
+	};
+	const launch = (startNote: string) => {
+		const run = runScript({ ...spec, pane: "abc", startNote }, "/s");
+		const writes = run.match(
+			/rm -f "\$ODIN_RULES_START" [^\n;]*|printf %s '[^']+' \| base64 -d > "\$\{?ODIN_RULES_START[^"]*"/g,
+		);
+		execFileSync("bash", ["-c", (writes ?? []).join("\n")], { env: vars });
+	};
+	const fireAll = (): string[] =>
+		JSON.parse(hostSettings)
+			.hooks.SessionStart[0].hooks.map((h: { command: string }) =>
+				execFileSync("bash", ["-c", h.command], {
+					input: JSON.stringify({ session_id: "abc", source: "compact" }),
+					env: vars,
+				}).toString(),
+			)
+			.filter(Boolean)
+			.map(
+				(out: string) => JSON.parse(out).hookSpecificOutput.additionalContext,
+			);
+	launch(note);
+	const parts = fireAll();
+	expect(parts.length).toBe(splitStartNote(note).length);
+	expect(parts.length).toBeGreaterThan(2);
+	for (const part of parts)
+		expect(part.length).toBeLessThanOrEqual(START_NOTE_PART_CHARS);
+	expect(parts.join("\n")).toBe(note);
+	launch("short rules");
+	expect(fireAll()).toEqual(["short rules"]);
+});
+
+test("splitStartNote cuts a line longer than a part", () => {
+	const parts = splitStartNote("a".repeat(START_NOTE_PART_CHARS * 2 + 5));
+	expect(parts.map((p) => p.length)).toEqual([
+		START_NOTE_PART_CHARS,
+		START_NOTE_PART_CHARS,
+		5,
+	]);
 });
 
 /** A bin folder whose node says `version` and whose curl logs its call and writes `body`. */
@@ -1450,4 +1534,20 @@ test("the host note says the CPU may be ARM and what setup installs", () => {
 	const note = hostNote({ user: "me", name: "box", repoName: null, pane: "p" });
 	expect(note).toContain("uname -m");
 	expect(note).toContain("Node 22");
+});
+
+test("originFromGitConfig reads origin's url, not another remote's", () => {
+	const config = [
+		"[core]",
+		"\tbare = false",
+		'[remote "upstream"]',
+		"\turl = git@github.com:acme/fork.git",
+		'[remote "origin"]',
+		"\tfetch = +refs/heads/*:refs/remotes/origin/*",
+		"\turl = git@github.com:acme/app.git",
+		'[branch "main"]',
+		"\tremote = origin",
+	].join("\n");
+	expect(originFromGitConfig(config)).toBe("git@github.com:acme/app.git");
+	expect(originFromGitConfig("[core]\n\tbare = false\n")).toBeNull();
 });

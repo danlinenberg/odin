@@ -100,7 +100,7 @@ export function BoardProjectSection({
 					{groupName && (
 						<button
 							type="button"
-							title="File the task of every session in this group under a project named after the group, on the Projects page"
+							title="File the task of every session in this group under a project named after the group, on the Library page"
 							onClick={() => {
 								onGroupProject();
 								onClose();

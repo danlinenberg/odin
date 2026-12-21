@@ -44,9 +44,7 @@ const WIN = process.platform === "win32";
 // stays the terminal's find (hotkeys/registry.ts).
 const MOD = WIN ? "ctrlKey" : "metaKey";
 const SEARCH = WIN ? "ctrlKey: true, shiftKey: true" : "metaKey: true";
-const SEARCH_ALL = WIN
-	? "ctrlKey: true, shiftKey: true, altKey: true"
-	: "metaKey: true, shiftKey: true";
+const SEARCH_ALL = WIN ? "ctrlKey: true" : "metaKey: true";
 // Short root: Darwin caps a unix socket path at 104 bytes.
 const home = mkdtempSync(join(WIN ? tmpdir() : "/tmp", "odin-smoke-"));
 const env: Record<string, string | undefined> = {
@@ -95,6 +93,46 @@ writeFileSync(
 				// or type. The main process refuses a board that holds one, so the
 				// window must drop it, or nothing below reaches the phone.
 				"pane-smoke-broken": { status: "idle" },
+			},
+		},
+	}),
+);
+
+// Agent to agent: a teammate's question waiting for a Let it in, and a
+// conversation of this Odin's whose answer came from one of their sessions.
+const now = Date.now();
+writeFileSync(
+	join(home, ".odin", "agent-talk.json"),
+	JSON.stringify({
+		conversations: {
+			aaaaaaaaaaaaaaaaaaaaaaaa: {
+				peer: "teammate-alex",
+				name: "Alex",
+				question: "waiting",
+				at: now,
+				messages: [
+					{
+						mine: false,
+						unseen: true,
+						at: now,
+						text: "Smoke migration question: which env ran it?",
+					},
+				],
+			},
+			bbbbbbbbbbbbbbbbbbbbbbbb: {
+				peer: "teammate-riley",
+				name: "Riley",
+				paneId: "pane-smoke-question",
+				at: now - 1,
+				messages: [
+					{ mine: true, at: now - 3, text: "Smoke ask to Riley" },
+					{
+						mine: false,
+						at: now - 2,
+						text: "Smoke answer from Riley's session",
+						session: { id: "pane-r1", title: "Smoke refund job" },
+					},
+				],
 			},
 		},
 	}),
@@ -450,6 +488,7 @@ const SCREENS: [string, string][] = [
 	["Automations", "add automation"],
 	["Insights", "who asks"],
 	["Night Agent", "after the picks"],
+	["Agent to agent", "conversations"],
 	["Done", "every session odin launched"],
 	["Dev Board", "next in line"],
 ];
@@ -459,6 +498,38 @@ for (const [label, line] of SCREENS) {
 		await waitForText(line);
 	});
 }
+
+await step(
+	"Agent to agent: a teammate's question waits for Let it in, an answer offers Connect",
+	async () => {
+		await rail("Agent to agent");
+		await waitForText("waiting for you");
+		await waitForText("smoke migration question");
+		await waitForText("smoke answer from riley's session");
+		await waitForText("smoke refund job");
+		await waitForText("connect with this session");
+		// Huginn asks too, whichever screen is open.
+		await waitForText("asks your sessions something. let it in?");
+		if (SHOTS) {
+			const { data } = await send("Page.captureScreenshot");
+			await Bun.write(
+				join(SHOTS, "agent-to-agent.png"),
+				Buffer.from(data as string, "base64"),
+			);
+		}
+		// No in the bubble: the question leaves the page and the bubble goes.
+		const no = await page<boolean>(`(() => {
+			const e = document.querySelector("[data-sonner-toast] button[data-cancel]");
+			e?.click();
+			return !!e;
+		})()`);
+		if (!no) throw new Error("no No button in Huginn's bubble");
+		await waitForText("asks your sessions something. let it in?", false);
+		await waitForText("waiting for you", false);
+		await waitForText("you said no");
+		await rail("Dev Board");
+	},
+);
 
 await step("the Today view opens from the top bar and back", async () => {
 	const header = `!!document.querySelector('section[aria-label="Today"] h1')`;
@@ -968,16 +1039,16 @@ await step("A task's title opens its details beside the list", async () => {
 	await waitForText("Tasks feed →", false);
 });
 
-await step("⌘⇧F Search all finds a task and opens its details", async () => {
+await step("⌘K Search all finds a task and opens its details", async () => {
 	await rail("Dev Board");
 	await waitForText("next in line");
 	await page(`document.activeElement?.blur()`);
 	await page(
-		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", ${SEARCH_ALL}, bubbles: true }))`,
+		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ${SEARCH_ALL}, bubbles: true }))`,
 	);
 	await sleep(300);
 	await fill(
-		'input[placeholder="Search feeds, the board and every past session"]',
+		'input[placeholder="Search feeds, the board, Library and every past session"]',
 		TASK,
 	);
 	// The board can show the task too: wait for it as the palette's picked hit.
@@ -1009,7 +1080,7 @@ await step("the rail takes a click while a dialog is open", async () => {
 	await waitForText("next in line");
 	await page(`document.activeElement?.blur()`);
 	await page(
-		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", ${SEARCH_ALL}, bubbles: true }))`,
+		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ${SEARCH_ALL}, bubbles: true }))`,
 	);
 	const open = `!!document.querySelector('[role="dialog"]')`;
 	for (const end = Date.now() + 5_000; !(await page<boolean>(open)); ) {
@@ -1270,9 +1341,9 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 });
 
 await step(
-	"Projects: a card opens the project's page, which takes existing tasks",
+	"Library: a project card opens the project's page, which takes existing tasks",
 	async () => {
-		await rail("Projects");
+		await rail("Library");
 		await waitForText("smoke project");
 		await click("button", "New project");
 		await fill('[role="dialog"] input[aria-label="Project name"]', "Picked");
@@ -1295,7 +1366,16 @@ await step(
 		if (!ticked) throw new Error("no open task to pick");
 		await click('[role="dialog"] button', "Add 1 task");
 		await waitForText("2 open · 0 done");
-		await click("a", "Projects");
+		// A task's title opens its side panel right here, not in Tasks.
+		await page(
+			`[...document.querySelectorAll("button")].find((e) => e.textContent.trim() === "Sort the picked apples")?.click()`,
+		);
+		await waitForText("Tasks feed →");
+		if (!(await page<string>("location.hash")).startsWith("#/projects/"))
+			throw new Error("a project's task opened outside its project page");
+		await click("button", "Close details");
+		await waitForText("Tasks feed →", false);
+		await click("a", "Library");
 		const cards = await page<string[]>(
 			`[...document.querySelectorAll("[data-project-card]")].map((e) => e.dataset.projectCard)`,
 		);
@@ -1376,31 +1456,11 @@ await step(
 			.find((c) => c.textContent.includes(${JSON.stringify(SESSION)}))
 			?.click()`);
 		await waitForText("the export is ready.", true, 30_000);
-		// Autopilot is an experiment: no switch until Settings > Advanced turns it on.
-		if (await page<boolean>(`!!__find("button", "Autopilot:")`))
-			throw new Error("Autopilot switch shown while the setting is off");
-		await page(
-			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
-		);
-		await rail("Settings");
-		await click("a", "Advanced");
-		await waitForText("adds the autopilot switch");
-		const gsdSwitch = await page<string | null>(`(() => {
-			const e = document.getElementById("gsd-mode");
-			e?.click();
-			return e?.getAttribute("aria-checked") ?? null;
-		})()`);
-		if (!gsdSwitch)
-			throw new Error("no Autopilot switch in Settings > Advanced");
-		await click("a", "Back");
-		await rail("Dev Board");
-		await page(`[...document.querySelectorAll('[role="button"][draggable="true"]')]
-			.find((c) => c.textContent.includes(${JSON.stringify(SESSION)}))
-			?.click()`);
-		await waitForText("the export is ready.", true, 30_000);
 		// The switch shows once the board has read the session as live.
 		await waitForText("autopilot", true, 30_000);
 		await click("button", "Autopilot:");
+		// The first turn-on asks you to agree to its risk.
+		await click("button", "I agree");
 		// The item Claude can decide goes back, and the one it left for you is
 		// questioned: is it needed, is there a way around it.
 		// Odin's own message is one quiet line in the chat; opened, it reads in full.

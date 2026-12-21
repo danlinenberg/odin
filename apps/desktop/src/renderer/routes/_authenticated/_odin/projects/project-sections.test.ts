@@ -90,12 +90,28 @@ it("a project can hold a row All leaves out, when a session works on it or it is
 		{ "pr:filed": "custom:a", "slack:finished": "custom:a" },
 		(row) => row.key.startsWith("slack:") || row.key === "jira:1",
 	);
-	// jira:1 is folded into task:1, pr:mine has no session, slack:finished is done.
+	// jira:1 is folded into task:1 but has its own session, pr:mine has no
+	// session, slack:finished is done.
 	expect(rows.map((r) => r.key)).toEqual([
 		"task:1",
+		"jira:1",
 		"slack:started",
 		"pr:filed",
 	]);
+});
+
+it("a folded copy with no session and no project stays in its row", () => {
+	const rows = projectRows<{ key: string; also?: { key: string }[] }>(
+		[{ key: "jira:1", also: [{ key: "task:1" }, { key: "task:2" }] }],
+		[
+			{ key: "jira:1", done: false },
+			{ key: "task:1", done: false },
+			{ key: "task:2", done: false },
+		],
+		{ "task:2": "custom:a" },
+		() => false,
+	);
+	expect(rows.map((r) => r.key)).toEqual(["jira:1", "task:2"]);
 });
 
 it("lists a row once in the picker, even when the list holds it twice", () => {

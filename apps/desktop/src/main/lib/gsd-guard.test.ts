@@ -30,8 +30,18 @@ test("a held call stays held until you allow it", async () => {
 		await guardToolCall("pane-1", send, { ask: async () => false }),
 	);
 	expect(deny.hookSpecificOutput.permissionDecision).toBe("deny");
-	// No answer (the ask throws, or no window) is a no.
+	// Claude retries it, reworded: held again, with nobody asked.
+	const reworded = {
+		...send,
+		tool_input: { to: "alex@example.com", text: "hi" },
+	};
+	expect(await guardToolCall("pane-1", reworded, { ask: never })).toContain(
+		"deny",
+	);
+	// Your next prompt asks again; no answer (the ask throws, or no window) is a no.
+	briefForPrompt("pane-1");
 	expect(await guardToolCall("pane-1", send, { ask: never })).toContain("deny");
+	briefForPrompt("pane-1");
 	const asked: string[] = [];
 	const allow = async (_p: string, _c: unknown, why: string) => {
 		asked.push(why);

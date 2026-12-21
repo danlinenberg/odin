@@ -35,7 +35,7 @@ export const Route = createFileRoute("/_authenticated/_odin/calendar/")({
  * days: Today, Tasks and the tab's count keep today and tomorrow.
  */
 function CalendarPage() {
-	const { meetings: feed, workConfig, syncAll, isSyncing } = useOdinFeeds();
+	const { meetings: feed, workConfig, syncAll, syncingFeeds } = useOdinFeeds();
 	const [days, setDays] = useState(FEED_DAYS);
 	const [search, setSearch] = useState("");
 	const needle = search.trim().toLowerCase();
@@ -72,7 +72,9 @@ function CalendarPage() {
 						placeholder="Search meetings"
 					/>
 					<SyncButton
-						isSyncing={isSyncing || further.isFetching}
+						syncing={
+							further.isFetching ? [...syncingFeeds, "Calendar"] : syncingFeeds
+						}
 						onClick={() => {
 							void syncAll();
 							if (wanted > FEED_DAYS) void further.refetch();

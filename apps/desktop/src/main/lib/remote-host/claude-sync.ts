@@ -282,6 +282,26 @@ for new in glob.glob(root + "/settings.json${STAGED_SUFFIX}") + glob.glob(root +
     os.replace(new, new[:-len("${STAGED_SUFFIX}")])
 
 dedupe_plugins(root + "/settings.json")
+
+# Claude Code on the host marks a plugin version it no longer uses (.orphaned_at)
+# and later empties its folder. A plugin that updates itself on the host marks
+# this computer's version, and a sync names that version again: unmarked, it
+# would be emptied under the sessions that load it, and they start without its
+# hooks. Every version installed_plugins.json names is in use.
+try:
+    with open(root + "/plugins/installed_plugins.json") as f:
+        installs = json.load(f).get("plugins") or {}
+except Exception:
+    installs = {}
+for entries in installs.values():
+    for entry in entries if isinstance(entries, list) else []:
+        path = entry.get("installPath") if isinstance(entry, dict) else None
+        if isinstance(path, str):
+            try:
+                os.remove(os.path.join(path, ".orphaned_at"))
+            except OSError:
+                pass
+
 print(json.dumps(sorted(set(dropped))))
 `;
 

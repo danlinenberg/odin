@@ -2,8 +2,11 @@ import { app, BrowserWindow, session, shell } from "electron";
 import { env } from "main/env.main";
 import { loadReactDevToolsExtension } from "main/lib/extensions";
 import { attachInAppBrowserContextMenu } from "main/lib/in-app-browser-context-menu";
+import { menuEmitter } from "main/lib/menu-events";
 import { IN_APP_BROWSER_PARTITION, PLATFORM } from "shared/constants";
+import { plainChromeUserAgent } from "shared/in-app-browser-user-agent";
 import { opensInOdin } from "shared/in-odin-links";
+import { isGooglePasskeyPage } from "shared/passkey-page";
 import { makeAppId } from "shared/utils";
 import { ignoreConsoleWarnings } from "../../utils/ignore-console-warnings";
 
@@ -47,6 +50,8 @@ export async function makeAppSetup(
 	// and Electron grants every permission by default: without this, it would
 	// post a second copy of every notification Slack's own app already shows.
 	const inAppBrowser = session.fromPartition(IN_APP_BROWSER_PARTITION);
+	// One user agent for every window on these cookies, not only the panel's.
+	inAppBrowser.setUserAgent(plainChromeUserAgent(process.versions.chrome));
 	inAppBrowser.setPermissionCheckHandler(
 		(_, permission) => permission !== "notifications",
 	);
@@ -66,6 +71,12 @@ export async function makeAppSetup(
 			if (contents.session === inAppBrowser) {
 				attachInAppBrowserContextMenu(contents);
 			}
+			// Google's passkey step hangs without WebAuthn: say how to get past it.
+			const onNavigate = (_: unknown, url: string) => {
+				if (isGooglePasskeyPage(url)) menuEmitter.emit("passkey-page");
+			};
+			contents.on("did-navigate", onNavigate);
+			contents.on("did-navigate-in-page", onNavigate);
 			contents.setWindowOpenHandler(({ url, disposition }) => {
 				// A sized window.open is a sign-in popup (Notion's "Continue with
 				// Google"): it needs a real window that can report back to its

@@ -7,5 +7,6 @@ export {
 	isValidWindowState,
 	loadWindowState,
 	saveWindowState,
+	saveWindowStateAsync,
 	type WindowState,
 } from "./window-state";

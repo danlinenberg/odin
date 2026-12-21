@@ -15,6 +15,7 @@ import { getTerminalHostClient } from "main/lib/terminal-host/client";
 import { getWorkspaceRuntimeRegistry } from "main/lib/workspace-runtime";
 import { z } from "zod";
 import { publicProcedure, router } from "../..";
+import { activeProfileId } from "../odin-config";
 import { assertWorkspaceUsable } from "../workspaces/utils/usability";
 import { awsSsoLogin } from "./aws-sso";
 import { historySearch } from "./history-search";
@@ -530,6 +531,35 @@ export const createTerminalRouter = () => {
 		 * optional: a board pane knows the conversation id it launched with but not
 		 * the directory Claude filed it under, so the id alone has to be enough.
 		 */
+		/**
+		 * Library's artifacts and Notion pages: every one a session of this
+		 * profile published or named - see `libraryLinks`.
+		 */
+		libraryLinks: publicProcedure.query(async () => {
+			const { libraryLinks } = await import("main/lib/claude-sessions");
+			const { profileHistory } = await import("./session-people");
+			const { linkTitles } = await import("main/lib/link-titles");
+			const { includes } = profileHistory(activeProfileId());
+			const links = await libraryLinks({ includes });
+			// A link nothing named gets its page's own name, once Odin has read it.
+			const titles = linkTitles(
+				links
+					.filter((link) => link.kind === "link" && !link.title)
+					.map((link) => link.url),
+			);
+			return links.map((link) =>
+				!link.title && titles.has(link.url)
+					? { ...link, title: titles.get(link.url) as string }
+					: link,
+			);
+		}),
+
+		/** Library's claude.ai artifacts: the list "Refresh from claude.ai" last wrote. */
+		accountArtifacts: publicProcedure.query(async () => {
+			const { accountArtifacts } = await import("main/lib/claude-sessions");
+			return accountArtifacts();
+		}),
+
 		readClaudeTranscript: publicProcedure
 			.input(
 				z.object({ project: z.string().optional(), sessionId: z.string() }),
@@ -680,6 +710,45 @@ export const createTerminalRouter = () => {
 			.query(async ({ input }) => {
 				const { writeTodayLines } = await import("main/lib/today-overview");
 				return writeTodayLines(input.items, { fresh: !!input.refresh });
+			}),
+
+		/**
+		 * A meeting's prep for Today, written by itself (no session): the kept
+		 * one while fresh, else written now from the agenda, your sessions'
+		 * briefs, related tasks, recent Slack and Gmail and last time's prep.
+		 */
+		meetingPrep: publicProcedure
+			.input(
+				z.object({
+					id: z.string(),
+					title: z.string(),
+					start: z.number(),
+					details: z.string(),
+					people: z.array(z.string()).max(100),
+					sessions: z
+						.array(z.object({ sessionId: z.string(), title: z.string() }))
+						.max(200),
+					tasks: z.array(z.string()).max(50),
+				}),
+			)
+			.query(async ({ input }) => {
+				const { meetingPrep } = await import("main/lib/meeting-prep");
+				return meetingPrep(input);
+			}),
+
+		/** Your standing instructions for a meeting's prep, kept by its title. */
+		meetingPrepNote: publicProcedure
+			.input(z.object({ title: z.string() }))
+			.query(async ({ input }) => {
+				const { prepNote } = await import("main/lib/meeting-prep");
+				return prepNote(input.title);
+			}),
+
+		setMeetingPrepNote: publicProcedure
+			.input(z.object({ title: z.string(), text: z.string().max(3000) }))
+			.mutation(async ({ input }) => {
+				const { setPrepNote } = await import("main/lib/meeting-prep");
+				await setPrepNote(input.title, input.text);
 			}),
 
 		/** The last Today write-up that finished, for a page whose own ask is still out. */

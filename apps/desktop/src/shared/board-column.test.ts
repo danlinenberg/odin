@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { boardColumn, withWaiting } from "./board-column";
+import { boardColumn, parkedAfterResume, withWaiting } from "./board-column";
 
 describe("boardColumn", () => {
 	// Done, not Needs you: the turn ended and nothing is asking for you.
@@ -116,5 +116,22 @@ describe("withWaiting", () => {
 	it("leaves working cards and unpinged ones alone", () => {
 		expect(withWaiting("working", "working", "waiting")).toBe("working");
 		expect(withWaiting("review", "review", "none")).toBe("review");
+	});
+});
+
+describe("parkedAfterResume", () => {
+	it("a parked card the board reconnects by itself stays parked", () => {
+		expect(parkedAfterResume(true, true, undefined)).toBe(true);
+	});
+
+	it("a Resume you pressed, or one that sends a prompt, takes it out of Idle", () => {
+		expect(parkedAfterResume(true, false, undefined)).toBe(false);
+		expect(parkedAfterResume(true, "bulk", undefined)).toBe(false);
+		expect(parkedAfterResume(true, "phone", "reply")).toBe(false);
+		expect(parkedAfterResume(true, true, "CI failed")).toBe(false);
+	});
+
+	it("never parks a card that was not parked", () => {
+		expect(parkedAfterResume(undefined, true, undefined)).toBe(false);
 	});
 });

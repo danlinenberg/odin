@@ -2,7 +2,9 @@ import { useState } from "react";
 import { LuCheck, LuLaptop, LuX } from "react-icons/lu";
 import { isDismissed } from "shared/dismissed-match";
 import {
+	ALLOW_ONCE_REPLY,
 	actionItemList,
+	isAllowOnceItem,
 	isAnswerItem,
 	isApprovalItem,
 	isDoneItem,
@@ -266,6 +268,14 @@ function ActionRow({
 							)}
 						</form>
 					</>
+				) : isAllowOnceItem(item) ? (
+					<button
+						type="button"
+						onClick={() => answer(ALLOW_ONCE_REPLY)}
+						className={BUTTON}
+					>
+						Allow once
+					</button>
 				) : isYouOnly(item) ? null : (
 					<button
 						type="button"

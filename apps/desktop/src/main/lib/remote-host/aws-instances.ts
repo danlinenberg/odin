@@ -455,6 +455,25 @@ export const HOST_MEMORY_GUARD_SCRIPT = [
 ].join("\n");
 
 /**
+ * Lets sshd drop a client that stopped answering. A pane's SSH connection
+ * holds the user's tunnel port to Odin on the laptop (remote-shell
+ * forwardOdin); when its SSM link died without closing, sshd (ClientAlive off
+ * by default) kept that port forever, every call to the laptop hung, and no
+ * other pane could take the port over. Now sshd gives up on a silent client
+ * after 45s, the port frees, and another pane binds it (holdForward). Applies
+ * to connections made after it runs. Safe to run again.
+ */
+export const HOST_SSH_KEEPALIVE_SCRIPT = [
+	"if [ -d /etc/ssh ]; then",
+	"  mkdir -p /etc/ssh/sshd_config.d",
+	"  grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\\.d/' /etc/ssh/sshd_config 2>/dev/null || sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config",
+	"  printf 'ClientAliveInterval 15\\nClientAliveCountMax 3\\n' > /etc/ssh/sshd_config.d/00-odin-keepalive.conf",
+	"  if sshd -t 2>/dev/null; then systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null; else rm -f /etc/ssh/sshd_config.d/00-odin-keepalive.conf; fi",
+	"fi",
+	"true",
+].join("\n");
+
+/**
  * What a host needs for Odin's sessions, installed when missing - run by SSM
  * as root, so it needs no sudo: tmux, git, curl, python3 and ffmpeg from the
  * system's package manager, Node 22 when the host's node is older
@@ -501,6 +520,7 @@ export function setUpScript(
 		`sudo -u ${sh(user)} -H bash -c ${sh(ownerCheckScript(owners))} || exit 1`,
 		HIDE_OTHERS_PROCESSES_SCRIPT,
 		HOST_MEMORY_GUARD_SCRIPT,
+		HOST_SSH_KEEPALIVE_SCRIPT,
 		hostServiceInstallScript(user),
 		// Not sudo -i: it escapes each newline into a line continuation, which
 		// glued the script's lines together (fifor ...).

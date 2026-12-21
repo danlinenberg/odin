@@ -74,8 +74,8 @@ function useCheer() {
 
 /**
  * A teammate may be working on the same thing as one of your sessions: Huginn
- * asks in a bubble that stays, whichever session is open, until you say
- * Connect or No (the session's bar asks too). Back after a restart.
+ * asks in one bubble at a time that stays, whichever session is open, until
+ * you say Connect or No (the session's bar asks too). Back after a restart.
  */
 function useTeammateMatches() {
 	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
@@ -88,42 +88,178 @@ function useTeammateMatches() {
 		onSettled: () => void utils.agentTalk.matches.invalidate(),
 	});
 	const panes = useTabsStore((s) => s.panes);
-	const shown = useRef(new Set<string>());
+	// One bubble at a time: the next match shows once this one is answered.
+	const shownKey = useRef<string | null>(null);
+	// Answered here: kept out until the list catches up, as the answer can take seconds.
+	const answered = useRef(new Set<string>());
 	useEffect(() => {
-		const open = new Set((data ?? []).map((m) => m.id));
-		// Answered in the session's bar: its bubble goes too.
-		for (const id of shown.current)
-			if (!open.has(id)) {
-				toast.dismiss(`match-${id}`);
-				shown.current.delete(id);
-			}
-		for (const m of data ?? []) {
-			if (shown.current.has(m.id)) continue;
-			shown.current.add(m.id);
-			const pane = panes[m.paneId];
-			const title =
-				pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name ?? "A session";
-			toast(
-				`"${title}" may be working on the same thing as someone on your team. Connect with them?`,
-				{
-					id: `match-${m.id}`,
-					...huginnToast(),
-					description:
-						"Names and what each of you works on are shown once you both say yes. No sends nothing: they are never told.",
-					duration: Number.POSITIVE_INFINITY,
-					dismissible: false,
-					action: {
-						label: "Connect",
-						onClick: () => answer.mutate({ id: m.id, yes: true }),
-					},
-					cancel: {
-						label: "No",
-						onClick: () => answer.mutate({ id: m.id, yes: false }),
-					},
-				},
-			);
+		const m = data?.find(
+			(match) =>
+				!match.waiting && !match.declined && !answered.current.has(match.id),
+		);
+		if (!m) {
+			if (shownKey.current) toast.dismiss("teammate-match");
+			shownKey.current = null;
+			return;
 		}
+		const pane = panes[m.paneId];
+		const title =
+			pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name ?? "A session";
+		const more =
+			(data?.filter((match) => !answered.current.has(match.id)).length ?? 1) -
+			1;
+		const key = `${m.id}|${title}|${more}|${m.about}|${m.progress}`;
+		if (shownKey.current === key) return;
+		shownKey.current = key;
+		const reply = (yes: boolean) => {
+			shownKey.current = null;
+			answered.current.add(m.id);
+			answer.mutate({ id: m.id, yes });
+			if (yes) {
+				toast("Connecting your agent with theirs", {
+					id: "teammate-connected",
+					...huginnToast(),
+					icon: <ConnectedCheck />,
+					duration: 3_000,
+				});
+			}
+		};
+		const theirs = m.about?.split("\n")[0];
+		toast(
+			<>
+				<span className="font-serif text-[15px] italic text-violet-300">
+					Someone on your team
+				</span>{" "}
+				may be working on the same thing as "{title}". Connect your agents?
+			</>,
+			{
+				id: "teammate-match",
+				// Bold question, a rule under it, the buttons on their own row at the bottom.
+				...huginnToast({
+					toast: "flex-wrap! items-start! gap-y-3!",
+					content: "grow basis-[calc(100%-2rem)]",
+					title: "font-bold!",
+					description: "mt-1 border-t border-violet-400/30 pt-2",
+					actionButton: "ml-2!",
+				}),
+				description: `${theirs ? `Their session: ${theirs}. ` : ""}${m.progress ? `So far: ${m.progress} ` : ""}Say No and they’re never told.${more > 0 ? ` ${more} more ${more === 1 ? "match" : "matches"} waiting.` : ""}`,
+				duration: Number.POSITIVE_INFINITY,
+				dismissible: false,
+				action: { label: "Connect", onClick: () => reply(true) },
+				// Our own button: sonner drops a cancel's click when dismissible is false.
+				cancel: (
+					<button
+						type="button"
+						data-button
+						data-cancel
+						className="ml-auto!"
+						onClick={() => {
+							reply(false);
+							toast.dismiss("teammate-match");
+						}}
+					>
+						No
+					</button>
+				),
+			},
+		);
 	}, [data, panes, answer.mutate]);
+}
+
+/**
+ * A teammate's agent asks you something: Huginn asks whether to let it in,
+ * one bubble at a time, staying until you answer (the Agent to agent page
+ * lists them too). Let it in and Odin asks your sessions that may know.
+ */
+function useTeammateQuestions() {
+	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
+	const utils = electronTrpc.useUtils();
+	const { data } = electronTrpc.agentTalk.questions.useQuery(undefined, {
+		enabled: on,
+		refetchInterval: 15_000,
+	});
+	const answer = electronTrpc.agentTalk.answerQuestion.useMutation({
+		onSettled: () => void utils.agentTalk.invalidate(),
+	});
+	const shownKey = useRef<string | null>(null);
+	const answered = useRef(new Set<string>());
+	useEffect(() => {
+		const left = data?.filter((q) => !answered.current.has(q.id)) ?? [];
+		const q = left[0];
+		if (!q) {
+			if (shownKey.current) toast.dismiss("teammate-question");
+			shownKey.current = null;
+			return;
+		}
+		const more = left.length - 1;
+		const key = `${q.id}|${more}`;
+		if (shownKey.current === key) return;
+		shownKey.current = key;
+		const reply = (allow: boolean) => {
+			shownKey.current = null;
+			answered.current.add(q.id);
+			answer.mutate({ id: q.id, allow });
+			toast.dismiss("teammate-question");
+		};
+		toast(
+			<>
+				<span className="font-serif text-[15px] italic text-violet-300">
+					{q.name}'s agent
+				</span>{" "}
+				asks your sessions something. Let it in?
+			</>,
+			{
+				id: "teammate-question",
+				...huginnToast({
+					toast: "flex-wrap! items-start! gap-y-3!",
+					content: "grow basis-[calc(100%-2rem)]",
+					title: "font-bold!",
+					description:
+						"mt-1 border-t border-violet-400/30 pt-2 line-clamp-6 whitespace-pre-wrap",
+					actionButton: "ml-2!",
+				}),
+				description: `${q.text.slice(0, 600)}\n\nLet it in and Odin asks your open sessions that may know. No pauses it, and they're told.${more > 0 ? ` ${more} more waiting.` : ""}`,
+				duration: Number.POSITIVE_INFINITY,
+				dismissible: false,
+				action: { label: "Let it in", onClick: () => reply(true) },
+				cancel: (
+					<button
+						type="button"
+						data-button
+						data-cancel
+						className="ml-auto!"
+						onClick={() => reply(false)}
+					>
+						No
+					</button>
+				),
+			},
+		);
+	}, [data, answer.mutate]);
+}
+
+/** Connect's answer: a sky check that pops in and draws itself (check-draw in globals.css). */
+function ConnectedCheck() {
+	return (
+		<svg
+			viewBox="0 0 24 24"
+			aria-hidden="true"
+			className="size-5 animate-in zoom-in-50 duration-300 text-sky-400"
+		>
+			<circle cx="12" cy="12" r="10" fill="currentColor" opacity="0.2" />
+			<path
+				d="M7 12.5l3.5 3.5L17 9"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="2.5"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				strokeDasharray="26"
+				strokeDashoffset="26"
+				style={{ animation: "check-draw 400ms 150ms ease-out forwards" }}
+			/>
+		</svg>
+	);
 }
 
 /** A rail icon's size, so it sits in the rail like one. */
@@ -509,6 +645,7 @@ export function CrowButton({
 }) {
 	useCheer();
 	useTeammateMatches();
+	useTeammateQuestions();
 	// Same query and interval as useCrow's, so a cache hit.
 	const { data: daemon } = electronTrpc.terminal.listDaemonSessions.useQuery(
 		undefined,

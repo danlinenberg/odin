@@ -22,7 +22,7 @@ export const Route = createFileRoute("/_authenticated/_odin/drive/")({
  * Open takes you to the file; Done only takes the row out of Odin.
  */
 function DrivePage() {
-	const { drive, workConfig, syncAll, isSyncing } = useOdinFeeds();
+	const { drive, workConfig, syncAll, syncingFeeds } = useOdinFeeds();
 	const { isDone } = useDone();
 	const rows = (drive.data?.files ?? []).filter(
 		(file) => !isDone({ key: `drive:${file.id}`, url: file.url }),
@@ -40,7 +40,7 @@ function DrivePage() {
 		<div className="flex h-full flex-col">
 			<FeedHeader>
 				<div className="ml-auto flex items-center gap-2.5">
-					<SyncButton isSyncing={isSyncing} onClick={() => void syncAll()} />
+					<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
 				</div>
 			</FeedHeader>
 

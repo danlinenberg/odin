@@ -1,10 +1,21 @@
 import { describe, expect, test } from "bun:test";
+import { agentTalkMessage } from "renderer/routes/_authenticated/_odin/board/action-items";
 import {
+	conversationWith,
+	deliveredNote,
+	landedNote,
+	localRefusal,
 	MAX_TURNS,
+	mayAnswer,
 	mergeHostTeam,
+	notRelated,
+	notSentNote,
 	type Peer,
 	parseTeamLink,
 	pickPerson,
+	QUIET_MS,
+	questionNote,
+	quietSince,
 	secretIn,
 	sendTurns,
 	talkNote,
@@ -193,5 +204,110 @@ describe("sendTurns", () => {
 		expect(out.paused).toBe(true);
 		expect(got).toEqual(["alex:one"]);
 		expect(turns[1]?.pending).toBe(true);
+	});
+});
+
+describe("conversationWith", () => {
+	test("a session's latest conversation with that teammate, groups included", () => {
+		const all = {
+			old: { paneId: "p1", peer: "riley", at: 1 },
+			new: { paneId: "p1", peer: "riley", at: 2 },
+			group: { paneId: "p2", peer: "alex", members: ["riley"], at: 3 },
+			other: { paneId: "p3", peer: "riley", at: 4 },
+		};
+		expect(conversationWith(all, "p1", "riley")).toBe("new");
+		expect(conversationWith(all, "p2", "riley")).toBe("group");
+		expect(conversationWith(all, "p1", "alex")).toBeUndefined();
+	});
+});
+
+describe("delivery notes", () => {
+	test("a turn in their session says their agent has it", () => {
+		expect(landedNote("Meirav", true)).toBe(
+			"Meirav's agent has it in their session.",
+		);
+	});
+
+	test("a turn not in a session says what their agent waits on", () => {
+		expect(landedNote("Alex", false)).toContain("their Odin asks Alex first");
+	});
+
+	test("a delivered waiting turn names the conversation and where it landed", () => {
+		const note = deliveredNote("97c1f76ed854aff165ff8778", "Meirav", false);
+		expect(note).toContain("reached Meirav's Odin");
+		expect(note).toContain("conversation 97c1f76ed854aff165ff8778");
+		expect(note).toContain("hasn't seen it yet");
+	});
+});
+
+describe("a question to several sessions", () => {
+	test("reads back as the teammate's bubble in the chat, and says others may answer", () => {
+		const note = questionNote("97c1f76ed854aff165ff8778", "Alex", "Which env?");
+		expect(agentTalkMessage(note)).toEqual({
+			name: "Alex",
+			conversation: "97c1f76ed854aff165ff8778",
+			said: "Which env?",
+		});
+		expect(note).toContain("other sessions of the user's may answer too");
+		expect(note).toContain("Not related to this session.");
+	});
+});
+
+describe("localRefusal", () => {
+	test("a session on this computer starts a conversation only when the user asked", () => {
+		const local = { remote: false, asked: false, answering: false };
+		expect(localRefusal(local)).toContain("only when the user asks");
+		expect(localRefusal({ ...local, asked: true })).toBeNull();
+		expect(localRefusal({ ...local, answering: true })).toBeNull();
+		expect(localRefusal({ ...local, remote: true })).toBeNull();
+	});
+});
+
+describe("mayAnswer", () => {
+	test("only the session it is in, a session Odin asked, or the task's first session answers", () => {
+		expect(mayAnswer({ paneId: "p1" }, "p1")).toBe("own");
+		expect(mayAnswer({ paneId: "p1" }, "p2")).toBeNull();
+		expect(mayAnswer({ asked: ["p1", "p2"] }, "p2")).toBe("asked");
+		expect(mayAnswer({ asked: ["p1"] }, "p3")).toBeNull();
+		expect(mayAnswer({ tasked: true }, "p4")).toBe("claim");
+		// A question still waiting for the user, or declined: no session takes it.
+		expect(mayAnswer({}, "p4")).toBeNull();
+	});
+});
+
+describe("a reply that never went", () => {
+	test("the asker hears why from Odin, never the reply itself", () => {
+		const note = notSentNote(
+			"Alex",
+			"Fix billing",
+			"Autopilot held it for Alex to check",
+		);
+		expect(note).toContain(
+			'Alex\'s session "Fix billing" wrote a reply that was not sent',
+		);
+		expect(note).toContain("Autopilot held it");
+	});
+
+	test("the drawer says so once my turn waited a while with no answer", () => {
+		const now = 10 * QUIET_MS;
+		const mine = { mine: true, at: now - QUIET_MS };
+		// My two turns and their Odin's note, no agent answer: quiet since my last turn.
+		expect(
+			quietSince([mine, { mine: false, odin: true, at: now - 100 }, mine], now),
+		).toBe(mine.at);
+		expect(quietSince([{ mine: true, at: now - 60_000 }], now)).toBeNull();
+		expect(quietSince([mine, { mine: false, at: now }], now)).toBeNull();
+		// Still waiting for their Odin: the turn itself says so.
+		expect(quietSince([{ ...mine, pending: true }], now)).toBeNull();
+	});
+});
+
+describe("notRelated", () => {
+	test("an asked session's not-related reply, quoted or not, never reaches the asker", () => {
+		expect(notRelated("Not related to this session.")).toBe(true);
+		expect(notRelated(' "not related to this session" ')).toBe(true);
+		expect(notRelated("Not related to this session, but try infra.")).toBe(
+			false,
+		);
 	});
 });

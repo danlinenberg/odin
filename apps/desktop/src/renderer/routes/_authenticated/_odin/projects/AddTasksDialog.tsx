@@ -7,11 +7,15 @@ import {
 	DialogTitle,
 } from "@odin/ui/dialog";
 import { useMemo, useState } from "react";
+import { useTabsStore } from "renderer/stores/tabs/store";
+import { GROUP_HEX, listGroups } from "shared/session-group";
 import type { AllItem } from "../all/all-items";
 import { SOURCE_ICON } from "../all/TaskTable";
 import type { MetaOption } from "../all/task-meta";
 import { BUTTON } from "../components/pill";
+import { useOdinTasks } from "../hooks/useOdinTasks";
 import { fileUnder, sessionTitle, taskForSession } from "./file-under";
+import { groupTaskKeys } from "./project-sections";
 
 /** Rows drawn at once: past this, the search narrows it down. */
 const SHOWN = 200;
@@ -52,7 +56,8 @@ export function addableTasks<
  * Pick tasks already on your list for a project: search, tick, add. A task in
  * another project says which, and moves here when you add it. A session
  * started on the board, not from a task, is listed too: adding it writes its
- * task, named after its card.
+ * task, named after its card. Each session group on the board is listed
+ * above them with its own Add, which files the task of every session in it.
  */
 export function AddTasksDialog({
 	project,
@@ -102,6 +107,21 @@ export function AddTasksDialog({
 		};
 	}, [open, sessions, projectOf, project.id, search, onBoard]);
 	const needle = search.trim().toLowerCase();
+	const panes = useTabsStore((s) => s.panes);
+	const groups = listGroups(panes).filter(
+		(group) => !needle || group.name.toLowerCase().includes(needle),
+	);
+	// Every session in the group: its task, or a new one for a session that has none.
+	const addGroup = (name: string) => {
+		const keys = groupTaskKeys(useOdinTasks.getState().tasks, panes, name);
+		for (const pane of sessions)
+			if (panes[pane.id]?.odinGroup?.name === name) {
+				const key = taskForSession(pane);
+				if (key) keys.push(key);
+			}
+		fileUnder(keys, project.id);
+		onClose();
+	};
 	const here = needle
 		? inProject.filter((row) => row.title.toLowerCase().includes(needle))
 		: [];
@@ -130,9 +150,10 @@ export function AddTasksDialog({
 				<DialogHeader>
 					<DialogTitle>Add tasks to {project.label}</DialogTitle>
 					<DialogDescription>
-						Your open tasks, from every feed, and the sessions on the board,
-						which come first. Tick the ones that belong to this project. A
-						search also lists the tasks already in it, greyed out.
+						Your session groups, then your open tasks, from every feed, and the
+						sessions on the board, which come first. Add a whole group, or tick
+						the tasks that belong to this project. A search also lists the tasks
+						already in it, greyed out.
 					</DialogDescription>
 				</DialogHeader>
 				<input
@@ -144,7 +165,34 @@ export function AddTasksDialog({
 					className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground outline-none focus-visible:border-primary"
 				/>
 				<div className="-mx-1 flex min-h-[160px] flex-1 flex-col overflow-y-auto">
-					{matches.length === 0 && here.length === 0 && (
+					{groups.map((group) => (
+						<div
+							key={group.name}
+							data-add-group={group.name}
+							className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent/60"
+						>
+							<span
+								className="size-2.5 shrink-0 rounded-full"
+								style={{ backgroundColor: GROUP_HEX[group.color] }}
+								aria-hidden
+							/>
+							<span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
+								Group: {group.name}
+								<span className="ml-2 text-muted-foreground">
+									{group.count} {group.count === 1 ? "session" : "sessions"}
+								</span>
+							</span>
+							<button
+								type="button"
+								title={`File the task of every session in ${group.name} under ${project.label}`}
+								onClick={() => addGroup(group.name)}
+								className={`shrink-0 rounded-[7px] px-2.5 py-0.5 text-[11px] font-semibold ${BUTTON.secondary}`}
+							>
+								Add group
+							</button>
+						</div>
+					))}
+					{matches.length === 0 && here.length === 0 && groups.length === 0 && (
 						<div className="px-2 py-8 text-center text-xs text-muted-foreground">
 							{search.trim()
 								? "No open task matches that"
@@ -173,10 +221,13 @@ export function AddTasksDialog({
 										aria-label={item.source}
 									/>
 								)}
-								<span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
+								<span
+									dir="auto"
+									className="min-w-0 flex-1 truncate text-[13px] text-foreground"
+								>
 									{item.title}
 									{session && session !== item.title && (
-										<span className="ml-2 text-muted-foreground">
+										<span className="ms-2 text-muted-foreground">
 											{session}
 										</span>
 									)}
@@ -205,7 +256,9 @@ export function AddTasksDialog({
 							data-in-project={row.title}
 							className="flex items-center gap-2.5 px-2 py-1.5 text-[13px] text-muted-foreground"
 						>
-							<span className="min-w-0 flex-1 truncate">{row.title}</span>
+							<span dir="auto" className="min-w-0 flex-1 truncate">
+								{row.title}
+							</span>
 							<span className="shrink-0 text-[11px]">
 								{row.done ? "Done, in this project" : "In this project"}
 							</span>

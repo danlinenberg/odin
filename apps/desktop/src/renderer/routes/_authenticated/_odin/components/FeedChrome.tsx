@@ -158,21 +158,27 @@ export function FeedSearch({
 
 /** Refresh every feed, not just this one - same button in each view. */
 export function SyncButton({
-	isSyncing,
+	syncing,
 	onClick,
 }: {
-	isSyncing: boolean;
+	/** Names of the feeds still fetching; empty when idle. */
+	syncing: string[];
 	onClick: () => void;
 }) {
+	const isSyncing = syncing.length > 0;
 	return (
 		<button
 			type="button"
 			onClick={onClick}
 			disabled={isSyncing}
-			title="Refresh Slack, Jira, GitHub and Notion"
+			title={
+				isSyncing
+					? `Waiting on ${syncing.join(", ")}`
+					: "Refresh Slack, Jira, GitHub and Notion"
+			}
 			className="shrink-0 rounded-[7px] bg-secondary px-2.5 py-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
 		>
-			{isSyncing ? "syncing…" : "↻ Sync"}
+			{isSyncing ? `syncing ${syncing.join(", ")}…` : "↻ Sync"}
 		</button>
 	);
 }

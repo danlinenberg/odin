@@ -1,6 +1,7 @@
 import { toast } from "@odin/ui/sonner";
 import { useNavigate } from "@tanstack/react-router";
 import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
+import { emojify } from "renderer/lib/emoji";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useOdinWorkspace } from "./useOdinWorkspace";
 import { usePendingFocus } from "./usePendingFocus";
@@ -68,7 +69,7 @@ export function useResumeSession() {
 	const resume = async (row: ResumableSession): Promise<boolean> => {
 		// Said at the click: a session on a remote host takes seconds to start,
 		// and until then nothing on screen moved.
-		const id = toast.loading(`Resuming "${row.title}"...`);
+		const id = toast.loading(`Resuming "${emojify(row.title)}"...`);
 		const result = await resumeSession(row, { ensureWorkspace, launch }).catch(
 			(error) => ({
 				ok: false as const,
@@ -80,7 +81,7 @@ export function useResumeSession() {
 			return false;
 		}
 		usePendingFocus.getState().focus(result.paneId);
-		toast.success(`Resuming "${row.title}"`, { id });
+		toast.success(`Resuming "${emojify(row.title)}"`, { id });
 		void navigate({ to: "/board" });
 		return true;
 	};

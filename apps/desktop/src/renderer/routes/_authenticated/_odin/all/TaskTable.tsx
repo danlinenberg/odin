@@ -46,6 +46,7 @@ import { useDone } from "../hooks/useDone";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { PANE_STATUS } from "../pane-status";
 import { type AllItem, bandOf, plainText, previewPastTitle } from "./all-items";
+import { useRowPreview } from "./row-preview";
 import { type BulkActions, TaskRowMenu } from "./TaskRowMenu";
 import {
 	statusLabel,
@@ -300,8 +301,6 @@ export function useTaskRows(onSlackStarted?: () => void, onBoard = false) {
 			usePendingFocus.getState().focus(paneId);
 			navigate({ to: "/board" });
 		},
-		/** A feed tab has no side panel: its title opens the row in All's. */
-		openInAll: (key: string) => navigate({ to: "/all", search: { open: key } }),
 	};
 }
 
@@ -366,13 +365,16 @@ export function TaskRow({
 	select?: { checked: boolean; onTick: (shift: boolean) => void };
 	/** Its details are open beside the list. */
 	open?: boolean;
-	/** Default: open it in All's side panel. */
+	/** Default: open it in the side panel beside the page (RowPreview). */
 	onOpen?: () => void;
 	/** Already done (Slack's Done view): Done reads as Undo. */
 	done?: boolean;
 	/** Ticked with others: its right-click acts on every ticked row. */
 	bulk?: BulkActions;
 }) {
+	const togglePreview = useRowPreview((s) => s.toggle);
+	const previewing = useRowPreview((s) => s.item?.key === item.key);
+	const isOpen = open || (!onOpen && previewing);
 	const url = item.url;
 	const SourceIcon = SOURCE_ICON[item.to];
 	const livePanes = rows.livePanesFor(item);
@@ -405,12 +407,12 @@ export function TaskRow({
 				ref={drag?.setNodeRef}
 				style={drag?.style}
 				data-task-row={item.key}
-				data-open={open || undefined}
+				data-open={isOpen || undefined}
 				className={cn(
 					TABLE_ROW,
 					// Open beside the list: a bar and a tint say which row the panel
 					// is. The bar takes the attention bar's place while it's open.
-					open
+					isOpen
 						? "bg-primary/12 shadow-[inset_3px_0_0_var(--primary)] hover:bg-primary/15"
 						: band === "now" && "shadow-[inset_2px_0_0_var(--attention)]",
 					// Dim every cell but the last, Undo: it is the one thing a done row is for.
@@ -454,7 +456,7 @@ export function TaskRow({
 								type="button"
 								title="Show details"
 								dir="auto"
-								onClick={onOpen ?? (() => rows.openInAll(item.key))}
+								onClick={onOpen ?? (() => togglePreview(item))}
 								className="block min-w-[4.5rem] truncate bg-none text-left text-[13px] font-semibold text-foreground after:absolute after:inset-0"
 							>
 								<OverdueMark itemKey={item.key} upstream={item.dueDate} />

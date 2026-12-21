@@ -110,6 +110,13 @@ export function renameOption(
 	return custom.map((o) => (o.id === id ? { id, label: name } : o));
 }
 
+/** A deleted project as it was: its place in the list and the rows filed under it. */
+export type DeletedProject = MetaOption & {
+	index: number;
+	keys: string[];
+	deletedAt: number;
+};
+
 /** Each dropdown's built-in values, and where the store keeps yours and the rows'. */
 export const META_KINDS = {
 	status: { builtIn: TASK_STATUSES, list: "customStatuses", map: "statuses" },
@@ -322,9 +329,27 @@ export const useTaskMeta = create<{
 	hiddenSuggested: string[];
 	/** Hide a suggestion on its project's page, or bring it back. */
 	hideSuggested: (entry: string, hidden?: boolean) => void;
+	/** Library and Resources rows you hid, by their Library key. Capped at KEEP. */
+	hiddenLibrary: string[];
+	/** Hide a Library or Resources row, or bring it back. */
+	hideLibrary: (key: string, hidden?: boolean) => void;
+	/** Rows Library hid as junk that you unhid, so they stay listed. Capped at KEEP. */
+	keptLibrary: string[];
+	keepLibrary: (key: string) => void;
+	/** Library and Resources rows you starred, listed first. Capped at KEEP. */
+	starredLibrary: string[];
+	/** Star a Library or Resources row, or take its star off. */
+	starLibrary: (key: string, starred?: boolean) => void;
 	/** Sections folded away on every project's page; stays until unfolded. */
 	projectFolds: ProjectFold[];
 	toggleProjectFold: (fold: ProjectFold) => void;
+	/** Each project's "Assign here": the tasks you want filed under it, in your words. */
+	projectRules: Record<string, string>;
+	/** Set a project's rule; empty turns it off. */
+	setProjectRule: (id: string, rule: string) => void;
+	/** Rows a project's rule already judged, as "<project id> <row key>", so a row you take out stays out. Capped at KEEP. */
+	ruleJudged: string[];
+	markRuleJudged: (entries: readonly string[]) => void;
 	setStatus: (key: string, status: TaskStatus | null) => void;
 	setType: (key: string, type: TaskType | null) => void;
 	setProject: (key: string, project: TaskProject | null) => void;
@@ -347,6 +372,8 @@ export const useTaskMeta = create<{
 	customTypes: MetaOption[];
 	/** Your projects, in the order you added them. */
 	customProjects: MetaOption[];
+	/** Projects you deleted, with the rows they had: Restore brings one back for 30 days. */
+	deletedProjects: DeletedProject[];
 	/** Add a value to the Status, Type or Project dropdown. Returns its id, or null when it isn't added. */
 	addCustomOption: (kind: MetaKind, label: string) => string | null;
 	/** Give a value you added another name. False when the name is empty or taken. */
@@ -378,6 +405,29 @@ export const useTaskMeta = create<{
 						hiddenSuggested: hidden ? [...rest, entry].slice(-KEEP) : rest,
 					};
 				}),
+			hiddenLibrary: [],
+			hideLibrary: (key, hidden = true) =>
+				set((s) => {
+					const rest = s.hiddenLibrary.filter((k) => k !== key);
+					return {
+						hiddenLibrary: hidden ? [...rest, key].slice(-KEEP) : rest,
+					};
+				}),
+			keptLibrary: [],
+			keepLibrary: (key) =>
+				set((s) => ({
+					keptLibrary: [...s.keptLibrary.filter((k) => k !== key), key].slice(
+						-KEEP,
+					),
+				})),
+			starredLibrary: [],
+			starLibrary: (key, starred = true) =>
+				set((s) => {
+					const rest = s.starredLibrary.filter((k) => k !== key);
+					return {
+						starredLibrary: starred ? [...rest, key].slice(-KEEP) : rest,
+					};
+				}),
 			projectFolds: [],
 			toggleProjectFold: (fold) =>
 				set((s) => ({
@@ -385,9 +435,22 @@ export const useTaskMeta = create<{
 						? s.projectFolds.filter((f) => f !== fold)
 						: [...s.projectFolds, fold],
 				})),
+			projectRules: {},
+			setProjectRule: (id, rule) =>
+				set((s) => ({
+					projectRules: put(s.projectRules, id, rule.trim() || null),
+					// A new rule reads every task in no project again.
+					ruleJudged: s.ruleJudged.filter((e) => !e.startsWith(`${id} `)),
+				})),
+			ruleJudged: [],
+			markRuleJudged: (entries) =>
+				set((s) => ({
+					ruleJudged: [...s.ruleJudged, ...entries].slice(-KEEP),
+				})),
 			customStatuses: [],
 			customTypes: [],
 			customProjects: [],
+			deletedProjects: [],
 			setStatus: (key, status) =>
 				set((s) => ({ statuses: put(s.statuses, key, status) })),
 			setType: (key, type) => set((s) => ({ types: put(s.types, key, type) })),
@@ -470,6 +533,7 @@ export const useTaskMeta = create<{
 				if (!isCustomOption(id)) return;
 				const { list: listKey, map: mapKey } = META_KINDS[kind];
 				set((s) => ({
+					projectRules: drop(s.projectRules, id),
 					[listKey]: s[listKey].filter((o) => o.id !== id),
 					[mapKey]: Object.fromEntries(
 						Object.entries(s[mapKey]).filter(([, v]) => v !== id),

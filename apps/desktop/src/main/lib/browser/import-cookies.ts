@@ -29,6 +29,7 @@ const run = promisify(execFile);
  */
 const BROWSERS = [
 	{ name: "Arc", dir: "Arc/User Data", keychain: "Arc Safe Storage" },
+	{ name: "Dia", dir: "Dia/User Data", keychain: "Dia Safe Storage" },
 	{ name: "Chrome", dir: "Google/Chrome", keychain: "Chrome Safe Storage" },
 	{
 		name: "Brave",
@@ -69,17 +70,21 @@ export function connectedSites(): LinkSiteId[] {
 }
 
 /**
- * The only sites whose cookies the in-app browser keeps: the connections
- * you are signed in to. Gmail's sign-in is Google's, which covers every
+ * The only sites whose cookies the in-app browser keeps: claude.ai and the
+ * connections you are signed in to. Gmail's sign-in is Google's, which covers every
  * Google app. Cookies sit in the in-app browser where any process running as
  * you can read them - none for your bank, your mail or anything else.
  */
 export function cookieDomains(connected = connectedSites()): string[] {
-	return connected.flatMap((id) =>
-		id === "gmail"
-			? ["google.com"]
-			: [...LINK_HOSTS[id], ...(SIGN_IN_HOSTS[id] ?? [])],
-	);
+	return [
+		// claude.ai artifacts open in the in-app browser, so its sign-in stays.
+		"claude.ai",
+		...connected.flatMap((id) =>
+			id === "gmail"
+				? ["google.com"]
+				: [...LINK_HOSTS[id], ...(SIGN_IN_HOSTS[id] ?? [])],
+		),
+	];
 }
 
 export function isConnectionCookie(hostKey: string, domains: string[]) {
@@ -242,7 +247,8 @@ export async function importBrowserCookies({ ask = true } = {}): Promise<{
 		throw new Error("Importing cookies works on macOS only.");
 	}
 	const source = newestCookieDb();
-	if (!source) throw new Error("No Chrome, Arc, Brave or Edge profile found.");
+	if (!source)
+		throw new Error("No Chrome, Arc, Dia, Brave or Edge profile found.");
 
 	const password =
 		savedKeychainPassword(source.browser) ??

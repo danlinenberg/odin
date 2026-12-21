@@ -26,7 +26,7 @@ export const Route = createFileRoute("/_authenticated/_odin/airtable/")({
  * The records in the Airtable views linked in Settings → Connections. Open takes you to the record. Done takes the row out of Odin only.
  */
 function AirtablePage() {
-	const { airtable: feed, workConfig, syncAll, isSyncing } = useOdinFeeds();
+	const { airtable: feed, workConfig, syncAll, syncingFeeds } = useOdinFeeds();
 	const { isDone } = useDone();
 	const rows = (feed.data?.records ?? []).filter(
 		(row) => !isDone({ key: `airtable:${row.id}`, url: row.url }),
@@ -58,7 +58,7 @@ function AirtablePage() {
 							Views
 						</Button>
 					)}
-					<SyncButton isSyncing={isSyncing} onClick={() => void syncAll()} />
+					<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
 				</div>
 			</FeedHeader>
 

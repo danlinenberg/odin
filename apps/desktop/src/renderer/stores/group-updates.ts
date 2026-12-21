@@ -31,3 +31,25 @@ export function sendGroupUpdate(leaderPaneId: string, members: string[]) {
 	sender?.(leaderPaneId, members);
 	useGroupUpdates.getState().offer(leaderPaneId, []);
 }
+
+type ParentSender = (
+	memberPaneId: string,
+	parentPaneId: string,
+	text: string,
+) => void;
+let parentSender: ParentSender | null = null;
+
+/** The board types a member's on-demand message into its parent, like its end-of-turn note. */
+export const setParentMessageSender = (next: ParentSender | null) => {
+	parentSender = next;
+};
+
+/** Sends a member's message to its parent; false when the board isn't there to type it. */
+export function sendToParent(
+	memberPaneId: string,
+	parentPaneId: string,
+	text: string,
+): boolean {
+	parentSender?.(memberPaneId, parentPaneId, text);
+	return !!parentSender;
+}

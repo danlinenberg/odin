@@ -16,6 +16,7 @@ import {
 	listDeletedProfiles,
 	listProfiles,
 	readOdinConfig,
+	readProfileConfig,
 	renameProfile,
 	resolveGithubClientId,
 	resolveSlackOAuthApp,
@@ -274,5 +275,30 @@ describe("profiles", () => {
 			}),
 		);
 		expect(resolveSlackOAuthApp()?.clientId).toBe("id");
+	});
+
+	test("Agent conversations turned on in another profile stays on, and turns off from any profile", () => {
+		const path = process.env.ODIN_CONFIG_PATH as string;
+		mkdirSync(dirname(path), { recursive: true });
+		writeFileSync(
+			path,
+			JSON.stringify({
+				activeProfileId: "personal",
+				profiles: [
+					{
+						id: DEFAULT_PROFILE_ID,
+						name: "Default",
+						config: { agentTalk: { on: true, name: "alex" } },
+					},
+					{ id: "personal", name: "Personal", config: {} },
+				],
+			}),
+		);
+		expect(readOdinConfig().agentTalk).toEqual({ on: true, name: "alex" });
+
+		updateOdinConfig({ agentTalk: undefined });
+
+		expect(readOdinConfig().agentTalk).toBeUndefined();
+		expect(readProfileConfig(DEFAULT_PROFILE_ID).agentTalk).toBeUndefined();
 	});
 });

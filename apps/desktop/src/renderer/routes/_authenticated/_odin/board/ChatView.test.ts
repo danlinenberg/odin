@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { remoteConnectLine } from "shared/odin-screen-status";
+import { isAllowOnceItem } from "./action-items";
 import {
 	ActionItemRow,
 	actionItemEntries,
@@ -757,6 +758,26 @@ describe("isYouOnly", () => {
 	});
 });
 
+describe("isAllowOnceItem", () => {
+	test("an item the rules forbid gets Allow once, (you only) or not", () => {
+		expect(
+			isAllowOnceItem(
+				"Rules forbid me to do this: open the share and enter your password.",
+			),
+		).toBe(true);
+		expect(
+			isAllowOnceItem("Restart the worker - my rules forbid it (you only)"),
+		).toBe(true);
+	});
+	test("other items, approvals and choices keep their own button", () => {
+		expect(isAllowOnceItem("Reload the Odin window (you only).")).toBe(false);
+		expect(isAllowOnceItem("Approve the forbidden write on prod")).toBe(false);
+		expect(
+			isAllowOnceItem("Pick how to run what my rules forbid [now | later]"),
+		).toBe(false);
+	});
+});
+
 describe("itemReply", () => {
 	test("an empty answer box sends the item itself", () => {
 		expect(itemReply("Tell me commit and push to update PR #760", "  ")).toBe(
@@ -1006,6 +1027,12 @@ describe("interruptClaude", () => {
 	};
 	test("mid-turn: Ctrl+C, never Esc", async () => {
 		expect(await run([busy])).toEqual({ sent: true, writes: ["\x03"] });
+	});
+	test("a host session still connecting: no Ctrl+C - it kills the connect helper", async () => {
+		expect(await run(["\nOdin: connecting to i-0abc123...\n"])).toEqual({
+			sent: false,
+			writes: [],
+		});
 	});
 	test("at the prompt: no Ctrl+C - it would stop the background agents", async () => {
 		expect(await run([idle, idle])).toEqual({ sent: false, writes: [] });

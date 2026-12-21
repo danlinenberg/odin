@@ -3,7 +3,12 @@ import { CrowIcon } from "./CrowIcon";
 
 type ToastClassNames = Partial<
 	Record<
-		"toast" | "content" | "title" | "cancelButton" | "actionButton",
+		| "toast"
+		| "content"
+		| "title"
+		| "description"
+		| "cancelButton"
+		| "actionButton",
 		string
 	>
 >;

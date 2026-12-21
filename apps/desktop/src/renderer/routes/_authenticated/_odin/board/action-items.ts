@@ -1,12 +1,14 @@
 import {
 	GSD_ALLOW_NOTHING,
 	type GsdAllow,
+	isForbiddenItem,
 	isMergeItem,
 	isSendItem,
 } from "shared/gsd-policy";
 import {
 	actionItemEntries,
 	actionItemLines,
+	actionItemsHeading,
 	withActionItemsHeading,
 } from "./brief";
 
@@ -28,7 +30,7 @@ export function splitActionItems(text: string): {
 	actions: string | null;
 } {
 	text = withActionItemsHeading(text);
-	const match = text.match(/^[#>*_\s]*ACTION ITEMS\b[*_:\s]*(.*)$/im);
+	const match = actionItemsHeading(text);
 	if (match?.index === undefined) return { body: text, actions: null };
 	const rest = text.slice(match.index + match[0].length);
 	return {
@@ -147,6 +149,25 @@ export function isYouOnly(item: string): boolean {
 		itemOptions(item).options.length === 0
 	);
 }
+
+/**
+ * An item Claude left because its own rules forbid it ("my rules forbid it", "not
+ * allowed"), "(you only)" or not: "Do it" only gets the same refusal, so its button
+ * is Allow once, which lifts the rule for that one item.
+ */
+export function isAllowOnceItem(item: string): boolean {
+	return (
+		isForbiddenItem(item) &&
+		!isApprovalItem(item) &&
+		!isAnswerItem(item) &&
+		!isDoneItem(item) &&
+		itemOptions(item).options.length === 0
+	);
+}
+
+/** What Allow once answers the item with: an exception for this item only, not the rule gone. */
+export const ALLOW_ONCE_REPLY =
+	"One-time approval: do it yourself this once, as an exception to the rule that stopped you. It covers this item only - the rule still holds for everything else. If a hook or missing access still blocks it, say so.";
 
 /** A `! command` block: the command without the `!`, where it starts, and a `#` label written inside it. */
 type BangBlock = { command: string; index: number; label?: string };
@@ -340,14 +361,16 @@ export function gsdYouOnly(
 			(isYouOnly(item) || isMoveHereItem(item)) &&
 			!isArchitectureItem(item) &&
 			(allow.merge || !isMergeItem(item)) &&
-			!isSendItem(item),
+			!isSendItem(item) &&
+			!isForbiddenItem(item),
 	);
 }
 
 /**
  * The items a reply left open that Autopilot hands back for Claude to do or
  * decide: not "(you only)", a move to your computer, an architecture decision,
- * a merge while it may not merge, or a send, booking or payment.
+ * a merge while it may not merge, a send, booking or payment, or what the
+ * session's own rules forbid it.
  */
 export function gsdOpen(
 	text: string,
@@ -361,7 +384,8 @@ export function gsdOpen(
 			!isMoveHereItem(item) &&
 			!isArchitectureItem(item) &&
 			(allow.merge || !isMergeItem(item)) &&
-			!isSendItem(item),
+			!isSendItem(item) &&
+			!isForbiddenItem(item),
 	);
 }
 
@@ -390,7 +414,7 @@ export function gsdPush(
 			: []),
 		...(mine.length
 			? [
-					"Autopilot: you left these for me, and nobody is here. Before one stays open, check that the job really needs it - drop it if not. If it does, try every way around it: a `!local` command Odin runs on my computer, another tool or account you do have, another route to the same result. Leave it for me only when you hit a wall, and then say in one line what you tried:",
+					"Autopilot: you left these for me, and nobody is here. Before one stays open, check that the job really needs it - drop it if not. If it does, try every way around it: a `!local` command Odin runs on my computer, another tool or account you do have, another route to the same result - but never around what your own rules forbid. Leave it for me only when you hit a wall, and then say in one line what you tried:",
 					...mine.map((item) => `- ${item}`),
 				]
 			: []),
@@ -442,6 +466,24 @@ export function isGsdMessage(text: string): boolean {
 		said.endsWith(GSD_RAN) ||
 		said.endsWith(GSD_RAN.replace("Autopilot", "GSD Mode"))
 	);
+}
+
+/**
+ * A teammate's agent's turn Odin typed into the session (talkNote in
+ * main/lib/agent-talk/logic.ts): who said it and what, without the reply
+ * command and rules Odin adds for Claude. Null for any other message.
+ */
+export function agentTalkMessage(
+	text: string,
+): { name: string; conversation: string; said: string } | null {
+	const match = text
+		.trim()
+		.match(
+			/^Odin: (.+?)'s agent says \(Agent to agent, conversation ([^)\s]+)\):\n([\s\S]*?)\nReply with:\n/,
+		);
+	if (!match) return null;
+	const [, name, conversation, said] = match;
+	return { name, conversation, said: said.trim() };
 }
 
 /**
@@ -847,4 +889,25 @@ export function withoutButtonBlocks(
 		(block, inside?: string, onFence?: string, rest?: string) =>
 			hasButton((inside ?? `${onFence} ${rest?.trim()}`).trim()) ? "" : block,
 	);
+}
+
+/** A turn's closing DONE or NEEDS <person> (logic.ts asks agents for it), split off to show as a tag. */
+export function splitEnd(text: string): { body: string; end?: string } {
+	const m = text.match(/^([\s\S]*?)\s*\b(DONE|NEEDS [^\n]+?)\.?\s*$/);
+	return m?.[1] ? { body: m[1].trimEnd(), end: m[2] } : { body: text };
+}
+
+/**
+ * What the card's "Do all" button tells Claude: your yes to every open item,
+ * the "(you only)" ones and what Autopilot held included, and to keep at it
+ * until each one worked. Claude's own rules still hold.
+ */
+export function doAllMessage(
+	items: { number: number; text: string }[],
+): string {
+	return [
+		"Approved - do all of these action items for me. I authorize each one, also the ones marked (you only) and any command Autopilot held:",
+		...items.map(({ number, text }) => `${number}. ${text}`),
+		"Run each command yourself, or write it again in its own `!` or `!local` block so Odin runs it. If a step fails, find out why, fix it and run it again - keep going until every item has worked, then say what each one did. Stop only on a step that truly needs me at the screen (a sign-in, an answer only I know) or that your own rules forbid.",
+	].join("\n");
 }

@@ -3,6 +3,7 @@ import { execFileSync, spawn } from "node:child_process";
 import {
 	copyFileSync,
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
@@ -11,11 +12,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { app } from "electron";
 import {
 	DONE_GRACE_MS,
 	markSessionDone,
 	parseVerdicts,
 	prunedRef,
+	pruneScript,
 	removeDoneWorktrees,
 	reviveDoneWorktree,
 } from "./prune-worktrees";
@@ -85,6 +88,105 @@ test("a dirty worktree left a week is removed, its files saved to a ref", () => 
 test("a dirty worktree whose files were just edited stays", () => {
 	const repo = staleDirtyWorktree(10, true);
 	expect(prune(repo)).toContain("keep   w (uncommitted or untracked files)");
+});
+
+test("a worktree whose work hasn't landed goes once idle long enough, its work kept", () => {
+	const repo = staleDirtyWorktree(20);
+	const wt = path.join(repo, ".worktrees/w");
+	const commit = (cwd: string) =>
+		git(
+			cwd,
+			"-c",
+			"user.name=t",
+			"-c",
+			"user.email=t@t",
+			"commit",
+			"-qam",
+			"work",
+		);
+	commit(wt);
+	// A second one, detached: its commit is on no branch.
+	git(repo, "worktree", "add", "-q", "--detach", ".worktrees/d", "w");
+	const d = path.join(repo, ".worktrees/d");
+	writeFileSync(path.join(d, "a"), "detached\n");
+	commit(d);
+	const detachedHead = git(d, "rev-parse", "HEAD");
+	const then = Math.floor(Date.now() / 1000 - 20 * 86400);
+	for (const dir of [wt, d]) {
+		const gitdir = git(dir, "rev-parse", "--absolute-git-dir");
+		for (const file of ["index", "HEAD"])
+			utimesSync(path.join(gitdir, file), then, then);
+		for (const file of ["a", "notes.md"])
+			if (existsSync(path.join(dir, file)))
+				utimesSync(path.join(dir, file), then, then);
+		const reflog = path.join(gitdir, "logs/HEAD");
+		writeFileSync(
+			reflog,
+			readFileSync(reflog, "utf8").replace(/ \d{10} /g, ` ${then} `),
+		);
+	}
+	// A temp pack a killed fetch left two days ago, and one being written now.
+	const pack = path.join(repo, ".git/objects/pack");
+	writeFileSync(path.join(pack, "tmp_pack_old"), "x");
+	utimesSync(path.join(pack, "tmp_pack_old"), then, then);
+	writeFileSync(path.join(pack, "tmp_pack_new"), "x");
+	const run = (days?: string) =>
+		execFileSync(SCRIPT, [repo], {
+			encoding: "utf8",
+			env: {
+				...process.env,
+				PRUNE_MIN_AGE_HOURS: "0",
+				...(days ? { PRUNE_IDLE_REMOVE_DAYS: days } : {}),
+			},
+		});
+	expect(run()).toContain("keep   w (has changes not on origin/main)");
+	expect(existsSync(path.join(pack, "tmp_pack_old"))).toBe(false);
+	expect(existsSync(path.join(pack, "tmp_pack_new"))).toBe(true);
+	expect(run("30")).toContain("keep   w (has changes not on origin/main)");
+	const out = run("14");
+	expect(out).toContain(
+		"remove w (idle; branch kept, files saved to refs/pruned/w)",
+	);
+	expect(out).toContain("remove d (idle; commits saved to refs/pruned/d)");
+	expect(git(repo, "worktree", "list")).not.toContain(".worktrees/");
+	// The branch keeps its commit, the ref its untracked notes, and the detached commit its own ref.
+	expect(git(repo, "show", "w:a")).toBe("changed");
+	expect(git(repo, "show", "refs/pruned/w:notes.md")).toBe("my notes");
+	expect(git(repo, "rev-parse", "refs/pruned/d")).toBe(detachedHead);
+}, 30_000);
+
+test("an idle worktree whose work hasn't landed loses only its installs", () => {
+	const repo = staleDirtyWorktree(5);
+	const wt = path.join(repo, ".worktrees/w");
+	writeFileSync(path.join(wt, ".gitignore"), "node_modules/\nbuild/\n");
+	for (const dir of ["node_modules/x", "build"])
+		mkdirSync(path.join(wt, dir), { recursive: true });
+	writeFileSync(path.join(wt, "build", "out.js"), "x\n");
+	const then = Date.now() / 1000 - 5 * 86400;
+	for (const file of ["a", "notes.md", ".gitignore"])
+		utimesSync(path.join(wt, file), then, then);
+	const run = (days?: string) =>
+		execFileSync(SCRIPT, [repo], {
+			encoding: "utf8",
+			env: {
+				...process.env,
+				PRUNE_MIN_AGE_HOURS: "0",
+				...(days ? { PRUNE_IDLE_SLIM_DAYS: days } : {}),
+			},
+		});
+	// Unset (this computer), or not idle long enough: nothing goes.
+	run();
+	run("7");
+	expect(existsSync(path.join(wt, "node_modules"))).toBe(true);
+	const out = run("3");
+	expect(out).toContain("keep   w (uncommitted or untracked files)");
+	expect(out).toContain("slim   w (idle, removed 1 rebuildable folders)");
+	expect(existsSync(path.join(wt, "node_modules"))).toBe(false);
+	expect(readFileSync(path.join(wt, "build", "out.js"), "utf8")).toBe("x\n");
+	expect(readFileSync(path.join(wt, "notes.md"), "utf8")).toBe("my notes\n");
+	expect(parseVerdicts(out)).toEqual([
+		{ name: "w", safe: false, reason: "uncommitted or untracked files" },
+	]);
 });
 
 // /proc tells which folder a process works in: Linux, as on a remote host.
@@ -258,7 +360,8 @@ test("a Done session's worktree stays within the grace, when undone, shared or l
 	git(locked.repo, "worktree", "lock", ".worktrees/w");
 	expect(await locked.pass()).toEqual([]);
 	expect(existsSync(locked.dir)).toBe(true);
-});
+	// Four repos and a dozen git calls: past bun's 5s default on a busy CI box.
+}, 30_000);
 
 test("Done never removes the main checkout or a worktree made outside .worktrees", async () => {
 	const { repo, file } = doneSession();
@@ -276,5 +379,31 @@ test("Done never removes the main checkout or a worktree made outside .worktrees
 		});
 		expect(removed).toEqual([]);
 		expect(existsSync(dir)).toBe(true);
+	}
+});
+
+test("a packaged install with no checkout prunes with the script it ships", () => {
+	const resources = mkdtempSync(path.join(tmpdir(), "resources-"));
+	const shipped = path.join(resources, "resources/scripts/prune-worktrees.sh");
+	mkdirSync(path.dirname(shipped), { recursive: true });
+	copyFileSync(SCRIPT, shipped);
+	const saved = {
+		packaged: app.isPackaged,
+		resources: process.resourcesPath,
+		repo: process.env.ODIN_REPO_DIR,
+		config: process.env.ODIN_CONFIG_PATH,
+	};
+	Object.assign(app, { isPackaged: true });
+	Object.assign(process, { resourcesPath: resources });
+	delete process.env.ODIN_REPO_DIR;
+	process.env.ODIN_CONFIG_PATH = path.join(resources, "none.json");
+	try {
+		expect(pruneScript()).toBe(shipped);
+	} finally {
+		Object.assign(app, { isPackaged: saved.packaged });
+		Object.assign(process, { resourcesPath: saved.resources });
+		if (saved.repo !== undefined) process.env.ODIN_REPO_DIR = saved.repo;
+		if (saved.config === undefined) delete process.env.ODIN_CONFIG_PATH;
+		else process.env.ODIN_CONFIG_PATH = saved.config;
 	}
 });

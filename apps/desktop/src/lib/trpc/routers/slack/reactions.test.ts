@@ -12,7 +12,9 @@ import {
 	onlyImage,
 	pickEyedMessages,
 	reactionStatus,
+	releaseLaunch,
 	replaceMentions,
+	reReacted,
 	rowsToVerify,
 	type SlackReactionsListItem,
 	slackTextToPlain,
@@ -148,6 +150,29 @@ describe("rowsToVerify", () => {
 			"a",
 			"b",
 		]);
+	});
+});
+
+describe("reReacted", () => {
+	test("a row missing from the last sync and back at the top was re-reacted", () => {
+		expect(reReacted({ lastSeenAt: 10 }, 50, 0)).toBe(true);
+	});
+
+	test("a row the last sync saw is just still reacted, Done or not", () => {
+		expect(reReacted({ lastSeenAt: 50 }, 50, 0)).toBe(false);
+	});
+
+	test("a row that slid back in at the bottom of the page is not fresh", () => {
+		expect(reReacted({ lastSeenAt: 10 }, 50, 99)).toBe(false);
+	});
+});
+
+describe("releaseLaunch", () => {
+	test("a released row can be claimed again", () => {
+		expect(claimLaunch("C0123:1.1")).toBe(true);
+		expect(claimLaunch("C0123:1.1")).toBe(false);
+		releaseLaunch("C0123:1.1");
+		expect(claimLaunch("C0123:1.1")).toBe(true);
 	});
 });
 

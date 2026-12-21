@@ -24,6 +24,8 @@ export interface CiRed {
 	at?: number;
 	/** Red past the cap: the card waits for you. */
 	gaveUp?: boolean;
+	/** Not woken: every failed check fails on the base branch too. */
+	onBase?: boolean;
 }
 
 export type CiRedByPr = Record<string, CiRed>;
@@ -90,7 +92,7 @@ export function ciWakePlan(
 		if (seen?.sha === pr.headSha) {
 			next[url] = seen;
 			const baseMoved =
-				seen.wakes > 0 &&
+				(seen.wakes > 0 || !!seen.onBase) &&
 				!!seen.base &&
 				!!pr.baseSha &&
 				seen.base !== pr.baseSha &&
@@ -139,6 +141,27 @@ export function woke(
 	return {
 		...records,
 		[wake.url]: { sha: wake.sha, wakes: wake.run, base: wake.base, at: now },
+	};
+}
+
+/**
+ * A red run not sent because the base branch fails the same checks: nothing
+ * for the session to do until the base moves, so it isn't counted as a wake.
+ */
+export function skippedOnBase(
+	records: CiRedByPr,
+	wake: CiWake,
+	now = Date.now(),
+): CiRedByPr {
+	return {
+		...records,
+		[wake.url]: {
+			sha: wake.sha,
+			wakes: wake.run - 1,
+			base: wake.base,
+			at: now,
+			onBase: true,
+		},
 	};
 }
 

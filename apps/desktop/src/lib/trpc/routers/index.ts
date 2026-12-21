@@ -29,6 +29,7 @@ import { createProjectsRouter } from "./projects";
 import { createRemoteHostRouter } from "./remote-host";
 import { createReposRouter } from "./repos";
 import { createResourceMetricsRouter } from "./resource-metrics";
+import { createSecretsRouter } from "./secrets";
 import { createSessionFilesRouter } from "./session-files";
 import { createSettingsRouter } from "./settings";
 import { createSkillsRouter } from "./skills";
@@ -52,6 +53,7 @@ export const createAppRouter = (getWindow: () => BrowserWindow | null) => {
 		projects: createProjectsRouter(getWindow),
 		repos: createReposRouter(),
 		backup: createBackupRouter(),
+		secrets: createSecretsRouter(),
 		workspaces: createWorkspacesRouter(),
 		terminal: createTerminalRouter(),
 		changes: createChangesRouter(),

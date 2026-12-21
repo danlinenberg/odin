@@ -315,10 +315,12 @@ export interface OdinFileConfig {
 	 */
 	slackSendAllowed?: boolean;
 	/**
-	 * Settings > Advanced > Agent to agent: sessions talk with teammates'
+	 * Settings > Remote > Agent to agent: sessions talk with teammates'
 	 * Odin sessions over the encrypted relay line (main/lib/agent-talk).
 	 * It also swaps session summaries with teammates' Odins to find the same
 	 * work. `name` is the name teammates see (default: the OS user).
+	 * Odin brings in only sessions on a remote host; a session on this
+	 * computer talks only when the user asks it to (Talk with a teammate's agent).
 	 */
 	agentTalk?: { on?: boolean; name?: string };
 	/**
@@ -391,6 +393,9 @@ const SHARED_KEYS = [
 	"airtableClientSecret",
 	"airtableRedirectUrl",
 	"githubClientId",
+	// Agent to agent: the team, its identity and the matches are one set per machine,
+	// so the switch is too - per profile, changing profile turned it off unseen.
+	"agentTalk",
 ] as const;
 
 interface DeletedProfile extends OdinProfile {
@@ -452,6 +457,12 @@ function readRoot(): RootConfig {
 		if (shared[key] !== undefined) continue;
 		const owner = profiles.find((p) => p.config?.[key] !== undefined);
 		if (owner) (shared as Record<string, unknown>)[key] = owner.config[key];
+	}
+	// A profile's own copy would override the shared value on read and outlive every change to it.
+	for (const profile of profiles) {
+		for (const key of SHARED_KEYS) {
+			delete (profile.config as Record<string, unknown>)?.[key];
+		}
 	}
 
 	// Jira's old API-token trio, from before sign-in existed. Dropped on read,

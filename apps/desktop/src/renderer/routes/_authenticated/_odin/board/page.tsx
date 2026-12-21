@@ -95,7 +95,7 @@ import {
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { canClaimKeyboard } from "renderer/lib/keyboard";
-import { SlackEmoji } from "renderer/lib/SlackEmoji";
+import { SlackEmoji, SlackText } from "renderer/lib/SlackEmoji";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { coldRestoreState } from "renderer/screens/main/components/WorkspaceView/ContentView/TabsContent/Terminal/state";
 import { Terminal } from "renderer/screens/main/components/WorkspaceView/ContentView/TabsContent/Terminal/Terminal";
@@ -110,6 +110,7 @@ import { useDangerMode } from "renderer/stores/danger-mode";
 import { sessionDocKey, useDoneStore } from "renderer/stores/done";
 import {
 	setGroupUpdateSender,
+	setParentMessageSender,
 	useGroupUpdates,
 } from "renderer/stores/group-updates";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
@@ -122,7 +123,11 @@ import { useTabsStore } from "renderer/stores/tabs/store";
 import type { Pane, PaneStatus } from "renderer/stores/tabs/types";
 import { lastAgentHookAt } from "renderer/stores/tabs/useAgentHookListener";
 import { useTodayOverview } from "renderer/stores/today-overview";
-import { boardColumn, withWaiting } from "shared/board-column";
+import {
+	boardColumn,
+	parkedAfterResume,
+	withWaiting,
+} from "shared/board-column";
 import {
 	type BoardSection,
 	bySection,
@@ -170,6 +175,7 @@ import {
 	leaderNote,
 	leaderNoteTargets,
 	listGroups,
+	memberMessage,
 	memberNote,
 	memberNoteTarget,
 	noteDelivery,
@@ -179,6 +185,7 @@ import {
 	withGroupColor,
 	withGroupNotify,
 	withLeader,
+	withPlaceOf,
 } from "shared/session-group";
 import {
 	PRIORITY_LABEL,
@@ -284,7 +291,13 @@ import { BoardProjectSection } from "../projects/BoardProjectSection";
 import { groupTaskKeys } from "../projects/project-sections";
 import { type SweptRow, sessionFor } from "../review/verdicts";
 import { AgentsView, SubagentsButton, SubagentsPill } from "./AgentsView";
-import { AgentTalkPanel } from "./AgentTalkPanel";
+import {
+	AGENT_TALK,
+	AgentTalkIcon,
+	AgentTalkPanel,
+	TalkWithTeammate,
+	TalkWithTeammateButton,
+} from "./AgentTalkPanel";
 import type { BriefMessage } from "./brief";
 import {
 	actionItemPullRequests,
@@ -342,6 +355,7 @@ import {
 	conflictWoke,
 	gaveUpPanes,
 	isMergeColumn,
+	skippedOnBase,
 	useCiWake,
 	wakesColumn,
 	woke,
@@ -377,7 +391,12 @@ import {
 	planLimitResumeKey,
 	restartedOnKey,
 } from "./plan-limit-resume";
-import { HoverBrief, PrLine, SessionBrief } from "./SessionBrief";
+import {
+	type BriefDrop,
+	HoverBrief,
+	PrLine,
+	SessionBrief,
+} from "./SessionBrief";
 import {
 	PREFIX as REMIND_PREFIX,
 	RemindButton,
@@ -1112,7 +1131,7 @@ function PrPill({ card, live }: { card: BoardCard; live: boolean }) {
  */
 function GsdPill({ paneId }: { paneId: string }) {
 	const on = useDangerMode((state) => !!state.on[paneId]);
-	const global = useGsdModeEnabled((s) => s.enabled && s.global);
+	const global = useGsdModeEnabled((s) => s.global);
 	if (!on || global) return null;
 	return (
 		<span
@@ -1129,6 +1148,32 @@ function AgentsPill({ card }: { card: BoardCard }) {
 	const sessionId = useCardSessionId(card);
 	return (
 		<SubagentsPill sessionId={sessionId} live={card.status === "working"} />
+	);
+}
+
+/** "Agent to agent" on a card whose session talks with a teammate's agent: the drawer shows the conversation. */
+function AgentTalkPill({ card }: { card: BoardCard }) {
+	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
+	// One query for the whole board, shared by every card through the cache.
+	const talk = electronTrpc.agentTalk.talking.useQuery(undefined, {
+		enabled: on,
+		refetchInterval: 15_000,
+	}).data?.[card.pane.id];
+	if (!on || !talk) return null;
+	// The outer span takes the row's "·" separator, so it sits before the chip, not inside it.
+	return (
+		<span className="inline-flex min-w-0 items-center">
+			<span
+				title={`Talking with ${talk.name}'s agent${talk.paused ? " (paused)" : ""} - open the session to read it`}
+				className={cn(
+					"inline-flex min-w-0 items-center gap-1 rounded-[5px] px-[7px] text-[11px] font-medium",
+					talk.paused ? PILL.neutral : AGENT_TALK.badge,
+				)}
+			>
+				<AgentTalkIcon className="size-3 shrink-0" aria-hidden />
+				<span className="truncate">Agent to agent · {talk.name}</span>
+			</span>
+		</span>
 	);
 }
 
@@ -1681,7 +1726,7 @@ function CardHoverContent({
 	return (
 		<div className="flex flex-col gap-2">
 			<div className="whitespace-pre-wrap break-words text-[13px] font-semibold text-foreground">
-				{title}
+				<SlackText text={title} />
 			</div>
 			{contact && <PersonChip name={contact} />}
 			{summary && (
@@ -2023,7 +2068,7 @@ function GroupMark({
 		<span
 			data-group={group.name}
 			title={title}
-			className="mr-1.5 inline-block max-w-[140px] truncate rounded-[5px] px-[6px] py-[1px] align-[-2px] text-[10px] font-bold tracking-[.3px]"
+			className="mr-1.5 inline-block max-w-[min(140px,100%)] truncate rounded-[5px] px-[6px] py-[1px] align-[-2px] text-[10px] font-bold tracking-[.3px]"
 			style={{
 				color: hex,
 				background: `color-mix(in oklab, ${hex} 18%, transparent)`,
@@ -2665,6 +2710,7 @@ function TagMenu({
 			</button>
 			{isMoreOpen && (
 				<div className="mb-1 ml-3 border-l border-border pl-1">
+					{session && <TalkWithTeammate paneId={session.id} onDone={onClose} />}
 					{nameDraft === null ? (
 						<button
 							type="button"
@@ -3192,7 +3238,7 @@ const SwitchRow = memo(function SwitchRow({
 							<WatchMark paneId={card.pane.id} />
 							<RemoteMark paneId={card.pane.id} />
 							<HostMark paneId={card.pane.id} state={hostState} />
-							{title}
+							<SlackText text={title} />
 						</span>
 					</span>
 					<LedBy paneId={card.pane.id} actions={actions} />
@@ -3321,7 +3367,7 @@ const BoardCardTile = memo(
 								<WatchMark paneId={card.pane.id} />
 								<RemoteMark paneId={card.pane.id} />
 								<HostMark paneId={card.pane.id} state={hostState} />
-								{title}
+								<SlackText text={title} />
 								{card.place && card.place !== card.status && (
 									// Shown with its group, under another status: say its own.
 									<span
@@ -3402,6 +3448,7 @@ const BoardCardTile = memo(
 							<RepoPill card={card} />
 							<PrPill card={card} live={card.status === "working"} />
 							<AgentsPill card={card} />
+							<AgentTalkPill card={card} />
 							{!!ciChecks && (
 								<span
 									title={`CI running: ${ciChecks}`}
@@ -3492,12 +3539,11 @@ const BoardCardTile = memo(
 								</span>
 							)}
 							{card.pane.odinTags?.includes("auto-started") && (
+								// Quiet, like the #tags beside it: most of the board is
+								// auto-started, so a glowing pill on each card is noise.
 								<span
 									title="Started by your Slack reaction, not a click"
-									className={cn(
-										"inline-flex items-center gap-1 rounded-[5px] px-[7px] text-[11px] font-medium",
-										PILL.brand,
-									)}
+									className="inline-flex items-center gap-1 text-[11px] text-faint-foreground"
 								>
 									{launchEmoji} Auto-started
 								</span>
@@ -5510,7 +5556,8 @@ function DevBoardPage() {
 		customTags,
 	]);
 	// What the columns show: each group kept together under its most urgent
-	// member's status, leader first. Only the view: everything that acts on a
+	// member's status, leader first; its Idle members stay in Idle, as in the
+	// drawer's session list. Only the view: everything that acts on a
 	// column (Idle close, compaction, the sweeps) reads cardsByStatus.
 	const shownByStatus = useMemo(() => {
 		const all = COLUMNS.flatMap(
@@ -5520,7 +5567,7 @@ function DevBoardPage() {
 		const map = new Map<PaneStatus, BoardCard[]>(
 			COLUMNS.map((column) => [column.status, []]),
 		);
-		for (const card of keepGroupsTogether(all, groupPlace))
+		for (const card of keepGroupsTogether(all, groupPlace, "idle"))
 			map.get(card.place)?.push(card);
 		return map;
 	}, [cardsByStatus]);
@@ -5677,11 +5724,59 @@ function DevBoardPage() {
 			localStorage.setItem("odin:drawer-sessions-idle", next ? "1" : "0");
 		} catch {}
 	};
+	// Minimized to a rail of status dots; remembered per machine.
+	const [isSwitchListMin, setIsSwitchListMin] = useState(() => {
+		try {
+			return localStorage.getItem("odin:drawer-sessions-min") === "1";
+		} catch {
+			return false;
+		}
+	});
+	const toggleSwitchList = () => {
+		const next = !isSwitchListMin;
+		setIsSwitchListMin(next);
+		try {
+			localStorage.setItem("odin:drawer-sessions-min", next ? "1" : "0");
+		} catch {}
+	};
+	// A click on a group's heading folds its rows to that line; remembered per
+	// machine. Only groups still on the board are kept, so the list stays small.
+	const [foldedGroups, setFoldedGroups] = useState<string[]>(() => {
+		try {
+			const saved = JSON.parse(
+				localStorage.getItem("odin:drawer-sessions-folded-groups") ?? "[]",
+			);
+			return Array.isArray(saved) ? saved : [];
+		} catch {
+			return [];
+		}
+	});
+	const toggleGroupFold = (name: string) => {
+		const live = new Set(
+			Object.values(panes).flatMap((pane) => pane.odinGroup?.name ?? []),
+		);
+		const next = foldedGroups.includes(name)
+			? foldedGroups.filter((n) => n !== name)
+			: [...foldedGroups, name];
+		const kept = next.filter((n) => live.has(n));
+		setFoldedGroups(kept);
+		try {
+			localStorage.setItem(
+				"odin:drawer-sessions-folded-groups",
+				JSON.stringify(kept),
+			);
+		} catch {}
+	};
+	// The open session's row stays in sight inside a folded group.
+	const isFoldedAway = (card: BoardCard) =>
+		!isSwitchListMin &&
+		card.pane.id !== drawerCard?.pane.id &&
+		foldedGroups.includes(card.pane.odinGroup?.name ?? "");
 	// The rows as shown, top to bottom: ⌘⌥↑/↓ walk them, and a shift-click
 	// ticks a run of them.
-	const switchRows = isIdleSwitchOpen
-		? [...switchCards, ...idleSwitchCards]
-		: switchCards;
+	const switchRows = (
+		isIdleSwitchOpen ? [...switchCards, ...idleSwitchCards] : switchCards
+	).filter((card) => !isFoldedAway(card));
 	const switchRowIds = switchRows.map((card) => card.pane.id);
 	const pickedRowIds = visibleSelection(pickedIds, switchRowIds);
 	pickedCountRef.current = pickedRowIds.length;
@@ -5698,21 +5793,6 @@ function DevBoardPage() {
 	};
 	// ⌘-click ticks a row outside select mode too, so a tick shows the boxes.
 	const showTicks = selecting || pickedRowIds.length > 0;
-	// Minimized to a rail of status dots; remembered per machine.
-	const [isSwitchListMin, setIsSwitchListMin] = useState(() => {
-		try {
-			return localStorage.getItem("odin:drawer-sessions-min") === "1";
-		} catch {
-			return false;
-		}
-	});
-	const toggleSwitchList = () => {
-		const next = !isSwitchListMin;
-		setIsSwitchListMin(next);
-		try {
-			localStorage.setItem("odin:drawer-sessions-min", next ? "1" : "0");
-		} catch {}
-	};
 	// Drag the list's right edge to widen it; remembered per machine. It never
 	// takes more than half the panel: a saved width a narrow panel can't fit
 	// shows clamped and comes back when the panel widens.
@@ -5778,19 +5858,40 @@ function DevBoardPage() {
 	// Today's almost-done call per card, from what the board already read: the
 	// sweep, PR states, duplicates and the transcript's ACTION ITEMS.
 	const swept = useReview((review) => review.swept);
-	const catchUpSuggestionOf = (card: BoardCard) => {
+	// The signals that say a card is a duplicate or can be dropped, before any
+	// transcript is read.
+	const dropSignals = (card: BoardCard) => {
 		const id = card.pane.id;
-		const at = mergeCandidates.findIndex((c) => c.paneId === id);
 		const other = duplicateOf.get(id);
-		return catchUpSuggestion({
+		return {
 			sweptDrop: dropRowFor(swept, card.pane)?.evidence,
 			selfDropped: selfDrops.find((drop) => drop.paneId === id)?.why,
 			prMerged: reviewMergedPaneIds.has(id),
 			prsClosed: droppedPaneIds.has(id),
 			duplicateOf: other && cardTitle(other),
+		};
+	};
+	const catchUpSuggestionOf = (card: BoardCard) => {
+		const id = card.pane.id;
+		const at = mergeCandidates.findIndex((c) => c.paneId === id);
+		return catchUpSuggestion({
+			...dropSignals(card),
 			messages: at < 0 ? undefined : mergeTranscripts[at]?.data?.messages,
 			urgency: urgencyByPane.get(id),
 		});
+	};
+	// The brief's banner: a duplicate or drop call, never one read off the
+	// transcript - the brief shows those action items itself.
+	const briefDropOf = (card: BoardCard): BriefDrop | null => {
+		const call = catchUpSuggestion(dropSignals(card));
+		if (call.kind === "yours") return null;
+		const other = duplicateOf.get(card.pane.id);
+		return {
+			...call,
+			open: other
+				? () => usePendingFocus.getState().focus(other.pane.id)
+				: undefined,
+		};
 	};
 
 	// Write the session briefs in the background, so opening a card shows one
@@ -6079,6 +6180,7 @@ function DevBoardPage() {
 		command: string,
 		reason: string,
 		remote?: NonNullable<Pane["odinQueued"]>["remote"],
+		parked = false,
 	) => {
 		useTabsStore.setState((state) => ({
 			panes: {
@@ -6086,7 +6188,7 @@ function DevBoardPage() {
 				[pane.id]: {
 					...state.panes[pane.id],
 					status: "idle",
-					odinParked: false,
+					odinParked: parked,
 					interrupted: false,
 					completed: false,
 					odinQueued: { command, reason, ...(remote ? { remote } : {}) },
@@ -6510,8 +6612,12 @@ function DevBoardPage() {
 							repoPath: cwd ?? null,
 							claudeArgs: `--resume ${sessionId}`,
 							prompt: prompt ?? null,
+							// A Restart that had to wait still restarts: without it the
+							// queue reattached to the old Claude.
+							...(restart ? { fresh: true } : {}),
 						}
 					: undefined,
+				parkedAfterResume(card.pane.odinParked, auto, prompt),
 			);
 			setResumingPaneIds((ids) => ids.filter((id) => id !== card.pane.id));
 			return;
@@ -6582,7 +6688,11 @@ function DevBoardPage() {
 						// Alive but not working yet. A mid-turn one takes "working"
 						// back from its own hooks once its Continue is submitted.
 						status: "idle",
-						odinParked: false,
+						odinParked: parkedAfterResume(
+							state.panes[card.pane.id]?.odinParked,
+							auto,
+							prompt,
+						),
 						interrupted: false,
 						completed: false,
 					},
@@ -6885,13 +6995,23 @@ function DevBoardPage() {
 			}
 			ciWakingRef.current = true;
 			try {
+				const checks = ciWake
+					? await utils.client.terminal.failedChecks
+							.query({ url: ciWake.url })
+							.catch(() => [])
+					: [];
+				// The base fails them too: waking only gets "not this PR" back, and
+				// the card back in Needs you. Looked at again when the base moves.
+				if (ciWake && checks.length && checks.every((c) => c.onBase)) {
+					console.warn(
+						`[board] CI red on ${ciWake.url} fails on the base too, not waking ${paneId}`,
+					);
+					const state = useCiWake.getState();
+					set(paneId, skippedOnBase(state.byPane[paneId] ?? {}, ciWake));
+					continue;
+				}
 				const message = ciWake
-					? ciWakeMessage(
-							ciWake,
-							await utils.client.terminal.failedChecks
-								.query({ url: ciWake.url })
-								.catch(() => []),
-						)
+					? ciWakeMessage(ciWake, checks)
 					: conflictWake
 						? conflictWakeMessage(conflictWake)
 						: "";
@@ -6978,17 +7098,24 @@ function DevBoardPage() {
 		);
 		return () => setGroupUpdateSender(null);
 	}, []);
+	useEffect(() => {
+		setParentMessageSender((memberId, leaderId, message) =>
+			noteLeaderRef.current(memberId, leaderId, message),
+		);
+		return () => setParentMessageSender(null);
+	}, []);
 	// A member's turn ended: its group's leader gets a note with what the
 	// member's last reply said. A closed leader is resumed with the note as its
 	// opening message; a live one gets it typed once it is at its prompt (a
 	// minute at most). A member turn that only answered the leader's own note
 	// is not reported, so the two never bounce notes back and forth. Notes go
 	// one at a time, so two members finishing together don't race one resume.
+	// `message` is one the member sends now (action=tell-parent), the same way.
 	const noteLeaderChainRef = useRef<Promise<void>>(Promise.resolve());
-	const noteLeaderRef = useRef<(memberId: string, leaderId: string) => void>(
-		() => undefined,
-	);
-	noteLeaderRef.current = (memberId, leaderId) => {
+	const noteLeaderRef = useRef<
+		(memberId: string, leaderId: string, message?: string) => void
+	>(() => undefined);
+	noteLeaderRef.current = (memberId, leaderId, message) => {
 		const member = panes[memberId];
 		const group = member?.odinGroup;
 		if (!member || !group) return;
@@ -7003,22 +7130,31 @@ function DevBoardPage() {
 		const sameMachine = panes[leaderId]?.odinRemote === member.odinRemote;
 		noteLeaderChainRef.current = noteLeaderChainRef.current
 			.then(async () => {
-				const messages = sessionId
-					? ((
-							await utils.client.terminal.readClaudeTranscript
-								.query({ sessionId })
-								.catch(() => null)
-						)?.messages ?? [])
-					: [];
+				const messages =
+					sessionId && !message
+						? ((
+								await utils.client.terminal.readClaudeTranscript
+									.query({ sessionId })
+									.catch(() => null)
+							)?.messages ?? [])
+						: [];
 				if (answeredLeaderNote(messages)) return;
 				// Parked while this note waited its turn in the chain.
 				if (useTabsStore.getState().panes[leaderId]?.odinParked) return;
-				const note = memberNote({
-					group: group.name,
-					memberTitle,
-					reply: latestReply(messages)?.text,
-					sessionId: sameMachine ? sessionId : undefined,
-				});
+				const where = sameMachine ? sessionId : undefined;
+				const note = message
+					? memberMessage({
+							group: group.name,
+							memberTitle,
+							text: message,
+							sessionId: where,
+						})
+					: memberNote({
+							group: group.name,
+							memberTitle,
+							reply: latestReply(messages)?.text,
+							sessionId: where,
+						});
 				if (!agentPaneIdsRef.current.has(leaderId)) {
 					const card = [...cardsRef.current.values()]
 						.flat()
@@ -7541,6 +7677,10 @@ function DevBoardPage() {
 		usePaneMeta.getState().setBrief(result.paneId, prompt || title);
 		usePaneMeta.getState().setTitle(result.paneId, title);
 		usePaneMeta.getState().setSessionId(result.paneId, result.sessionId);
+		// It keeps the lost card's group (and parent role), star and priority.
+		useTabsStore.setState((state) => ({
+			panes: withPlaceOf(state.panes, card.pane.id, result.paneId),
+		}));
 		// The new card replaces the lost one: left behind, every start-over
 		// added a card and the board filled with copies of one task.
 		useTabsStore.getState().removePane(card.pane.id);
@@ -7733,7 +7873,7 @@ function DevBoardPage() {
 		const undo = put.end(card);
 		// Another row ending leaves the session on screen where it is.
 		setDrawerCard((open) => (open?.pane.id === card.pane.id ? null : open));
-		toast.success(put.message, undoAction(undo));
+		toast.success(put.message(card), undoAction(undo));
 	};
 
 	// The drawer's Done stays in the drawer: the next session opens and the
@@ -7762,7 +7902,7 @@ function DevBoardPage() {
 		setTimeout(() => {
 			const undo = put.end(card);
 			setLeavingPaneId(null);
-			toast.success(put.message, undoAction(undo));
+			toast.success(put.message(card), undoAction(undo));
 		}, 450);
 	};
 
@@ -7873,13 +8013,17 @@ function DevBoardPage() {
 	/** How a card leaves the board: Done, or Move to Docs. */
 	type PutAway = {
 		end: (card: BoardCard) => (() => void) | undefined;
-		message: string;
+		message: (card: BoardCard) => string;
 	};
 	const toDone: PutAway = {
 		end: endCard,
-		message: "Done - removed from board",
+		message: (card) =>
+			`Done - ${cardTitle(card).slice(0, 50)} removed from board`,
 	};
-	const toDocs: PutAway = { end: endCardToDocs, message: "Moved to Docs" };
+	const toDocs: PutAway = {
+		end: endCardToDocs,
+		message: (card) => `Moved to Docs - ${cardTitle(card).slice(0, 50)}`,
+	};
 	// A schedule's run that finished with nothing for you leaves the board by
 	// itself, with Undo on the toast. Once per pane, so an Undo sticks. The
 	// open session is left alone until you close it.
@@ -7977,8 +8121,13 @@ function DevBoardPage() {
 	const todayEnabled = useTodayOverview((s) => s.enabled);
 	const todayLastShown = useTodayOverview((s) => s.lastShown);
 	const todayCount = todayCards.length;
+	// Odin left open overnight: a new day must re-run the check below.
+	const [today, setToday] = useState(() => dayOf(Date.now()));
 	useEffect(() => {
-		const today = dayOf(Date.now());
+		const id = setInterval(() => setToday(dayOf(Date.now())), 60_000);
+		return () => clearInterval(id);
+	}, []);
+	useEffect(() => {
 		if (
 			!shouldShowToday({
 				enabled: todayEnabled,
@@ -7990,7 +8139,7 @@ function DevBoardPage() {
 			return;
 		useTodayOverview.getState().markShown(today);
 		setTodayShown((shown) => shown ?? "today");
-	}, [todayEnabled, todayLastShown, todayCount]);
+	}, [today, todayEnabled, todayLastShown, todayCount]);
 	const cardById = (paneId: string) =>
 		[...cardsByStatus.values()].flat().find((card) => card.pane.id === paneId);
 	// The top bar (layout.tsx) owns the slot; it mounts before this page.
@@ -8066,7 +8215,7 @@ function DevBoardPage() {
 		if (card.pane.id === drawerCard?.pane.id)
 			return markDoneInDrawer(card, put);
 		if (!drawerCard) return markDone(card, put);
-		toast.success(put.message, undoAction(put.end(card)));
+		toast.success(put.message(card), undoAction(put.end(card)));
 	};
 	// The ticked rows of the drawer's session list, acted on together: one
 	// toast for the lot, and one Undo that puts every session back.
@@ -8197,7 +8346,19 @@ function DevBoardPage() {
 		);
 		const title = sessionTitle(prompt, cardTitle(first));
 		clearPicked();
+		// The merged rows go to Done now, not after the slow part of the launch:
+		// left up, they could be ticked and merged again into a duplicate.
+		const undos = cards
+			.map((card) => toDone.end(card))
+			.filter((undo): undo is () => void => undo !== undefined);
+		const undoAll = () => {
+			for (const undo of undos) undo();
+		};
 		const result = await launch({
+			key: `merge:${cards
+				.map((card) => card.pane.id)
+				.sort()
+				.join(",")}`,
 			workspaceId: first.workspaceId,
 			title,
 			description: prompt,
@@ -8210,25 +8371,17 @@ function DevBoardPage() {
 			brief: prompt,
 		});
 		if (!result.ok) {
+			undoAll();
 			toast.error(result.error);
 			return;
 		}
 		usePaneMeta.getState().setBrief(result.paneId, prompt);
 		usePaneMeta.getState().setTitle(result.paneId, title);
 		usePaneMeta.getState().setSessionId(result.paneId, result.sessionId);
-		const undos = cards
-			.map((card) => toDone.end(card))
-			.filter((undo): undo is () => void => undo !== undefined);
 		usePendingFocus.getState().focus(result.paneId);
 		toast.success(
 			`Merged ${sessions(cards.length)} into one`,
-			undoAction(
-				undos.length
-					? () => {
-							for (const undo of undos) undo();
-						}
-					: undefined,
-			),
+			undoAction(undos.length ? undoAll : undefined),
 		);
 	};
 	const liveCard = (paneId: string | undefined) =>
@@ -9100,6 +9253,8 @@ function DevBoardPage() {
 										{groupBlocks.map(([name, members]) => {
 											const color = members[0]?.pane.odinGroup?.color;
 											const hex = color ? GROUP_HEX[color] : undefined;
+											// Folded in the drawer's session list folds it here too.
+											const folded = foldedGroups.includes(name);
 											return (
 												<div
 													key={`group:${name}`}
@@ -9107,15 +9262,31 @@ function DevBoardPage() {
 													className="flex flex-col gap-2 rounded-lg border-l-2 pl-1.5"
 													style={{ borderColor: hex }}
 												>
-													<div
-														className="flex items-center gap-1.5 px-1 pt-1 text-[10px] font-semibold uppercase tracking-[.5px]"
+													<button
+														type="button"
+														data-group-head={name}
+														onClick={() => toggleGroupFold(name)}
+														aria-expanded={!folded}
+														title={folded ? `Show ${name}` : `Hide ${name}`}
+														className="flex items-center gap-1.5 px-1 pt-1 text-left text-[10px] font-semibold uppercase tracking-[.5px] hover:brightness-125"
 														style={{ color: hex }}
 													>
+														{folded ? (
+															<LuChevronRight
+																className="size-3 shrink-0"
+																aria-hidden
+															/>
+														) : (
+															<LuChevronDown
+																className="size-3 shrink-0"
+																aria-hidden
+															/>
+														)}
 														<span className="truncate">{name}</span>
 														<span className="opacity-70">{members.length}</span>
 														<span className="ml-1 h-px flex-1 bg-accent" />
-													</div>
-													{members.map(tile)}
+													</button>
+													{!folded && members.map(tile)}
 												</div>
 											);
 										})}
@@ -9438,16 +9609,35 @@ function DevBoardPage() {
 															</div>
 														))}
 													{groupStarts && (
-														<div
+														<button
+															type="button"
 															data-group-head={group.name}
+															onClick={() => toggleGroupFold(group.name)}
+															aria-expanded={!foldedGroups.includes(group.name)}
+															title={
+																foldedGroups.includes(group.name)
+																	? `Show ${group.name}`
+																	: `Hide ${group.name}`
+															}
 															// Sentence case and lighter than the status header above, so a
 															// group reads as a part of that status, not a status itself.
-															className="mt-1 flex items-center gap-1.5 border-l-[3px] pt-1 pr-3 pl-[9px] text-[11px] font-medium"
+															className="mt-1 flex w-full items-center gap-1.5 border-l-[3px] pt-1 pr-3 pl-[9px] text-left text-[11px] font-medium hover:brightness-125"
 															style={{
 																color: GROUP_HEX[group.color],
 																borderColor: GROUP_HEX[group.color],
 															}}
 														>
+															{foldedGroups.includes(group.name) ? (
+																<LuChevronRight
+																	className="size-3 shrink-0"
+																	aria-hidden
+																/>
+															) : (
+																<LuChevronDown
+																	className="size-3 shrink-0"
+																	aria-hidden
+																/>
+															)}
 															<span className="truncate">{group.name}</span>
 															<span className="opacity-70">
 																{
@@ -9459,9 +9649,9 @@ function DevBoardPage() {
 																	).length
 																}
 															</span>
-														</div>
+														</button>
 													)}
-													{switchRow(card)}
+													{!isFoldedAway(card) && switchRow(card)}
 												</Fragment>
 											);
 										})}
@@ -9735,6 +9925,7 @@ function DevBoardPage() {
 									marker={cardTitle(drawerCard)}
 									live={alivePaneIds.has(drawerCard.pane.id)}
 									launch={drawerCard.pane.odinBrief}
+									drop={briefDropOf(drawerCard)}
 									onClose={toggleBrief}
 									starting={
 										!!panes[drawerCard.pane.id]?.odinQueued ||
@@ -9857,6 +10048,13 @@ function DevBoardPage() {
 									{viewSwitch === "chat" ? "Chat View" : "Terminal View"}
 								</button>
 							)}
+							<TalkWithTeammateButton
+								paneId={drawerCard.pane.id}
+								className={cn(
+									"rounded-[7px] px-3 py-1.5 text-xs font-semibold",
+									BUTTON.secondary,
+								)}
+							/>
 							{/* Done, Remind and Minimize sit right; RemindButton wraps its button
 							    in a span, so the gap is a spacer rather than ml-auto. */}
 							<div className="flex-1" />
