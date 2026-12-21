@@ -140,3 +140,9 @@ describe("a teammate's question", () => {
 		expect(prompt).toContain("[b] billing export");
 	});
 });
+
+test("a question for the person themselves picks no session", () => {
+	expect(relatedPrompt("Can you open the console?", [])).toContain(
+		"is for them, not their sessions: pick none",
+	);
+});
