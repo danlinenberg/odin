@@ -95,6 +95,23 @@ export const createAgentTalkRouter = () =>
 			.mutation(async ({ input }) =>
 				(await talk()).askToTalk(input.paneId, input.key),
 			),
+		/** Teammates' questions waiting for Let in or No: Huginn's bubble and the Agent to agent page. */
+		questions: publicProcedure.query(async () =>
+			(await talk()).waitingQuestions(),
+		),
+		answerQuestion: publicProcedure
+			.input(z.object({ id: z.string(), allow: z.boolean() }))
+			.mutation(async ({ input }) =>
+				(await talk()).answerQuestion(input.id, input.allow),
+			),
+		/** Connect a conversation with the one session of theirs that answered. */
+		connectSession: publicProcedure
+			.input(z.object({ id: z.string(), session: z.string() }))
+			.mutation(async ({ input }) =>
+				(await talk()).connectSession(input.id, input.session),
+			),
+		/** The Agent to agent page: every conversation, newest first. */
+		all: publicProcedure.query(async () => (await talk()).allConversations()),
 		pause: publicProcedure
 			.input(z.object({ id: z.string(), paused: z.boolean() }))
 			.mutation(async ({ input }) =>
