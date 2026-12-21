@@ -21,7 +21,9 @@ import { toast } from "@odin/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
-import { LuInfo } from "react-icons/lu";
+import type { IconType } from "react-icons";
+import { LuGitPullRequest, LuInfo, LuLink } from "react-icons/lu";
+import { SiClaude, SiGmail, SiJira, SiNotion, SiSlack } from "react-icons/si";
 import { isHotkey, useHotkeyDisplay } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
@@ -313,12 +315,15 @@ function AddToMyTodos({ paneId, items }: { paneId: string; items: string[] }) {
 function Section({
 	label,
 	divided,
+	icon: Icon,
 	children,
 }: {
 	label: string;
-	/** Link sections get a rule above, so types don't run together. The label
-	 *  names the source - a brand-coloured dot beside it only added noise. */
+	/** Link sections get a rule above, so types don't run together. */
 	divided?: boolean;
+	/** A link section's source mark, the same one its feed tab shows. Muted like
+	 *  the label: a brand-coloured dot here only added noise. */
+	icon?: IconType;
 	children: React.ReactNode;
 }) {
 	return (
@@ -326,6 +331,7 @@ function Section({
 			className={`flex flex-col gap-1 ${divided ? "border-t border-border pt-3" : ""}`}
 		>
 			<div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
+				{Icon && <Icon className="size-3 shrink-0" aria-hidden />}
 				{label}
 			</div>
 			<div className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-soft-foreground">
@@ -1275,7 +1281,11 @@ export function SessionBrief({
 	const resources = (
 		<>
 			{(issue || mine("jira").length > 0) && (
-				<Section label={plural("Jira ticket", issue, mine("jira"))} divided>
+				<Section
+					label={plural("Jira ticket", issue, mine("jira"))}
+					divided
+					icon={SiJira}
+				>
 					<div className="flex flex-col gap-1">
 						{issue && (
 							<div className="group flex items-center gap-1.5">
@@ -1297,7 +1307,11 @@ export function SessionBrief({
 				</Section>
 			)}
 			{(thread || mine("slack").length > 0) && (
-				<Section label={plural("Slack thread", thread, mine("slack"))} divided>
+				<Section
+					label={plural("Slack thread", thread, mine("slack"))}
+					divided
+					icon={SiSlack}
+				>
 					<div className="flex flex-col gap-1.5">
 						{thread && (
 							<div className="group flex items-start gap-1.5">
@@ -1333,6 +1347,7 @@ export function SessionBrief({
 			{(ownPrs.length > 0 || mine("pr").length > 0) && (
 				<Section
 					divided
+					icon={LuGitPullRequest}
 					label={
 						ownPrs.length + mine("pr").length === 1
 							? "Pull request"
@@ -1375,7 +1390,11 @@ export function SessionBrief({
 				</Section>
 			)}
 			{(page || mine("notion").length > 0) && (
-				<Section label={plural("Notion page", page, mine("notion"))} divided>
+				<Section
+					label={plural("Notion page", page, mine("notion"))}
+					divided
+					icon={SiNotion}
+				>
 					<div className="flex flex-col gap-1">
 						{page && (
 							<div className="group flex items-center gap-1.5">
@@ -1399,6 +1418,7 @@ export function SessionBrief({
 				<Section
 					label={plural("Artifact", artifacts, mine("artifact"))}
 					divided
+					icon={SiClaude}
 				>
 					<div className="flex flex-col gap-1">
 						{artifacts.map((url) => (
@@ -1450,7 +1470,11 @@ export function SessionBrief({
 				</Section>
 			)}
 			{(email || mine("email").length > 0) && (
-				<Section label={plural("Email", email, mine("email"))} divided>
+				<Section
+					label={plural("Email", email, mine("email"))}
+					divided
+					icon={SiGmail}
+				>
 					<div className="flex flex-col gap-1">
 						{email && (
 							<div className="group flex items-center gap-1.5">
@@ -1471,7 +1495,7 @@ export function SessionBrief({
 				</Section>
 			)}
 			{mine("other").length > 0 && (
-				<Section label="Links" divided>
+				<Section label="Links" divided icon={LuLink}>
 					<div className="flex flex-col gap-1">{mine("other").map(myLink)}</div>
 				</Section>
 			)}
