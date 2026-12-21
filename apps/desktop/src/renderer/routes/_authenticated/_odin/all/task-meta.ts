@@ -333,6 +333,9 @@ export const useTaskMeta = create<{
 	hiddenLibrary: string[];
 	/** Hide a Library or Resources row, or bring it back. */
 	hideLibrary: (key: string, hidden?: boolean) => void;
+	/** Rows Library hid as junk that you unhid, so they stay listed. Capped at KEEP. */
+	keptLibrary: string[];
+	keepLibrary: (key: string) => void;
 	/** Library and Resources rows you starred, listed first. Capped at KEEP. */
 	starredLibrary: string[];
 	/** Star a Library or Resources row, or take its star off. */
@@ -403,6 +406,13 @@ export const useTaskMeta = create<{
 						hiddenLibrary: hidden ? [...rest, key].slice(-KEEP) : rest,
 					};
 				}),
+			keptLibrary: [],
+			keepLibrary: (key) =>
+				set((s) => ({
+					keptLibrary: [...s.keptLibrary.filter((k) => k !== key), key].slice(
+						-KEEP,
+					),
+				})),
 			starredLibrary: [],
 			starLibrary: (key, starred = true) =>
 				set((s) => {

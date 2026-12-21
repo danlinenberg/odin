@@ -25,7 +25,7 @@ import { BUTTON } from "../components/pill";
 import { useDone } from "../hooks/useDone";
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
 import { useResumeSession } from "../hooks/useResumeSession";
-import { findLibraryItems } from "./library-search";
+import { findLibraryItems, isJunk } from "./library-search";
 import { readLaterLink } from "./read-later";
 import { useProjectItems } from "./use-project-items";
 
@@ -497,11 +497,11 @@ export function LibraryList({
 	const hiddenKeys = useTaskMeta((s) => s.hiddenLibrary);
 	const hide = useTaskMeta((s) => s.hideLibrary);
 	const [showHidden, setShowHidden] = useState(false);
-	const hidden = new Set(hiddenKeys);
+	const keptKeys = useTaskMeta((s) => s.keptLibrary);
+	const keepJunk = useTaskMeta((s) => s.keepLibrary);
 	const starredKeys = useTaskMeta((s) => s.starredLibrary);
 	const star = useTaskMeta((s) => s.starLibrary);
 	const starred = new Set(starredKeys);
-	const hiddenCount = items.filter((item) => hidden.has(item.key)).length;
 	const [source, setSource] = useState<LibrarySource | "all">("all");
 	const [query, setQuery] = useState("");
 	const [adding, setAdding] = useState(false);
@@ -509,6 +509,19 @@ export function LibraryList({
 	const rename = useTitleOverrides((s) => s.rename);
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const titleOf = (item: LibraryItem) => titles[item.key] || item.title;
+	// Library hides a row that says nothing on its own, until you rename, star
+	// or unhide it. A project's Resources keep theirs: you filed them there.
+	const kept = new Set(keptKeys);
+	const junk = (item: LibraryItem) =>
+		!project &&
+		!titles[item.key] &&
+		!starred.has(item.key) &&
+		!kept.has(item.key) &&
+		isJunk(item);
+	const hiddenSet = new Set(hiddenKeys);
+	const hidden = new Set(hiddenKeys);
+	for (const item of items) if (junk(item)) hidden.add(item.key);
+	const hiddenCount = items.filter((item) => hidden.has(item.key)).length;
 
 	// Hidden rows leave the list and its counts until Show hidden.
 	const listed = showHidden
@@ -748,7 +761,16 @@ export function LibraryList({
 										)}
 								<button
 									type="button"
-									onClick={() => hide(item.key, !hidden.has(item.key))}
+									onClick={() => {
+										if (!hidden.has(item.key)) return hide(item.key);
+										hide(item.key, false);
+										if (junk(item)) keepJunk(item.key);
+									}}
+									title={
+										!hiddenSet.has(item.key) && junk(item)
+											? "Odin hid it: it has no name of its own"
+											: undefined
+									}
 									className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
 								>
 									{hidden.has(item.key) ? "Unhide" : "Hide"}
