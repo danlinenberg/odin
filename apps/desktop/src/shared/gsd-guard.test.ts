@@ -106,6 +106,9 @@ test("connector reads pass", () => {
 	expect(mcp("mcp__claude_ai_Gmail__search_threads")).toBe("pass");
 	expect(mcp("mcp__claude_ai_Google_Calendar__list_calendars")).toBe("pass");
 	expect(mcp("mcp__claude_ai_Datadog__search_datadog_logs")).toBe("pass");
+	expect(mcp("mcp__claude_ai_Gmail__get_message")).toBe("pass");
+	expect(mcp("mcp__claude_ai_Slack__read_message")).toBe("pass");
+	expect(mcp("mcp__claude_ai_Gmail__send_message")).toBe("block");
 });
 
 test("the hook's deny is Claude Code's PreToolUse shape", () => {
