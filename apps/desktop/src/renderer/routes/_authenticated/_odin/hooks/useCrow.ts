@@ -721,10 +721,22 @@ async function launchTask(
 				useTabsStore.setState((state) => ({
 					panes: withGroup(state.panes, created.paneId, lead.group),
 				}));
+			// Linked once the card is up, not when the launch returns: a remote
+			// launch can take minutes, and an unlinked task looks never started,
+			// so the "already ran" guard let a rerun start it a second time.
+			deps.setPane(task.id, created.paneId);
 			onCreated?.(created.paneId);
 		},
 	});
 	if (!result.ok) {
+		// The card is gone again: the task goes back to how it was.
+		useOdinTasks.setState((state) => ({
+			tasks: state.tasks.map((t) =>
+				t.id === task.id
+					? { ...t, paneId: task.paneId, paneIds: task.paneIds }
+					: t,
+			),
+		}));
 		toast.error(`${emojify(task.title)}: ${result.error}`);
 		onFailed?.(result.error);
 		return null;
