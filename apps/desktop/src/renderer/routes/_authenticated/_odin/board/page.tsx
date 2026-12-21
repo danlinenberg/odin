@@ -7873,7 +7873,7 @@ function DevBoardPage() {
 		const undo = put.end(card);
 		// Another row ending leaves the session on screen where it is.
 		setDrawerCard((open) => (open?.pane.id === card.pane.id ? null : open));
-		toast.success(put.message, undoAction(undo));
+		toast.success(put.message(card), undoAction(undo));
 	};
 
 	// The drawer's Done stays in the drawer: the next session opens and the
@@ -7902,7 +7902,7 @@ function DevBoardPage() {
 		setTimeout(() => {
 			const undo = put.end(card);
 			setLeavingPaneId(null);
-			toast.success(put.message, undoAction(undo));
+			toast.success(put.message(card), undoAction(undo));
 		}, 450);
 	};
 
@@ -8013,13 +8013,17 @@ function DevBoardPage() {
 	/** How a card leaves the board: Done, or Move to Docs. */
 	type PutAway = {
 		end: (card: BoardCard) => (() => void) | undefined;
-		message: string;
+		message: (card: BoardCard) => string;
 	};
 	const toDone: PutAway = {
 		end: endCard,
-		message: "Done - removed from board",
+		message: (card) =>
+			`Done - ${cardTitle(card).slice(0, 50)} removed from board`,
 	};
-	const toDocs: PutAway = { end: endCardToDocs, message: "Moved to Docs" };
+	const toDocs: PutAway = {
+		end: endCardToDocs,
+		message: (card) => `Moved to Docs - ${cardTitle(card).slice(0, 50)}`,
+	};
 	// A schedule's run that finished with nothing for you leaves the board by
 	// itself, with Undo on the toast. Once per pane, so an Undo sticks. The
 	// open session is left alone until you close it.
@@ -8211,7 +8215,7 @@ function DevBoardPage() {
 		if (card.pane.id === drawerCard?.pane.id)
 			return markDoneInDrawer(card, put);
 		if (!drawerCard) return markDone(card, put);
-		toast.success(put.message, undoAction(put.end(card)));
+		toast.success(put.message(card), undoAction(put.end(card)));
 	};
 	// The ticked rows of the drawer's session list, acted on together: one
 	// toast for the lot, and one Undo that puts every session back.
