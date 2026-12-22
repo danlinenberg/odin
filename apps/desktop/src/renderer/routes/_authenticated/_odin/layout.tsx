@@ -521,8 +521,23 @@ function OdinShell() {
 
 	// What Review's Drop list holds, on its rail icon.
 	const { dropCount } = useReviewRows();
-	// What waits for you on the Agent to agent page, on its rail icon.
+	// What waits for you on the Agent to agent page, a dot on its rail icon.
 	const { needsCount } = useAgentInbox(15_000);
+	// Open sessions talking with a teammate's agent, on Agent to agent's icon:
+	// a conversation outlives its session by days, and a paused one is not active.
+	const talkOn = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
+	const { data: talking } = electronTrpc.agentTalk.talking.useQuery(undefined, {
+		enabled: talkOn,
+		refetchInterval: 15_000,
+	});
+	const talkCount = useTabsStore((s) =>
+		talkOn && talking
+			? Object.entries(talking).filter(
+					([paneId, t]) =>
+						!t.paused && s.panes[paneId] && !s.panes[paneId].completed,
+				).length
+			: 0,
+	);
 
 	const renderRailItem = ({
 		to,
@@ -535,9 +550,20 @@ function OdinShell() {
 		const isFeeds = to === "/all";
 		const isActive = isFeeds ? isFeedRoute : !!matchRoute({ to, fuzzy: true });
 		const keys = hotkey ? railHotkeys[hotkey].text : "";
-		const badge =
-			to === "/review" ? dropCount : to === "/agent-talk" ? needsCount : 0;
-		const hint = `${label}${badge ? ` - ${badge} ${to === "/review" ? "to drop" : "waiting for you"}` : ""}${keys ? ` (${keys})` : ""}`;
+		const [badge, badgeWord] =
+			to === "/review"
+				? [dropCount, "to drop"]
+				: to === "/agent-talk"
+					? [talkCount, "active"]
+					: [0, ""];
+		const waiting = to === "/agent-talk" ? needsCount : 0;
+		const counts = [
+			badge && `${badge} ${badgeWord}`,
+			waiting && `${waiting} waiting for you`,
+		]
+			.filter(Boolean)
+			.join(", ");
+		const hint = `${label}${counts && ` - ${counts}`}${keys ? ` (${keys})` : ""}`;
 		return (
 			<Tooltip key={to} delayDuration={300}>
 				<TooltipTrigger asChild>
@@ -554,6 +580,12 @@ function OdinShell() {
 						)}
 					>
 						<Icon className="size-[17px]" />
+						{waiting > 0 && (
+							<span
+								aria-hidden
+								className="absolute top-1 right-1 size-2 rounded-full bg-attention"
+							/>
+						)}
 						{badge > 0 && (
 							<span className="absolute right-0.5 bottom-0.5 min-w-[15px] rounded-full bg-secondary px-1 text-center text-[10px] font-semibold leading-[15px] text-foreground tabular-nums">
 								{badge > 99 ? "99+" : badge}

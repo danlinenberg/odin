@@ -1,11 +1,9 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { createWriteStream, existsSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { app, dialog } from "electron";
 import log from "electron-log/main";
 import { setSkipQuitConfirmation } from "main/index";
@@ -17,6 +15,7 @@ import {
 	type AutoUpdateStatusEvent,
 } from "shared/auto-update";
 import { PLATFORM } from "shared/constants";
+import { downloadFile } from "./download-file";
 import { newestTagFromFeed, tagFromLocation } from "./release-tags";
 import { swapScript } from "./update-swap-script";
 
@@ -207,33 +206,22 @@ async function downloadRelease(
 	const filePath = join(workDir, ASSET_NAME);
 	const mountPoint = join(workDir, "mnt");
 
-	const response = await fetch(url, {
-		headers: { "User-Agent": `Odin/${app.getVersion()}` },
-	});
-	if (!response.ok || !response.body) {
-		throw new Error(`Download failed with ${response.status}`);
-	}
-
-	const totalBytes = Number(response.headers.get("content-length") ?? 0);
 	let transferredBytes = 0;
 	let lastProgressEmitAt = 0;
-	// Node's fetch hands back a web ReadableStream; fromWeb wants its own
-	// structural copy of that type, which the DOM lib's version doesn't satisfy.
-	const body = Readable.fromWeb(
-		response.body as unknown as Parameters<typeof Readable.fromWeb>[0],
-	);
-	body.on("data", (chunk: Buffer) => {
-		transferredBytes += chunk.length;
-		const now = Date.now();
-		if (now - lastProgressEmitAt < PROGRESS_EMIT_INTERVAL_MS) return;
-		lastProgressEmitAt = now;
-		emitStatus(AUTO_UPDATE_STATUS.DOWNLOADING, version, undefined, {
-			percent: totalBytes ? (transferredBytes / totalBytes) * 100 : 0,
-			transferredBytes,
-			totalBytes,
-		});
+	await downloadFile(url, filePath, {
+		headers: { "User-Agent": `Odin/${app.getVersion()}` },
+		onProgress: (transferred, totalBytes) => {
+			transferredBytes = transferred;
+			const now = Date.now();
+			if (now - lastProgressEmitAt < PROGRESS_EMIT_INTERVAL_MS) return;
+			lastProgressEmitAt = now;
+			emitStatus(AUTO_UPDATE_STATUS.DOWNLOADING, version, undefined, {
+				percent: totalBytes ? (transferred / totalBytes) * 100 : 0,
+				transferredBytes: transferred,
+				totalBytes,
+			});
+		},
 	});
-	await pipeline(body, createWriteStream(filePath));
 	log.info(
 		`[auto-updater] Downloaded ${transferredBytes} bytes to ${filePath}`,
 	);
