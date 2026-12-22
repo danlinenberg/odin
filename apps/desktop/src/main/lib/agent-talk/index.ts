@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import { type Digest, digestPrompt, parseDigest } from "./digest";
 import {
+	askPrompt,
 	cleanName,
 	cleanNames,
 	connectedMineNote,
@@ -658,7 +659,7 @@ async function notMine(id: string, c: Conversation, paneId: string) {
 	return "Not sent. None of the sessions Odin asked knew: Odin answers from an overview of the user's work, and what that leaves open goes on their task list.";
 }
 
-/** Sessions the user asked to talk (askToTalk): they may start one, on this computer too. */
+/** Sessions the user asked to talk (askToTalk, letAsk): they may start one, on this computer too. */
 const askedToTalk = new Set<string>();
 
 /**
@@ -678,6 +679,19 @@ export async function askToTalk(
 	askedToTalk.add(paneId);
 	await deliver(paneId, connectNote(peer.name, about));
 	return peerName(key);
+}
+
+/** What a new session started only to ask a teammate's agent is told. Throws what the user should read. */
+export function newAskPrompt(key: string, about: string): string {
+	if (!talkOn()) throw new Error("Agent to agent is off.");
+	const peer = team().peers[key];
+	if (!peer) throw new Error("Not on your team any more.");
+	return askPrompt(peer.name, about);
+}
+
+/** The user started this session to ask a teammate's agent: it may, on this computer too. */
+export function letAsk(paneId: string) {
+	askedToTalk.add(paneId);
 }
 
 /** Their questions waiting for me to let them in: Huginn's bubble and the Agent to agent page. */
