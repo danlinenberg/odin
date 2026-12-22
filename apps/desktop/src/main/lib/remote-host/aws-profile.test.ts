@@ -6,6 +6,7 @@ import {
 	awsProfileFor,
 	fallbackAwsProfile,
 	profileRegion,
+	runsCredentialProgram,
 } from "./aws-profile";
 import { awsClientConfig } from "./ssm";
 
@@ -94,4 +95,12 @@ describe("profileRegion", () => {
 		expect(profileRegion(config, "default")).toBe("us-east-1");
 		expect(profileRegion(config, "missing")).toBeUndefined();
 	});
+});
+
+test("a profile that signs in through a program of its own is told apart", () => {
+	const config =
+		"[default]\nregion = us-east-1\n\n[profile vault]\ncredential_process = /usr/bin/vault-keys --json\n\n[profile sso]\nsso_session = work\n";
+	expect(runsCredentialProgram("vault", config)).toBe(true);
+	expect(runsCredentialProgram("sso", config)).toBe(false);
+	expect(runsCredentialProgram("default", config)).toBe(false);
 });

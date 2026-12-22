@@ -58,6 +58,7 @@ mock.module("@aws-sdk/client-ssm", () => ({
 const {
 	bringUpHost,
 	canUseHosts,
+	findReadyHost,
 	giveSsmAccess,
 	hostUp,
 	instanceFilters,
@@ -944,5 +945,46 @@ describe("canUseHosts", () => {
 			throw new Error("signed out");
 		};
 		expect(await profilesWithHosts(["", "work"])).toEqual([]);
+	});
+});
+
+describe("findReadyHost", () => {
+	const hosts =
+		(state: string, PingStatus: string) =>
+		(name: string): unknown => {
+			if (name === "DescribeInstancesCommand")
+				return {
+					Reservations: [
+						{ Instances: [{ InstanceId: "i-1", State: { Name: state } }] },
+					],
+				};
+			if (name === "DescribeInstanceInformationCommand")
+				return {
+					InstanceInformationList: [{ InstanceId: "i-1", PingStatus }],
+				};
+			if (name === "SendCommandCommand")
+				throw Object.assign(new Error("no"), { name: "InvalidParameters" });
+			return undefined;
+		};
+
+	test("a host that is up, with the first profile that can use it", async () => {
+		answer = hosts("running", "Online");
+		const found = await findReadyHost(["work", "other"], "us-east-1");
+		expect(found?.target).toEqual({ profile: "work", region: "us-east-1" });
+		expect(found?.instance.id).toBe("i-1");
+		// AWS's own default is no profile, not one named "".
+		expect((await findReadyHost([""], "us-east-1"))?.target).toEqual({
+			region: "us-east-1",
+		});
+	});
+
+	test("never one that is stopped or out of SSM's reach, and it starts nothing", async () => {
+		sent.length = 0;
+		answer = hosts("stopped", "ConnectionLost");
+		expect(await findReadyHost(["work"], "us-east-1")).toBeNull();
+		answer = hosts("running", "ConnectionLost");
+		expect(await findReadyHost(["work"], "us-east-1")).toBeNull();
+		expect(names()).not.toContain("StartInstancesCommand");
+		expect(names()).not.toContain("AttachRolePolicyCommand");
 	});
 });

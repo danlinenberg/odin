@@ -296,6 +296,26 @@ export async function profilesWithHosts(
 	return profiles.filter((_, at) => usable[at]);
 }
 
+/**
+ * A host Odin can connect to by itself: the first profile that can use the
+ * region's hosts, and one of them that is up. A stopped host, or one SSM does
+ * not see, is left for Connect: starting it costs money and giving it access
+ * changes the account.
+ */
+export async function findReadyHost(
+	profiles: string[],
+	region: string,
+): Promise<{ target: AwsTarget; instance: AwsInstance } | null> {
+	for (const profile of await profilesWithHosts(profiles, region)) {
+		const target = { ...(profile && { profile }), region };
+		const instance = (await listInstances(target, [])).instances.find(
+			(each) => each.state === "running" && each.ssmOnline,
+		);
+		if (instance) return { target, instance };
+	}
+	return null;
+}
+
 export async function startInstance(
 	target: AwsTarget,
 	id: string,
