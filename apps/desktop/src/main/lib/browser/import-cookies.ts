@@ -16,7 +16,10 @@ import { app, safeStorage, session } from "electron";
 import { IN_APP_BROWSER_PARTITION } from "shared/constants";
 import { LINK_HOSTS, type LinkSiteId } from "shared/in-odin-links";
 import {
+	listProfiles,
+	type OdinFileConfig,
 	readOdinConfig,
+	readProfileConfig,
 	updateOdinConfig,
 } from "../../../lib/trpc/routers/odin-config";
 
@@ -50,9 +53,21 @@ const SIGN_IN_HOSTS: Partial<Record<LinkSiteId, readonly string[]>> = {
 	notion: ["notion.com"],
 };
 
-/** The connections this profile is signed in to. */
+/**
+ * The connections any profile is signed in to. Every profile shares the in-app
+ * browser's one cookie store: going by the active profile alone, starting Odin
+ * on one without Gmail deleted the Google sign-in the others use.
+ */
 export function connectedSites(): LinkSiteId[] {
-	const config = readOdinConfig();
+	const signedIn = new Set(
+		listProfiles().flatMap(({ id }) => sitesOf(readProfileConfig(id))),
+	);
+	return (Object.keys(LINK_HOSTS) as LinkSiteId[]).filter((id) =>
+		signedIn.has(id),
+	);
+}
+
+function sitesOf(config: OdinFileConfig): LinkSiteId[] {
 	const signedIn: Record<LinkSiteId, unknown> = {
 		slack: config.slackToken,
 		jira: config.jiraRefreshToken ?? config.jiraAccessToken,
@@ -71,7 +86,7 @@ export function connectedSites(): LinkSiteId[] {
 
 /**
  * The only sites whose cookies the in-app browser keeps: claude.ai and the
- * connections you are signed in to. Gmail's sign-in is Google's, which covers every
+ * connections you are signed in to, in any profile. Gmail's sign-in is Google's, which covers every
  * Google app. Cookies sit in the in-app browser where any process running as
  * you can read them - none for your bank, your mail or anything else.
  */

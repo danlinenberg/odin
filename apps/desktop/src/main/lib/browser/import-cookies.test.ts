@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
 	type CookieRow,
+	connectedSites,
 	cookieDomains,
 	cookieKey,
 	decryptValue,
@@ -147,5 +148,33 @@ describe("cookieDomains", () => {
 	test("keeps claude.ai, where artifacts open, with no connection", () => {
 		expect(isConnectionCookie(".claude.ai", cookieDomains([]))).toBe(true);
 		expect(isConnectionCookie("notclaude.ai", cookieDomains([]))).toBe(false);
+	});
+
+	test("keeps the sign-ins of every profile, not only the active one's", () => {
+		const before = process.env.ODIN_CONFIG_PATH;
+		const dir = mkdtempSync(path.join(os.tmpdir(), "odin-config-"));
+		process.env.ODIN_CONFIG_PATH = path.join(dir, "odin.json");
+		try {
+			writeFileSync(
+				process.env.ODIN_CONFIG_PATH,
+				JSON.stringify({
+					activeProfileId: "side",
+					profiles: [
+						{
+							id: "default",
+							name: "Work",
+							config: { gmailAddress: "alex@example.com" },
+						},
+						{ id: "side", name: "Side", config: { slackToken: "x" } },
+					],
+				}),
+			);
+			expect(connectedSites()).toEqual(["slack", "gmail", "drive"]);
+			expect(isConnectionCookie(".google.com", cookieDomains())).toBe(true);
+			expect(isConnectionCookie("github.com", cookieDomains())).toBe(false);
+		} finally {
+			if (before === undefined) delete process.env.ODIN_CONFIG_PATH;
+			else process.env.ODIN_CONFIG_PATH = before;
+		}
 	});
 });
