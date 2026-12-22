@@ -2465,7 +2465,6 @@ export const createRemoteHostRouter = () =>
 								skill: z.string().optional(),
 							}),
 						)
-						.max(500)
 						.optional(),
 					/** Done here, so the host's own board leaves it out. */
 					done: z
