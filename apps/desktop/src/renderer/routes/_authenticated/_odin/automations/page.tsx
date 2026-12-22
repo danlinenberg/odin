@@ -841,7 +841,7 @@ function RemindersPanel() {
 								)}
 								<RemindButton
 									label="Move"
-									onPick={(day) =>
+									onPick={(day, at) =>
 										r.resume
 											? remindSession(
 													{
@@ -851,10 +851,13 @@ function RemindersPanel() {
 														brief: r.resume.brief,
 													},
 													day,
+													at,
 												)
 											: isNote(key)
-												? setReminder(key, { ...r, due: day })
-												: setDue(key, day, r.title)
+												? setReminder(key, { ...r, due: day, at: at ?? r.at })
+												: at
+													? setReminder(key, { due: day, title: r.title, at })
+													: setDue(key, day, r.title)
 									}
 									className="rounded-[7px] px-2 py-1 text-xs font-semibold text-muted-foreground hover:bg-secondary hover:text-foreground"
 								/>

@@ -1479,7 +1479,7 @@ function runOdinAction(
 			),
 		);
 	}
-	// The phone's Remind me: as the board's bell, done now and back on `day`.
+	// The phone's Remind me: as the board's bell, done now and back on `day`, at `at` when it came.
 	if (action === "remind") {
 		const pane = args.paneId ? panes[args.paneId] : undefined;
 		if (!pane || !args.day)
@@ -1493,9 +1493,10 @@ function runOdinAction(
 		remindSession(
 			{ sessionId, cwd, title, brief: meta.briefByPane[pane.id] },
 			args.day,
+			args.at,
 		);
 		endSessionAndRow(pane, deps);
-		return `Reminding you ${args.day} - ${title}.`;
+		return `Reminding you ${args.day}${args.at ? ` ${args.at}` : ""} - ${title}.`;
 	}
 	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, schedule, schedules, star, sessions, tell-parent, night, done, remind, resume, settings, setting, state, set, open, api or call.`;
 }

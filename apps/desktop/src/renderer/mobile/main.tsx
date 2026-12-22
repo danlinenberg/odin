@@ -920,8 +920,8 @@ function Home() {
 									onStar={(starred) =>
 										star.mutate({ paneId: session.paneId, starred })
 									}
-									onRemind={(day) =>
-										remindCard.mutate({ paneId: session.paneId, day })
+									onRemind={(day, at) =>
+										remindCard.mutate({ paneId: session.paneId, day, at })
 									}
 									onDone={() => putAway(session.paneId, session.title)}
 									onStop={() => stopCard.mutate({ paneId: session.paneId })}

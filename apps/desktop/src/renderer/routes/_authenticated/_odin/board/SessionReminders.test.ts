@@ -1,11 +1,16 @@
 import { expect, test } from "bun:test";
-import { dayOf } from "../components/Reminders";
+import { dayOf, dueToFire, useReminders } from "../components/Reminders";
 import {
 	newReplies,
 	unreadPings,
 	useReplyWatch,
 } from "../components/ReplyWatch";
-import { monthDays, showsBar, ticketKey } from "./SessionReminders";
+import {
+	monthDays,
+	remindSession,
+	showsBar,
+	ticketKey,
+} from "./SessionReminders";
 
 test("ticketKey reads the leading Jira key", () => {
 	expect(ticketKey("CRR-917: Add DB field for signup endpoint")).toBe(
@@ -80,4 +85,21 @@ test("monthDays pads to Sunday and lists every day", () => {
 	expect(feb[0]).toBeNull();
 	expect(feb[1]).toBe("2027-02-01");
 	expect(feb.at(-1)).toBe("2027-02-28");
+});
+
+test("Remind me later today waits for its hour, then raises the bar", () => {
+	const session = { sessionId: "today-1", cwd: "/repo", title: "Check CI" };
+	remindSession(session, dayOf(now), "15:00");
+	const { reminders } = useReminders.getState();
+	const three = new Date(2026, 9, 20, 15).getTime();
+	expect(showsBar(reminders, 0, now)).toBe(false);
+	expect(dueToFire(reminders, {}, now, "09:00")).toEqual([]);
+	expect(showsBar(reminders, 0, three)).toBe(true);
+	expect(dueToFire(reminders, {}, three, "09:00")).toEqual(["remind:today-1"]);
+	// Moved to another day: the usual time again.
+	remindSession(session, dayOf(now + 86_400_000));
+	expect(
+		useReminders.getState().reminders["remind:today-1"]?.at,
+	).toBeUndefined();
+	useReminders.getState().clear("remind:today-1");
 });

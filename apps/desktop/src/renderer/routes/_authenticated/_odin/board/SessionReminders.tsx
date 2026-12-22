@@ -12,6 +12,7 @@ import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useTabsStore } from "renderer/stores/tabs/store";
+import { hoursLeft } from "shared/hours-left";
 import { allItems } from "../all/all-items";
 import { useStartAllItem } from "../all/use-start-item";
 import { BUTTON } from "../components/pill";
@@ -109,6 +110,7 @@ export function ticketKey(title: string): string | null {
 export function remindSession(
 	session: { sessionId: string; cwd: string; title: string; brief?: string },
 	day: string,
+	at?: string,
 ): void {
 	const { reminders, clear, setReminder } = useReminders.getState();
 	// A second session on the same ticket replaces the first one's reminder -
@@ -120,6 +122,7 @@ export function remindSession(
 	setReminder(PREFIX + session.sessionId, {
 		due: day,
 		title: session.title,
+		...(at && { at }),
 		resume: {
 			sessionId: session.sessionId,
 			cwd: session.cwd,
@@ -147,8 +150,8 @@ export function monthDays(year: number, month: number): (string | null)[] {
 }
 
 /**
- * The bell: a small calendar, tomorrow at the earliest. Only a click on a day
- * picks - the OS date picker fired on its month arrows too, and a pick ends
+ * The bell: the hours left today, and a small calendar from tomorrow on. Only
+ * a click on an hour or a day picks - the OS date picker fired on its month arrows too, and a pick ends
  * the session.
  */
 export function RemindButton({
@@ -156,7 +159,8 @@ export function RemindButton({
 	className,
 	label,
 }: {
-	onPick: (day: string) => void;
+	/** `at` (`HH:MM`) comes with an hour of today; a day alone has none. */
+	onPick: (day: string, at?: string) => void;
 	className: string;
 	label?: string;
 }) {
@@ -166,7 +170,7 @@ export function RemindButton({
 			<PopoverTrigger asChild>
 				<button
 					type="button"
-					title="Remind me - done for now, back on a day you pick"
+					title="Remind me - done for now, back at an hour or on a day you pick"
 					aria-label="Remind me"
 					// A board card is itself a button - don't open its drawer.
 					onClick={(e) => e.stopPropagation()}
@@ -185,9 +189,9 @@ export function RemindButton({
 				onMouseDown={(e) => e.stopPropagation()}
 			>
 				<RemindCalendar
-					onPick={(day) => {
+					onPick={(day, at) => {
 						setOpen(false);
-						onPick(day);
+						onPick(day, at);
 					}}
 				/>
 			</PopoverContent>
@@ -200,7 +204,12 @@ export function RemindButton({
  * open: every board card has a Remind button, and building the grid (dates,
  * a locale-formatted month name) on each card's every render added up.
  */
-function RemindCalendar({ onPick }: { onPick: (day: string) => void }) {
+function RemindCalendar({
+	onPick,
+}: {
+	onPick: (day: string, at?: string) => void;
+}) {
+	const hours = hoursLeft(Date.now());
 	const min = dayOf(Date.now() + 86_400_000);
 	const [view, setView] = useState(() => {
 		const d = new Date(`${min}T00:00`);
@@ -213,6 +222,23 @@ function RemindCalendar({ onPick }: { onPick: (day: string) => void }) {
 		});
 	return (
 		<>
+			{hours.length > 0 && (
+				<div className="mb-3 border-b border-border pb-3">
+					<div className="mb-1.5 text-[13px] font-semibold">Later today</div>
+					<div className="grid grid-cols-5 gap-0.5 text-center text-[12px]">
+						{hours.map((hour) => (
+							<button
+								key={hour}
+								type="button"
+								onClick={() => onPick(dayOf(Date.now()), hour)}
+								className="h-7 rounded hover:bg-attention/20"
+							>
+								{hour}
+							</button>
+						))}
+					</div>
+				</div>
+			)}
 			<div className="mb-2 flex items-center justify-between text-[13px] font-semibold">
 				<button
 					type="button"
@@ -291,6 +317,8 @@ export function showsBar(
  */
 export function SessionReminders() {
 	const reminders = useReminders((s) => s.reminders);
+	// A ping changes only this: read it, so the bar shows up with the ping.
+	useReminders((s) => s.notified);
 	const clear = useReminders((s) => s.clear);
 	const setReminder = useReminders((s) => s.setReminder);
 	const { resume, isLaunching } = useResumeReminder();
@@ -445,7 +473,14 @@ export function SessionReminders() {
 					)}
 					<RemindButton
 						label="Snooze"
-						onPick={(day) => setReminder(key, { ...r, due: day })}
+						onPick={(day, at) =>
+							setReminder(key, {
+								...r,
+								due: day,
+								// Only my own reminder keeps its hour on another day.
+								at: at ?? (isNote(key) ? r.at : undefined),
+							})
+						}
 						className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${BUTTON.secondary}`}
 					/>
 					<button
