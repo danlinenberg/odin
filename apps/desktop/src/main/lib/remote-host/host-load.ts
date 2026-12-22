@@ -4,7 +4,8 @@ import {
 	parseHostLoad,
 } from "shared/host-load";
 import { HOST_LOAD_FRESH_MS } from "shared/launch-gate";
-import { connectHost, type HostLogin, runOnHost } from "./ssh";
+import type { Host } from "./host-base";
+import { runOnHost } from "./ssh";
 
 /**
  * The latest memory and load reading per host instance. Remote panes send one
@@ -36,14 +37,14 @@ const failedAt = new Map<string, number>();
  * probe returns null and isn't retried for a while: an unreachable host gets
  * no more connections from here, and the launch goes ahead as before.
  */
-function probe(host: HostLogin): Promise<HostLoadReading | null> {
+function probe(host: Host): Promise<HostLoadReading | null> {
 	const { instanceId } = host;
 	const running = probes.get(instanceId);
 	if (running) return running;
 	if (Date.now() - (failedAt.get(instanceId) ?? 0) < HOST_LOAD_FRESH_MS)
 		return Promise.resolve(null);
 	const next = (async () => {
-		const client = await connectHost(host);
+		const client = await host.connect();
 		try {
 			const load = parseHostLoad(await runOnHost(client, HOST_LOAD_COMMAND));
 			if (!load) throw new Error("unreadable /proc output");
@@ -72,7 +73,7 @@ function probe(host: HostLogin): Promise<HostLoadReading | null> {
  * the cached one to age out, up to two minutes after every start.
  */
 export async function hostLoad(
-	host: HostLogin,
+	host: Host,
 	waitMs = 15_000,
 	since = 0,
 ): Promise<HostLoadReading | null> {
