@@ -5,6 +5,7 @@ import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { useMarkdownStyle } from "renderer/stores";
+import { fileHref, isPathCode, pathsInText } from "shared/file-paths";
 import type { PluggableList } from "unified";
 import { SelectionContextMenu } from "./components";
 import { defaultConfig } from "./styles/default/config";
@@ -102,6 +103,45 @@ type HastNode = {
 	tagName?: string;
 	properties?: Record<string, unknown>;
 	children?: HastNode[];
+	value?: string;
+};
+
+const pathLink = (path: string, shown: HastNode): HastNode => ({
+	type: "element",
+	tagName: "a",
+	properties: { href: fileHref(path), title: "Open the file" },
+	children: [shown],
+});
+
+/** Links the local paths an agent writes, in its text and as `code`; the chat opens them. */
+export const rehypeFilePaths = () => (tree: HastNode) => {
+	const walk = (node: HastNode) => {
+		node.children = node.children?.flatMap((child): HastNode[] => {
+			if (child.type === "text") {
+				const text = child.value ?? "";
+				const out: HastNode[] = [];
+				let last = 0;
+				for (const { start, end } of pathsInText(text)) {
+					const path = text.slice(start, end);
+					out.push(
+						{ type: "text", value: text.slice(last, start) },
+						pathLink(path, { type: "text", value: path }),
+					);
+					last = end;
+				}
+				return last
+					? [...out, { type: "text", value: text.slice(last) }]
+					: [child];
+			}
+			if (child.tagName === "code") {
+				const code = child.children?.[0]?.value ?? "";
+				return [isPathCode(code) ? pathLink(code, child) : child];
+			}
+			if (child.tagName !== "a" && child.tagName !== "pre") walk(child);
+			return [child];
+		});
+	};
+	walk(tree);
 };
 
 /** dir="auto" on each text block, so a Hebrew reply reads right-to-left, paragraph by paragraph. */
@@ -123,6 +163,8 @@ interface MarkdownRendererProps {
 	content: string;
 	style?: keyof typeof styleConfigs;
 	className?: string;
+	/** With allowHtml off: link local file paths (`#file=`): only where a click handler opens them. */
+	linkPaths?: boolean;
 	/** Parse raw inline HTML. Disable for remote/untrusted content (e.g. server-driven notices). */
 	allowHtml?: boolean;
 	/** With allowHtml off: show tags as text, not nothing - for what a person or an agent typed. */
@@ -137,6 +179,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 	content,
 	style: styleProp,
 	className,
+	linkPaths = false,
 	allowHtml = true,
 	tagsAsText = false,
 }: MarkdownRendererProps) {
@@ -160,7 +203,11 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 						rehypePlugins={
 							allowHtml
 								? [rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeAutoDir]
-								: [[rehypeSanitize, sanitizeSchema], rehypeAutoDir]
+								: [
+										[rehypeSanitize, sanitizeSchema],
+										rehypeAutoDir,
+										...(linkPaths ? [rehypeFilePaths] : []),
+									]
 						}
 						urlTransform={keepAttachmentUrls}
 						components={config.components}
