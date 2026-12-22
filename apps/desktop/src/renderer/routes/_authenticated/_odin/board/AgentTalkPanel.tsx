@@ -73,7 +73,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 							type="button"
 							aria-expanded={open}
 							onClick={() => setOpen((o) => !o)}
-							className="group mr-auto flex min-w-0 flex-1 items-center gap-2.5 text-left"
+							className="group -my-0.5 mr-auto -ml-2 flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-0.5 pl-2 text-left"
 						>
 							<LuChevronRight
 								className={cn(
