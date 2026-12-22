@@ -56,7 +56,8 @@ under Advanced, and select **Connect**. The first setup takes a few minutes.
 
 ## It is not in the list
 
-- The profile or region under Advanced is not the instance's.
+- The profile or region under Advanced is not the instance's. Once Odin finds
+  profiles that can use the hosts in the region, the others are greyed out.
 - The instance has no `Odin = host` tag (the first command above adds it).
 - Your AWS sign-in has expired: `aws sso login --profile <profile>`.
 

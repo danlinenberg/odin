@@ -247,6 +247,56 @@ export async function listInstances(
 	};
 }
 
+/**
+ * Whether this AWS role can run sessions on a host here: there is an instance
+ * tagged Odin = host, and the role may send it commands. Listing is not
+ * enough, a read-only role can do that too. SSM has no dry run, so this sends
+ * a parameter the document doesn't have: AWS checks the role first, then
+ * turns the command down, and nothing runs on the host.
+ */
+export async function canUseHosts(target: AwsTarget): Promise<boolean> {
+	const host = (await listInstances(target, [])).instances[0];
+	if (!host) return false;
+	try {
+		await new SSMClient(awsClientConfig(target)).send(
+			new SendCommandCommand({
+				InstanceIds: [host.id],
+				DocumentName: "AWS-RunShellScript",
+				Parameters: { odinAccessCheck: ["true"] },
+			}),
+		);
+		return true;
+	} catch (err) {
+		// A stopped host is turned down as an invalid instance, also after the role.
+		return ["InvalidParameters", "InvalidInstanceId"].includes(
+			(err as { name?: string }).name ?? "",
+		);
+	}
+}
+
+const PROFILE_CHECK_MS = 15_000;
+
+/**
+ * The profiles that can use the hosts in the region; "" is AWS's own default.
+ * One that is signed out, fails or takes too long is left out.
+ */
+export async function profilesWithHosts(
+	profiles: string[],
+	region?: string,
+): Promise<string[]> {
+	const usable = await Promise.all(
+		profiles.map((profile) =>
+			Promise.race([
+				canUseHosts({ profile: profile || undefined, region }).catch(
+					() => false,
+				),
+				delay(PROFILE_CHECK_MS).then(() => false),
+			]),
+		),
+	);
+	return profiles.filter((_, at) => usable[at]);
+}
+
 export async function startInstance(
 	target: AwsTarget,
 	id: string,
