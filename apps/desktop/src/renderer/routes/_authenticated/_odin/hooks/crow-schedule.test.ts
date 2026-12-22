@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import { addSchedule } from "./crow-schedule";
+import { addSchedule, editSchedule, listSchedules } from "./crow-schedule";
 import { isAutomation, useOdinTasks } from "./useOdinTasks";
 
 const add = (text: string, cron?: string, repo?: string) =>
@@ -61,4 +61,34 @@ test("addSchedule: a one-off says when it runs and pauses after its run", () => 
 	const id = useOdinTasks.getState().tasks[0]?.id as string;
 	useOdinTasks.getState().markRun(id, Date.now());
 	expect(useOdinTasks.getState().tasks[0]?.paused).toBe(true);
+});
+
+test("editSchedule: a session reads a schedule and changes only what it sends", () => {
+	const { id } = JSON.parse(
+		addSchedule({ text: "Report\nAll users", cron: "@daily", tags: "a" }, add),
+	);
+	const [listed] = JSON.parse(listSchedules("default"));
+	expect(listed).toMatchObject({ id, title: "Report", tags: ["a"] });
+	expect(listed.text).toContain("All users");
+	const saved = JSON.parse(
+		editSchedule({ id, text: "Report\nPaying users" }, "default"),
+	);
+	expect(saved).toMatchObject({ saved: "Report", cron: "@daily", tags: ["a"] });
+	expect(useOdinTasks.getState().tasks[0]?.notes).toBe("Paying users");
+	expect(
+		JSON.parse(editSchedule({ id, paused: "true", tags: "" }, "default")),
+	).toMatchObject({ paused: true, next: null, tags: [] });
+});
+
+test("editSchedule: a wrong call changes nothing", () => {
+	const { id } = JSON.parse(addSchedule({ text: "Job", cron: "@daily" }, add));
+	const before = useOdinTasks.getState().tasks;
+	expect(editSchedule({ id, text: "New", cron: "nope" }, "default")).toContain(
+		"is not a cron",
+	);
+	expect(editSchedule({ id, text: " " }, "default")).toStartWith("Not changed");
+	expect(editSchedule({ id }, "default")).toStartWith("Nothing to change");
+	expect(editSchedule({ id, text: "New" }, "other")).toStartWith("No schedule");
+	expect(useOdinTasks.getState().tasks).toEqual(before);
+	expect(listSchedules("other")).toBe("[]");
 });
