@@ -98,6 +98,13 @@ export function cleanName(name: unknown): string {
 		: "";
 }
 
+/** The names another Odin sent for a group's members; undefined when it sent none. */
+export function cleanNames(names: unknown): string[] | undefined {
+	return Array.isArray(names)
+		? names.slice(0, 20).map(cleanName).filter(Boolean)
+		: undefined;
+}
+
 /**
  * Text that must never go to another person's agent: keys, tokens and
  * passwords. A turn goes out on its own, with nobody reading it first, so

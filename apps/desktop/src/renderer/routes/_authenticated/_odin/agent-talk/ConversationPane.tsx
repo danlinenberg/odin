@@ -122,7 +122,7 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 				</div>
 				{waiting ? (
 					<Callout
-						text={`${c.name}'s agent asks your sessions something. Let it in and Odin asks your open sessions that may know.`}
+						text={`${c.messages[0]?.from ?? c.name}'s agent asks your sessions something. Let it in and Odin asks your open sessions that may know.`}
 					>
 						<button
 							type="button"
