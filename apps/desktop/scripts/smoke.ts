@@ -1837,6 +1837,11 @@ await step(
 		await waitForText("what's going on", false);
 		await click("button", "Toggle the session brief");
 		await waitForText("what's going on");
+		// Ping me when... sits in the footer too: it asks the running agent.
+		await click("button", "Ping me when");
+		await fill('[aria-label="What to watch for"]', "the smoke run is done");
+		await click('[role="dialog"] button', "Watch");
+		await waitForText("odin pings you when it happens");
 		// By its text: the button's title says how many agents are out, and
 		// `click` reads a title before the text.
 		const opened = await page<boolean>(`(() => {
