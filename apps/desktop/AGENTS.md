@@ -23,7 +23,8 @@ edits now wait for a deliberate restart (the "Restart Odin" button in the dev to
 re-running `scripts/odin-dev.sh`). `ODIN_DEV_WATCH=--watch bun dev` brings the old
 behaviour back. The one automatic restart: the idle pull of main (`dev-pull-main.ts`)
 restarts Odin when the pull brings code outside `src/renderer/`, so the renderer never
-runs ahead of the main process.
+runs ahead of the main process. Such a pull waits for an hour idle and leaves a
+notification saying why Odin restarted.
 
 Renderer saves carry the same hazard by a different route: some route modules (the
 board is one) have no usable Fast Refresh boundary, so Vite gives up on HMR and

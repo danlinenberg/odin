@@ -1,5 +1,5 @@
 import { commandIntent } from "renderer/routes/_authenticated/_odin/board/tool-description";
-import { OPENS_WINDOW } from "./gsd-policy";
+import { OPENS_WINDOW, QUITS_ODIN } from "./gsd-policy";
 
 /**
  * Autopilot's guard on a session's own tool calls - not only the `!` blocks
@@ -11,7 +11,7 @@ import { OPENS_WINDOW } from "./gsd-policy";
  * for my yes.
  * - "pass": it runs, as it does in a session without Autopilot;
  * - "block": plainly acts in my name outside this machine (a send, a post), prints
- *   a stored secret, or opens a window on my screen.
+ *   a stored secret, opens a window on my screen, or quits Odin.
  * Autopilot is never stricter than a session without it past that: nothing
  * else is held or reviewed, and a connector tool Claude's settings allow is
  * not held at all.
@@ -54,6 +54,7 @@ function shellTriage(command: string): GsdTriage {
 		return block("it prints a stored password or key");
 	if (OPENS_WINDOW.test(command))
 		return block("it opens a browser, app or terminal window on my screen");
+	if (QUITS_ODIN.test(command)) return block("it quits or restarts Odin");
 	return PASS;
 }
 
@@ -112,7 +113,7 @@ export function gsdCallSummary({ tool_name, tool_input }: GsdToolCall): {
 
 /** What Claude is told when the guard holds a call. */
 export function gsdHoldReason(why: string): string {
-	return `Autopilot held this call: ${why}. Odin asked me to allow it and I didn't, and Autopilot never acts in my name outside this machine, or opens a window on my screen, on its own. Reading is never held, so read what you need. Don't try the held call another way. Get it ready, and leave it as an action item for me - a shell command in a \`!\` block under that item, so I can press Run - then go on with the rest.`;
+	return `Autopilot held this call: ${why}. Odin asked me to allow it and I didn't, and Autopilot never acts in my name outside this machine, opens a window on my screen, or quits Odin, on its own. Reading is never held, so read what you need. Don't try the held call another way. Get it ready, and leave it as an action item for me - a shell command in a \`!\` block under that item, so I can press Run - then go on with the rest.`;
 }
 
 /**

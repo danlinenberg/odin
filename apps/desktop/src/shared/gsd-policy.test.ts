@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
 	GSD_ALLOW_NOTHING,
 	GSD_NEVER_SEND,
+	GSD_NO_QUIT,
 	GSD_NO_WINDOWS,
 	GSD_OWN_RULES,
 	GSD_READS,
@@ -86,7 +87,7 @@ test("some commands stay held with every setting on", () => {
 test("the limits are told in words, and nothing when all are lifted", () => {
 	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain("don't merge");
 	expect(gsdLimitsLine(all)).toBe(
-		`${GSD_READS} ${GSD_OWN_RULES} ${GSD_NEVER_SEND} ${GSD_NO_WINDOWS}`,
+		`${GSD_READS} ${GSD_OWN_RULES} ${GSD_NEVER_SEND} ${GSD_NO_WINDOWS} ${GSD_NO_QUIT}`,
 	);
 	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain("never send or submit");
 	expect(isMergeItem("Merge PR #12")).toBe(true);
@@ -131,6 +132,26 @@ test("opening a browser, app or terminal window stays held with every setting on
 		"cat > note.md <<'EOF'\nZen Browser (open source, Firefox-based)\nEOF",
 		"echo 'tabs; open them later'",
 		"osascript -e 'display dialog \"Restart?\"'",
+	])
+		expect(gsdHeld(command, all)).toBeNull();
+});
+
+test("quitting or restarting Odin stays held with every setting on", () => {
+	for (const command of [
+		'local cd ~/dev/odin/.worktrees/x && kill "$UI" "$EV" && (DESKTOP_VITE_PORT=$PORT nohup scripts/odin-dev.sh >/tmp/x.log 2>&1 &)',
+		"bash /Users/me/dev/odin/scripts/odin-dev.sh",
+		"cd ~/dev/odin\n./scripts/odin-update.sh --pull",
+		"killall Odin",
+		'pkill -x "Odin Dev"; sleep 2',
+		"osascript -e 'quit app \"Odin\"'",
+	])
+		expect(gsdHeld(command, all)).toContain("quits or restarts Odin");
+	for (const command of [
+		"cat scripts/odin-dev.sh",
+		"bash -n scripts/odin-dev.sh",
+		"git diff origin/main -- scripts/odin-dev.sh",
+		"pkill -f /Users/me/dev/odin/.worktrees/x/server.ts",
+		"tail -n 50 ~/.odin/dev.log",
 	])
 		expect(gsdHeld(command, all)).toBeNull();
 });
