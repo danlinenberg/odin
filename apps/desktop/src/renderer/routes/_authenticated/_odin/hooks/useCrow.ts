@@ -71,7 +71,7 @@ import { askSecret } from "../components/SecretPrompt";
 import { phoneNights } from "../night-agent/night-log";
 import { sessionProject } from "../projects/project-sections";
 import { listProjects, openItems, projectAction } from "./crow-projects";
-import { addSchedule } from "./crow-schedule";
+import { addSchedule, editSchedule, listSchedules } from "./crow-schedule";
 import { confirmInWindow, readSettings, writeSetting } from "./crow-settings";
 import { readState, runAction, writeState } from "./crow-state";
 import { startedOnHost } from "./host-started";
@@ -1085,7 +1085,13 @@ function runOdinAction(
 		void launchTask(task, deps, undefined, onHost, undefined, args.from);
 		return `Added "${title}"${lined} and started it on the board.`;
 	}
-	if (action === "schedule") return addSchedule(args, deps.add);
+	// A session's own profile's schedules, whichever profile the window is on.
+	const profileId = awayProfile(args.from, deps.activeId) ?? deps.activeId;
+	if (action === "schedules") return listSchedules(profileId);
+	if (action === "schedule")
+		return args.id
+			? editSchedule(args, profileId)
+			: addSchedule(args, deps.add);
 	if (action === "profile") {
 		// The same switch as the profile menu: the window follows, feeds reload.
 		if (!args.id) return "Need id.";
@@ -1473,5 +1479,5 @@ function runOdinAction(
 		endSessionAndRow(pane, deps);
 		return `Reminding you ${args.day} - ${title}.`;
 	}
-	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, star, sessions, tell-parent, night, done, remind, resume, settings, setting, state, set, open, api or call.`;
+	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, schedule, schedules, star, sessions, tell-parent, night, done, remind, resume, settings, setting, state, set, open, api or call.`;
 }
