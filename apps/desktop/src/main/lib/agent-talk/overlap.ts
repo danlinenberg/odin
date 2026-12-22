@@ -136,7 +136,7 @@ const deliver = async (paneId: string, text: string) =>
 	(await import("./index")).deliver(paneId, text);
 
 /** Sonnet's answer to a prompt, with no tools and no transcript left behind. */
-async function askSonnet(prompt: string): Promise<string> {
+export async function askSonnet(prompt: string): Promise<string> {
 	const sessionId = randomUUID();
 	try {
 		const { stdout } = await claudePrint(

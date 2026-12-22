@@ -91,9 +91,15 @@ export const createAgentTalkRouter = () =>
 			),
 		/** The session menu's Talk with a teammate's agent: the session starts the conversation. */
 		connect: publicProcedure
-			.input(z.object({ paneId: z.string(), key: z.string() }))
+			.input(
+				z.object({
+					paneId: z.string(),
+					key: z.string(),
+					about: z.string().trim().max(4000).optional(),
+				}),
+			)
 			.mutation(async ({ input }) =>
-				(await talk()).askToTalk(input.paneId, input.key),
+				(await talk()).askToTalk(input.paneId, input.key, input.about),
 			),
 		/** Teammates' questions waiting for Let in or No: Huginn's bubble and the Agent to agent page. */
 		questions: publicProcedure.query(async () =>
@@ -112,6 +118,24 @@ export const createAgentTalkRouter = () =>
 			),
 		/** The Agent to agent page: every conversation, newest first. */
 		all: publicProcedure.query(async () => (await talk()).allConversations()),
+		/** The page's Done and Bring back. */
+		done: publicProcedure
+			.input(z.object({ id: z.string(), done: z.boolean() }))
+			.mutation(async ({ input }) =>
+				(await talk()).markDone(input.id, input.done),
+			),
+		/** Their question whose session of mine is gone, to the sessions open now. */
+		askOthers: publicProcedure
+			.input(z.object({ id: z.string() }))
+			.mutation(async ({ input }) => (await talk()).askOthers(input.id)),
+		/** My own words to my session about its conversation. */
+		tell: publicProcedure
+			.input(
+				z.object({ id: z.string(), text: z.string().trim().min(1).max(4000) }),
+			)
+			.mutation(async ({ input }) =>
+				(await talk()).tellMine(input.id, input.text),
+			),
 		pause: publicProcedure
 			.input(z.object({ id: z.string(), paused: z.boolean() }))
 			.mutation(async ({ input }) =>

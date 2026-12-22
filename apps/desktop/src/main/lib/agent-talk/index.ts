@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
+import { type Digest, digestPrompt, parseDigest } from "./digest";
 import {
 	cleanName,
 	connectedMineNote,
@@ -23,6 +24,7 @@ import {
 	talkNote,
 	talkTask,
 	teammateFor,
+	tellNote,
 	turnLimit,
 	turnRefusal,
 } from "./logic";
@@ -100,6 +102,10 @@ export type Conversation = {
 	inSession?: boolean;
 	/** A user asked for it (Talk with a teammate's agent): it may reach a session on this computer, once let in. */
 	manual?: boolean;
+	/** What it came to, by Claude, for the Agent to agent page. */
+	digest?: Digest;
+	/** When I marked it done on the page: a newer turn brings it back. */
+	doneAt?: number;
 	at: number;
 };
 
@@ -537,12 +543,16 @@ const askedToTalk = new Set<string>();
  * the first turn from what it knows. Any session, on this computer too: the
  * user asked. Throws what the user should read.
  */
-export async function askToTalk(paneId: string, key: string): Promise<string> {
+export async function askToTalk(
+	paneId: string,
+	key: string,
+	about?: string,
+): Promise<string> {
 	if (!talkOn()) throw new Error("Agent to agent is off.");
 	const peer = team().peers[key];
 	if (!peer) throw new Error("Not on your team any more.");
 	askedToTalk.add(paneId);
-	await deliver(paneId, connectNote(peer.name));
+	await deliver(paneId, connectNote(peer.name, about));
 	return peerName(key);
 }
 
@@ -634,6 +644,87 @@ handle("/connect", async (key, body) => {
 	return {};
 });
 
+/** The session a conversation is in was taken off the board: nobody of mine reads it. */
+async function sessionGone(c: Conversation): Promise<boolean> {
+	if (!c.paneId) return false;
+	const { appState } = await import("main/lib/app-state");
+	return !appState.data.tabsState.panes?.[c.paneId];
+}
+
+/**
+ * Their question whose session of mine is gone, asked again: Odin picks from
+ * the sessions open now, or puts it on my list.
+ */
+export async function askOthers(id: string) {
+	const c = conversations()[id];
+	if (!c || c.messages[0]?.mine || !(await sessionGone(c)))
+		throw new Error("A session still has this conversation.");
+	c.paneId = undefined;
+	c.tasked = undefined;
+	c.question = "waiting";
+	// What my side has not answered yet is what the next session must read.
+	for (const t of [...c.messages].reverse()) {
+		if (t.mine && !t.odin) break;
+		if (!t.mine) t.unseen = true;
+	}
+	await answerQuestion(id, true);
+}
+
+/** Off my list on the Agent to agent page, until somebody writes in it again. */
+export function markDone(id: string, done: boolean) {
+	const c = conversations()[id];
+	if (!c) return;
+	c.doneAt = done ? Date.now() : undefined;
+	save();
+}
+
+/** My own words about a conversation, typed into my session that is in it. */
+export async function tellMine(id: string, text: string) {
+	const c = conversations()[id];
+	if (!c?.paneId || (await sessionGone(c)))
+		throw new Error("No open session of yours is in this conversation.");
+	await deliver(c.paneId, tellNote(id, peerName(c.peer), text));
+}
+
+/** Wait this long after a turn before summing up, and after a failed try before another. */
+const DIGEST_AFTER_MS = 60_000;
+const DIGEST_RETRY_MS = 30 * 60_000;
+const digestTried = new Map<string, number>();
+let digesting = false;
+
+/** Sums up each conversation that has new turns, one at a time. */
+async function digestTick(): Promise<void> {
+	const { askSonnet } = await import("./overlap");
+	for (const [id, c] of Object.entries(conversations())) {
+		const now = Date.now();
+		const turns = c.messages.length;
+		if (c.question === "waiting" || c.question === "declined") continue;
+		if (!turns || c.digest?.turns === turns || now - c.at < DIGEST_AFTER_MS)
+			continue;
+		if (now - (digestTried.get(id) ?? 0) < DIGEST_RETRY_MS) continue;
+		digestTried.set(id, now);
+		const me = displayName(myName());
+		const prompt = digestPrompt(
+			me,
+			c.messages.map((t) => ({
+				who: t.odin
+					? "Note from Odin"
+					: t.mine
+						? `${me}'s agent`
+						: `${displayName(t.from ?? peerName(c.peer))}'s agent`,
+				text: t.text,
+			})),
+		);
+		const digest = await askSonnet(prompt)
+			.then((out) => parseDigest(out, turns))
+			.catch(() => null);
+		if (!digest) continue;
+		digestTried.delete(id);
+		c.digest = digest;
+		save();
+	}
+}
+
 /** Every conversation, for the Agent to agent page: newest first, with the session each is in. */
 export async function allConversations() {
 	const out = [];
@@ -643,7 +734,16 @@ export async function allConversations() {
 		out.push({
 			...shown(id, c),
 			paneId: c.paneId,
-			session: c.paneId ? await paneTitle(c.paneId) : undefined,
+			// A session that is gone keeps the name its own turns gave it.
+			session: !c.paneId
+				? undefined
+				: (await sessionGone(c))
+					? c.messages.findLast((t) => t.mine && t.session)?.session?.title
+					: await paneTitle(c.paneId),
+			sessionGone: await sessionGone(c),
+			outOfTurns: c.messages.length >= turnLimit(c),
+			digest: c.digest,
+			doneAt: c.doneAt,
 			question: c.question,
 			asked: c.asked ? await Promise.all(c.asked.map(paneTitle)) : undefined,
 			at: c.at,
@@ -738,6 +838,15 @@ async function tick(): Promise<void> {
 	await tellContacts();
 	const { overlapTick } = await import("./overlap");
 	await overlapTick();
+	// On its own: a slow Claude must not hold up the next tick's turns.
+	if (!digesting) {
+		digesting = true;
+		void digestTick()
+			.catch((error) => console.warn("[agent-talk] digest", error))
+			.finally(() => {
+				digesting = false;
+			});
+	}
 }
 
 /**

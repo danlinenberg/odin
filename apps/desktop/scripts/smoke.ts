@@ -124,6 +124,11 @@ writeFileSync(
 				name: "Riley",
 				paneId: "pane-smoke-question",
 				at: now - 1,
+				digest: {
+					turns: 2,
+					topic: "Smoke refund topic",
+					gist: "Smoke digest: Riley's agent answered.",
+				},
 				messages: [
 					{ mine: true, at: now - 3, text: "Smoke ask to Riley" },
 					{
@@ -488,7 +493,7 @@ const SCREENS: [string, string][] = [
 	["Automations", "add automation"],
 	["Insights", "who asks"],
 	["Night Agent", "after the picks"],
-	["Agent to agent", "conversations"],
+	["Agent to agent", "told each other"],
 	["Done", "every session odin launched"],
 	["Dev Board", "next in line"],
 ];
@@ -500,7 +505,7 @@ for (const [label, line] of SCREENS) {
 }
 
 await step(
-	"Agent to agent: a teammate's question waits for Let it in, an answer offers Connect",
+	"Agent to agent: a teammate's question waits for Let it in, a row opens its turns and Connect",
 	async () => {
 		await rail("Agent to agent");
 		// Riley's conversation is in an open session; Alex's question is in none.
@@ -509,8 +514,17 @@ await step(
 		);
 		if (count !== "1")
 			throw new Error(`the rail counts "${count}" active sessions, not 1`);
-		await waitForText("waiting for you");
+		await waitForText("needs you");
 		await waitForText("smoke migration question");
+		await waitForText("smoke digest");
+		// The question needs me, so it is open first; the other opens on a click.
+		const row = await page<boolean>(`(() => {
+			const e = [...document.querySelectorAll('nav[aria-label="Conversations"] button')]
+				.find((b) => b.textContent.includes("Smoke refund topic"));
+			e?.click();
+			return !!e;
+		})()`);
+		if (!row) throw new Error("no row for Riley's conversation");
 		await waitForText("smoke answer from riley's session");
 		await waitForText("smoke refund job");
 		await waitForText("connect with this session");
@@ -531,7 +545,7 @@ await step(
 		})()`);
 		if (!no) throw new Error("no No button in Huginn's bubble");
 		await waitForText("asks your sessions something. let it in?", false);
-		await waitForText("waiting for you", false);
+		await waitForText("needs you", false);
 		await waitForText("you said no");
 		await rail("Dev Board");
 	},

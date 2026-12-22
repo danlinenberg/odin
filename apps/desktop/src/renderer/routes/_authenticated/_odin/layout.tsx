@@ -22,6 +22,7 @@ import {
 	type MachineLoad,
 	machineLoad,
 } from "shared/machine-load";
+import { useAgentInbox } from "./agent-talk/use-agent-inbox";
 import { useApplyDropRules } from "./all/drop-rules";
 import { RowPreview } from "./all/row-preview";
 import { useWakeWaiting } from "./all/use-wake-waiting";
@@ -520,6 +521,8 @@ function OdinShell() {
 
 	// What Review's Drop list holds, on its rail icon.
 	const { dropCount } = useReviewRows();
+	// What waits for you on the Agent to agent page, a dot on its rail icon.
+	const { needsCount } = useAgentInbox(15_000);
 	// Open sessions talking with a teammate's agent, on Agent to agent's icon:
 	// a conversation outlives its session by days, and a paused one is not active.
 	const talkOn = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
@@ -553,7 +556,14 @@ function OdinShell() {
 				: to === "/agent-talk"
 					? [talkCount, "active"]
 					: [0, ""];
-		const hint = `${label}${badge ? ` - ${badge} ${badgeWord}` : ""}${keys ? ` (${keys})` : ""}`;
+		const waiting = to === "/agent-talk" ? needsCount : 0;
+		const counts = [
+			badge && `${badge} ${badgeWord}`,
+			waiting && `${waiting} waiting for you`,
+		]
+			.filter(Boolean)
+			.join(", ");
+		const hint = `${label}${counts && ` - ${counts}`}${keys ? ` (${keys})` : ""}`;
 		return (
 			<Tooltip key={to} delayDuration={300}>
 				<TooltipTrigger asChild>
@@ -570,6 +580,12 @@ function OdinShell() {
 						)}
 					>
 						<Icon className="size-[17px]" />
+						{waiting > 0 && (
+							<span
+								aria-hidden
+								className="absolute top-1 right-1 size-2 rounded-full bg-attention"
+							/>
+						)}
 						{badge > 0 && (
 							<span className="absolute right-0.5 bottom-0.5 min-w-[15px] rounded-full bg-secondary px-1 text-center text-[10px] font-semibold leading-[15px] text-foreground tabular-nums">
 								{badge > 99 ? "99+" : badge}
