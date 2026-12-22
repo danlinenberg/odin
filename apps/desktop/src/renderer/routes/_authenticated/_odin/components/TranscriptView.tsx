@@ -104,6 +104,7 @@ export function TranscriptView({
 									content={text}
 									style="default"
 									allowHtml={false}
+									tagsAsText={mine}
 									className={cn(
 										COMPACT_MARKDOWN,
 										mine &&

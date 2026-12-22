@@ -7,6 +7,7 @@ import {
 	keepAttachmentUrls,
 	rehypeAutoDir,
 	remarkPlugins,
+	remarkTagsAsText,
 	sanitizeSchema,
 } from "./MarkdownRenderer";
 
@@ -100,4 +101,25 @@ test("serves a GitHub comment image through main, which is signed in", () => {
 	expect(html).toContain(
 		'href="https://github.com/user-attachments/assets/1a2b-3c"',
 	);
+});
+
+test("shows a message wrapped in a tag as text instead of an empty bubble", () => {
+	const show = (text: string) =>
+		renderToStaticMarkup(
+			<ReactMarkdown
+				remarkPlugins={[remarkTagsAsText]}
+				rehypePlugins={[[rehypeSanitize, sanitizeSchema]]}
+			>
+				{text}
+			</ReactMarkdown>,
+		);
+	const html = show(
+		'<agent-message from="lead">\nMerge the PR now.\n\nThen **report**.\n</agent-message>',
+	);
+	expect(html).toContain("Merge the PR now.");
+	expect(html).toContain("<strong>report</strong>");
+	expect(show("a List<string> <img src=x onerror=alert(1)>")).toBe(
+		"<p>a List&lt;string&gt; &lt;img src=x onerror=alert(1)&gt;</p>",
+	);
+	expect(show("**<b>** x")).toBe("<p><strong>&lt;b&gt;</strong> x</p>");
 });

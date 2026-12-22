@@ -14,6 +14,32 @@ import { tufteConfig } from "./styles/tufte/config";
 export const remarkPlugins: PluggableList = [
 	[remarkGfm, { singleTilde: false }],
 ];
+
+type MdNode = { type: string; value?: string; children?: MdNode[] };
+
+/**
+ * Tags in a typed message as the text they are. The sanitizer drops them with
+ * everything inside, so a message wrapped in one (another agent's, a pasted
+ * XML) showed as an empty bubble.
+ */
+export const remarkTagsAsText = () => (tree: MdNode) => {
+	const walk = (node: MdNode) => {
+		node.children = node.children?.map((child) => {
+			if (child.type !== "html") {
+				walk(child);
+				return child;
+			}
+			const text = { type: "text", value: child.value };
+			// A block of its own needs a paragraph to keep its line breaks.
+			return ["root", "blockquote", "listItem"].includes(node.type)
+				? { type: "paragraph", children: [text] }
+				: text;
+		});
+	};
+	walk(tree);
+};
+const typedRemarkPlugins: PluggableList = [...remarkPlugins, remarkTagsAsText];
+
 /** Images saved to ~/.odin/attachments (SafeImage allows the scheme too). */
 const ATTACHMENT_SCHEME = "odin-attachment";
 
@@ -99,6 +125,8 @@ interface MarkdownRendererProps {
 	className?: string;
 	/** Parse raw inline HTML. Disable for remote/untrusted content (e.g. server-driven notices). */
 	allowHtml?: boolean;
+	/** With allowHtml off: show tags as text, not nothing - for what a person or an agent typed. */
+	tagsAsText?: boolean;
 }
 
 /**
@@ -110,6 +138,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 	style: styleProp,
 	className,
 	allowHtml = true,
+	tagsAsText = false,
 }: MarkdownRendererProps) {
 	const globalStyle = useMarkdownStyle();
 	const style = styleProp ?? globalStyle;
@@ -127,7 +156,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 			>
 				<article ref={articleRef} className={config.articleClass}>
 					<ReactMarkdown
-						remarkPlugins={remarkPlugins}
+						remarkPlugins={tagsAsText ? typedRemarkPlugins : remarkPlugins}
 						rehypePlugins={
 							allowHtml
 								? [rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeAutoDir]
