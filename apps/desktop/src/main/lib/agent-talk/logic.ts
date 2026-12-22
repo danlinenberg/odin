@@ -340,9 +340,12 @@ export function teammateFor(people: Person[], contact: string): string | null {
 /** Typed into a session once when its task came from a message by a teammate. */
 export function contactNote(name: string): string {
 	return [
-		`Odin: this task came from ${name}, who is on your team in Odin. When you need something only they know (what they meant, details they left out, what they already tried), ask their agent instead of guessing:`,
+		`Odin: this task came from ${name}, who is on your team in Odin, and their agent can answer for them. Ask it yourself, without waiting to be told, each time one of these comes up:`,
+		"- Their message gives a diagnosis, an error or a result you can't see for yourself: ask for their logs, their exact steps and what they already tried, and check their diagnosis against those before you build on it.",
+		"- You need something only they know: what they meant, or details they left out.",
+		"- Your fix or answer is ready: ask them to try it on their side and tell you whether it worked.",
 		`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<first line: the topic in a few words; then which message this is about, and your question>"`,
-		"Odin types their reply into this session. Don't send anything private, and skip it when the message already says enough.",
+		"Odin types their reply into this session. Don't send anything private.",
 	].join("\n");
 }
 
