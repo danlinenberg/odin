@@ -22,6 +22,7 @@ import {
 	type MachineLoad,
 	machineLoad,
 } from "shared/machine-load";
+import { useAgentInbox } from "./agent-talk/use-agent-inbox";
 import { useApplyDropRules } from "./all/drop-rules";
 import { RowPreview } from "./all/row-preview";
 import { useWakeWaiting } from "./all/use-wake-waiting";
@@ -520,6 +521,8 @@ function OdinShell() {
 
 	// What Review's Drop list holds, on its rail icon.
 	const { dropCount } = useReviewRows();
+	// What waits for you on the Agent to agent page, on its rail icon.
+	const { needsCount } = useAgentInbox(15_000);
 
 	const renderRailItem = ({
 		to,
@@ -532,8 +535,9 @@ function OdinShell() {
 		const isFeeds = to === "/all";
 		const isActive = isFeeds ? isFeedRoute : !!matchRoute({ to, fuzzy: true });
 		const keys = hotkey ? railHotkeys[hotkey].text : "";
-		const badge = to === "/review" ? dropCount : 0;
-		const hint = `${label}${badge ? ` - ${badge} to drop` : ""}${keys ? ` (${keys})` : ""}`;
+		const badge =
+			to === "/review" ? dropCount : to === "/agent-talk" ? needsCount : 0;
+		const hint = `${label}${badge ? ` - ${badge} ${to === "/review" ? "to drop" : "waiting for you"}` : ""}${keys ? ` (${keys})` : ""}`;
 		return (
 			<Tooltip key={to} delayDuration={300}>
 				<TooltipTrigger asChild>

@@ -350,11 +350,26 @@ export function contactNote(name: string): string {
 }
 
 /** Typed into a session when the user picks a teammate from its menu: Talk with a teammate's agent. */
-export function connectNote(name: string): string {
+export function connectNote(name: string, about?: string): string {
 	return [
 		`Odin: the user asked this session to talk with ${name}'s agent (Agent to agent). Start the conversation now: tell them what this session works on and what you need from them:`,
+		...(about ? [`What the user wants to know from them: ${about}`] : []),
 		`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<first line: the topic in a few words; then what this session works on and your question>"`,
 		"Odin types their reply into this session. Don't send anything private.",
+	].join("\n");
+}
+
+/** Typed into my session when I write to it about its conversation, on the Agent to agent page. */
+export function tellNote(
+	conversation: string,
+	name: string,
+	text: string,
+): string {
+	return [
+		`About your conversation with ${name}'s agent (Agent to agent, conversation ${conversation}):`,
+		text,
+		"When this is something they need to know, tell them, in your own words:",
+		talkCommand(conversation),
 	].join("\n");
 }
 

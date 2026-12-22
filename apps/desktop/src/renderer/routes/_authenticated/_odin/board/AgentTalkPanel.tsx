@@ -148,8 +148,8 @@ type Conversation = ElectronRouterOutputs["agentTalk"]["conversations"][number];
 /**
  * A conversation's turns as chat bubbles: mine on the right, theirs on the
  * left naming the session of theirs that wrote it, Odin's own notes centred.
- * A turn from one of their sessions offers Connect: from then on only that
- * session answers. The drawer and the Agent to agent page both show this.
+ * In a conversation I started, a turn from one of their sessions offers
+ * Connect: from then on only that session answers. The drawer and the Agent to agent page both show this.
  */
 export function ConversationTurns({
 	c,
@@ -185,7 +185,8 @@ export function ConversationTurns({
 							{m.text}
 						</div>
 					);
-				const theirSession = !m.mine && m.session;
+				// One I started: they started theirs from the one session that is in it.
+				const theirSession = c.messages[0]?.mine && !m.mine && m.session;
 				return (
 					<div
 						key={`${m.at}-${m.mine}`}
@@ -280,11 +281,11 @@ const BUTTON =
 	"shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold hover:opacity-80";
 
 /**
- * One teammate match in the bar: the question (Connect or No), mine said yes
+ * One teammate match, in the bar and on the Agent to agent page: the question (Connect or No), mine said yes
  * and waiting for theirs, or mine said no, kept so Connect still works. No
  * opens a box for an optional reason; only a written reason is sent to them.
  */
-function MatchRow({
+export function MatchRow({
 	m,
 	busy,
 	answer,
@@ -439,7 +440,7 @@ function MatchRow({
  * The teammates a session may start a conversation with, and the call that
  * asks it to. No teammates while Agent to agent is off.
  */
-function useTalkWithTeammate() {
+export function useTalkWithTeammate() {
 	const { data } = electronTrpc.agentTalk.settings.useQuery();
 	const connect = electronTrpc.agentTalk.connect.useMutation({
 		onSuccess: (name) =>

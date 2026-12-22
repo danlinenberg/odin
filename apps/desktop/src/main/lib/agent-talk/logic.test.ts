@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { agentTalkMessage } from "renderer/routes/_authenticated/_odin/board/action-items";
 import {
+	connectNote,
 	contactNote,
 	conversationWith,
 	deliveredNote,
@@ -22,6 +23,7 @@ import {
 	talkNote,
 	teamLink,
 	teammateFor,
+	tellNote,
 	turnLimit,
 	turnRefusal,
 } from "./logic";
@@ -321,5 +323,18 @@ describe("contactNote", () => {
 		expect(note).toContain("try it on their side");
 		expect(note).toContain('"invite=Alex"');
 		expect(note).not.toContain("skip it");
+	});
+});
+
+describe("what I write on the Agent to agent page", () => {
+	test("my question goes into the note that starts the conversation", () => {
+		expect(connectNote("Alex", "Which env?")).toContain("Which env?");
+		expect(connectNote("Alex")).not.toContain("What the user wants");
+	});
+
+	test("my words to my session carry how to pass them on", () => {
+		const note = tellNote("abc123", "Alex", "Use staging");
+		expect(note).toContain("Use staging");
+		expect(note).toContain("conversation=abc123");
 	});
 });
