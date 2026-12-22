@@ -5,6 +5,7 @@ import {
 	looksLikeProse,
 	markRtlLines,
 	regenerateMessage,
+	selectedDraftText,
 	toSlackTexty,
 } from "./CodeBlock";
 
@@ -130,4 +131,15 @@ test("a copied quote keeps its list numbers and bullets", () => {
 	expect(listMarker(false, 1, 0)).toBe("- ");
 	expect(listMarker(false, 2, 1)).toBe("   - ");
 	expect(listMarker(true, 2, 2)).toBe("      2. ");
+});
+
+test("a hand-selected Hebrew draft copies with RLM marks, and whole keeps its mentions", () => {
+	const draft = "<@U1>\nמצפין את הDB (AES)\nhttps://x.y";
+	const shown = "@Yoav\nמצפין את הDB (AES)\nhttps://x.y";
+	expect(selectedDraftText(`${shown}\n`, shown, draft)).toBe(
+		"<@U1>\n\u200Fמצפין את הDB (AES)\nhttps://x.y",
+	);
+	expect(selectedDraftText("מצפין את הDB", shown, draft)).toBe(
+		"\u200Fמצפין את הDB",
+	);
 });

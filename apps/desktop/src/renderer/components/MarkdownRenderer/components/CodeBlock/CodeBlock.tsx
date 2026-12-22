@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import {
 	createContext,
+	type ClipboardEvent as ReactClipboardEvent,
 	type ReactNode,
 	useContext,
 	useEffect,
@@ -112,6 +113,36 @@ function copyWithSlackTexty(
 }
 
 /**
+ * What a hand-selected copy of a draft puts on the clipboard: the RLM marks
+ * Copy adds (without them Slack lays Hebrew lines out left-to-right), and the
+ * draft's own text when the whole of it is selected, so its mentions stay real.
+ */
+export function selectedDraftText(
+	selected: string,
+	shown: string,
+	draft: string,
+): string {
+	return markRtlLines(selected.trim() === shown.trim() ? draft : selected);
+}
+
+function copySelectedDraft(
+	event: ReactClipboardEvent<HTMLElement>,
+	draft: string,
+	names?: Record<string, string>,
+): void {
+	const selected = window.getSelection()?.toString() ?? "";
+	if (!selected) return;
+	const text = selectedDraftText(
+		selected,
+		event.currentTarget.innerText,
+		draft,
+	);
+	event.clipboardData.setData("text/plain", text);
+	event.clipboardData.setData("slack/texty", toSlackTexty(text, names));
+	event.preventDefault();
+}
+
+/**
  * A quote in a reply is usually a draft to paste somewhere (Slack, email, a
  * PR): it gets the paste block's Copy and Tune voice, and a Hebrew one reads
  * right-to-left. Copies the quote's text as it shows.
@@ -144,7 +175,11 @@ export function QuoteBlock({ children }: { children?: ReactNode }) {
 			className="relative my-4 border-s-4 border-muted-foreground/30 py-1 ps-4 pe-20"
 		>
 			{/* A draft's line breaks are the message's own: keep them on screen and in Copy. */}
-			<blockquote ref={ref} className="italic [&_p]:whitespace-pre-line">
+			<blockquote
+				ref={ref}
+				onCopy={(event) => copySelectedDraft(event, quoteText(ref.current))}
+				className="italic [&_p]:whitespace-pre-line"
+			>
 				{children}
 			</blockquote>
 			<TuneVoice
@@ -492,7 +527,10 @@ export function PasteBlock({ text }: { text: string }) {
 			className="group relative my-4 rounded-md border border-border border-s-2 border-s-primary/60 bg-muted/30 py-3 ps-4 pe-20"
 		>
 			{/* Selectable on its own: a saved Slack draft sits in a tool row, outside any select-text reply. */}
-			<div className="select-text cursor-text whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-foreground">
+			<div
+				onCopy={(event) => copySelectedDraft(event, text, names)}
+				className="select-text cursor-text whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-foreground"
+			>
 				{text.split(/<@([UW][A-Z0-9]+)>/).map((part, i) =>
 					i % 2 ? (
 						// A mention reads as the person it tags, like Slack shows it.
