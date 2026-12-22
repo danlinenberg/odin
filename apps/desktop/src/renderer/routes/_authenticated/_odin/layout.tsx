@@ -520,6 +520,21 @@ function OdinShell() {
 
 	// What Review's Drop list holds, on its rail icon.
 	const { dropCount } = useReviewRows();
+	// Open sessions talking with a teammate's agent, on Agent to agent's icon:
+	// a conversation outlives its session by days, and a paused one is not active.
+	const talkOn = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
+	const { data: talking } = electronTrpc.agentTalk.talking.useQuery(undefined, {
+		enabled: talkOn,
+		refetchInterval: 15_000,
+	});
+	const talkCount = useTabsStore((s) =>
+		talkOn && talking
+			? Object.entries(talking).filter(
+					([paneId, t]) =>
+						!t.paused && s.panes[paneId] && !s.panes[paneId].completed,
+				).length
+			: 0,
+	);
 
 	const renderRailItem = ({
 		to,
@@ -532,8 +547,13 @@ function OdinShell() {
 		const isFeeds = to === "/all";
 		const isActive = isFeeds ? isFeedRoute : !!matchRoute({ to, fuzzy: true });
 		const keys = hotkey ? railHotkeys[hotkey].text : "";
-		const badge = to === "/review" ? dropCount : 0;
-		const hint = `${label}${badge ? ` - ${badge} to drop` : ""}${keys ? ` (${keys})` : ""}`;
+		const [badge, badgeWord] =
+			to === "/review"
+				? [dropCount, "to drop"]
+				: to === "/agent-talk"
+					? [talkCount, "active"]
+					: [0, ""];
+		const hint = `${label}${badge ? ` - ${badge} ${badgeWord}` : ""}${keys ? ` (${keys})` : ""}`;
 		return (
 			<Tooltip key={to} delayDuration={300}>
 				<TooltipTrigger asChild>

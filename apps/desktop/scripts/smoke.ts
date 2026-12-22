@@ -503,6 +503,12 @@ await step(
 	"Agent to agent: a teammate's question waits for Let it in, an answer offers Connect",
 	async () => {
 		await rail("Agent to agent");
+		// Riley's conversation is in an open session; Alex's question is in none.
+		const count = await page<string | undefined>(
+			`document.querySelector('button[aria-label="Agent to agent"]')?.textContent`,
+		);
+		if (count !== "1")
+			throw new Error(`the rail counts "${count}" active sessions, not 1`);
 		await waitForText("waiting for you");
 		await waitForText("smoke migration question");
 		await waitForText("smoke answer from riley's session");
