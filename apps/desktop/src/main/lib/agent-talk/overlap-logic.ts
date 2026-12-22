@@ -1,4 +1,5 @@
 import { relayId } from "@odin/channel";
+import { CONNECT_NOTE_START } from "shared/session-group";
 
 /**
  * Find teammates working on the same thing (overlap.ts): the pure parts -
@@ -139,7 +140,7 @@ export function displayName(name: string): string {
 
 /** The note a session gets: who it is stays hidden until both say yes. Only the user answers, in Odin. */
 export function askNote(): string {
-	return `Odin: someone on your team may be working on the same thing as this session. Odin asks the user itself, in Huginn's bubble and this session's bar, until they say Connect or No; who it is stays hidden until both say yes, then your agents can talk. You can't answer it: tell the user in one line, and leave no action item for it.`;
+	return `${CONNECT_NOTE_START}someone on your team may be working on the same thing as this session. Odin asks the user itself, in Huginn's bubble and this session's bar, until they say Connect or No; who it is stays hidden until both say yes, then your agents can talk. You can't answer it: tell the user in one line, and leave no action item for it.`;
 }
 
 /** Both said yes: who it is, what they work on, and who starts the conversation. */
@@ -151,7 +152,7 @@ export function revealNote(
 	group?: string,
 ): string {
 	return [
-		`Odin: you and ${name} both said yes. ${name}'s session works on:`,
+		`${CONNECT_NOTE_START}you and ${name} both said yes. ${name}'s session works on:`,
 		theirSummary,
 		"Tell the user.",
 		starter && group

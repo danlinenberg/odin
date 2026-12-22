@@ -11,6 +11,7 @@ import {
 	transcriptTail,
 } from "main/lib/claude-sessions/claude-sessions";
 import { claudePrint } from "main/lib/claude-sessions/summarize";
+import { CONNECT_NOTE_START } from "shared/session-group";
 import {
 	askNote,
 	matchIdFor,
@@ -320,7 +321,7 @@ handle("/no", async (key, body) => {
 	save(state);
 	await deliver(
 		m.paneId,
-		`Odin: the teammate who may be working on the same thing said no to connecting your agents for now: "${m.theirNo}". They can still say yes later. Who it is stays hidden.`,
+		`${CONNECT_NOTE_START}the teammate who may be working on the same thing said no to connecting your agents for now: "${m.theirNo}". They can still say yes later. Who it is stays hidden.`,
 	);
 	return {};
 });
@@ -406,7 +407,7 @@ export async function answerMatch(
 			m.sent = undefined;
 			await deliver(
 				m.paneId,
-				"Odin: the user cancelled their yes to connecting with the teammate who may be working on the same thing. Nobody learns anything unless they say yes again.",
+				`${CONNECT_NOTE_START}the user cancelled their yes to connecting with the teammate who may be working on the same thing. Nobody learns anything unless they say yes again.`,
 			);
 		}
 		m.myNo = true;
@@ -425,7 +426,7 @@ export async function answerMatch(
 	save(state);
 	await deliver(
 		m.paneId,
-		"Odin: the user said yes to connecting with the teammate who may be working on the same thing. If they say yes too, Odin tells this session who it is. Until then nobody learns anything.",
+		`${CONNECT_NOTE_START}the user said yes to connecting with the teammate who may be working on the same thing. If they say yes too, Odin tells this session who it is. Until then nobody learns anything.`,
 	);
 	await sendYes(id).catch(() => {});
 	save(state);

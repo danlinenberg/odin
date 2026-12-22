@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import {
+	answeredConnectNote,
 	answeredLeaderNote,
+	CONNECT_NOTE_START,
 	groupName,
 	groupNotifyMode,
 	keepGroupsTogether,
@@ -204,6 +206,33 @@ describe("session groups", () => {
 		expect(
 			memberNote({ group: "R", memberTitle: "T", reply: "x".repeat(900) }),
 		).toContain(`${"x".repeat(400)}…`);
+	});
+});
+
+describe("answeredConnectNote", () => {
+	const note = {
+		role: "user",
+		text: `${CONNECT_NOTE_START}you and Alex both said yes.`,
+	};
+	const work = { role: "user", text: "Fix the build" };
+	const reply = { role: "assistant", text: "Done." };
+
+	it("is true for a turn only about connecting", () => {
+		expect(answeredConnectNote([work, reply, note, reply])).toBe(true);
+		expect(
+			answeredConnectNote([note, reply, { ...note, queued: true }, reply]),
+		).toBe(true);
+	});
+
+	it("is false when the turn also did work", () => {
+		expect(
+			answeredConnectNote([work, reply, { ...note, queued: true }, reply]),
+		).toBe(false);
+		expect(
+			answeredConnectNote([note, reply, { ...work, queued: true }, reply]),
+		).toBe(false);
+		expect(answeredConnectNote([note, reply, work, reply])).toBe(false);
+		expect(answeredConnectNote([])).toBe(false);
 	});
 });
 
