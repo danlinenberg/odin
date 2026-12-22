@@ -87,6 +87,13 @@ describe("the phone with the Mac away: New task", () => {
 		expect(addedTasks()).toEqual([]);
 	});
 
+	test("says the Mac's list ran out, not that the switch is off", async () => {
+		writeFileSync(join(night(), "away.json"), JSON.stringify({ until: 1 }));
+		await expect(caller().add({ text: "x" })).rejects.toThrow(
+			/hasn't sent its tasks here for 3 days/,
+		);
+	});
+
 	test("the Mac takes it in as a Tasks row with the same key", () => {
 		const item = typedItem({
 			key: "task:abc",

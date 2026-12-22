@@ -28,6 +28,7 @@ import {
 } from "renderer/routes/_authenticated/_odin/board/brief";
 import { imageLines } from "renderer/routes/_authenticated/_odin/board/launch-request";
 import { parseScreenMenu } from "renderer/routes/_authenticated/_odin/board/screen-menu";
+import { AWAY_DAYS } from "shared/away-tasks";
 import { getImageMimeType } from "shared/file-types";
 import superjson from "superjson";
 import { z } from "zod";
@@ -43,6 +44,7 @@ import { hostRows, serviceCall } from "./feeds";
 import { addTask, doneMarks, markDone } from "./inbox";
 import {
 	awayBacklog,
+	awayLeft,
 	type EndedTurn,
 	findSession,
 	type HostSession,
@@ -290,6 +292,15 @@ const typeKey = (target: string, key: string) =>
 		"-H",
 		...[...Buffer.from(key, "utf8")].map((byte) => byte.toString(16)),
 	]);
+
+/** Why the phone's tasks can't be taken here: the switch is off, or the Mac's list ran out. */
+const noAwayList = (todo: string) =>
+	new TRPCError({
+		code: "PRECONDITION_FAILED",
+		message: awayLeft()
+			? `Your Mac is away and hasn't sent its tasks here for ${AWAY_DAYS} days. Open Odin on your Mac to ${todo}.`
+			: `Your Mac is away and Tasks with the Mac closed is off. Open Odin on your Mac to ${todo}.`,
+	});
 
 /** The runner's start of a task here, as the phone's answer. */
 async function startHere(id: string) {
@@ -556,12 +567,7 @@ export const hostPhoneRouter = t.router({
 					code: "BAD_REQUEST",
 					message: "Type the task first.",
 				});
-			if (!readAway())
-				throw new TRPCError({
-					code: "PRECONDITION_FAILED",
-					message:
-						"Your Mac is away and Tasks with the Mac closed is off. Open Odin on your Mac to add it.",
-				});
+			if (!readAway()) throw noAwayList("add it");
 			const task = addTask(
 				[input.text.trim() || "From my phone", ...input.paths].join("\n\n"),
 			);
@@ -573,12 +579,7 @@ export const hostPhoneRouter = t.router({
 	 * marks its task done when it wakes (inbox.ts).
 	 */
 	done: t.procedure.input(paneInput).mutation(async ({ input }) => {
-		if (!readAway())
-			throw new TRPCError({
-				code: "PRECONDITION_FAILED",
-				message:
-					"Your Mac is away and Tasks with the Mac closed is off. Open Odin on your Mac to mark it done.",
-			});
+		if (!readAway()) throw noAwayList("mark it done");
 		const session = await sessionOrThrow(input.paneId);
 		const ran = ranRows().find((row) => row.sessionId === session.sessionId);
 		markDone({
@@ -598,12 +599,7 @@ export const hostPhoneRouter = t.router({
 	drop: t.procedure
 		.input(z.object({ id: z.string().min(1) }))
 		.mutation(async ({ input }) => {
-			if (!readAway())
-				throw new TRPCError({
-					code: "PRECONDITION_FAILED",
-					message:
-						"Your Mac is away and Tasks with the Mac closed is off. Open Odin on your Mac to mark it done.",
-				});
+			if (!readAway()) throw noAwayList("mark it done");
 			const task = awayBacklog(Date.now(), await hostRows()).find(
 				(row) => row.id === input.id,
 			);
