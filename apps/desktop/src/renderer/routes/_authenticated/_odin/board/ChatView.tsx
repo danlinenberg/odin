@@ -1787,6 +1787,7 @@ function AgentTalkBubble({
 					content={withReplyLinks(said)}
 					style="default"
 					allowHtml={false}
+					tagsAsText
 					className={cn(
 						COMPACT_MARKDOWN,
 						"text-[14px] text-foreground [&_li]:whitespace-pre-wrap [&_p]:whitespace-pre-wrap",
@@ -1881,6 +1882,7 @@ function YourBubble({
 					content={withReplyLinks(shown)}
 					style="default"
 					allowHtml={false}
+					tagsAsText
 					className={cn(
 						COMPACT_MARKDOWN,
 						"text-[14px] text-foreground [&_li]:whitespace-pre-wrap [&_p]:whitespace-pre-wrap",
