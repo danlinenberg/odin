@@ -25,6 +25,8 @@ export type StageInput = {
 	quietSince: number | null;
 	paneId?: string;
 	sessionGone: boolean;
+	/** On my task list, for a session I start to answer. */
+	tasked?: boolean;
 	asked?: string[];
 	doneAt?: number;
 	digest?: { turns: number; forMe?: string };
@@ -70,6 +72,13 @@ export function stageOf(c: StageInput, me: string): Stage {
 			why: "The agents used all their turns without finishing. Settle the rest yourself.",
 		};
 	if (c.paused) return { group: "open", label: "Replies paused" };
+	const onMyList = !c.paneId && !c.asked?.length;
+	if (onMyList && (c.tasked || !last.mine))
+		return {
+			group: "needs",
+			label: "On your task list",
+			why: "None of your open sessions knew all of it. The session you start from the task on your list answers.",
+		};
 	if (last.mine) {
 		if (last.pending)
 			return {
@@ -85,12 +94,6 @@ export function stageOf(c: StageInput, me: string): Stage {
 			};
 		return { group: "open", label: "Waits for their agent" };
 	}
-	if (!c.paneId && !c.asked?.length)
-		return {
-			group: "needs",
-			label: "On your task list",
-			why: "None of your open sessions knew. The session you start from the task on your list answers.",
-		};
 	return { group: "open", label: "Your agent's turn" };
 }
 

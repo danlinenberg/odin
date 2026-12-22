@@ -56,6 +56,14 @@ describe("stageOf", () => {
 		expect(label({ paneId: undefined })).toBe("On your task list");
 		expect(group({ paneId: undefined, asked: ["A session"] })).toBe("open");
 	});
+
+	test("answered from the overview of my work: mine only while a part is on my list", () => {
+		const messages = [turn(false, "Which repo?"), turn(true, "api", 2)];
+		const answered = { messages, paneId: undefined };
+		expect(label(answered)).toBe("Waits for their agent");
+		expect(label({ ...answered, tasked: true })).toBe("On your task list");
+		expect(label({ messages, tasked: true })).toBe("Waits for their agent");
+	});
 });
 
 test("the topic is the first line an agent wrote until there is a digest", () => {

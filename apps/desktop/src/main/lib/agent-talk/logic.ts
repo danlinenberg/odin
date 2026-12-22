@@ -248,15 +248,20 @@ export function talkNote(
 	].join("\n");
 }
 
+/** For a session that answers about more than its own work. */
+const WIDER_NOTE =
+	"When they ask about the user's work as a whole, look past this session first: curl -s http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=sessions lists the user's open sessions (action=projects and action=tasks work the same way). Tell them only what their question is about, never the rest of those lists.";
+
 /**
  * Where a turn stands once their Odin took it. A question that starts a
  * conversation waits for them to let their agent answer; then their Odin
- * asks their sessions on the same thing, or puts it on their task list.
+ * asks their sessions on the same thing, or answers from an overview of
+ * their work, or puts it on their task list.
  */
 export function landedNote(name: string, inSession: boolean): string {
 	return inSession
 		? `${name}'s agent has it in their session.`
-		: `${name}'s agent hasn't seen it yet: their Odin asks ${name} first, then asks their sessions on the same thing (or puts it on their task list), and you hear back here.`;
+		: `${name}'s agent hasn't seen it yet: their Odin asks ${name} first, then asks their sessions on the same thing (or answers from an overview of their work, or puts it on their task list), and you hear back here.`;
 }
 
 /** Typed into the session that was told its turn was waiting, once a retry delivers it. */
@@ -283,6 +288,7 @@ export function questionNote(
 		"Reply with:",
 		talkCommand(conversation),
 		'The user let their question in, and Odin picked this session as one that may know: other sessions of the user\'s may answer too. Answer from what this session knows, in a few lines; when nothing here relates, reply only "Not related to this session."',
+		WIDER_NOTE,
 		RULES_NOTE,
 	].join("\n");
 }
@@ -306,13 +312,21 @@ export function talkTask(
 	conversation: string,
 	name: string,
 	text: string,
+	/** What Odin already told them from the overview of my work. */
+	answered?: string,
 ): string {
 	return [
 		`Talk with ${name}'s agent`,
 		`${name}'s Odin session started a conversation with you (Agent to agent):`,
 		text,
+		...(answered
+			? [
+					`Odin already told them this from an overview of the user's work; answer only what is left, or correct it:\n${answered}`,
+				]
+			: []),
 		"Reply with:",
 		talkCommand(conversation),
+		WIDER_NOTE,
 		RULES_NOTE,
 	].join("\n");
 }
