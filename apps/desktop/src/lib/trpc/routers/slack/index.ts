@@ -2,6 +2,7 @@ import { slackReactions } from "@odin/local-db";
 import { TRPCError } from "@trpc/server";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { createClaudeSettingsJson } from "main/lib/agent-setup/agent-wrappers";
+import type { SlackPerson } from "main/lib/agent-talk/logic";
 import { localDb } from "main/lib/local-db";
 import { z } from "zod";
 import { publicProcedure, router } from "../..";
@@ -145,16 +146,20 @@ interface SlackMember {
 	id?: string;
 	name?: string;
 	real_name?: string;
-	profile?: { display_name?: string; real_name?: string };
+	profile?: { display_name?: string; real_name?: string; image_72?: string };
 }
 
 /** `users.list`, page by page. Kept an hour: people join a team rarely. */
-let peopleCache: { at: number; value: Promise<string[]> } | null = null;
-function workspacePeople(token: string): Promise<string[]> {
-	if (peopleCache && Date.now() - peopleCache.at < 60 * 60_000)
+let peopleCache: {
+	at: number;
+	token: string;
+	value: Promise<SlackPerson[]>;
+} | null = null;
+function workspacePeople(token: string): Promise<SlackPerson[]> {
+	if (peopleCache?.token === token && Date.now() - peopleCache.at < 60 * 60_000)
 		return peopleCache.value;
 	const value = (async () => {
-		const names = new Set<string>();
+		const people: SlackPerson[] = [];
 		let cursor = "";
 		do {
 			const res = await slackApi<
@@ -171,17 +176,31 @@ function workspacePeople(token: string): Promise<string[]> {
 					m.profile?.real_name ||
 					m.profile?.display_name ||
 					m.name;
-				if (name) names.add(name);
+				if (m.id && name)
+					people.push({
+						id: m.id,
+						name,
+						names: [name, m.profile?.display_name, m.name].filter(
+							(n): n is string => !!n,
+						),
+						photo: m.profile?.image_72,
+					});
 			}
 			cursor = res.response_metadata?.next_cursor ?? "";
 		} while (cursor);
-		return [...names].sort((a, b) => a.localeCompare(b));
+		return people;
 	})();
-	peopleCache = { at: Date.now(), value };
+	peopleCache = { at: Date.now(), token, value };
 	value.catch(() => {
 		peopleCache = null;
 	});
 	return value;
+}
+
+/** Everyone in the workspace but bots; nobody with Slack not connected. */
+export async function slackPeople(): Promise<SlackPerson[]> {
+	const token = slackToken();
+	return token ? workspacePeople(token) : [];
 }
 
 interface Identity {
@@ -1403,8 +1422,8 @@ export const createSlackRouter = () => {
 		 * Bots, apps and deactivated accounts are left out.
 		 */
 		people: publicProcedure.query(async () => {
-			const token = slackToken();
-			return token ? workspacePeople(token) : [];
+			const names = new Set((await slackPeople()).map((p) => p.name));
+			return [...names].sort((a, b) => a.localeCompare(b));
 		}),
 
 		/**

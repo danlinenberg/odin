@@ -10,6 +10,7 @@ import { toggleFold } from "../all/task-board";
 import { AGENT_TALK, MatchRow } from "../board/AgentTalkPanel";
 import { SECTION_LABEL } from "../components/FeedChrome";
 import { PILL } from "../components/pill";
+import { TeammateFaces } from "../components/TeammateFaces";
 import { AskTeammate } from "./AskTeammate";
 import { ConversationPane } from "./ConversationPane";
 import { gistOf, type Stage, topicOf } from "./stage";
@@ -205,7 +206,10 @@ function Row({
 				>
 					{r.stage.label}
 				</span>
-				<span className={cn("truncate", AGENT_TALK.text)}>{r.name}</span>
+				<TeammateFaces name={r.name} />
+				<span className={cn("-ml-0.5 truncate", AGENT_TALK.text)}>
+					{r.name}
+				</span>
 			</span>
 		</button>
 	);

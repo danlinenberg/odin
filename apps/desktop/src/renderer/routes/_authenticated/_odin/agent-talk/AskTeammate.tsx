@@ -1,4 +1,11 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@odin/ui/popover";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@odin/ui/select";
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
@@ -9,6 +16,7 @@ import { useTabsStore } from "renderer/stores/tabs/store";
 import { profileOf } from "shared/odin-profile";
 import { useTalkWithTeammate } from "../board/AgentTalkPanel";
 import { BUTTON } from "../components/pill";
+import { Face } from "../components/TeammateFaces";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
 import { launchErrorMessage } from "../hooks/useStartTask";
@@ -100,20 +108,34 @@ export function AskTeammate() {
 						);
 					}}
 				>
-					<label className="block space-y-1">
-						<span>Whose agent</span>
-						<select
-							value={who.key}
-							onChange={(e) => setKey(e.target.value)}
-							className={FIELD}
-						>
-							{teammates.map((t) => (
-								<option key={t.key} value={t.key}>
-									{t.name}
-								</option>
-							))}
-						</select>
-					</label>
+					<div className="space-y-1">
+						<label htmlFor="ask-teammate-who">Whose agent</label>
+						<Select value={who.key} onValueChange={setKey}>
+							<SelectTrigger
+								id="ask-teammate-who"
+								size="sm"
+								className={cn(
+									FIELD,
+									"data-[size=sm]:h-auto dark:bg-background dark:hover:bg-background",
+								)}
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{teammates.map((t) => (
+									<SelectItem
+										key={t.key}
+										value={t.key}
+										textValue={t.name}
+										className="text-[12px]"
+									>
+										<Face name={t.name} photo={t.photo} />
+										{t.name}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
 					<label className="block space-y-1">
 						<span>Who asks, and gets the answer</span>
 						<select

@@ -44,9 +44,11 @@ import {
 	keepLine,
 	myName,
 	peerName,
+	syncSlackNames,
 	talkOn,
 	talkSession,
 	team,
+	teamPeople,
 } from "./peers";
 
 /**
@@ -525,19 +527,13 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 			// Only the Odin that started it relays, so only it adds people.
 			if (!c.messages[0]?.mine)
 				return `Only the Odin that started this conversation can add people to it: ask ${peerName(c.peer)}'s agent to add them, or start a separate conversation.`;
-			const peers = Object.entries(team().peers)
-				.filter(([key]) => !everyone(c).includes(key))
-				.map(([key, p]) => ({ id: key, names: [p.name] }));
+			const peers = teamPeople().filter((p) => !everyone(c).includes(p.id));
 			const who = pickPerson(peers, invite);
 			if ("error" in who) return who.error;
 			joined = who.id;
 		}
 	} else {
-		const peers = Object.entries(team().peers).map(([key, p]) => ({
-			id: key,
-			names: [p.name],
-		}));
-		const who = pickPerson(peers, invite);
+		const who = pickPerson(teamPeople(), invite);
 		if ("error" in who) return who.error;
 		// This session already talks with them: the turn goes there, paused or out of turns too, never into a second conversation.
 		const open = conversationWith(all, paneId, who.id);
@@ -674,19 +670,17 @@ export async function askToTalk(
 	about?: string,
 ): Promise<string> {
 	if (!talkOn()) throw new Error("Agent to agent is off.");
-	const peer = team().peers[key];
-	if (!peer) throw new Error("Not on your team any more.");
+	if (!team().peers[key]) throw new Error("Not on your team any more.");
 	askedToTalk.add(paneId);
-	await deliver(paneId, connectNote(peer.name, about));
+	await deliver(paneId, connectNote(peerName(key), about));
 	return peerName(key);
 }
 
 /** What a new session started only to ask a teammate's agent is told. Throws what the user should read. */
 export function newAskPrompt(key: string, about: string): string {
 	if (!talkOn()) throw new Error("Agent to agent is off.");
-	const peer = team().peers[key];
-	if (!peer) throw new Error("Not on your team any more.");
-	return askPrompt(peer.name, about);
+	if (!team().peers[key]) throw new Error("Not on your team any more.");
+	return askPrompt(peerName(key), about);
 }
 
 /** The user started this session to ask a teammate's agent: it may, on this computer too. */
@@ -910,7 +904,7 @@ export function hostedConversation(paneId: string): string | undefined {
 
 /** Who a conversation is with, "dan-linenberg" shown as "Dan Linenberg". */
 const firstName = (c: { peer: string; name?: string }) =>
-	displayName(team().peers[c.peer]?.name ?? c.name ?? "") || peerName(c.peer);
+	team().peers[c.peer] || !c.name ? peerName(c.peer) : displayName(c.name);
 
 /** Everyone in a conversation besides me, by name: also those in a group a teammate started. */
 const people = (c: Conversation) => [
@@ -979,6 +973,10 @@ async function tick(): Promise<void> {
 		if (c.messages.some((t) => t.unseen))
 			void deliverUnseen(id).catch(() => {});
 	}
+	// On its own: a slow Slack must not hold up the turns.
+	void syncSlackNames().catch((error) =>
+		console.warn("[agent-talk] slack names", error?.message ?? error),
+	);
 	await tellContacts();
 	const { overlapTick } = await import("./overlap");
 	await overlapTick();
@@ -1001,10 +999,7 @@ async function tick(): Promise<void> {
 async function tellContacts(): Promise<void> {
 	const { appState } = await import("main/lib/app-state");
 	const state = contactsState();
-	const people = Object.entries(team().peers).map(([id, p]) => ({
-		id,
-		names: [p.name],
-	}));
+	const people = teamPeople();
 	if (!people.length) return;
 	for (const pane of Object.values(appState.data.tabsState.panes ?? {})) {
 		if (!pane.odinContact || !pane.odinTaskTitle || pane.completed) continue;

@@ -144,6 +144,7 @@ import {
 	skillToken,
 } from "../components/skill-picker";
 import { attachmentPaths } from "../components/TaskBox";
+import { TeammateFaces } from "../components/TeammateFaces";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { replyTodoText, usePaneMeta } from "../hooks/usePaneMeta";
 import { usePendingFocus } from "../hooks/usePendingFocus";
@@ -1782,6 +1783,7 @@ function AgentTalkBubble({
 				title={`Agent to agent, conversation ${conversation}`}
 			>
 				<AgentTalkIcon className="size-3.5 shrink-0" />
+				<TeammateFaces name={name} />
 				{name}'s agent
 			</div>
 			<div className={cn(long && !open && "line-clamp-3")}>

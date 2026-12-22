@@ -48,7 +48,83 @@ export type Peer = {
 	hosts?: string[];
 	/** Added by their team link or my Accept: stays when no host lists them. */
 	linked?: boolean;
+	/** Who they are in my Slack; `of` is the name they were found by. */
+	slack?: { id: string; name: string; photo?: string; of: string };
 };
+
+/** A person in my Slack: `names` holds every name they go by there. */
+export type SlackPerson = {
+	id: string;
+	name: string;
+	names: string[];
+	photo?: string;
+};
+
+const nameWords = (name: string) =>
+	name
+		.normalize("NFKD")
+		.replace(/\p{M}/gu, "")
+		.toLowerCase()
+		.match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * The one person in Slack a teammate's name can be: the whole name, however
+ * it is spaced ("rileyjones"), else a first name with the start of the rest
+ * ("Riley", "Riley J"). Null for nobody or several, so nobody shows as
+ * someone else; two accounts under one name are one person.
+ */
+export function slackPersonFor(
+	people: SlackPerson[],
+	name: string,
+): SlackPerson | null {
+	const said = nameWords(name);
+	if (!said.length) return null;
+	const whole = people.filter((p) =>
+		p.names.some((n) => nameWords(n).join("") === said.join("")),
+	);
+	const hits = whole.length
+		? whole
+		: people.filter((p) => {
+				const full = nameWords(p.name);
+				return (
+					full[0] === said[0] &&
+					said.every((word, i) => full[i]?.startsWith(word))
+				);
+			});
+	return new Set(hits.map((p) => p.name)).size === 1 ? (hits[0] ?? null) : null;
+}
+
+/** Teammates get their Slack name and photo. True when one changed. */
+export function nameFromSlack(
+	peers: Record<string, Peer>,
+	people: SlackPerson[],
+): boolean {
+	let changed = false;
+	for (const peer of Object.values(peers)) {
+		// Found before: only that person's own changes, so another profile's Slack can't swap them.
+		const known = peer.slack?.of === peer.name ? peer.slack : undefined;
+		const person = known
+			? people.find((p) => p.id === known.id)
+			: slackPersonFor(people, peer.name);
+		if (known && !person) continue;
+		const slack = person && {
+			id: person.id,
+			name: person.name,
+			photo: person.photo,
+			of: peer.name,
+		};
+		if (
+			slack?.id === peer.slack?.id &&
+			slack?.name === peer.slack?.name &&
+			slack?.photo === peer.slack?.photo &&
+			slack?.of === peer.slack?.of
+		)
+			continue;
+		peer.slack = slack ?? undefined;
+		changed = true;
+	}
+	return changed;
+}
 
 /**
  * One host's list of its other Odin users (teammates without an Accept: an
