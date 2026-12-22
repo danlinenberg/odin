@@ -6,6 +6,7 @@ import { SafeImage } from "./components";
 import {
 	keepAttachmentUrls,
 	rehypeAutoDir,
+	rehypeFilePaths,
 	remarkPlugins,
 	sanitizeSchema,
 } from "./MarkdownRenderer";
@@ -71,6 +72,26 @@ test("each text block picks its own direction, code stays left-to-right", () => 
 	expect(html).toContain('<ul dir="auto">');
 	expect(html).toContain('<li dir="auto">');
 	expect(html).toContain("<pre><code>");
+});
+
+test("links the local paths in text and code, not in code blocks or links", () => {
+	const show = (text: string) =>
+		renderToStaticMarkup(
+			<ReactMarkdown
+				rehypePlugins={[[rehypeSanitize, sanitizeSchema], rehypeFilePaths]}
+				urlTransform={keepAttachmentUrls}
+			>
+				{text}
+			</ReactMarkdown>,
+		);
+	expect(show("Saved to /tmp/a.csv.")).toBe(
+		'<p>Saved to <a href="#file=%2Ftmp%2Fa.csv" title="Open the file">/tmp/a.csv</a>.</p>',
+	);
+	expect(show("In `~/out/b.md`")).toContain(
+		'<a href="#file=~%2Fout%2Fb.md" title="Open the file"><code>~/out/b.md</code></a>',
+	);
+	expect(show("```\n/tmp/a.csv\n```")).not.toContain("<a");
+	expect(show("[/tmp/a.csv](https://example.com)")).not.toContain("#file");
 });
 
 test("a single tilde stays text, a double tilde still strikes", () => {

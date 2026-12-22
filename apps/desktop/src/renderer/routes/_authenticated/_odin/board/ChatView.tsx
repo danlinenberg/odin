@@ -96,6 +96,7 @@ import {
 import { useSessionView } from "renderer/stores/session-view";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { runInSessionShell } from "renderer/stores/tabs/useAgentHookListener";
+import { fileTarget } from "shared/file-paths";
 import {
 	getImageMimeType,
 	getVideoMimeType,
@@ -189,6 +190,7 @@ import {
 	viewTarget,
 	withoutButtonBlocks,
 } from "./action-items";
+import { fileUrl } from "./brief";
 import { useChatFind } from "./ChatFindBar";
 import {
 	PlanCard,
@@ -2700,6 +2702,7 @@ function ActionItemRow({
 							content={text}
 							style="default"
 							allowHtml={false}
+							linkPaths
 							className={COMPACT_MARKDOWN}
 						/>
 					</div>
@@ -2968,6 +2971,7 @@ export function ActionItems({
 					content={text}
 					style="default"
 					allowHtml={false}
+					linkPaths
 					className={COMPACT_MARKDOWN}
 				/>
 			)}
@@ -3729,6 +3733,7 @@ function TldrText({ text }: { text: string }) {
 			content={withSchemes(text)}
 			style="default"
 			allowHtml={false}
+			linkPaths
 			className={cn(
 				COMPACT_MARKDOWN,
 				"inline! text-foreground [&_article]:inline! [&_p]:inline!",
@@ -3881,6 +3886,7 @@ const ItemView = memo(function ItemView({
 								content={onRun ? withoutButtonBlocks(body, hasButton) : body}
 								style="default"
 								allowHtml={false}
+								linkPaths
 								className={COMPACT_MARKDOWN}
 							/>
 						</div>
@@ -5271,7 +5277,11 @@ export function ChatView({
 							?.getAttribute("href")
 							?.match(/^#session=(.+)$/)?.[1];
 						const reply = replyTarget(anchor?.getAttribute("href"));
-						if (reply) {
+						const file = fileTarget(anchor?.getAttribute("href"));
+						if (file) {
+							event.preventDefault();
+							void openChatFile(paneId, file);
+						} else if (reply) {
 							event.preventDefault();
 							const target =
 								reply.sessionId === sessionId
@@ -5940,6 +5950,35 @@ export async function runInClaudePrompt(
 	await write({ paneId, data: "!" });
 	await new Promise((resolve) => setTimeout(resolve, 50));
 	await typeIntoClaude(write, paneId, command);
+}
+
+/**
+ * A file path clicked in the chat. On this computer it opens as a double-click
+ * would (a folder, or a file a click could run, shows in Finder instead); a
+ * remote session's file is on its host, so it lands in Downloads first.
+ */
+async function openChatFile(paneId: string, path: string): Promise<void> {
+	const host = useTabsStore.getState().panes[paneId]?.odinRemote;
+	if (host) {
+		toast.promise(
+			electronTrpcClient.remoteHost.downloadFromHost.mutate({ host, path }),
+			{
+				loading: `Downloading ${path}`,
+				success: ({ path: local }) => `Downloaded to ${local}`,
+				error: (error: Error) => error.message,
+			},
+		);
+		return;
+	}
+	const found = await electronTrpcClient.external.statPath
+		.mutate({ path })
+		.catch(() => null);
+	if (!found) {
+		toast.error("That file isn't on this computer", { description: path });
+		return;
+	}
+	// Main opens file:/// links (openLocalFile in windows/create.ts).
+	window.open(fileUrl(found.resolvedPath));
 }
 
 /**
