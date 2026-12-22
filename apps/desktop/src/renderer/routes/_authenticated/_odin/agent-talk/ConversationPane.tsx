@@ -12,6 +12,7 @@ import {
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { ConversationTurns } from "../board/AgentTalkPanel";
 import { BUTTON, PILL } from "../components/pill";
+import { TeammateFaces } from "../components/TeammateFaces";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { gistOf, topicOf } from "./stage";
 import type { InboxRow } from "./use-agent-inbox";
@@ -57,6 +58,7 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 							{topicOf(c)}
 						</h2>
 						<p className="mt-0.5 cursor-text select-text text-[12px] text-muted-foreground">
+							<TeammateFaces name={c.name} />{" "}
 							{c.group ? `Agents of ${c.name}` : `${c.name}'s agent`}
 							{where && ` · ${where}`}
 						</p>

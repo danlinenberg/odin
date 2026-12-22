@@ -22,6 +22,7 @@ import { CrowIcon } from "./CrowIcon";
 import { cheerFor, weekStart } from "./cheer";
 import { huginnToast } from "./huginn-toast";
 import { type PromptImage, readFile } from "./OdinPromptDialog";
+import { TeammateFaces } from "./TeammateFaces";
 
 /** Set once the raven's panel has been opened; until then its tooltip says how to use it. */
 const SEEN_KEY = "odin-huginn-seen";
@@ -203,6 +204,7 @@ function useTeammateQuestions() {
 		};
 		toast(
 			<>
+				<TeammateFaces name={q.name} />{" "}
 				<span className="font-serif text-[15px] italic text-violet-300">
 					{q.name}'s agent
 				</span>{" "}

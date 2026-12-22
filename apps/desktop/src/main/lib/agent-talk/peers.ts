@@ -16,7 +16,9 @@ import { identity } from "main/lib/phone/trust";
 import {
 	cleanName,
 	mergeHostTeam,
+	nameFromSlack,
 	type Peer,
+	type Person,
 	parseTeamLink,
 	type Teammate,
 	teamLink,
@@ -84,10 +86,33 @@ export async function myLink(): Promise<string> {
 	});
 }
 
+/** Who a teammate is in my Slack, unless they changed their name in Odin since. */
+const slackOf = (peer: Peer | undefined) =>
+	peer?.slack?.of === peer?.name ? peer?.slack : undefined;
+
 export const peerName = (key: string) => {
-	const name = team().peers[key]?.name;
-	return name ? displayName(name) : "Someone";
+	const peer = team().peers[key];
+	return peer ? (slackOf(peer)?.name ?? displayName(peer.name)) : "Someone";
 };
+
+export const peerPhoto = (key: string) => slackOf(team().peers[key])?.photo;
+
+/** Everyone on my team, by the name they gave Odin and the one it shows. */
+export const teamPeople = (): Person[] =>
+	Object.entries(team().peers).map(([key, p]) => ({
+		id: key,
+		names: [p.name, peerName(key)],
+	}));
+
+/** Full names and photos from my Slack, when it is connected; asked every 10 minutes. */
+let slackAskedAt = 0;
+export async function syncSlackNames(): Promise<void> {
+	if (Date.now() - slackAskedAt < 10 * 60_000) return;
+	if (!Object.keys(team().peers).length) return;
+	slackAskedAt = Date.now();
+	const { slackPeople } = await import("lib/trpc/routers/slack");
+	if (nameFromSlack(team().peers, await slackPeople())) saveTeam();
+}
 
 /** A teammate's link pasted in Settings: trust them, and ask them to trust me. */
 export async function addTeammate(link: string): Promise<Teammate> {

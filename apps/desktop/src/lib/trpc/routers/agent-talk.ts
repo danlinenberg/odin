@@ -12,21 +12,24 @@ const peers = () => import("main/lib/agent-talk/peers");
 export const createAgentTalkRouter = () =>
 	router({
 		settings: publicProcedure.query(async () => {
-			const { myName, myLink, team } = await peers();
+			const { myName, myLink, peerName, peerPhoto, team } = await peers();
 			const { displayName } = await import("main/lib/agent-talk/overlap-logic");
 			const state = team();
-			const list = (from: typeof state.peers) =>
-				Object.entries(from).map(([key, p]) => ({
-					key,
-					name: displayName(p.name),
-					onHost: !!p.hosts?.length,
-				}));
 			return {
 				on: readOdinConfig().agentTalk?.on !== false,
 				name: myName(),
 				link: await myLink(),
-				teammates: list(state.peers),
-				requests: list(state.requests),
+				teammates: Object.entries(state.peers).map(([key, p]) => ({
+					key,
+					name: peerName(key),
+					photo: peerPhoto(key),
+					onHost: !!p.hosts?.length,
+				})),
+				// Not checked against Slack: anyone with my link can claim a name here.
+				requests: Object.entries(state.requests).map(([key, p]) => ({
+					key,
+					name: displayName(p.name),
+				})),
 			};
 		}),
 		set: publicProcedure

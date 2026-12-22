@@ -4,6 +4,7 @@ import { toast } from "@odin/ui/sonner";
 import { Switch } from "@odin/ui/switch";
 import { useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { Face } from "../../../_odin/components/TeammateFaces";
 import { SettingRow, SettingsSection } from "../../components/SettingsPage";
 
 /**
@@ -136,7 +137,12 @@ export function AgentToAgentSection() {
 					{data?.teammates.map((t) => (
 						<SettingRow
 							key={t.key}
-							label={t.name}
+							label={
+								<>
+									<Face name={t.name} photo={t.photo} className="size-5" />
+									{t.name}
+								</>
+							}
 							description={
 								t.onHost ? "Teammate: uses the same remote host" : "Teammate"
 							}

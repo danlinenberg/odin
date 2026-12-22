@@ -12,6 +12,7 @@ import {
 	MAX_TURNS,
 	mayAnswer,
 	mergeHostTeam,
+	nameFromSlack,
 	notRelated,
 	notSentNote,
 	type Peer,
@@ -20,8 +21,10 @@ import {
 	QUIET_MS,
 	questionNote,
 	quietSince,
+	type SlackPerson,
 	secretIn,
 	sendTurns,
+	slackPersonFor,
 	talkNote,
 	teamLink,
 	teammateFor,
@@ -354,5 +357,67 @@ describe("what I write on the Agent to agent page", () => {
 		const note = tellNote("abc123", "Alex", "Use staging");
 		expect(note).toContain("Use staging");
 		expect(note).toContain("conversation=abc123");
+	});
+});
+
+describe("teammates in Slack", () => {
+	const person = (id: string, name: string, handle: string): SlackPerson => ({
+		id,
+		name,
+		names: [name, handle],
+		photo: `https://example.com/${id}.png`,
+	});
+	const people = [
+		person("U1", "Riley Jones", "riley.j"),
+		person("U2", "Alex Moss", "alex"),
+		person("U3", "Alex Stone", "alex.s"),
+		person("U4", "Zoé Hart", "zoe.h"),
+		person("U5", "Sam Lake", "sam.l"),
+		person("U6", "Sam Lake", "sam.lake2"),
+		person("U7", "Marileyna West", "marileyna"),
+	];
+	const found = (name: string) => slackPersonFor(people, name)?.id;
+
+	test("found by the whole name however it is spaced, a first name, or a first name and initial", () => {
+		expect(found("rileyjones")).toBe("U1");
+		expect(found("riley-jones")).toBe("U1");
+		expect(found("Riley")).toBe("U1");
+		expect(found("Riley J")).toBe("U1");
+		expect(found("zoe")).toBe("U4");
+		expect(found("Alex S")).toBe("U3");
+	});
+
+	test("nobody, or several people, is no one; one person's two accounts are one", () => {
+		expect(found("Jones")).toBeUndefined();
+		expect(found("Riley K")).toBeUndefined();
+		expect(found("Al")).toBeUndefined();
+		expect(found("")).toBeUndefined();
+		expect(
+			slackPersonFor(
+				[...people.slice(2), person("U8", "Alex Hill", "a.h")],
+				"Alex",
+			),
+		).toBeNull();
+		expect(found("Sam")).toBe("U5");
+	});
+
+	test("a teammate keeps who they were found as until they change their name in Odin", () => {
+		const peers: Record<string, Peer> = {
+			k: { name: "Riley", relay: "wss://r", at: 0 },
+		};
+		expect(nameFromSlack(peers, people)).toBe(true);
+		expect(peers.k?.slack?.name).toBe("Riley Jones");
+		expect(nameFromSlack(peers, people)).toBe(false);
+		// Another profile's Slack, with another Riley in it.
+		expect(nameFromSlack(peers, [person("U9", "Riley Fox", "riley")])).toBe(
+			false,
+		);
+		expect(peers.k?.slack?.id).toBe("U1");
+		if (peers.k) peers.k.name = "Sam Lake";
+		expect(nameFromSlack(peers, people)).toBe(true);
+		expect(peers.k?.slack?.id).toBe("U5");
+		if (peers.k) peers.k.name = "Nobody";
+		expect(nameFromSlack(peers, people)).toBe(true);
+		expect(peers.k?.slack).toBeUndefined();
 	});
 });

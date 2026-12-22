@@ -14,6 +14,7 @@ import {
 	type ElectronRouterOutputs,
 	electronTrpc,
 } from "renderer/lib/electron-trpc";
+import { Face, TeammateFaces } from "../components/TeammateFaces";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { splitEnd } from "./action-items";
 
@@ -89,6 +90,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 							>
 								<LuBot className="size-3" />
 							</span>
+							<TeammateFaces name={c.name} />
 							<span
 								className={cn(
 									"truncate text-xs font-semibold leading-none group-hover:opacity-80",
@@ -204,6 +206,7 @@ export function ConversationTurns({
 							)}
 						>
 							<LuBot className="size-3.5 shrink-0" />
+							{!m.mine && <TeammateFaces name={m.from ?? c.name} />}
 							{m.mine ? "My agent" : `${m.from ?? c.name}'s agent`}
 							{m.session && (
 								<span
@@ -488,8 +491,9 @@ export function TalkWithTeammateButton({
 							connect.mutate({ paneId, key: t.key });
 							setOpen(false);
 						}}
-						className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-muted-foreground transition-colors hover:bg-accent hover:text-primary"
+						className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-muted-foreground transition-colors hover:bg-accent hover:text-primary"
 					>
+						<Face name={t.name} photo={t.photo} />
 						{t.name}
 					</button>
 				))}
@@ -538,6 +542,7 @@ export function TalkWithTeammate({
 						}}
 						className="flex w-full items-center gap-2 rounded-md py-1 pr-1.5 pl-6 text-left text-[12px] text-muted-foreground transition-colors hover:text-primary"
 					>
+						<Face name={t.name} photo={t.photo} />
 						{t.name}
 					</button>
 				))}

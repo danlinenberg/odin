@@ -268,6 +268,7 @@ import {
 	watchingFor,
 } from "../components/ReplyWatch";
 import { QuickAddTask } from "../components/TaskBox";
+import { TeammateFaces } from "../components/TeammateFaces";
 import { TranscriptView } from "../components/TranscriptView";
 import { guardDone } from "../hooks/done-guard";
 import { autoDoneRun } from "../hooks/useAutomationRunner";
@@ -1177,6 +1178,7 @@ function AgentTalkPill({ card }: { card: BoardCard }) {
 				)}
 			>
 				<AgentTalkIcon className="size-3 shrink-0" aria-hidden />
+				<TeammateFaces name={talk.name} className="size-3.5" />
 				<span className="truncate">Agent to agent · {talk.name}</span>
 			</span>
 		</span>
