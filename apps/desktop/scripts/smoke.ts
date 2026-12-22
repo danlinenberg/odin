@@ -1499,6 +1499,11 @@ await step(
 		await waitForText("try every way around it");
 		// By its title: the quiet line above is a button that starts with "Autopilot" too.
 		await click("button", "Autopilot is on");
+		// Ping me when... sits in the footer of a session whose agent runs.
+		await click("button", "Ping me when");
+		await waitForText("until it happens");
+		await click("button", "Ping me when");
+		await waitForText("until it happens", false);
 		await page(
 			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
 		);

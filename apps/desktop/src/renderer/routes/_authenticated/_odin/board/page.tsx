@@ -385,6 +385,11 @@ import {
 import { BOARD_COLUMN_MIN_W, NextInLine, TonightCount } from "./NextInLine";
 import { NightAgentLive } from "./NightAgentLive";
 import {
+	PING_WHEN_TITLE,
+	PingWhenButton,
+	PingWhenForm,
+} from "./PingWhenButton";
+import {
 	invalidKeyResumeKey,
 	PLAN_LIMIT_OPENING,
 	planLimitEnds,
@@ -2464,7 +2469,7 @@ function TagMenu({
 	const ref = useRef<HTMLDivElement>(null);
 	const [draft, setDraft] = useState("");
 	// "Ping me when..." opens a field for the condition in the menu itself.
-	const [condition, setCondition] = useState<string | null>(null);
+	const [isPingWhenOpen, setIsPingWhenOpen] = useState(false);
 	const [nameDraft, setNameDraft] = useState<string | null>(null);
 	// Tags fold to one row: the list is long and most right-clicks are for
 	// Done or Remind.
@@ -2629,61 +2634,24 @@ function TagMenu({
 					</button>
 				)}
 				{onWatchFor &&
-					(condition === null ? (
+					(!isPingWhenOpen ? (
 						<button
 							type="button"
-							title="Odin asks the agent to watch for something with its own tools - a Datadog log, a deploy, an edit finishing - and pings you when it says it happened"
-							onClick={() => setCondition("")}
+							title={PING_WHEN_TITLE}
+							onClick={() => setIsPingWhenOpen(true)}
 							className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-primary"
 						>
 							<LuBellPlus className="size-3" aria-hidden />
 							Ping me when…
 						</button>
 					) : (
-						<form
-							onSubmit={(event) => {
-								event.preventDefault();
-								const text = condition.trim();
-								if (!text) return;
-								onWatchFor(text);
+						<PingWhenForm
+							onWatch={(condition) => {
+								onWatchFor(condition);
 								onClose();
 							}}
-							className="mt-1 flex flex-col gap-1.5 rounded-md border border-border bg-background p-1.5"
-						>
-							<span className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
-								<LuBellPlus className="size-3 text-primary" aria-hidden />
-								Ping me when…
-							</span>
-							<textarea
-								// biome-ignore lint/a11y/noAutofocus: the field is what the click asked for
-								autoFocus
-								rows={3}
-								value={condition}
-								aria-label="What to watch for"
-								placeholder="the deploy of web-server to prod is done"
-								onChange={(event) => setCondition(event.target.value)}
-								onKeyDown={(event) => {
-									if (event.key === "Enter" && !event.shiftKey) {
-										event.preventDefault();
-										event.currentTarget.form?.requestSubmit();
-									}
-								}}
-								className="w-full resize-none rounded-[5px] border border-input bg-card px-1.5 py-1 text-[12px] text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
-							/>
-							<span className="text-[11px] leading-snug text-muted-foreground">
-								The agent checks it with its own tools until it happens.
-							</span>
-							<button
-								type="submit"
-								disabled={!condition.trim()}
-								className={cn(
-									"self-end rounded-md px-2 py-0.5 text-[11px] font-semibold disabled:opacity-50",
-									BUTTON.primary,
-								)}
-							>
-								Watch
-							</button>
-						</form>
+							className="mt-1 rounded-md border border-border bg-background p-1.5"
+						/>
 					))}
 			</div>
 			{onKeep && (
@@ -8439,6 +8407,15 @@ function DevBoardPage() {
 		doneAnywhere(card);
 		toast.success(`Reminding you ${day} - ${title.slice(0, 50)}`);
 	};
+	const pingWhen = (card: BoardCard, condition: string) => {
+		const paneId = card.pane.id;
+		useReplyWatch.getState().watchFor(condition, cardTitle(card), paneId);
+		void typeIntoClaude(
+			terminalWrite.mutateAsync,
+			paneId,
+			conditionPrompt(condition),
+		).then(() => toast.success("Odin pings you when it happens"));
+	};
 	cardActionsRef.current = {
 		openDrawer,
 		setDragOverIdle,
@@ -9027,17 +9004,7 @@ function DevBoardPage() {
 					}
 					onWatchFor={
 						agentPaneIds.has(tagMenu.paneId) && tagMenuCard
-							? (condition) => {
-									const paneId = tagMenuCard.pane.id;
-									useReplyWatch
-										.getState()
-										.watchFor(condition, cardTitle(tagMenuCard), paneId);
-									void typeIntoClaude(
-										terminalWrite.mutateAsync,
-										paneId,
-										conditionPrompt(condition),
-									).then(() => toast.success("Odin pings you when it happens"));
-								}
+							? (condition) => pingWhen(tagMenuCard, condition)
 							: undefined
 					}
 					watchingForWhat={watchConditions(watches, tagMenu.paneId)}
@@ -10058,7 +10025,7 @@ function DevBoardPage() {
 									BUTTON.secondary,
 								)}
 							/>
-							{/* Done, Remind and Minimize sit right; RemindButton wraps its button
+							{/* Done, Remind, Ping and Minimize sit right; RemindButton wraps its button
 							    in a span, so the gap is a spacer rather than ml-auto. */}
 							<div className="flex-1" />
 							<button
@@ -10082,6 +10049,17 @@ function DevBoardPage() {
 									BUTTON.remind,
 								)}
 							/>
+							{agentPaneIds.has(drawerCard.pane.id) && (
+								<PingWhenButton
+									// A half-typed condition stays with its own session.
+									key={drawerCard.pane.id}
+									onWatch={(condition) => pingWhen(drawerCard, condition)}
+									className={cn(
+										"rounded-[7px] px-3 py-1.5 text-xs font-semibold",
+										BUTTON.secondary,
+									)}
+								/>
+							)}
 							<button
 								type="button"
 								onClick={() => setDrawerCard(null)}
