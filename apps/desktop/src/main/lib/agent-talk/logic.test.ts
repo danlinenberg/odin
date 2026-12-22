@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { agentTalkMessage } from "renderer/routes/_authenticated/_odin/board/action-items";
 import {
+	contactNote,
 	conversationWith,
 	deliveredNote,
 	landedNote,
@@ -309,5 +310,16 @@ describe("notRelated", () => {
 		expect(notRelated("Not related to this session, but try infra.")).toBe(
 			false,
 		);
+	});
+});
+
+describe("contactNote", () => {
+	test("asks the requester's agent to check their diagnosis and to try the fix, not only to clarify", () => {
+		const note = contactNote("Alex");
+		expect(note).toContain("without waiting to be told");
+		expect(note).toContain("check their diagnosis");
+		expect(note).toContain("try it on their side");
+		expect(note).toContain('"invite=Alex"');
+		expect(note).not.toContain("skip it");
 	});
 });
