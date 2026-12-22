@@ -5,6 +5,8 @@
  * ./peers.ts stay thin.
  */
 
+import { CONNECT_NOTE_START } from "shared/session-group";
+
 /** Turns both agents together may take in one conversation. */
 export const MAX_TURNS = 20;
 
@@ -263,7 +265,7 @@ export function deliveredNote(
 	name: string,
 	inSession: boolean,
 ): string {
-	return `Odin: your waiting turn reached ${name}'s Odin (Agent to agent, conversation ${conversation}). ${landedNote(name, inSession)}`;
+	return `${CONNECT_NOTE_START}your waiting turn reached ${name}'s Odin (Agent to agent, conversation ${conversation}). ${landedNote(name, inSession)}`;
 }
 
 /**
@@ -287,7 +289,7 @@ export function questionNote(
 
 /** Typed into my session when the teammate connected their conversation with it. */
 export function connectedNote(conversation: string, name: string): string {
-	return `Odin: ${name} connected their session with this one (Agent to agent, conversation ${conversation}): from now on their agent's turns come only here, and this session carries the conversation. Reply with:\n${talkCommand(conversation)}`;
+	return `${CONNECT_NOTE_START}${name} connected their session with this one (Agent to agent, conversation ${conversation}): from now on their agent's turns come only here, and this session carries the conversation. Reply with:\n${talkCommand(conversation)}`;
 }
 
 /** Typed into my session when I connected it with one session of theirs. */
@@ -296,7 +298,7 @@ export function connectedMineNote(
 	name: string,
 	title: string,
 ): string {
-	return `Odin: the user connected this conversation with ${name}'s session "${title}" (Agent to agent, conversation ${conversation}): from now on only that session answers.`;
+	return `${CONNECT_NOTE_START}the user connected this conversation with ${name}'s session "${title}" (Agent to agent, conversation ${conversation}): from now on only that session answers.`;
 }
 
 /** A task on my list when a teammate's agent starts a conversation no session of mine has. */
@@ -352,7 +354,7 @@ export function contactNote(name: string): string {
 /** Typed into a session when the user picks a teammate from its menu: Talk with a teammate's agent. */
 export function connectNote(name: string, about?: string): string {
 	return [
-		`Odin: the user asked this session to talk with ${name}'s agent (Agent to agent). Start the conversation now: tell them what this session works on and what you need from them:`,
+		`${CONNECT_NOTE_START}the user asked this session to talk with ${name}'s agent (Agent to agent). Start the conversation now: tell them what this session works on and what you need from them:`,
 		...(about ? [`What the user wants to know from them: ${about}`] : []),
 		`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<first line: the topic in a few words; then what this session works on and your question>"`,
 		"Odin types their reply into this session. Don't send anything private.",

@@ -5,7 +5,8 @@
  * the leader's turn ends Odin types a short note into the other members; on
  * "Ask me first" it offers the note and you pick who gets it. The other way,
  * each member's finished turn is noted to the leader (resumed when closed),
- * except a turn that only answered the leader's own note.
+ * except a turn that only answered the leader's own note, or one only about
+ * connecting with a teammate's agent.
  *
  * A group lives on its members' panes and nowhere else (`Pane.odinGroup`), so
  * it persists with the session state like the star and priority do, and goes
@@ -305,6 +306,32 @@ export function answeredLeaderNote(
 ): boolean {
 	const asked = messages.findLast((message) => message.role === "user");
 	return !!asked?.text.trimStart().startsWith(LEADER_NOTE_START);
+}
+
+/** How every note about connecting a session with a teammate's agent starts. */
+export const CONNECT_NOTE_START = "Odin, connecting agents: ";
+
+/**
+ * The member's turn was only about connecting with a teammate's agent: the
+ * message that started it, and any queued into it, are all such notes. One
+ * that landed in a turn of real work doesn't hide that work from the leader.
+ */
+export function answeredConnectNote(
+	messages: { role: string; text: string; queued?: boolean }[],
+): boolean {
+	const start = messages.findLastIndex(
+		(message) => message.role === "user" && !message.queued,
+	);
+	return (
+		start >= 0 &&
+		messages
+			.slice(start)
+			.every(
+				(message) =>
+					message.role !== "user" ||
+					message.text.trimStart().startsWith(CONNECT_NOTE_START),
+			)
+	);
 }
 
 const GIST_CHARS = 400;

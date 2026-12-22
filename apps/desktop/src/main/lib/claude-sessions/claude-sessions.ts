@@ -688,6 +688,8 @@ export interface TranscriptMessage {
 	at: string | null;
 	/** PR urls `gh pr create` printed: this session opened them. */
 	opened?: true;
+	/** Sent while Claude was working: it joined the turn already running. */
+	queued?: true;
 	/** Branches this session pushed from the turn this message belongs to. */
 	pushed?: string[];
 	/** Pasted images as data URLs, only when asked for (`withImages`). */
@@ -843,6 +845,7 @@ function messagesReader(
 						role: "user",
 						text,
 						at: typeof entry.timestamp === "string" ? entry.timestamp : null,
+						queued: true,
 					});
 				return;
 			}

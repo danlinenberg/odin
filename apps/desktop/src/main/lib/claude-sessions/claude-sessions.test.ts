@@ -1615,7 +1615,12 @@ test("parseTranscript keeps a message sent while Claude was working", () => {
 		}),
 	].join("\n");
 	expect(parseTranscript(jsonl)).toEqual([
-		{ role: "user", text: "also scroll down", at: "2026-10-21T10:00:00Z" },
+		{
+			role: "user",
+			text: "also scroll down",
+			at: "2026-10-21T10:00:00Z",
+			queued: true,
+		},
 	]);
 });
 

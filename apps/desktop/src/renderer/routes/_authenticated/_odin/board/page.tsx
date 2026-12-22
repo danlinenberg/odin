@@ -163,6 +163,7 @@ import {
 import { isQueuedResume } from "shared/queued-resume";
 import { remoteCardsToReconnect, tmuxSession } from "shared/remote-reconnect";
 import {
+	answeredConnectNote,
 	answeredLeaderNote,
 	GROUP_COLORS,
 	GROUP_HEX,
@@ -7108,7 +7109,8 @@ function DevBoardPage() {
 	// member's last reply said. A closed leader is resumed with the note as its
 	// opening message; a live one gets it typed once it is at its prompt (a
 	// minute at most). A member turn that only answered the leader's own note
-	// is not reported, so the two never bounce notes back and forth. Notes go
+	// is not reported, so the two never bounce notes back and forth, nor is one
+	// only about connecting with a teammate's agent. Notes go
 	// one at a time, so two members finishing together don't race one resume.
 	// `message` is one the member sends now (action=tell-parent), the same way.
 	const noteLeaderChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -7138,7 +7140,8 @@ function DevBoardPage() {
 									.catch(() => null)
 							)?.messages ?? [])
 						: [];
-				if (answeredLeaderNote(messages)) return;
+				if (answeredLeaderNote(messages) || answeredConnectNote(messages))
+					return;
 				// Parked while this note waited its turn in the chain.
 				if (useTabsStore.getState().panes[leaderId]?.odinParked) return;
 				const where = sameMachine ? sessionId : undefined;
