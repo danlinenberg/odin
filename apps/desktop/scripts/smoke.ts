@@ -528,6 +528,18 @@ await step(
 		await waitForText("smoke answer from riley's session");
 		await waitForText("smoke refund job");
 		await waitForText("connect with this session");
+		// A click on a group's heading folds its rows away, the next brings them back.
+		for (const [verb, shown] of [
+			["Hide", false],
+			["Show", true],
+		] as const) {
+			await click("button", `${verb} In progress`);
+			const listed = await page<boolean>(
+				`document.querySelector('nav[aria-label="Conversations"]').textContent.includes("Smoke refund topic")`,
+			);
+			if (listed !== shown)
+				throw new Error(`${verb} In progress left its rows listed: ${listed}`);
+		}
 		// Huginn asks too, whichever screen is open.
 		await waitForText("asks your sessions something. let it in?");
 		if (SHOTS) {

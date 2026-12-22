@@ -1,10 +1,14 @@
 import { cn } from "@odin/ui/utils";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { LuBot } from "react-icons/lu";
+import { LuBot, LuChevronDown, LuChevronRight } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useTabsStore } from "renderer/stores/tabs/store";
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { toggleFold } from "../all/task-board";
 import { AGENT_TALK, MatchRow } from "../board/AgentTalkPanel";
+import { SECTION_LABEL } from "../components/FeedChrome";
 import { PILL } from "../components/pill";
 import { AskTeammate } from "./AskTeammate";
 import { ConversationPane } from "./ConversationPane";
@@ -20,6 +24,21 @@ const GROUPS: { group: Stage["group"]; title: string; pill: string }[] = [
 	{ group: "open", title: "In progress", pill: PILL.working },
 	{ group: "settled", title: "Settled", pill: PILL.neutral },
 ];
+
+/** The groups folded to their heading, kept after a restart. */
+const useFolds = create<{
+	folded: string[];
+	toggle: (group: Stage["group"]) => void;
+}>()(
+	persist(
+		(set) => ({
+			folded: [],
+			toggle: (group) =>
+				set((state) => ({ folded: toggleFold(state.folded, group) })),
+		}),
+		{ name: "odin.agent-talk.folds" },
+	),
+);
 
 /** "now", "5m", "2h", "3d" since a time. */
 function ago(at: number): string {
@@ -38,6 +57,7 @@ function ago(at: number): string {
 function AgentTalkPage() {
 	const { settings, on, rows, matches } = useAgentInbox(5_000);
 	const [picked, setPicked] = useState<string | null>(null);
+	const folded = useFolds((state) => state.folded);
 	const groups = GROUPS.map((g) => ({
 		...g,
 		rows: rows.filter((r) => r.stage.group === g.group),
@@ -60,22 +80,26 @@ function AgentTalkPage() {
 				<div className="flex min-h-0 flex-1">
 					<nav
 						aria-label="Conversations"
-						className="w-[360px] shrink-0 overflow-y-auto border-r border-border p-2"
+						className="w-[360px] shrink-0 overflow-y-auto border-r border-border px-2 pb-2"
 					>
 						{groups.map((g) => (
 							<section key={g.group} className="mb-3">
-								<h2 className="px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground">
-									{g.title} · {g.rows.length}
-								</h2>
-								{g.rows.map((r) => (
-									<Row
-										key={r.id}
-										r={r}
-										pill={g.pill}
-										selected={r.id === shown.id}
-										onPick={() => setPicked(r.id)}
-									/>
-								))}
+								<GroupHeading
+									group={g.group}
+									title={g.title}
+									pill={g.pill}
+									count={g.rows.length}
+								/>
+								{!folded.includes(g.group) &&
+									g.rows.map((r) => (
+										<Row
+											key={r.id}
+											r={r}
+											pill={g.pill}
+											selected={r.id === shown.id}
+											onPick={() => setPicked(r.id)}
+										/>
+									))}
 							</section>
 						))}
 					</nav>
@@ -87,6 +111,51 @@ function AgentTalkPage() {
 				settings && <Empty on={on} alone={!settings.teammates.length} />
 			)}
 		</div>
+	);
+}
+
+/**
+ * A group's heading, like the ones in Tasks: a click folds the group to this
+ * line. It stays at the top while its rows scroll.
+ */
+function GroupHeading({
+	group,
+	title,
+	pill,
+	count,
+}: {
+	group: Stage["group"];
+	title: string;
+	pill: string;
+	count: number;
+}) {
+	const folded = useFolds((state) => state.folded.includes(group));
+	const toggle = useFolds((state) => state.toggle);
+	const Chevron = folded ? LuChevronRight : LuChevronDown;
+	return (
+		<h2 className="sticky top-0 z-10 bg-background">
+			<button
+				type="button"
+				aria-expanded={!folded}
+				title={folded ? `Show ${title}` : `Hide ${title}`}
+				onClick={() => toggle(group)}
+				className={cn(
+					SECTION_LABEL,
+					"w-full cursor-pointer gap-1.5 px-2.5 text-left hover:text-foreground",
+				)}
+			>
+				<Chevron className="size-3 shrink-0" aria-hidden />
+				{title}
+				<span
+					className={cn(
+						"rounded-[10px] px-1.5 font-medium tracking-normal tabular-nums",
+						pill,
+					)}
+				>
+					{count}
+				</span>
+			</button>
+		</h2>
 	);
 }
 
