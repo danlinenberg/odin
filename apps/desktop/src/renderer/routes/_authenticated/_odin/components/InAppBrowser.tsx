@@ -385,7 +385,7 @@ export function InAppBrowser() {
 			onSuccess: (result) => {
 				if (!result) return;
 				toast(`Signed in like ${result.browser}`, {
-					description: `${result.imported} cookies for your connected sites, from ${result.profile}.`,
+					description: `${result.imported} cookies for your connected sites, from ${result.profile}.${result.skippedGoogle ? " Google isn't copied: sign in to it here once." : ""}`,
 				});
 				reloadAll();
 			},

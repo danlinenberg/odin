@@ -102,6 +102,15 @@ export function cookieDomains(connected = connectedSites()): string[] {
 	];
 }
 
+/**
+ * The sites an import copies: the kept ones, without Google. Google renews a
+ * session's cookies every few minutes, so a copy leaves two browsers renewing
+ * one session apart, and Google ends it. Signed in to here, it has its own.
+ */
+export function importDomains(kept = cookieDomains()): string[] {
+	return kept.filter((domain) => domain !== "google.com");
+}
+
 export function isConnectionCookie(hostKey: string, domains: string[]) {
 	const host = hostKey.replace(/^\./, "").toLowerCase();
 	return domains.some(
@@ -257,6 +266,8 @@ export async function importBrowserCookies({ ask = true } = {}): Promise<{
 	browser: string;
 	profile: string;
 	imported: number;
+	/** Google is connected but was left out: you sign in to it in the panel. */
+	skippedGoogle: boolean;
 } | null> {
 	if (process.platform !== "darwin") {
 		throw new Error("Importing cookies works on macOS only.");
@@ -292,7 +303,8 @@ export async function importBrowserCookies({ ask = true } = {}): Promise<{
 
 		const now = Date.now() / 1000;
 		const cookies = session.fromPartition(IN_APP_BROWSER_PARTITION).cookies;
-		const domains = cookieDomains();
+		const kept = cookieDomains();
+		const domains = importDomains(kept);
 		let imported = 0;
 		for (const row of rows) {
 			if (!isConnectionCookie(row.host_key, domains)) continue;
@@ -309,6 +321,7 @@ export async function importBrowserCookies({ ask = true } = {}): Promise<{
 			browser: source.browser.name,
 			profile: source.profile,
 			imported,
+			skippedGoogle: domains.length < kept.length,
 		};
 	} finally {
 		await rm(tmp, { recursive: true, force: true });

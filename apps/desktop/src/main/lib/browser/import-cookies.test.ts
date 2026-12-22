@@ -9,6 +9,7 @@ import {
 	cookieDomains,
 	cookieKey,
 	decryptValue,
+	importDomains,
 	isConnectionCookie,
 	newestCookieDb,
 	toCookie,
@@ -143,6 +144,16 @@ describe("cookieDomains", () => {
 		expect(isConnectionCookie(".slack.com", slackOnly)).toBe(true);
 		expect(isConnectionCookie("github.com", slackOnly)).toBe(false);
 		expect(isConnectionCookie("www.notion.so", slackOnly)).toBe(false);
+	});
+
+	test("an import leaves out Google's sign-in, which the clean-up keeps", () => {
+		const kept = cookieDomains(["slack", "gmail"]);
+		const copied = importDomains(kept);
+		for (const host of [".google.com", "accounts.google.com"]) {
+			expect(isConnectionCookie(host, kept)).toBe(true);
+			expect(isConnectionCookie(host, copied)).toBe(false);
+		}
+		expect(isConnectionCookie(".slack.com", copied)).toBe(true);
 	});
 
 	test("keeps claude.ai, where artifacts open, with no connection", () => {
