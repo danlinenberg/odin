@@ -15,6 +15,7 @@
  */
 
 import type { OdinTask } from "renderer/routes/_authenticated/_odin/hooks/odin-task";
+import { AWAY_DAYS } from "shared/away-tasks";
 import type { HostDone, HostFeeds } from "../phone/host/feeds";
 import type { AddedTask, DoneMark } from "../phone/host/inbox";
 import type { Host } from "./host-base";
@@ -38,9 +39,6 @@ export interface AwayTasks {
 	/** My own Tasks here, for the host's board. */
 	todos?: OdinTask[];
 }
-
-/** How long a sent list stays good with this computer away: the night plan's reach. */
-export const AWAY_DAYS = 3;
 
 const write = (name: string) =>
 	`umask 077; mkdir -p ~/.odin/night/stopped && cat > ~/.odin/night/${name}.new && mv ~/.odin/night/${name}.new ~/.odin/night/${name}`;

@@ -1,4 +1,5 @@
-import { type Client, utils } from "ssh2";
+import type { Duplex } from "node:stream";
+import { Client, utils } from "ssh2";
 import type { Host } from "./host-base";
 
 /**
@@ -31,6 +32,38 @@ export interface HostLogin {
 	adminUser?: string | null;
 }
 
+/**
+ * Logs in over an open stream. A connection that dies without a word (the
+ * computer slept, the network changed) never errors by itself, and every
+ * command on it hung for good: the keepalive drops it after about a minute.
+ */
+export async function login(
+	sock: Duplex,
+	username: string,
+	privateKey: string,
+	keepaliveInterval = 15_000,
+): Promise<Client> {
+	const client = new Client();
+	await new Promise<void>((resolve, reject) => {
+		// Not once: a handshake timeout emits an error, then the SSM socket's
+		// abort emits another, and an unheard one crashes the app.
+		client.once("ready", resolve).on("error", (err) => {
+			// A failed handshake leaves the SSM plugin running otherwise.
+			sock.destroy();
+			reject(err);
+		});
+		client.connect({
+			sock,
+			username,
+			privateKey,
+			readyTimeout: 60_000,
+			keepaliveInterval,
+			keepaliveCountMax: 4,
+		});
+	});
+	return client;
+}
+
 /** Runs a command on the host, `input` on its stdin; its stdout, or an error with its stderr. */
 export function runOnHost(
 	client: Client,
@@ -46,10 +79,18 @@ export function runOnHost(
 				.on("data", (chunk: Buffer) => {
 					out += chunk;
 				})
-				.on("close", (code: number) =>
-					code === 0 || code === undefined
+				// No code: the connection dropped before the command ended.
+				.on("close", (code?: number | null) =>
+					code === 0
 						? resolve(out.trim())
-						: reject(new Error(errors.trim() || `exit ${code}`)),
+						: reject(
+								new Error(
+									errors.trim() ||
+										(code === undefined
+											? "The connection to the host dropped"
+											: `exit ${code}`),
+								),
+							),
 				);
 			stream.stderr.on("data", (chunk: Buffer) => {
 				errors += chunk;

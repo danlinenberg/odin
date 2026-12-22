@@ -40,7 +40,6 @@ import {
 	planLimitedUntil,
 } from "main/lib/remote-host/api-key-fallback";
 import {
-	AWAY_DAYS,
 	awayInbox,
 	claimScheduledRun,
 	clearAwayTasks,
@@ -197,6 +196,7 @@ import {
 import { resolveElectronBinary } from "main/lib/terminal-host/electron-binary";
 import { readVoice, voiceText } from "main/lib/voice-profile";
 import { AUTO_START_SOURCES, newAutoStartRows } from "shared/auto-start";
+import { AWAY_DAYS } from "shared/away-tasks";
 import {
 	awsSignInNeeded,
 	hostNameProblem,
@@ -2469,7 +2469,6 @@ export const createRemoteHostRouter = () =>
 								skill: z.string().optional(),
 							}),
 						)
-						.max(500)
 						.optional(),
 					/** Done here, so the host's own board leaves it out. */
 					done: z

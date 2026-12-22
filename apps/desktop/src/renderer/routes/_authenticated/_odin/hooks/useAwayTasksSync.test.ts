@@ -1,6 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { doneChecker } from "renderer/stores/done-check";
-import { hostDone, newMarks, panesOnSession, wokeUp } from "./useAwayTasksSync";
+import {
+	hostDone,
+	newMarks,
+	openTodos,
+	panesOnSession,
+	wokeUp,
+} from "./useAwayTasksSync";
 
 describe("hostDone", () => {
 	it("hides rows a session took here, even after a newer mention", () => {
@@ -27,6 +33,17 @@ describe("hostDone", () => {
 			at: 5,
 			url: "u",
 		});
+	});
+});
+
+describe("openTodos", () => {
+	it("leaves out tasks done or taken here", () => {
+		const done = hostDone({ "task:done": { at: 5, url: null } }, [
+			"task:taken",
+		]);
+		expect(
+			openTodos([{ id: "done" }, { id: "taken" }, { id: "open" }], done),
+		).toEqual([{ id: "open" }]);
 	});
 });
 

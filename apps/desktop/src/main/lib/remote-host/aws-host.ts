@@ -1,8 +1,8 @@
 import type { Duplex } from "node:stream";
 import { EC2Client, RebootInstancesCommand } from "@aws-sdk/client-ec2";
-import { Client } from "ssh2";
+import type { Client } from "ssh2";
 import { RemoteHost } from "./host-base";
-import { loginKeyPair } from "./ssh";
+import { login, loginKeyPair } from "./ssh";
 import { awsClientConfig, keyRefused, openSsmLogin } from "./ssm";
 
 /** A host that is an EC2 instance, reached over SSM with a one-time key. */
@@ -84,21 +84,5 @@ async function connectOnce(
 	const sock = await openSsmLogin(host.ssmTarget, host.user, key.public, {
 		overSsm,
 	});
-	const client = new Client();
-	await new Promise<void>((resolve, reject) => {
-		// Not once: a handshake timeout emits an error, then the SSM socket's
-		// abort emits another, and an unheard one crashes the app.
-		client.once("ready", resolve).on("error", (err) => {
-			// A failed handshake leaves the SSM plugin running otherwise.
-			sock.destroy();
-			reject(err);
-		});
-		client.connect({
-			sock,
-			username: host.user,
-			privateKey: key.private,
-			readyTimeout: 60_000,
-		});
-	});
-	return client;
+	return login(sock, host.user, key.private);
 }
