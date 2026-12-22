@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import type { Client } from "ssh2";
 import { hostHasConversation, withSharedHost } from "./host-conversations";
+import { hostFrom } from "./host-kind";
 
 const host = { instanceId: "i-1", user: "odin-dan" };
 
@@ -42,8 +43,12 @@ describe("withSharedHost", () => {
 		const held = new Promise<void>((resolve) => {
 			release = resolve;
 		});
-		const first = withSharedHost(host, () => held.then(() => "a"), connect);
-		const second = withSharedHost(host, async () => "b", connect);
+		const first = withSharedHost(
+			hostFrom(host),
+			() => held.then(() => "a"),
+			connect,
+		);
+		const second = withSharedHost(hostFrom(host), async () => "b", connect);
 		expect(await second).toBe("b");
 		expect(clients).toHaveLength(1);
 		expect(clients[0]?.ended).toBe(0);
@@ -51,7 +56,9 @@ describe("withSharedHost", () => {
 		expect(await first).toBe("a");
 		expect(clients[0]?.ended).toBe(1);
 		// The next ask, with nobody on the connection, opens a new one.
-		expect(await withSharedHost(host, async () => "c", connect)).toBe("c");
+		expect(await withSharedHost(hostFrom(host), async () => "c", connect)).toBe(
+			"c",
+		);
 		expect(clients).toHaveLength(2);
 		expect(clients[1]?.ended).toBe(1);
 	});
@@ -63,10 +70,10 @@ describe("withSharedHost", () => {
 			throw new Error("no route");
 		};
 		await expect(
-			withSharedHost(host, async () => "x", connect),
+			withSharedHost(hostFrom(host), async () => "x", connect),
 		).rejects.toThrow("no route");
 		await expect(
-			withSharedHost(host, async () => "x", connect),
+			withSharedHost(hostFrom(host), async () => "x", connect),
 		).rejects.toThrow("no route");
 		expect(attempts).toBe(2);
 	});
@@ -79,7 +86,7 @@ describe("hostHasConversation", () => {
 		);
 		expect(
 			await hostHasConversation(
-				host,
+				hostFrom(host),
 				"abc",
 				async () => found as unknown as Client,
 			),
@@ -89,7 +96,7 @@ describe("hostHasConversation", () => {
 		const none = fakeClient("");
 		expect(
 			await hostHasConversation(
-				host,
+				hostFrom(host),
 				"abc",
 				async () => none as unknown as Client,
 			),
@@ -98,7 +105,7 @@ describe("hostHasConversation", () => {
 
 	test("an unreachable host is an error, not a no", async () => {
 		await expect(
-			hostHasConversation(host, "abc", async () => {
+			hostHasConversation(hostFrom(host), "abc", async () => {
 				throw new Error("SSM timed out");
 			}),
 		).rejects.toThrow("SSM timed out");

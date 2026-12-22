@@ -18,9 +18,10 @@ import type { OdinTask } from "renderer/routes/_authenticated/_odin/hooks/odin-t
 import { AWAY_DAYS } from "shared/away-tasks";
 import type { HostDone, HostFeeds } from "../phone/host/feeds";
 import type { AddedTask, DoneMark } from "../phone/host/inbox";
+import type { Host } from "./host-base";
 import { ensureNightRunner, NIGHT_RUNNER_PY, type NightTask } from "./night";
 import { sh } from "./session";
-import { connectHost, type HostLogin, runOnHost } from "./ssh";
+import { runOnHost } from "./ssh";
 
 /** The list on the host, beside the night plan. */
 export interface AwayTasks {
@@ -44,12 +45,12 @@ const write = (name: string) =>
 
 /** Sends the list and the secrets its sessions start with, and the files their prompts name. */
 export async function pushAwayTasks(
-	host: HostLogin,
+	host: Host,
 	away: AwayTasks,
 	secrets: string,
 	files: { local: string; remote: string }[],
 ): Promise<void> {
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		await runOnHost(client, write("env"), secrets);
 		if (files.length) {
@@ -94,12 +95,12 @@ export interface HostSchedule {
  * (night.ts run_schedules), so it installs that runner when it's missing.
  */
 export async function pushSchedules(
-	host: HostLogin,
+	host: Host,
 	schedules: HostSchedule[],
 	secrets: string,
 	files: { local: string; remote: string }[],
 ): Promise<void> {
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		await runOnHost(client, write("env"), secrets);
 		if (files.length) {
@@ -138,12 +139,12 @@ export const scheduledRunKey = (schedule: string, slot: number) =>
  * host's runner already started that run while this computer was away.
  */
 export async function claimScheduledRun(
-	host: HostLogin,
+	host: Host,
 	key: string,
 	/** The night timer's own copy for a Slack message: Away tasks may be off. */
 	runner = "~/.odin/night/runner.py",
 ): Promise<boolean> {
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		const out = await runOnHost(client, `python3 ${runner} claim ${sh(key)}`);
 		return out.trim().split("\n").pop() !== "already";
@@ -159,8 +160,8 @@ export async function claimScheduledRun(
 export const clearAwayScript =
 	"rm -f ~/.odin/night/away.json ~/.odin/night/schedules.json ~/.odin/night/board.json ~/.odin/night/added.jsonl ~/.odin/night/done.jsonl ~/.odin/night/runner.py; [ -f ~/.odin/night/plan.json ] || rm -f ~/.odin/night/env";
 
-export async function clearAwayTasks(host: HostLogin): Promise<void> {
-	const client = await connectHost(host);
+export async function clearAwayTasks(host: Host): Promise<void> {
+	const client = await host.connect();
 	try {
 		await runOnHost(client, clearAwayScript);
 	} finally {
@@ -208,11 +209,11 @@ print(json.dumps({"added": rows("added.jsonl"), "done": rows("done.jsonl")}))
 
 /** What the phone typed and put away on the host; with `before`, what's that old is dropped first, from `only` when given. */
 export async function awayInbox(
-	host: HostLogin,
+	host: Host,
 	before?: number,
 	only?: "added" | "done",
 ): Promise<{ added: AddedTask[]; done: DoneMark[] }> {
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		const raw = await runOnHost(
 			client,

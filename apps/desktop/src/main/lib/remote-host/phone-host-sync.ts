@@ -19,6 +19,7 @@ import {
 	activeProfileId,
 	readOdinConfig,
 } from "../../../lib/trpc/routers/odin-config";
+import type { Host } from "./host-base";
 import { hostOwners } from "./owner";
 import {
 	phoneHostBoardScript,
@@ -27,7 +28,7 @@ import {
 	phoneHostStarsScript,
 	phoneHostUnpairScript,
 } from "./phone-host";
-import { connectHost, type HostLogin, runOnHost } from "./ssh";
+import { runOnHost } from "./ssh";
 
 /**
  * Keeps the phone server on the remote host (phone-host.ts) installed,
@@ -35,8 +36,6 @@ import { connectHost, type HostLogin, runOnHost } from "./ssh";
  * computer's Odin. Its code-less link comes back here (host-link.ts), for
  * the phones to reach it with no second QR code.
  */
-
-type Host = HostLogin & { name?: string };
 
 const hostName = (host: Host) => host.name || host.instanceId;
 
@@ -163,7 +162,7 @@ export async function syncPhoneBoards(hosts: Host[]): Promise<boolean> {
 		hosts
 			.filter((host) => sentBoards.get(host.instanceId) !== cards)
 			.map(async (host) => {
-				const client = await connectHost(host);
+				const client = await host.connect();
 				try {
 					await runOnHost(
 						client,
@@ -199,7 +198,7 @@ export function syncPhoneHostSoon(): void {
 		const host = readOdinConfig().remoteHost;
 		if (!host || !phoneEnabled()) return;
 		void (async () => {
-			const client = await connectHost(host);
+			const client = await host.connect();
 			try {
 				await sendPhoneHost(host, client);
 			} finally {
@@ -211,7 +210,7 @@ export function syncPhoneHostSoon(): void {
 
 /** Unpair all reaches the host's phones too. */
 export async function unpairPhoneHost(host: Host): Promise<void> {
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		await runOnHost(client, phoneHostUnpairScript);
 		if (phoneEnabled()) await sendPhoneHost(host, client);
