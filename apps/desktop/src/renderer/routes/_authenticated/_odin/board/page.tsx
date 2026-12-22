@@ -2435,7 +2435,7 @@ function TagMenu({
 	onRunOnHost?: () => void;
 	/** Set for a session on the host: its folder there, in VS Code over SSH. */
 	onVsCodeOnHost?: () => void;
-	onRemind: (day: string) => void;
+	onRemind: (day: string, at?: string) => void;
 	/** Whether the session's thread or PR pings you; unset when it has neither. */
 	watching?: boolean;
 	/** What it watches, for the label: "replies", "approval" or both. */
@@ -2591,8 +2591,8 @@ function TagMenu({
 			<div className="my-1.5 border-y border-border py-1.5">
 				<RemindButton
 					label="Remind me…"
-					onPick={(day) => {
-						onRemind(day);
+					onPick={(day, at) => {
+						onRemind(day, at);
 						onClose();
 					}}
 					className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-attention"
@@ -3000,7 +3000,7 @@ interface CardActions {
 	markDone: (card: BoardCard) => void;
 	/** Off the board with no toast of its own; returns the undo. */
 	endCard: (card: BoardCard) => (() => void) | undefined;
-	remindMe: (card: BoardCard, day: string) => void;
+	remindMe: (card: BoardCard, day: string, at?: string) => void;
 	resumeCard: (card: BoardCard) => Promise<void>;
 	cardTitle: (card: BoardCard) => string;
 	tickRow: (paneId: string, shift: boolean) => void;
@@ -3388,7 +3388,7 @@ const BoardCardTile = memo(
 								✓ Done
 							</button>
 							<RemindButton
-								onPick={(day) => actions.remindMe(card, day)}
+								onPick={(day, at) => actions.remindMe(card, day, at)}
 								className="rounded-[5px] px-1.5 text-[11px] text-muted-foreground opacity-0 hover:bg-attention/15 hover:text-attention group-hover:opacity-100"
 							/>
 						</div>
@@ -8376,14 +8376,15 @@ function DevBoardPage() {
 		toggleStar: (paneId) => cardActionsRef.current?.toggleStar(paneId),
 		markDone: (card) => cardActionsRef.current?.markDone(card),
 		endCard: (card) => cardActionsRef.current?.endCard(card),
-		remindMe: (card, day) => cardActionsRef.current?.remindMe(card, day),
+		remindMe: (card, day, at) =>
+			cardActionsRef.current?.remindMe(card, day, at),
 		resumeCard: async (card) => cardActionsRef.current?.resumeCard(card),
 		cardTitle: (card) => cardActionsRef.current?.cardTitle(card) ?? "",
 		tickRow: (paneId, shift) => cardActionsRef.current?.tickRow(paneId, shift),
 		openPane: (paneId) => cardActionsRef.current?.openPane(paneId),
 		paneTitle: (paneId) => cardActionsRef.current?.paneTitle(paneId) ?? "",
 	}));
-	const remindMe = (card: BoardCard, day: string) => {
+	const remindMe = (card: BoardCard, day: string, at?: string) => {
 		const sessionId =
 			card.pane.claudeSessionId ??
 			usePaneMeta.getState().sessionIdByPane[card.pane.id];
@@ -8403,9 +8404,12 @@ function DevBoardPage() {
 				brief: usePaneMeta.getState().briefByPane[card.pane.id],
 			},
 			day,
+			at,
 		);
 		doneAnywhere(card);
-		toast.success(`Reminding you ${day} - ${title.slice(0, 50)}`);
+		toast.success(
+			`Reminding you ${at ? `today at ${at}` : day} - ${title.slice(0, 50)}`,
+		);
 	};
 	const pingWhen = (card: BoardCard, condition: string) => {
 		const paneId = card.pane.id;
@@ -8982,7 +8986,7 @@ function DevBoardPage() {
 					dueKey={`session:${tagMenu.paneId}`}
 					dueTitle={tagMenuCard ? cardTitle(tagMenuCard) : "Session"}
 					onRename={(title) => renamePane(tagMenu.paneId, title)}
-					onRemind={(day) => tagMenuCard && remindMe(tagMenuCard, day)}
+					onRemind={(day, at) => tagMenuCard && remindMe(tagMenuCard, day, at)}
 					// Ping me's own watches: a "Ping me when..." isn't Ping me being on.
 					watching={Object.entries(watches).some(
 						([key, w]) => w.paneId === tagMenu.paneId && !key.startsWith(WHEN),
@@ -10042,7 +10046,7 @@ function DevBoardPage() {
 								✓ Done
 							</button>
 							<RemindButton
-								onPick={(day) => remindMe(drawerCard, day)}
+								onPick={(day, at) => remindMe(drawerCard, day, at)}
 								label="Remind me"
 								className={cn(
 									"rounded-[7px] px-3 py-1.5 text-xs font-semibold",
