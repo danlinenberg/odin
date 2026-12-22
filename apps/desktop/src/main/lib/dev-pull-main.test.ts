@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { needsRestart, pullMainIfClean } from "./dev-pull-main";
@@ -36,19 +36,44 @@ function setup() {
 }
 
 describe("pullMainIfClean", () => {
+	test("leaves a pull that needs a restart for later, unless told to restart", async () => {
+		const { clone } = setup();
+		git(clone, "reset", "-q", "--hard", "origin/main");
+		mkdirSync(join(clone, "packages"));
+		writeFileSync(join(clone, "packages/a.ts"), "export {};");
+		git(clone, "add", "packages/a.ts");
+		git(
+			clone,
+			"-c",
+			"user.email=a@example.com",
+			"-c",
+			"user.name=A",
+			"commit",
+			"-q",
+			"-m",
+			"main-process code",
+		);
+		git(clone, "push", "-q", "origin", "main");
+		git(clone, "reset", "-q", "--hard", "HEAD~1");
+		const before = git(clone, "rev-parse", "HEAD");
+		expect(await pullMainIfClean(clone, false)).toBe("skipped");
+		expect(git(clone, "rev-parse", "HEAD")).toBe(before);
+		expect(await pullMainIfClean(clone, true)).toBe("restart");
+	});
+
 	test("fast-forwards a clean main, leaves a dirty one alone", async () => {
 		const { origin, clone } = setup();
 		writeFileSync(join(clone, "dirty.txt"), "x");
 		git(clone, "add", "dirty.txt");
-		expect(await pullMainIfClean(clone)).toBe("skipped");
+		expect(await pullMainIfClean(clone, true)).toBe("skipped");
 		git(clone, "reset", "-q");
-		expect(await pullMainIfClean(clone)).toBe("pulled");
+		expect(await pullMainIfClean(clone, true)).toBe("pulled");
 		expect(git(clone, "rev-parse", "HEAD")).toBe(
 			git(origin, "rev-parse", "main"),
 		);
-		expect(await pullMainIfClean(clone)).toBe("current");
+		expect(await pullMainIfClean(clone, true)).toBe("current");
 		git(clone, "checkout", "-q", "-b", "other");
-		expect(await pullMainIfClean(clone)).toBe("skipped");
+		expect(await pullMainIfClean(clone, true)).toBe("skipped");
 	});
 });
 
