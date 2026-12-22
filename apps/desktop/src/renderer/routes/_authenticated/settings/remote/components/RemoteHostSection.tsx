@@ -177,6 +177,7 @@ export function RemoteHostSection() {
 		onSuccess: () => {
 			utils.remoteHost.health.invalidate();
 			utils.remoteHost.awsInstances.invalidate();
+			utils.remoteHost.awsHostProfiles.invalidate();
 		},
 		onError,
 	});
@@ -541,6 +542,15 @@ export function RemoteHostSection() {
 
 	const error = instances.error;
 	const [advancedOpen, setAdvancedOpen] = useState(false);
+	// Only the profiles that can use the hosts can be picked. None found (no
+	// host yet, or signed out everywhere) leaves them all open. The saved
+	// region, so typing one doesn't check every profile per key.
+	const hostProfiles = electronTrpc.remoteHost.awsHostProfiles.useQuery(
+		{ region: saved?.region ?? DEFAULT_REGION },
+		{ enabled: loaded && advancedOpen, staleTime: 5 * 60_000 },
+	);
+	const cannotUseHosts = (name: string) =>
+		!!hostProfiles.data?.length && !hostProfiles.data.includes(name);
 	// What the host gets: one line, its switches behind Choose.
 	const [choosing, setChoosing] = useState(false);
 	// Every Odin = host instance in the account and region, narrowed by the search.
@@ -1177,9 +1187,13 @@ export function RemoteHostSection() {
 					<SettingRow
 						label="AWS profile"
 						description={
-							fallbackProfile
-								? `From your AWS config. It has no default profile, so Odin uses ${fallbackProfile} until you pick another.`
-								: "From your AWS config. Leave on Default to use the default profile."
+							hostProfiles.isLoading
+								? "Checking which profiles can use Odin hosts..."
+								: hostProfiles.data?.length
+									? "Only profiles that can use the Odin hosts in this region can be picked."
+									: fallbackProfile
+										? `From your AWS config. It has no default profile, so Odin uses ${fallbackProfile} until you pick another.`
+										: "From your AWS config. Leave on Default to use the default profile."
 						}
 					>
 						<Select
@@ -1195,10 +1209,16 @@ export function RemoteHostSection() {
 							</SelectTrigger>
 							<SelectContent>
 								{!fallbackProfile && (
-									<SelectItem value="__default">Default</SelectItem>
+									<SelectItem value="__default" disabled={cannotUseHosts("")}>
+										Default
+									</SelectItem>
 								)}
 								{profiles.map((name) => (
-									<SelectItem key={name} value={name}>
+									<SelectItem
+										key={name}
+										value={name}
+										disabled={cannotUseHosts(name)}
+									>
 										{name}
 									</SelectItem>
 								))}

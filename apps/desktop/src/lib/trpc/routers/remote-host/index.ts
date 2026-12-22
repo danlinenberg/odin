@@ -55,6 +55,7 @@ import {
 	listInstances,
 	listLaunchTemplates,
 	listTagChoices,
+	profilesWithHosts,
 	setUpHost,
 	type UseHostStep,
 	waitForHost,
@@ -976,6 +977,12 @@ export const createRemoteHostRouter = () =>
 				updateOdinConfig({ awsInstances: input });
 			}),
 		awsProfiles: publicProcedure.query(() => listAwsProfiles()),
+		/** The profiles that can use the region's hosts, "" for AWS's default; see profilesWithHosts. */
+		awsHostProfiles: publicProcedure
+			.input(awsTarget.pick({ region: true }))
+			.query(({ input }) =>
+				profilesWithHosts(["", ...listAwsProfiles()], input.region),
+			),
 		/** The profile Odin signs in with when none is picked and the AWS config has no [default]; null when AWS's own default works. */
 		awsFallbackProfile: publicProcedure.query(
 			() => fallbackAwsProfile() ?? null,
