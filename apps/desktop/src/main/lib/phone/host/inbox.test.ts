@@ -65,6 +65,15 @@ describe("the phone with the Mac away: New task", () => {
 		expect(started).toEqual([addedTasks()[1].key]);
 	});
 
+	test("Start on a task the Mac left refuses context instead of dropping it", async () => {
+		await expect(
+			caller().start({ id: "task:1", context: "Keep it short" }),
+		).rejects.toThrow("context can't be added here");
+		expect(started).toEqual([]);
+		await caller().start({ id: "task:1" });
+		expect(started).toEqual(["task:1"]);
+	});
+
 	test("takes the files the phone uploaded here, named under the text", async () => {
 		const photo = join(hostPaths.attachments, "1-abc.png");
 		await caller().add({ text: "Fix the gate", paths: [photo] });

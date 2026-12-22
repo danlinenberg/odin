@@ -689,6 +689,8 @@ async function launchTask(
 	onFailed?: (error: string) => void,
 	/** The session that asked for it (`from=`): the new one joins its group. */
 	from?: string,
+	/** Context typed on the phone's Start, as the desktop's "+ Add context". */
+	context?: string,
 ): Promise<string | null> {
 	// Its Slack thread already has a session the host's Night Agent started:
 	// a second one would do the same work over.
@@ -715,7 +717,9 @@ async function launchTask(
 		skill: task.skill,
 		repoPath: task.repo,
 		onHost,
-		...(lead && { guidelines: ledByLine(lead.title, lead.group) }),
+		guidelines: [lead && ledByLine(lead.title, lead.group), context]
+			.filter(Boolean)
+			.join("\n\n"),
 		onCreated: (created) => {
 			if (lead)
 				useTabsStore.setState((state) => ({
@@ -776,14 +780,23 @@ function openedPane(
 	task: CrowDeps["todos"][number],
 	deps: CrowDeps,
 	onHost?: boolean,
+	context?: string,
 ): Promise<string> {
 	return new Promise((resolve) => {
 		let error = "Couldn't start it.";
 		const answer = (paneId: string | null) =>
 			resolve(JSON.stringify(paneId ? { paneId } : { error }));
-		void launchTask(task, deps, answer, onHost, (why) => {
-			error = why;
-		}).then(answer);
+		void launchTask(
+			task,
+			deps,
+			answer,
+			onHost,
+			(why) => {
+				error = why;
+			},
+			undefined,
+			context,
+		).then(answer);
 	});
 }
 
@@ -977,6 +990,8 @@ function runOdinAction(
 				// A session was started on it at some point, open or not.
 				ran: !!task.paneId,
 				queued: queued(task.paneId),
+				// Where the New task box set it to run, if it did.
+				onHost: task.onHost,
 			})),
 			...(forPhone ? phoneSourceTasks(deps.waiting, queue) : []),
 		]);
@@ -1146,11 +1161,14 @@ function runOdinAction(
 		if (awayProfile(args.from, deps.activeId))
 			return "Not started: Odin's window is on another profile than this session's, so those tasks and the sessions started for them would belong to that profile. Ask again when the user is back on this session's profile.";
 		const ids = (args.ids ?? "").split(",").map((id) => id.trim());
-		// The phone's Start on a feed's row: as Next in line's, with nothing asked.
+		// The phone's Start asks these two, as the desktop's Start dialog does.
+		const context = args.context ?? "";
+		const onHost = args.host ? args.host === "true" : undefined;
+		// The phone's Start on a feed's row: as Next in line's, already answered.
 		const row = phoneSourceRow(deps.waiting, args.ids ?? "");
 		if (row)
 			return deps
-				.startRow(row, undefined, { guidelines: "", images: [] })
+				.startRow(row, undefined, { guidelines: context, images: [], onHost })
 				.then((result) =>
 					JSON.stringify(
 						result.ok ? { paneId: result.paneId } : { error: result.error },
@@ -1171,7 +1189,7 @@ function runOdinAction(
 			return `Lined up ${added.length} to run one by one (${line.length + added.length} waiting) - Odin starts each when the last stops working: ${added.map(title).join("; ")}`;
 		}
 		if (args.open === "true" && tasks.length === 1)
-			return openedPane(tasks[0], deps);
+			return openedPane(tasks[0], deps, onHost, context);
 		// A task that already has an open session (Remote auto-start may have
 		// started it a moment ago) gets no second one: Start another session
 		// on the board is how you ask for that.

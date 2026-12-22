@@ -528,8 +528,23 @@ export const hostPhoneRouter = t.router({
 	 * starts here in tmux, and the laptop puts it on the board when it wakes.
 	 */
 	start: t.procedure
-		.input(z.object({ id: z.string().min(1).max(500) }))
-		.mutation(({ input }) => startHere(input.id)),
+		.input(
+			z.object({
+				id: z.string().min(1).max(500),
+				context: z.string().optional(),
+			}),
+		)
+		.mutation(({ input }) => {
+			// The laptop wrote the task's prompt before it left: say so, rather
+			// than start without what was typed.
+			if (input.context)
+				throw new TRPCError({
+					code: "PRECONDITION_FAILED",
+					message:
+						"Your Mac just went away, and context can't be added here. Clear it to start the task as it is, or put it in a new task.",
+				});
+			return startHere(input.id);
+		}),
 
 	/**
 	 * New task on the phone with the Mac away: kept here for the Mac to add to

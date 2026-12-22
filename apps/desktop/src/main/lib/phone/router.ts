@@ -378,6 +378,7 @@ export const phoneRouter = t.router({
 				priority?: number;
 				/** Slack, Jira, GitHub or Notion; absent on my own tasks. */
 				source?: string;
+				onHost?: boolean;
 			}[],
 		);
 		const [sessionRows, backlogRows, doneRows] = await Promise.all([
@@ -959,9 +960,24 @@ export const phoneRouter = t.router({
 		}),
 
 	start: t.procedure
-		.input(z.object({ id: z.string().min(1) }))
+		.input(
+			z.object({
+				id: z.string().min(1),
+				/** Goes in the session's first message, under the task. */
+				context: z.string().max(20_000).optional(),
+				/** This Mac or the remote host; unset keeps the switch in Settings. */
+				onHost: z.boolean().optional(),
+			}),
+		)
 		.mutation(async ({ input }) =>
-			startedPane(await board("start", { ids: input.id, open: "true" })),
+			startedPane(
+				await board("start", {
+					ids: input.id,
+					open: "true",
+					...(input.context && { context: input.context }),
+					...(input.onHost !== undefined && { host: String(input.onHost) }),
+				}),
+			),
 		),
 
 	/** The drawer's Start now on a session the launch gate held back. */
