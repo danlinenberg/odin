@@ -161,7 +161,7 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 										type="button"
 										disabled={askOthers.isPending}
 										onClick={() => askOthers.mutate({ id: c.id })}
-										title="Odin picks from the sessions you have open now; when none knows, it goes on your task list"
+										title="Odin picks from the sessions you have open now; when none knows, Odin answers from an overview of your work, or puts it on your task list"
 										className={cn(SMALL, BUTTON.primary)}
 									>
 										Ask my open sessions

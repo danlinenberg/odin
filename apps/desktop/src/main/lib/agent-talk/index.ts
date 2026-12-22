@@ -30,6 +30,13 @@ import {
 } from "./logic";
 import { displayName } from "./overlap-logic";
 import {
+	type OverviewInput,
+	overviewPrompt,
+	overviewText,
+	overviewTurn,
+	parseOverview,
+} from "./overview";
+import {
 	ask,
 	handle,
 	keepLine,
@@ -51,7 +58,8 @@ import {
  * question to me, not to one session: it waits until I let it in (Huginn's
  * bubble, the Agent to agent page). Then Odin asks every open session of
  * mine that may know, each answers for itself, and the asker may connect
- * the conversation with one of them. With none, it goes on my task list.
+ * the conversation with one of them. With none, Odin answers from an overview
+ * of all my work, and what that leaves open goes on my task list.
  *
  * A group: the session that started a conversation can add more teammates
  * (action=talk with conversation and invite). Its Odin relays every turn to
@@ -96,6 +104,8 @@ export type Conversation = {
 	question?: "waiting" | "allowed" | "declined";
 	/** My sessions Odin asked their question: each may answer, until one is connected. */
 	asked?: string[];
+	/** Odin looked for an answer in the overview of my work: up to which turn, and what it sent. */
+	overview?: { at: number; answer?: string };
 	/** The session of theirs I connected this conversation with. */
 	connected?: { id: string; title: string };
 	/** Their Odin's last answer: my turn went into a session of theirs. */
@@ -227,19 +237,124 @@ function said(turn: Turn): string {
 	return turn.text;
 }
 
+/** One of the window's lists; empty when it can't answer (Settings is open). */
+async function windowList<T>(action: string): Promise<T[]> {
+	const { askRenderer } = await import("main/lib/notifications/server");
+	try {
+		const list = JSON.parse((await askRenderer(action, {}, 5_000)) ?? "[]");
+		return Array.isArray(list) ? list : [];
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * Claude's answer to a conversation from the overview of my work. Null when
+ * there is none, or when it may not go: no session of mine wrote or read it,
+ * so the reviewer that checks Autopilot's turns always checks it.
+ */
+async function askOverview(c: Conversation) {
+	const { appState } = await import("main/lib/app-state");
+	const { askSonnet } = await import("./overlap");
+	const { judgeGsdTalk } = await import("main/lib/gsd-judge");
+	const me = displayName(myName());
+	const thread = c.messages.map((t) => ({
+		who: t.odin
+			? "Note from Odin"
+			: t.mine
+				? `${me}'s side`
+				: `${t.from ?? peerName(c.peer)}'s agent`,
+		text: t.text,
+	}));
+	const [projects, tasks] = await Promise.all([
+		windowList<OverviewInput["projects"][number]>("projects"),
+		windowList<OverviewInput["tasks"][number]>("tasks"),
+	]);
+	const found = parseOverview(
+		await askSonnet(
+			overviewPrompt(
+				me,
+				new Date().toISOString().slice(0, 10),
+				thread,
+				overviewText({
+					panes: Object.values(appState.data.tabsState.panes ?? {}),
+					projects,
+					tasks,
+				}),
+			),
+		),
+	);
+	if (!found?.answer) return found;
+	const text = overviewTurn(me, found);
+	if (secretIn(text) || (await judgeGsdTalk(text, thread))) return null;
+	return found;
+}
+
+/**
+ * Their turns no session of mine has: Odin answers from the overview of my
+ * work, once per turn. True when that settles them; else what is left goes
+ * on my list, and their agent hears so.
+ */
+async function answeredFromOverview(
+	c: Conversation,
+	unseen: Turn[],
+): Promise<boolean> {
+	const last = unseen.at(-1);
+	if (!last || last.at <= (c.overview?.at ?? 0)) return false;
+	const me = displayName(myName());
+	const found =
+		c.messages.length < turnLimit(c)
+			? await askOverview(c).catch(() => null)
+			: null;
+	c.overview = { at: last.at };
+	// Paused while Claude was writing: nothing more goes out.
+	if (c.paused) return false;
+	if (found?.answer) {
+		c.overview.answer = found.answer;
+		c.messages.push({
+			mine: true,
+			text: overviewTurn(me, found),
+			at: Date.now(),
+			pending: true,
+			to: everyone(c),
+		});
+		c.at = Date.now();
+		return !found.open;
+	}
+	// A thanks or a DONE after an answer asks nothing: it is no task.
+	if (found && !found.open && c.messages.some((t) => t.mine && !t.odin))
+		return true;
+	notice(
+		c,
+		`An overview of ${me}'s work doesn't answer it. It goes on their task list: their agent answers once they start it.`,
+	);
+	return false;
+}
+
 /**
  * Their turns into the conversation's session; a question I let in goes to
- * each session of mine Odin asked, and one none of mine took goes onto my
- * list until a session answers. Nothing goes anywhere while their question
- * waits for me. What can't land now is kept for the next try.
+ * each session of mine Odin asked. One none of mine took is answered from the
+ * overview of my work, and what that leaves open goes onto my list until a
+ * session answers. Nothing goes anywhere while their question waits for me.
+ * What can't land now is kept for the next try.
  */
-const deliverUnseen = (id: string) =>
-	inTurn(id, async () => {
+async function deliverUnseen(id: string): Promise<void> {
+	let wrote = false;
+	await inTurn(id, async () => {
 		const c = conversations()[id];
 		if (!c || c.question === "waiting" || c.question === "declined") return;
 		const name = peerName(c.peer);
-		for (const turn of c.messages) {
-			if (!turn.unseen) continue;
+		// Fixed here: a turn that comes in while Claude answers gets its own delivery.
+		const unseen = c.messages.filter((t) => t.unseen);
+		if (!c.paneId && !c.asked?.length && !c.tasked) {
+			const before = c.messages.length;
+			const settled = await answeredFromOverview(c, unseen);
+			wrote = c.messages.length > before;
+			if (settled) for (const turn of unseen) turn.unseen = false;
+			save();
+			if (settled) return;
+		}
+		for (const turn of unseen) {
 			const who = turn.from ?? name;
 			if (c.paneId) await deliver(c.paneId, talkNote(id, who, said(turn)));
 			else if (c.asked?.length)
@@ -248,12 +363,15 @@ const deliverUnseen = (id: string) =>
 						() => {},
 					);
 			else if (c.tasked) break;
-			else if (await addTask(talkTask(id, who, said(turn)))) c.tasked = true;
+			else if (await addTask(talkTask(id, who, said(turn), c.overview?.answer)))
+				c.tasked = true;
 			else break;
 			turn.unseen = false;
 			save();
 		}
 	});
+	if (wrote) await flush(id);
+}
 
 /** A session's name as its card shows it. */
 async function paneTitle(paneId: string): Promise<string> {
@@ -510,8 +628,8 @@ async function tellNotSent(
 
 /**
  * An asked session said the question isn't about it: nothing goes to the
- * asker. When none of the asked sessions knew, the question goes onto my
- * list like one no session took, and the asker hears so.
+ * asker. When none of the asked sessions knew, it is a question no session
+ * took: the overview of my work, then my list.
  */
 async function notMine(id: string, c: Conversation, paneId: string) {
 	c.asked = c.asked?.filter((p) => p !== paneId);
@@ -522,16 +640,11 @@ async function notMine(id: string, c: Conversation, paneId: string) {
 	c.asked = undefined;
 	for (const t of c.messages) if (!t.mine) t.unseen = true;
 	save();
-	await deliverUnseen(id).catch(() => {});
-	notice(
-		c,
-		c.tasked
-			? `None of ${myName()}'s sessions knew. It is on their task list: their agent answers once they start it.`
-			: `None of ${myName()}'s sessions knew. Their agent answers once a session of theirs takes it.`,
+	// On its own: Claude reads the overview for a while, and this session waits for its answer.
+	void deliverUnseen(id).catch((error) =>
+		console.warn("[agent-talk] deliver", error?.message ?? error),
 	);
-	save();
-	await flush(id).catch(() => {});
-	return "Not sent. None of the sessions Odin asked knew, so it is on the user's task list now.";
+	return "Not sent. None of the sessions Odin asked knew: Odin answers from an overview of the user's work, and what that leaves open goes on their task list.";
 }
 
 /** Sessions the user asked to talk (askToTalk): they may start one, on this computer too. */
@@ -570,7 +683,8 @@ export function waitingQuestions() {
 
 /**
  * My answer to their question. Yes: Odin asks every open session of mine
- * that may know (or puts it on my list when none does) and tells them which.
+ * that may know and tells them which, or answers from the overview of my work
+ * when none does.
  * No: they're told, and the conversation is paused on both sides.
  */
 export async function answerQuestion(id: string, allow: boolean) {
@@ -603,11 +717,11 @@ export async function answerQuestion(id: string, allow: boolean) {
 	} else
 		notice(
 			c,
-			`${me} let your question in, but no open session of theirs works on it. It is on their task list: their agent answers once they start it.`,
+			`${me} let your question in, but no open session of theirs works on it. Odin looks for an answer in an overview of their work.`,
 		);
 	save();
-	await deliverUnseen(id).catch(() => {});
 	await flush(id).catch(() => {});
+	await deliverUnseen(id).catch(() => {});
 }
 
 /**
@@ -653,7 +767,7 @@ async function sessionGone(c: Conversation): Promise<boolean> {
 
 /**
  * Their question whose session of mine is gone, asked again: Odin picks from
- * the sessions open now, or puts it on my list.
+ * the sessions open now, or answers from the overview of my work.
  */
 export async function askOthers(id: string) {
 	const c = conversations()[id];
@@ -661,6 +775,7 @@ export async function askOthers(id: string) {
 		throw new Error("A session still has this conversation.");
 	c.paneId = undefined;
 	c.tasked = undefined;
+	c.overview = undefined;
 	c.question = "waiting";
 	// What my side has not answered yet is what the next session must read.
 	for (const t of [...c.messages].reverse()) {
@@ -745,6 +860,7 @@ export async function allConversations() {
 			digest: c.digest,
 			doneAt: c.doneAt,
 			question: c.question,
+			tasked: c.tasked,
 			asked: c.asked ? await Promise.all(c.asked.map(paneTitle)) : undefined,
 			at: c.at,
 		});
@@ -832,8 +948,9 @@ async function tick(): Promise<void> {
 	for (const [id, c] of Object.entries(conversations())) {
 		if (!c.paused && c.messages.some((t) => t.pending))
 			await flush(id).catch(() => {});
+		// On its own: Claude may answer it from the overview, and that takes a while.
 		if (c.messages.some((t) => t.unseen))
-			await deliverUnseen(id).catch(() => {});
+			void deliverUnseen(id).catch(() => {});
 	}
 	await tellContacts();
 	const { overlapTick } = await import("./overlap");
