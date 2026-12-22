@@ -143,6 +143,22 @@ writeFileSync(
 	}),
 );
 
+// A teammate to ask, whose Odin never answers.
+writeFileSync(
+	join(home, ".odin", "agent-team.json"),
+	JSON.stringify({
+		peers: {
+			"teammate-sam": {
+				name: "Sam",
+				relay: "ws://127.0.0.1:9",
+				at: now,
+				linked: true,
+			},
+		},
+		requests: {},
+	}),
+);
+
 // Phone access off, and a relay on a dead local port: the phone step must
 // not dial Odin's real relay from CI.
 writeFileSync(
@@ -1888,6 +1904,56 @@ await macStep(
 		} finally {
 			rmSync(join(home, "no-git"), { force: true });
 		}
+	},
+);
+
+await step(
+	"Agent to agent: Ask a teammate's agent starts a new session that may ask",
+	async () => {
+		const ask = "Smoke ask: which env has the new index?";
+		await rail("Agent to agent");
+		await click("button", "Ask a teammate's agent");
+		await waitForText("a new session, just for this");
+		await fill(
+			'textarea[placeholder="Which env did the migration run on?"]',
+			ask,
+		);
+		await sleep(300);
+		if (SHOTS) {
+			const { data } = await send("Page.captureScreenshot");
+			await Bun.write(
+				join(SHOTS, "ask-teammate.png"),
+				Buffer.from(data as string, "base64"),
+			);
+		}
+		await click("button", "Ask Sam's agent");
+		await waitForText("started a session to ask sam's agent", true, 30_000);
+		await rail("Dev Board");
+		let run: ReturnType<typeof fakeClaudeRuns>[number] | undefined;
+		for (const end = Date.now() + 60_000; !run; await sleep(500)) {
+			await page(
+				`document.querySelector('button[title="Start this session now, gate or no gate"]')?.click()`,
+			);
+			if (Date.now() > end) throw new Error("no claude got the question");
+			run = fakeClaudeRuns().find((r) => r.args.includes(ask));
+		}
+		if (!run.args.includes("invite=Sam"))
+			throw new Error(`the prompt doesn't say how to ask Sam: ${run.args}`);
+		// The session asks as its prompt says: on this computer, only since the user started it for that.
+		const [port, paneId] = readFileSync(join(home, `pane-${run.pid}`), "utf8")
+			.trim()
+			.split(" ");
+		const answer = await fetch(`http://127.0.0.1:${port}/odin`, {
+			method: "POST",
+			body: new URLSearchParams({
+				action: "talk",
+				paneId,
+				invite: "Sam",
+				text: ask,
+			}),
+		}).then((r) => r.text());
+		if (!answer.includes("Sam's agent once"))
+			throw new Error(`the session could not ask: ${answer}`);
 	},
 );
 

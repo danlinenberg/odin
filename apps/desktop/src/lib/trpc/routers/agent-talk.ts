@@ -101,6 +101,20 @@ export const createAgentTalkRouter = () =>
 			.mutation(async ({ input }) =>
 				(await talk()).askToTalk(input.paneId, input.key, input.about),
 			),
+		/** Ask a teammate's agent from a new session: its prompt, then its leave to ask once its card is up. */
+		newAskPrompt: publicProcedure
+			.input(
+				z.object({
+					key: z.string(),
+					about: z.string().trim().min(1).max(4000),
+				}),
+			)
+			.mutation(async ({ input }) =>
+				(await talk()).newAskPrompt(input.key, input.about),
+			),
+		letAsk: publicProcedure
+			.input(z.object({ paneId: z.string() }))
+			.mutation(async ({ input }) => (await talk()).letAsk(input.paneId)),
 		/** Teammates' questions waiting for Let in or No: Huginn's bubble and the Agent to agent page. */
 		questions: publicProcedure.query(async () =>
 			(await talk()).waitingQuestions(),

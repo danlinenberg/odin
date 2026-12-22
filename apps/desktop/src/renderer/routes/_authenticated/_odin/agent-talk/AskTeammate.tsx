@@ -1,19 +1,25 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@odin/ui/popover";
+import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
 import { LuMessageSquarePlus } from "react-icons/lu";
+import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
+import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { profileOf } from "shared/odin-profile";
 import { useTalkWithTeammate } from "../board/AgentTalkPanel";
 import { BUTTON } from "../components/pill";
 import { useOdinProfile } from "../hooks/useOdinProfile";
+import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
+import { launchErrorMessage } from "../hooks/useStartTask";
 
 const FIELD =
 	"w-full rounded-md border border-border bg-background px-2 py-1.5 text-[12px] text-foreground outline-none focus:border-primary/60";
 
 /**
- * Ask a teammate's agent something from the page: who, which of my open
- * sessions asks (it knows the work and gets the answer), and what.
+ * Ask a teammate's agent something from the page: who, what, and who asks and
+ * gets the answer - a new session started only for this, or one of my open
+ * ones, which knows the work.
  */
 export function AskTeammate() {
 	const [open, setOpen] = useState(false);
@@ -21,6 +27,10 @@ export function AskTeammate() {
 	const [pane, setPane] = useState("");
 	const [about, setAbout] = useState("");
 	const { teammates, connect } = useTalkWithTeammate();
+	const { ensureWorkspace } = useOdinWorkspace();
+	const { launch, isLaunching } = useLaunchTaskSession();
+	const newAskPrompt = electronTrpc.agentTalk.newAskPrompt.useMutation();
+	const letAsk = electronTrpc.agentTalk.letAsk.useMutation();
 	const { activeId } = useOdinProfile();
 	const panes = useTabsStore((s) => s.panes);
 	if (!teammates.length) return null;
@@ -33,7 +43,37 @@ export function AskTeammate() {
 		)
 		.sort((a, b) => (b.odinStatusAt ?? 0) - (a.odinStatusAt ?? 0));
 	const who = teammates.find((t) => t.key === key) ?? teammates[0];
-	const from = sessions.find((s) => s.id === pane) ?? sessions[0];
+	const from = sessions.find((s) => s.id === pane);
+	const question = about.trim();
+	const busy = connect.isPending || newAskPrompt.isPending || isLaunching;
+	const asked = () => {
+		// A question typed while this one was starting stays.
+		setAbout((now) => (now === about ? "" : now));
+		setOpen(false);
+	};
+	const askFromNew = async () => {
+		try {
+			const description = await newAskPrompt.mutateAsync({
+				key: who.key,
+				about: question,
+			});
+			const ensured = await ensureWorkspace();
+			if (!ensured.ok) return void toast.error(ensured.error);
+			const result = await launch({
+				workspaceId: ensured.workspace.id,
+				title: `Ask ${who.name}'s agent: ${question.replace(/\s+/g, " ").slice(0, 80)}`,
+				description,
+				brief: question,
+				// Before Claude starts, so its first turn is let through.
+				onCreated: ({ paneId }) => letAsk.mutate({ paneId }),
+			});
+			if (!result.ok) return void toast.error(result.error);
+			asked();
+			toast.success(`Started a session to ask ${who.name}'s agent`);
+		} catch (error) {
+			toast.error(launchErrorMessage(error));
+		}
+	};
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
@@ -49,79 +89,69 @@ export function AskTeammate() {
 				</button>
 			</PopoverTrigger>
 			<PopoverContent align="end" className="w-80 p-3">
-				{from ? (
-					<form
-						className="space-y-3 text-[12px] text-muted-foreground"
-						onSubmit={(e) => {
-							e.preventDefault();
-							connect.mutate(
-								{ paneId: from.id, key: who.key, about: about.trim() },
-								{
-									onSuccess: () => {
-										setAbout("");
-										setOpen(false);
-									},
-								},
-							);
-						}}
-					>
-						<label className="block space-y-1">
-							<span>Whose agent</span>
-							<select
-								value={who.key}
-								onChange={(e) => setKey(e.target.value)}
-								className={FIELD}
-							>
-								{teammates.map((t) => (
-									<option key={t.key} value={t.key}>
-										{t.name}
-									</option>
-								))}
-							</select>
-						</label>
-						<label className="block space-y-1">
-							<span>Your session that asks, and gets the answer</span>
-							<select
-								value={from.id}
-								onChange={(e) => setPane(e.target.value)}
-								className={FIELD}
-							>
-								{sessions.map((s) => (
-									<option key={s.id} value={s.id}>
-										{s.userTitle ?? s.odinTaskTitle}
-									</option>
-								))}
-							</select>
-						</label>
-						<label className="block space-y-1">
-							<span>What you want to know</span>
-							<textarea
-								required
-								rows={3}
-								maxLength={4000}
-								value={about}
-								onChange={(e) => setAbout(e.target.value)}
-								placeholder="Which env did the migration run on?"
-								className={cn(FIELD, "resize-none")}
-							/>
-						</label>
-						<button
-							type="submit"
-							disabled={connect.isPending || !about.trim()}
-							className={cn(
-								"w-full rounded-[7px] px-3 py-1.5 text-xs font-semibold disabled:opacity-50",
-								BUTTON.primary,
-							)}
+				<form
+					className="space-y-3 text-[12px] text-muted-foreground"
+					onSubmit={(e) => {
+						e.preventDefault();
+						if (!from) return void askFromNew();
+						connect.mutate(
+							{ paneId: from.id, key: who.key, about: question },
+							{ onSuccess: asked },
+						);
+					}}
+				>
+					<label className="block space-y-1">
+						<span>Whose agent</span>
+						<select
+							value={who.key}
+							onChange={(e) => setKey(e.target.value)}
+							className={FIELD}
 						>
-							Ask {who.name}'s agent
-						</button>
-					</form>
-				) : (
-					<p className="text-[12px] text-muted-foreground">
-						One of your sessions does the asking, and none is open. Start one on
-						the Dev Board first.
-					</p>
-				)}
+							{teammates.map((t) => (
+								<option key={t.key} value={t.key}>
+									{t.name}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className="block space-y-1">
+						<span>Who asks, and gets the answer</span>
+						<select
+							value={from?.id ?? ""}
+							onChange={(e) => setPane(e.target.value)}
+							className={FIELD}
+						>
+							<option value="">A new session, just for this</option>
+							{sessions.map((s) => (
+								<option key={s.id} value={s.id}>
+									{s.userTitle ?? s.odinTaskTitle}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className="block space-y-1">
+						<span>What you want to know</span>
+						<textarea
+							required
+							rows={3}
+							maxLength={4000}
+							value={about}
+							onChange={(e) => setAbout(e.target.value)}
+							placeholder="Which env did the migration run on?"
+							className={cn(FIELD, "resize-none")}
+						/>
+					</label>
+					<button
+						type="submit"
+						disabled={busy || !question}
+						className={cn(
+							"w-full rounded-[7px] px-3 py-1.5 text-xs font-semibold disabled:opacity-50",
+							BUTTON.primary,
+						)}
+					>
+						Ask {who.name}'s agent
+					</button>
+				</form>
 			</PopoverContent>
 		</Popover>
 	);
