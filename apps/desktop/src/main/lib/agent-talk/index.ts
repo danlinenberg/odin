@@ -5,6 +5,7 @@ import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import { type Digest, digestPrompt, parseDigest } from "./digest";
 import {
 	cleanName,
+	cleanNames,
 	connectedMineNote,
 	connectedNote,
 	connectNote,
@@ -93,6 +94,8 @@ export type Conversation = {
 	peer: string;
 	/** More teammates in it: I started it, so my Odin relays every turn between them. */
 	members?: string[];
+	/** Names of the others in a group a teammate started, as their Odin last said. */
+	others?: string[];
 	/** Their name when it started: still shown after they leave the team. */
 	name?: string;
 	paneId?: string;
@@ -204,6 +207,11 @@ const flush = (id: string) =>
 					manual: c.manual,
 					session: turn.mine ? turn.session : undefined,
 					odin: turn.odin || undefined,
+					others: c.members?.length
+						? everyone(c)
+								.filter((k) => k !== key)
+								.map(peerName)
+						: undefined,
 				});
 				// Older Odins don't say: count it as in a session, as before.
 				if (answer.inSession === false) inSession = false;
@@ -430,6 +438,8 @@ handle("/talk", async (key, body) => {
 	const others = everyone(c).filter((k) => k !== key);
 	const relayed = typeof body.from === "string" ? cleanName(body.from) : "";
 	const group = (c.members?.length ?? 0) > 0;
+	// Theirs to say only in a conversation they started; older Odins don't.
+	if (!c.messages[0]?.mine) c.others = cleanNames(body.others) ?? c.others;
 	c.messages.push({
 		mine: false,
 		text,
@@ -584,7 +594,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	c.messages.push({
 		mine: true,
 		text: joined
-			? `[${peerName(joined)}'s agent joined this conversation. In it now: ${myName()}'s agent, ${names(who)}. Every turn reaches everyone.]\n${text}`
+			? `[${peerName(joined)}'s agent was added to this conversation. In it now: ${myName()}'s agent, ${names(who)}. Every turn reaches everyone.]\n${text}`
 			: text,
 		at: Date.now(),
 		pending: true,
@@ -598,7 +608,8 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 		() => false,
 	);
 	if (c.paused) return "Not sent: someone in it paused this conversation.";
-	const agents = `${names(who)}${who.length > 1 ? " (each one's agent)" : "'s agent"}`;
+	const readers = [...who.map(peerName), ...(c.others ?? [])];
+	const agents = `${readers.join(", ")}${readers.length > 1 ? " (each one's agent)" : "'s agent"}`;
 	if (sent)
 		return `Sent to ${agents} (conversation ${id}). ${c.inSession === false ? `${landedNote(names(who), false)} ` : ""}Odin types their replies into this session when they come.`;
 	for (const turn of c.messages)
@@ -887,19 +898,24 @@ export function hostedConversation(paneId: string): string | undefined {
 const firstName = (c: { peer: string; name?: string }) =>
 	displayName(team().peers[c.peer]?.name ?? c.name ?? "") || peerName(c.peer);
 
+/** Everyone in a conversation besides me, by name: also those in a group a teammate started. */
+const people = (c: Conversation) => [
+	firstName(c),
+	...(c.members ?? []).map(peerName),
+	...(c.others ?? []),
+];
+
 /** One conversation as the drawer and the Agent to agent page show it. */
 function shown(id: string, c: Conversation) {
 	return {
 		id,
-		name: [firstName(c), ...(c.members ?? []).map((key) => peerName(key))].join(
-			" and ",
-		),
-		group: (c.members?.length ?? 0) > 0,
+		name: people(c).join(" and "),
+		group: people(c).length > 1,
 		paused: !!c.paused,
 		connected: c.connected,
 		quietSince: c.paused ? null : quietSince(c.messages, Date.now()),
 		messages: c.messages.map((m) =>
-			m.from ? { ...m, from: displayName(m.from) } : m,
+			m.mine ? m : { ...m, from: m.from ? displayName(m.from) : firstName(c) },
 		),
 	};
 }
@@ -918,10 +934,7 @@ export function talkingPanes(): Record<
 > {
 	const out: Record<string, { name: string; paused: boolean }> = {};
 	for (const c of Object.values(conversations())) {
-		const name = [
-			firstName(c),
-			...(c.members ?? []).map((key) => peerName(key)),
-		].join(", ");
+		const name = people(c).join(", ");
 		for (const paneId of c.paneId ? [c.paneId] : (c.asked ?? [])) {
 			const prev = out[paneId];
 			out[paneId] = prev

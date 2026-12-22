@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { agentTalkMessage } from "renderer/routes/_authenticated/_odin/board/action-items";
 import {
+	cleanNames,
 	connectNote,
 	contactNote,
 	conversationWith,
@@ -163,6 +164,16 @@ describe("teammateFor", () => {
 		).toBeNull();
 		expect(teammateFor(people, "")).toBeNull();
 	});
+});
+
+test("cleanNames keeps short one-line names, and tells none sent from nobody", () => {
+	expect(cleanNames(["Idan\nLevi", "", 7, "x".repeat(99)])).toEqual([
+		"Idan Levi",
+		"x".repeat(60),
+	]);
+	expect(cleanNames([])).toEqual([]);
+	expect(cleanNames(undefined)).toBeUndefined();
+	expect(cleanNames("Idan")).toBeUndefined();
 });
 
 describe("sendTurns", () => {
