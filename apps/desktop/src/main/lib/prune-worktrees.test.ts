@@ -187,7 +187,7 @@ test("an idle worktree whose work hasn't landed loses only its installs", () => 
 	expect(parseVerdicts(out)).toEqual([
 		{ name: "w", safe: false, reason: "uncommitted or untracked files" },
 	]);
-}, 30_000);
+});
 
 // /proc tells which folder a process works in: Linux, as on a remote host.
 test.skipIf(!existsSync("/proc/self/cwd"))(

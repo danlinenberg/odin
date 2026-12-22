@@ -109,7 +109,10 @@ describe("QUEUE_POLL", () => {
 			refetchInterval: 10,
 		});
 		const stop = observer.subscribe(() => {});
-		await new Promise((resolve) => setTimeout(resolve, 80));
+		// Until it polled, not for a set time: a busy CI runner fires timers late.
+		const deadline = Date.now() + 5000;
+		while (fetches <= 2 && Date.now() < deadline)
+			await new Promise((resolve) => setTimeout(resolve, 5));
 		stop();
 		client.clear();
 		focusManager.setFocused(undefined);
