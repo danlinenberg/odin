@@ -1086,15 +1086,11 @@ function NewTask({ onClose }: { onClose: () => void }) {
 				</select>
 			)}
 			{host.data && (
-				<select
-					value={(onHost ?? host.data.on) ? "host" : "local"}
-					onChange={(event) => setOnHost(event.target.value === "host")}
-					aria-label="Where Start now runs it"
-					className="h-10 rounded-[10px] border border-input bg-secondary px-3 text-[15px] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-				>
-					<option value="local">Start on: this Mac</option>
-					<option value="host">Start on: remote ({host.data.name})</option>
-				</select>
+				<StartOn
+					name={host.data.name}
+					onHost={onHost ?? host.data.on}
+					onPick={setOnHost}
+				/>
 			)}
 			<fieldset className="flex rounded-[10px] border border-input bg-secondary p-0.5">
 				<legend className="sr-only">Priority</legend>
@@ -1129,6 +1125,112 @@ function NewTask({ onClose }: { onClose: () => void }) {
 					className="h-10 rounded-full bg-(--brand) px-4 text-sm font-semibold text-primary-foreground disabled:opacity-40"
 				>
 					Start now
+				</button>
+			</div>
+		</div>
+	);
+}
+
+/** Where a session starts: this Mac or the remote host. */
+function StartOn({
+	name,
+	onHost,
+	onPick,
+}: {
+	name: string;
+	onHost: boolean;
+	onPick: (onHost: boolean) => void;
+}) {
+	return (
+		<select
+			value={onHost ? "host" : "local"}
+			onChange={(event) => onPick(event.target.value === "host")}
+			aria-label="Where the session starts"
+			className="h-10 rounded-[10px] border border-input bg-secondary px-3 text-[15px] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+		>
+			<option value="local">Start on: this Mac</option>
+			<option value="host">Start on: remote ({name})</option>
+		</select>
+	);
+}
+
+/** Start on a task, as the desktop's dialog: optional context, and where it runs. */
+function StartTask({
+	task,
+	onClose,
+}: {
+	task: PhoneTask;
+	onClose: () => void;
+}) {
+	const [context, setContext] = useState("");
+	const [onHost, setOnHost] = useState(task.onHost);
+	const host = phone.host.useQuery(undefined, { retry: false });
+	const utils = phone.useUtils();
+	const start = phone.start.useMutation({
+		onSuccess: ({ paneId }) => {
+			void utils.board.invalidate();
+			onClose();
+			if (paneId) location.hash = `#/s/${paneId}`;
+		},
+	});
+	const speech = useSpeech((words) =>
+		setContext((typed) => appendWords(typed, words)),
+	);
+	useUnsaved(
+		!!context.trim() ||
+			speech.listening ||
+			speech.transcribing ||
+			start.isPending,
+	);
+	const go = async () => {
+		const words = await speech.finish();
+		const full = (words ? appendWords(context, words) : context).trim();
+		start.mutate({
+			id: task.id,
+			...(full && { context: full }),
+			// What the picker shows is where it runs.
+			...(host.data && { onHost: onHost ?? host.data.on }),
+		});
+	};
+	return (
+		<div className="fixed inset-0 z-20 flex flex-col gap-2.5 bg-background p-4 pt-[calc(env(safe-area-inset-top)+12px)] pb-[calc(env(safe-area-inset-bottom)+12px)]">
+			<div className="flex items-center justify-between">
+				<button
+					type="button"
+					onClick={onClose}
+					className="py-1 text-[15px] text-primary"
+				>
+					Cancel
+				</button>
+				<span className="font-semibold">Start task</span>
+				<span className="w-12" />
+			</div>
+			<div className="line-clamp-3 text-[15px]">{task.title}</div>
+			<GrowingTextarea
+				value={context}
+				onChange={(event) => setContext(event.target.value)}
+				aria-label="Context"
+				placeholder="Add context or guidelines (optional)"
+				className="min-h-28 resize-none rounded-[10px] border border-input bg-secondary p-3 text-base outline-none"
+			/>
+			<SpeechStatus speech={speech} />
+			{host.data && (
+				<StartOn
+					name={host.data.name}
+					onHost={onHost ?? host.data.on}
+					onPick={setOnHost}
+				/>
+			)}
+			<ErrorLine error={start.error ?? textError(speech.error)} />
+			<div className="flex items-center justify-between">
+				<MicButton speech={speech} />
+				<button
+					type="button"
+					disabled={speech.transcribing || start.isPending}
+					onClick={() => void go()}
+					className="h-10 rounded-full bg-(--brand) px-6 text-sm font-semibold text-primary-foreground disabled:opacity-40"
+				>
+					Start
 				</button>
 			</div>
 		</div>
@@ -2005,6 +2107,8 @@ function Tasks() {
 	});
 	const [open, setOpen] = useState<string | null>(null);
 	const [adding, setAdding] = useState(false);
+	const [starting, setStarting] = useState<PhoneTask | null>(null);
+	const away = !!(board.data as { via?: unknown } | undefined)?.via;
 	// Done with Undo, as a session card's: the row goes at once, Odin is told
 	// once the toast is gone, and the hold outlives this screen and the polls.
 	const markDone = (task: PhoneTask) => {
@@ -2135,7 +2239,11 @@ function Tasks() {
 									<button
 										type="button"
 										disabled={start.isPending}
-										onClick={() => start.mutate({ id: task.id })}
+										onClick={() =>
+											// With the Mac away its prompt is already written, and
+											// the host is the only place: nothing to ask.
+											away ? start.mutate({ id: task.id }) : setStarting(task)
+										}
 										className="h-9 shrink-0 rounded-full bg-secondary px-4 text-sm font-semibold text-primary"
 									>
 										Start
@@ -2171,6 +2279,9 @@ function Tasks() {
 			>
 				<LuPlus className="size-7" />
 			</button>
+			{starting && (
+				<StartTask task={starting} onClose={() => setStarting(null)} />
+			)}
 			{adding && (
 				<NewTask
 					onClose={() => {

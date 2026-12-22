@@ -375,6 +375,9 @@ export function answer(
 				).starred;
 			return "ok";
 		}
+		case "start":
+			console.log("  start", JSON.stringify(input));
+			return { paneId: "p1" };
 		case "add":
 			console.log("  add", JSON.stringify(input));
 			return {};
