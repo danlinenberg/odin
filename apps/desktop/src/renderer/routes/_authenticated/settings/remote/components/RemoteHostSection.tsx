@@ -100,28 +100,34 @@ export function RemoteHostSection() {
 	const refresh = () => utils.remoteHost.get.invalidate();
 	// Turning the host on runs `claude setup-token` first when no token is saved.
 	const onError = (error: { message: string }) => toast.error(error.message);
+	// A new host gets everything: every connector and the whole Claude
+	// setup, so its sessions work as they do here. Choose narrows it.
+	const giveEverything = () => {
+		setConnectorList(CONNECTORS.map(([id]) => id));
+		syncSetup.mutate(SETUP_PARTS.map(([id]) => id));
+		// And Claude Code's connectors each get a sign-in of the host's own.
+		void utils.remoteHost.mcpConnectors.fetch().then(
+			(list) => {
+				for (const { key, hostSignIn } of list)
+					if (!hostSignIn) queueOwnSignIn(`mcp:${key}`);
+			},
+			() => {},
+		);
+	};
 	const use = electronTrpc.remoteHost.set.useMutation({
 		onSuccess: ({ restored }) => {
 			// A host Odin used before is back as it was: nothing to set up again.
-			if (restored) return refresh();
-			// A new host gets everything: every connector and the whole Claude
-			// setup, so its sessions work as they do here. Choose narrows it.
-			setConnectorList(CONNECTORS.map(([id]) => id));
-			syncSetup.mutate(SETUP_PARTS.map(([id]) => id));
-			// And Claude Code's connectors each get a sign-in of the host's own.
-			void utils.remoteHost.mcpConnectors.fetch().then(
-				(list) => {
-					for (const { key, hostSignIn } of list)
-						if (!hostSignIn) queueOwnSignIn(`mcp:${key}`);
-				},
-				() => {},
-			);
+			if (!restored) giveEverything();
 			return refresh();
 		},
 		onError,
 	});
 	const setOn = electronTrpc.remoteHost.setOn.useMutation({
-		onSuccess: refresh,
+		onSuccess: (_data, on) => {
+			// A host Odin connected to by itself has never been given its connectors.
+			if (on && current?.host && !current.host.connectors) giveEverything();
+			return refresh();
+		},
 		onError,
 	});
 	const setApiKeyFallback =
@@ -394,13 +400,16 @@ export function RemoteHostSection() {
 		renew.isPending ||
 		(setOn.isPending && setOn.variables === true && !current?.hasClaudeToken) ||
 		(use.isPending && !current?.hasClaudeToken);
+	// The first session on a host that is off signs in to Claude from outside this page.
+	const awaitingClaude =
+		signingIn || (!!current?.host && !current.hasClaudeToken);
 	// On Windows Claude waits for the code from its sign-in page: Odin opens
 	// the page, and this shows its link and takes the code.
 	const claudeSignIn = electronTrpc.remoteHost.claudeSignIn.useQuery(
 		undefined,
-		{ refetchInterval: signingIn ? 1000 : false },
+		{ refetchInterval: awaitingClaude ? 1000 : false },
 	);
-	const signInPrompt = signingIn ? claudeSignIn.data : null;
+	const signInPrompt = awaitingClaude ? claudeSignIn.data : null;
 	const [claudeCode, setClaudeCode] = useState("");
 	const sendClaudeCode = electronTrpc.remoteHost.submitClaudeCode.useMutation({
 		onSuccess: () => {
@@ -410,8 +419,8 @@ export function RemoteHostSection() {
 		onError,
 	});
 	useEffect(() => {
-		if (!signingIn) sendClaudeCode.reset();
-	}, [signingIn, sendClaudeCode.reset]);
+		if (!awaitingClaude) sendClaudeCode.reset();
+	}, [awaitingClaude, sendClaudeCode.reset]);
 
 	const { data: saved } = electronTrpc.remoteHost.awsSettings.useQuery();
 	const { data: profiles = [] } =
@@ -667,7 +676,7 @@ export function RemoteHostSection() {
 					description={
 						current.host.on
 							? "On. Turn it off to start new sessions on this computer."
-							: "Off: new sessions start on this computer."
+							: "Off: new sessions start on this computer, unless you turn on Remote when you start one."
 					}
 				>
 					<Switch
@@ -1020,7 +1029,7 @@ export function RemoteHostSection() {
 								? "Approve Claude in the browser window that opened."
 								: current?.hasClaudeToken
 									? "Signed in with your Claude plan. The host gets its own sign-in, so it offers extra usage at a usage limit. Sign in again if a host session asks you to log in."
-									: "Turning the host on opens your browser once to approve Claude. The host then signs in to your Claude plan on its own."
+									: "Turning the host on, or starting the first session there, opens your browser once to approve Claude. The host then signs in to your Claude plan on its own."
 						}
 					>
 						{current?.hasClaudeToken && (

@@ -49,6 +49,7 @@ import {
 } from "main/lib/remote-host/away";
 import {
 	bringUpHost,
+	findReadyHost,
 	hostUp,
 	launchHost,
 	listAwsProfiles,
@@ -61,7 +62,10 @@ import {
 	waitForHost,
 } from "main/lib/remote-host/aws-instances";
 import { isAwsProfileName } from "main/lib/remote-host/aws-on-host";
-import { fallbackAwsProfile } from "main/lib/remote-host/aws-profile";
+import {
+	fallbackAwsProfile,
+	runsCredentialProgram,
+} from "main/lib/remote-host/aws-profile";
 import {
 	bringMirrorHome,
 	bringSessionHome,
@@ -690,6 +694,8 @@ async function launchPlace(
 	return { host: picked.name || picked.instanceId, why: null };
 }
 
+/** Where Odin looks for hosts until a region is picked, as Settings shows it. */
+const DEFAULT_AWS_REGION = "us-east-1";
 const awsTarget = z.object({
 	profile: z.string().optional(),
 	region: z.string().optional(),
@@ -770,6 +776,17 @@ function customApiKey(): string | null {
  */
 async function ensureClaudeToken(renew = false): Promise<void> {
 	if (!renew && claudeToken()) return;
+	// Several sessions started together ask for one approval, not one each.
+	if (!renew && claudeSigningIn) return claudeSigningIn;
+	const signingIn = signInClaude().finally(() => {
+		if (claudeSigningIn === signingIn) claudeSigningIn = null;
+	});
+	claudeSigningIn = signingIn;
+	return signingIn;
+}
+let claudeSigningIn: Promise<void> | null = null;
+
+async function signInClaude(): Promise<void> {
 	if (!safeStorage.isEncryptionAvailable()) {
 		throw new Error("This computer can't encrypt the Claude token.");
 	}
@@ -791,16 +808,58 @@ async function ensureClaudeToken(renew = false): Promise<void> {
  * soon after a token here changes.
  */
 async function refreshHostTokens(): Promise<void> {
-	if (!readOdinConfig().remoteHost?.on) return;
+	const on = readOdinConfig().remoteHost?.on;
 	await Promise.all(
-		clusterHostsNow().map((host) =>
-			pushHostTokens(host, (host.connectors ?? []) as HostConnector[]).catch(
-				(error) =>
+		clusterHostsNow()
+			.filter((host) => on || usedWhileOff.has(host.instanceId))
+			.map((host) =>
+				pushHostTokens(
+					host,
+					on ? ((host.connectors ?? []) as HostConnector[]) : [],
+				).catch((error) =>
 					console.warn(`[remote-host] token refresh on ${host.name}:`, error),
+				),
 			),
-		),
 	);
 }
+
+/**
+ * The hosts sessions run on while the switch is off (Remote picked for one
+ * session), each with the send of its sign-ins. A host nobody used gets none.
+ */
+const usedWhileOff = new Map<string, Promise<void>>();
+
+/**
+ * Before a session runs on a host with the switch off: the sign-ins turning
+ * it on would have sent (Claude, GitHub), without the connectors' tokens. A
+ * new session waits for them, since it clones its repo with them; one that
+ * reconnects has what it needs, so they follow behind it.
+ */
+async function sendSignInsWhileOff(
+	host: ConfigHost,
+	isNew: boolean,
+): Promise<void> {
+	if (
+		readOdinConfig().remoteHost?.on ||
+		!clusterHostsNow().some((each) => each.instanceId === host.instanceId)
+	)
+		return;
+	if (isNew) await ensureClaudeToken();
+	let sending = usedWhileOff.get(host.instanceId);
+	if (!sending) {
+		const send = () => pushHostTokens(host, []);
+		sending = (isNew ? withAwsSignIn(host, send) : send()).then(
+			() => {},
+			(error) => {
+				usedWhileOff.delete(host.instanceId);
+				console.warn(`[remote-host] sign-ins for ${host.name}:`, error);
+			},
+		);
+		usedWhileOff.set(host.instanceId, sending);
+	}
+	if (isNew) await sending;
+}
+
 type ClusterEntry = NonNullable<
 	ReturnType<typeof readOdinConfig>["clusterHosts"]
 >[number];
@@ -821,12 +880,12 @@ async function addClusterMember(extra: ClusterEntry): Promise<void> {
 	const member = clusterExtras().find(
 		(each) => each.instanceId === extra.instanceId,
 	);
-	if (!member) return;
-	if (remoteHost.on)
-		await pushHostTokens(
-			member,
-			(member.connectors ?? []) as HostConnector[],
-		).catch((error) => console.warn("[remote-host] cluster tokens:", error));
+	// Off: it gets them when a session first starts there.
+	if (!member || !remoteHost.on) return;
+	await pushHostTokens(
+		member,
+		(member.connectors ?? []) as HostConnector[],
+	).catch((error) => console.warn("[remote-host] cluster tokens:", error));
 	// Logs its own failure; recorded, so its first session doesn't copy again.
 	void autoSyncClaudeSetup(member);
 }
@@ -873,17 +932,71 @@ export async function syncHostTeams(): Promise<void> {
 	);
 }
 
+/**
+ * With no host yet, connects to one by itself when an AWS profile here can
+ * already use it, with the switch off: new sessions stay on this computer
+ * until Remote is picked for one, or the switch is turned on. Only your Linux
+ * user is made on the host; no sign-in goes there before a session does.
+ * Needs GitHub connected, which names that user. Never asks to sign in.
+ */
+async function autoConnectHost(): Promise<void> {
+	const { githubLogin, awsInstances: picked } = readOdinConfig();
+	const known = listAwsProfiles();
+	if (!githubLogin || !known.length || hostStep) return;
+	const profileId = activeProfileId();
+	const user = hostUser();
+	const profiles = picked?.profile ? [picked.profile] : ["", ...known];
+	const found = await findReadyHost(
+		profiles.filter((profile) => !runsCredentialProgram(profile)),
+		picked?.region ?? DEFAULT_AWS_REGION,
+	);
+	// The search takes seconds: Connect may have been pressed meanwhile.
+	if (!found || hostStep) return;
+	const { target, instance } = found;
+	hostStep = { step: "setting-up", id: instance.id, action: "use" };
+	try {
+		const tools = await setUpHost(
+			target,
+			instance.id,
+			user,
+			picked?.hostPackages,
+		);
+		if (!tools.claude)
+			throw new Error(`setup could not install Claude on ${instance.name}`);
+		// Setup takes minutes: a profile switched to meanwhile is not this one's.
+		if (activeProfileId() !== profileId || readOdinConfig().remoteHost) return;
+		updateOdinConfig({
+			awsInstances: { ...readOdinConfig().awsInstances, ...target },
+			remoteHost: {
+				...target,
+				on: false,
+				instanceId: instance.id,
+				name: instance.name,
+				user,
+				adminUser: "ubuntu",
+				reposRoot: "~/repos",
+				// Copied when a session first starts there (autoSyncClaudeSetup).
+				claudeSetup: [...CLAUDE_SETUP_PARTS],
+			},
+		});
+	} finally {
+		hostStep = null;
+	}
+}
+
 let clusterSyncing: Promise<void> | null = null;
 /**
  * Every other instance Odin lists for the main host's account and region
  * (tagged Odin = host) joins its cluster, set up as Use sets up a host
  * (autoCluster); a member leaves once it is terminated or no longer
- * listed. Runs at start, every 30 minutes and when a host is picked. One run at a time; a failed AWS call waits for the next run,
+ * listed. With no main host yet, it looks for one first (autoConnectHost).
+ * Runs at start, every 30 minutes and when a host is picked. One run at a time; a failed AWS call waits for the next run,
  * with no sign-in prompt.
  */
 function syncAutoCluster(): Promise<void> {
 	if (clusterSyncing) return clusterSyncing;
 	clusterSyncing = (async () => {
+		if (!readOdinConfig().remoteHost) await autoConnectHost();
 		const host = readOdinConfig().remoteHost;
 		if (!host) return;
 		const target = {
@@ -1329,6 +1442,7 @@ export const createRemoteHostRouter = () =>
 			if (!host) return;
 			if (input) await ensureClaudeToken();
 			updateOdinConfig({ remoteHost: { ...host, on: input } });
+			usedWhileOff.clear();
 			// Off: no connector tokens stay behind on the hosts.
 			if (!input && host.connectors?.length)
 				await Promise.all(
@@ -2130,6 +2244,7 @@ export const createRemoteHostRouter = () =>
 				// A skill or setting changed here since the host's last copy goes
 				// first; a slow copy carries on behind the session, never holding it.
 				await waitAtMost(autoSyncClaudeSetup(host), AUTO_SYNC_WAIT_MS);
+				await sendSignInsWhileOff(host, !last || !!input.fresh);
 				const session = await buildSessionSpec(host, input);
 				mkdirSync(join(ODIN_HOME_DIR, "remote-specs"), {
 					recursive: true,
