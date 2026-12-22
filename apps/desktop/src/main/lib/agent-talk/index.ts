@@ -679,9 +679,8 @@ export async function askToTalk(
 /** What a new session started only to ask a teammate's agent is told. Throws what the user should read. */
 export function newAskPrompt(key: string, about: string): string {
 	if (!talkOn()) throw new Error("Agent to agent is off.");
-	const peer = team().peers[key];
-	if (!peer) throw new Error("Not on your team any more.");
-	return askPrompt(peer.name, about);
+	if (!team().peers[key]) throw new Error("Not on your team any more.");
+	return askPrompt(peerName(key), about);
 }
 
 /** The user started this session to ask a teammate's agent: it may, on this computer too. */
