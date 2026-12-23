@@ -754,7 +754,7 @@ test("setup runs the host's memory watch, which leaves processes alone while all
 			HOST_MEMORY_WATCH_SH.replace("sleep 5", "sleep 0.2"),
 		);
 		const run = Bun.spawn(["bash", join(dir, "watch.sh")], {
-			env: { PATH: `${dir}:/usr/bin:/bin`, ODIN_CGROUP: dir },
+			env: { PATH: `${dir}:/usr/bin:/bin`, ODIN_CGROUP: dir, ODIN_PROC: dir },
 		});
 		Bun.sleepSync(800);
 		run.kill();
@@ -765,7 +765,7 @@ test("setup runs the host's memory watch, which leaves processes alone while all
 			"some avg10=99.00 avg60=1 avg300=1 total=1\nfull avg10=95.00 avg60=1 avg300=1 total=1\n",
 		);
 		const busy = Bun.spawn(["bash", join(dir, "watch.sh")], {
-			env: { PATH: `${dir}:/usr/bin:/bin`, ODIN_CGROUP: dir },
+			env: { PATH: `${dir}:/usr/bin:/bin`, ODIN_CGROUP: dir, ODIN_PROC: dir },
 		});
 		Bun.sleepSync(800);
 		busy.kill();
@@ -773,6 +773,44 @@ test("setup runs the host's memory watch, which leaves processes alone while all
 		expect(existsSync(`${lister}.ran`)).toBe(true);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("the memory watch makes running sessions killable, and leaves sshd, tmux and system services shielded", () => {
+	const root = mkdtempSync(join(tmpdir(), "odin-oom-"));
+	const user = "0::/user.slice/user-1001.slice/session.scope\n";
+	const processes = [
+		["10", "claude", user, "-1000", "0"],
+		["11", "tmux: server", user, "-1000", "-1000"],
+		["12", "sshd-session", user, "-1000", "-1000"],
+		[
+			"13",
+			"amazon-ssm-agen",
+			"0::/system.slice/ssm.service\n",
+			"-1000",
+			"-1000",
+		],
+		["14", "chrome", user, "300", "300"],
+	];
+	try {
+		for (const [pid, comm, cgroup, score] of processes) {
+			mkdirSync(join(root, pid));
+			writeFileSync(join(root, pid, "comm"), `${comm}\n`);
+			writeFileSync(join(root, pid, "cgroup"), cgroup);
+			writeFileSync(join(root, pid, "oom_score_adj"), `${score}\n`);
+		}
+		writeFileSync(join(root, "watch.sh"), HOST_MEMORY_WATCH_SH);
+		const run = Bun.spawn(["bash", join(root, "watch.sh")], {
+			env: { PATH: "/usr/bin:/bin", ODIN_CGROUP: root, ODIN_PROC: root },
+		});
+		Bun.sleepSync(800);
+		run.kill();
+		for (const [pid, , , , after] of processes)
+			expect(
+				readFileSync(join(root, pid, "oom_score_adj"), "utf8").trim(),
+			).toBe(after);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
 	}
 });
 

@@ -247,6 +247,33 @@ describe("remote session scripts", () => {
 		}
 	});
 
+	// Linux only: a Mac has no /proc.
+	test.if(existsSync("/proc/self/oom_score_adj"))(
+		"a session started unkillable, as from the host's shielded sshd, runs killable",
+		() => {
+			const dir = mkdtempSync(join(tmpdir(), "odin-oom-"));
+			try {
+				writeFileSync(
+					join(dir, "run.sh"),
+					`${MEMORY_LIMIT_SCRIPT}\ncat /proc/self/oom_score_adj`,
+				);
+				// Only root may lower a score, so a raised one stands in for -1000.
+				const out = execFileSync(
+					"/bin/bash",
+					[
+						"-c",
+						'echo 500 > /proc/$$/oom_score_adj; exec bash "$0"',
+						join(dir, "run.sh"),
+					],
+					{ env: { PATH: "/usr/bin:/bin", HOME: dir } },
+				).toString();
+				expect(out).toBe("0\n");
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
+	);
+
 	test("a capped session under memory pressure loses its biggest process", () => {
 		expect(runScript(spec, "/d")).toContain(MEMORY_PRESSURE_WATCHER);
 		expect(MEMORY_PRESSURE_WATCHER).toContain("logger -t odin-memory");
