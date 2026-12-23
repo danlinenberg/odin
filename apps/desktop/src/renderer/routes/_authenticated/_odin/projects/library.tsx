@@ -15,7 +15,7 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import { sessionIdOfDocKey } from "renderer/stores/done";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useTabsStore } from "renderer/stores/tabs/store";
-import { paneWorksOn } from "../all/all-items";
+import { rowOfPane } from "../all/all-items";
 import { useMetaOptions } from "../all/MetaOptionSelect";
 import { useTaskMeta } from "../all/task-meta";
 import { useTitleOverrides } from "../all/title-overrides";
@@ -808,7 +808,7 @@ export function useResourceProject(): (
 		const map = new Map<string, string>();
 		for (const pane of Object.values(panes)) {
 			if (!pane.claudeSessionId) continue;
-			const row = filed.find((task) => paneWorksOn(pane, task));
+			const row = rowOfPane(filed, pane);
 			if (row) map.set(pane.claudeSessionId, projectOf[row.key] as string);
 		}
 		return map;

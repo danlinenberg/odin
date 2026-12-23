@@ -224,7 +224,7 @@ import {
 	useHostView,
 } from "renderer/stores/host-view";
 import { openUrl, useInAppBrowser } from "renderer/stores/in-app-browser";
-import { rowFinishedWith } from "../all/all-items";
+import { rowFinishedWith, rowOfPane } from "../all/all-items";
 import { nextSelection, visibleSelection } from "../all/selection";
 import {
 	MAX_CUSTOM_OPTIONS,
@@ -232,7 +232,6 @@ import {
 	useTaskMeta,
 } from "../all/task-meta";
 import { useSearchableItems } from "../all/use-all-items";
-import { paneWorksOn } from "../all/use-start-item";
 import { DropHint, useDropTask } from "../components/DropHint";
 import { useSearchHotkey } from "../components/FeedChrome";
 import {
@@ -7897,7 +7896,7 @@ function DevBoardPage() {
 		for (const { paneId, why, reply } of selfDrops) {
 			if (selfDroppedReplies.has(reply)) continue;
 			const pane = panes[paneId];
-			const row = pane && allTasks.find((item) => paneWorksOn(pane, item));
+			const row = pane && rowOfPane(allTasks, pane);
 			// Its feed hasn't loaded yet: the next render tries again.
 			if (!row) continue;
 			selfDroppedReplies.add(reply);
@@ -7913,13 +7912,14 @@ function DevBoardPage() {
 		const brief = usePaneMeta.getState().briefByPane[card.pane.id];
 		// The feed row this session was started on is finished with it - unless
 		// another session on the same task is still open.
-		const found = allTasks.find((item) => paneWorksOn(card.pane, item));
+		const found = rowOfPane(allTasks, card.pane);
 		const row =
 			found &&
 			rowFinishedWith(
 				Object.values(useTabsStore.getState().panes),
 				card.pane.id,
 				found,
+				allTasks,
 			)
 				? found
 				: undefined;
@@ -8915,10 +8915,7 @@ function DevBoardPage() {
 						if (name)
 							updatePanes((current) => withGroupColor(current, name, color));
 					}}
-					taskKey={
-						tagMenuCard &&
-						allTasks.find((item) => paneWorksOn(tagMenuCard.pane, item))?.key
-					}
+					taskKey={tagMenuCard && rowOfPane(allTasks, tagMenuCard.pane)?.key}
 					session={tagMenuCard?.pane}
 					onGroupProject={() => {
 						const name = panes[tagMenu.paneId]?.odinGroup?.name;
