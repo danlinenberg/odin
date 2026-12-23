@@ -157,7 +157,7 @@ export function ConversationTurns({
 	c,
 	className,
 }: {
-	c: Pick<Conversation, "id" | "name" | "messages" | "connected">;
+	c: Pick<Conversation, "id" | "name" | "messages" | "connected" | "myself">;
 	className?: string;
 }) {
 	const utils = electronTrpc.useUtils();
@@ -205,9 +205,13 @@ export function ConversationTurns({
 								m.mine ? "text-primary" : AGENT_TALK.text,
 							)}
 						>
-							<LuBot className="size-3.5 shrink-0" />
+							{!(m.mine && c.myself) && <LuBot className="size-3.5 shrink-0" />}
 							{!m.mine && <TeammateFaces name={m.from ?? c.name} />}
-							{m.mine ? "My agent" : `${m.from ?? c.name}'s agent`}
+							{!m.mine
+								? `${m.from ?? c.name}'s agent`
+								: c.myself
+									? "You"
+									: "My agent"}
 							{m.session && (
 								<span
 									className="truncate font-normal text-muted-foreground"
@@ -261,7 +265,7 @@ export function ConversationTurns({
 										onClick={() =>
 											connect.mutate({ id: c.id, session: theirSession.id })
 										}
-										title="From now on only this session of theirs answers: the conversation goes on between your session and this one"
+										title="From now on only this session of theirs answers this conversation"
 										className={cn(
 											BUTTON,
 											"mt-1.5 block bg-sky-500/20 text-sky-300",

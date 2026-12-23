@@ -24,6 +24,8 @@ export type StageInput = {
 	outOfTurns: boolean;
 	quietSince: number | null;
 	paneId?: string;
+	/** I asked it myself, with no session. */
+	myself?: boolean;
 	sessionGone: boolean;
 	/** On my task list, for a session I start to answer. */
 	tasked?: boolean;
@@ -64,6 +66,13 @@ export function stageOf(c: StageInput, me: string): Stage {
 	}
 	if (c.digest?.forMe && c.digest.turns === c.messages.length)
 		return { group: "needs", label: "Needs you" };
+	// No session of mine reads it: it stays up until I press Done or write back.
+	if (c.myself && !last.mine)
+		return {
+			group: "needs",
+			label: "Answered",
+			why: `${c.name}'s agent answered you. Write back below, or press Done.`,
+		};
 	if (end === "DONE") return { group: "settled", label: "Settled" };
 	if (c.outOfTurns)
 		return {

@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import { type Digest, digestPrompt, parseDigest } from "./digest";
 import {
-	askPrompt,
 	cleanName,
 	cleanNames,
 	connectedMineNote,
@@ -65,6 +64,9 @@ import {
  * mine that may know, each answers for itself, and the asker may connect
  * the conversation with one of them. With none, Odin answers from an overview
  * of all my work, and what that leaves open goes on my task list.
+ *
+ * I can also ask a teammate's agent myself, with no session of mine: the
+ * answer stays on the Agent to agent page, where I read it and write back.
  *
  * A group: the session that started a conversation can add more teammates
  * (action=talk with conversation and invite). Its Odin relays every turn to
@@ -182,6 +184,9 @@ async function addTask(text: string): Promise<boolean> {
 	const { askRenderer } = await import("main/lib/notifications/server");
 	return typeof (await askRenderer("add", { text })) === "string";
 }
+
+/** I asked it myself: no session of mine is in it, and I read the answers on the Agent to agent page. */
+const asksMyself = (c: Conversation) => !c.paneId && !!c.messages[0]?.mine;
 
 /** Everyone in a conversation besides me. */
 const everyone = (c: Conversation) => [c.peer, ...(c.members ?? [])];
@@ -458,7 +463,7 @@ handle("/talk", async (key, body) => {
 		mine: false,
 		text,
 		at: Date.now(),
-		unseen: true,
+		unseen: !asksMyself(c) || undefined,
 		session: theirSession(body.session),
 		odin: body.odin === true || undefined,
 		from: group ? peerName(key) : relayed || undefined,
@@ -475,7 +480,7 @@ handle("/talk", async (key, body) => {
 			console.warn("[agent-talk] relay", error?.message ?? error),
 		);
 	// Their Odin tells its session whether my agent has the turn yet.
-	return { inSession: !!c.paneId };
+	return { inSession: !!c.paneId || asksMyself(c) };
 });
 
 handle("/pause", async (key, body) => {
@@ -666,7 +671,7 @@ async function notMine(id: string, c: Conversation, paneId: string) {
 	return "Not sent. None of the sessions Odin asked knew: Odin answers from an overview of the user's work, and what that leaves open goes on their task list.";
 }
 
-/** Sessions the user asked to talk (askToTalk, letAsk): they may start one, on this computer too. */
+/** Sessions the user asked to talk (askToTalk): they may start one, on this computer too. */
 const askedToTalk = new Set<string>();
 
 /**
@@ -687,16 +692,39 @@ export async function askToTalk(
 	return peerName(key);
 }
 
-/** What a new session started only to ask a teammate's agent is told. Throws what the user should read. */
-export function newAskPrompt(key: string, about: string): string {
+/**
+ * My own question to a teammate's agent (Ask a teammate's agent), with no
+ * session of mine in it. Throws what the user should read.
+ */
+export function askMyself(key: string, about: string): string {
 	if (!talkOn()) throw new Error("Agent to agent is off.");
 	if (!team().peers[key]) throw new Error("Not on your team any more.");
-	return askPrompt(peerName(key), about);
+	const id = randomBytes(12).toString("hex");
+	say(
+		id,
+		{
+			peer: key,
+			name: peerName(key),
+			messages: [],
+			at: Date.now(),
+			manual: true,
+		},
+		about,
+	);
+	return id;
 }
 
-/** The user started this session to ask a teammate's agent: it may, on this computer too. */
-export function letAsk(paneId: string) {
-	askedToTalk.add(paneId);
+/** My own words to their agent. A closed Odin gets them from the tick. */
+function say(id: string, c: Conversation, text: string) {
+	const why = turnRefusal(c, text);
+	if (why) throw new Error(why);
+	conversations()[id] = c;
+	c.messages.push({ mine: true, text, at: Date.now(), pending: true });
+	c.at = Date.now();
+	save();
+	void flush(id).catch((error) =>
+		console.warn("[agent-talk] say", error?.message ?? error),
+	);
 }
 
 /** Their questions waiting for me to let them in: Huginn's bubble and the Agent to agent page. */
@@ -876,9 +904,10 @@ export function markDone(id: string, done: boolean) {
 	if (done) void withdraw(id).catch(() => {});
 }
 
-/** My own words about a conversation, typed into my session that is in it. */
+/** My own words about a conversation: typed into my session that is in it, or to their agent when I asked it myself. */
 export async function tellMine(id: string, text: string) {
 	const c = conversations()[id];
+	if (c && asksMyself(c)) return say(id, c, text);
 	if (!c?.paneId || (await sessionGone(c)))
 		throw new Error("No open session of yours is in this conversation.");
 	await deliver(c.paneId, tellNote(id, peerName(c.peer), text));
@@ -908,7 +937,9 @@ async function digestTick(): Promise<void> {
 				who: t.odin
 					? "Note from Odin"
 					: t.mine
-						? `${me}'s agent`
+						? asksMyself(c)
+							? me
+							: `${me}'s agent`
 						: `${displayName(t.from ?? peerName(c.peer))}'s agent`,
 				text: t.text,
 			})),
@@ -984,6 +1015,7 @@ function shown(id: string, c: Conversation) {
 		id,
 		name: people(c).join(" and "),
 		group: people(c).length > 1,
+		myself: asksMyself(c),
 		paused: !!c.paused,
 		connected: c.connected,
 		quietSince: c.paused ? null : quietSince(c.messages, Date.now()),

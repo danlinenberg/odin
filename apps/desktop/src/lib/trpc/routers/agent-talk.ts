@@ -104,8 +104,8 @@ export const createAgentTalkRouter = () =>
 			.mutation(async ({ input }) =>
 				(await talk()).askToTalk(input.paneId, input.key, input.about),
 			),
-		/** Ask a teammate's agent from a new session: its prompt, then its leave to ask once its card is up. */
-		newAskPrompt: publicProcedure
+		/** Ask a teammate's agent myself, with no session: answers the new conversation's id. */
+		askMyself: publicProcedure
 			.input(
 				z.object({
 					key: z.string(),
@@ -113,11 +113,8 @@ export const createAgentTalkRouter = () =>
 				}),
 			)
 			.mutation(async ({ input }) =>
-				(await talk()).newAskPrompt(input.key, input.about),
+				(await talk()).askMyself(input.key, input.about),
 			),
-		letAsk: publicProcedure
-			.input(z.object({ paneId: z.string() }))
-			.mutation(async ({ input }) => (await talk()).letAsk(input.paneId)),
 		/** Teammates' questions waiting for Let in or No: Huginn's bubble and the Agent to agent page. */
 		questions: publicProcedure.query(async () =>
 			(await talk()).waitingQuestions(),
@@ -145,7 +142,7 @@ export const createAgentTalkRouter = () =>
 		askOthers: publicProcedure
 			.input(z.object({ id: z.string() }))
 			.mutation(async ({ input }) => (await talk()).askOthers(input.id)),
-		/** My own words to my session about its conversation. */
+		/** My own words to my session about its conversation, or to their agent when I asked it myself. */
 		tell: publicProcedure
 			.input(
 				z.object({ id: z.string(), text: z.string().trim().min(1).max(4000) }),

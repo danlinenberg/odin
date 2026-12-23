@@ -38,7 +38,8 @@ mock.module("./peers", () => ({
 	...realPeers,
 	handle: (path: string, handler: Handler) => handlers.set(path, handler),
 	peerName: () => "Alex",
-	team: () => ({ peers: {}, requests: {} }),
+	talkOn: () => true,
+	team: () => ({ peers: { alex: { name: "Alex" } }, requests: {} }),
 	ask: async (_key: string, path: string) => {
 		asked.push(path);
 		return answer();
@@ -47,6 +48,10 @@ mock.module("./peers", () => ({
 mock.module("./overlap", () => ({
 	...realOverlap,
 	matchedPane: () => undefined,
+	askSonnet: async () => {
+		asked.push("claude");
+		return "";
+	},
 }));
 const talk = await import("./index");
 const call = (path: string, key: string, body: Record<string, unknown>) =>
@@ -104,6 +109,29 @@ test("a question taken back before I let it in is gone", async () => {
 	expect(await ids()).not.toContain(theirs);
 	// One that never got here is as good as gone.
 	expect(await call("/withdraw", "alex", { conversation: theirs })).toEqual({});
+});
+
+test("a question I ask myself needs no session: its answer stays on the page, and I write back", async () => {
+	const id = talk.askMyself("alex", "Which env?");
+	await settle();
+	const landed = await call("/talk", "alex", {
+		conversation: id,
+		text: "Staging",
+	});
+	await talk.tellMine(id, "And prod?");
+	await settle();
+	expect(landed).toEqual({ inSession: true });
+	const c = (await talk.allConversations()).find((x) => x.id === id);
+	expect(c?.myself).toBe(true);
+	expect(c?.tasked).toBeUndefined();
+	expect(c?.messages.map((m) => [m.mine, m.text])).toEqual([
+		[true, "Which env?"],
+		[false, "Staging"],
+		[true, "And prod?"],
+	]);
+	expect(c?.messages.some((m) => m.pending || m.unseen)).toBe(false);
+	// Both turns went out, and Claude answered nothing for me.
+	expect(asked).toEqual(["/talk", "/talk"]);
 });
 
 test("a question I said no to stays", async () => {

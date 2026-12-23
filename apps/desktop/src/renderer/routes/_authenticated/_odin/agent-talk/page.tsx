@@ -74,7 +74,9 @@ function AgentTalkPage() {
 				<span className="truncate text-[12px] text-muted-foreground">
 					what your sessions and your teammates' sessions told each other
 				</span>
-				<span className="ml-auto shrink-0">{on && <AskTeammate />}</span>
+				<span className="ml-auto shrink-0">
+					{on && <AskTeammate onAsked={setPicked} />}
+				</span>
 			</div>
 			{matches.length > 0 && <Matches matches={matches} />}
 			{shown ? (

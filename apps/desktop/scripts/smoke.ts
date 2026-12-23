@@ -1918,12 +1918,12 @@ await macStep(
 );
 
 await step(
-	"Agent to agent: Ask a teammate's agent starts a new session that may ask",
+	"Agent to agent: Ask a teammate's agent sends my question with no session or task",
 	async () => {
 		const ask = "Smoke ask: which env has the new index?";
 		await rail("Agent to agent");
 		await click("button", "Ask a teammate's agent");
-		await waitForText("a new session, just for this");
+		await waitForText("me, on this page");
 		await fill(
 			'textarea[placeholder="Which env did the migration run on?"]',
 			ask,
@@ -1936,51 +1936,30 @@ await step(
 				Buffer.from(data as string, "base64"),
 			);
 		}
-		// Click for as long as the form lets me: it still starts one session.
+		// Click for as long as the form lets me: it still asks once.
 		const closed = await page<boolean>(`(async () => {
 			for (let i = 0; i < 600; i++) {
 				const ask = __find("button[type=submit]", "Ask Sam's agent");
-				if (!ask && !__find("button[type=submit]", "Starting")) return true;
-				ask?.click();
+				if (!ask) return true;
+				ask.click();
 				await new Promise((r) => setTimeout(r, 25));
 			}
 			return false;
 		})()`);
 		if (!closed) throw new Error("the form stayed open after Ask");
-		await waitForText("started a session to ask sam's agent", true, 30_000);
-		await rail("Dev Board");
-		let run: ReturnType<typeof fakeClaudeRuns>[number] | undefined;
-		for (const end = Date.now() + 60_000; !run; await sleep(500)) {
-			await page(
-				`document.querySelector('button[title="Start this session now, gate or no gate"]')?.click()`,
-			);
-			if (Date.now() > end) throw new Error("no claude got the question");
-			run = fakeClaudeRuns().find((r) => r.args.includes(ask));
-		}
-		if (!run.args.includes("invite=Sam"))
-			throw new Error(`the prompt doesn't say how to ask Sam: ${run.args}`);
-		// The session asks as its prompt says: on this computer, only since the user started it for that.
-		const [port, paneId] = readFileSync(join(home, `pane-${run.pid}`), "utf8")
-			.trim()
-			.split(" ");
-		const answer = await fetch(`http://127.0.0.1:${port}/odin`, {
-			method: "POST",
-			body: new URLSearchParams({
-				action: "talk",
-				paneId,
-				invite: "Sam",
-				text: ask,
-			}),
-		}).then((r) => r.text());
-		if (!answer.includes("Sam's agent once"))
-			throw new Error(`the session could not ask: ${answer}`);
-		const sessions = (await fetch(`http://127.0.0.1:${port}/odin`, {
-			method: "POST",
-			body: new URLSearchParams({ action: "sessions" }),
-		}).then((r) => r.json())) as { title: string }[];
-		const asking = sessions.filter((s) => s.title.includes(ask)).length;
-		if (asking !== 1)
-			throw new Error(`${asking} sessions ask the same question, not 1`);
+		// Sam's Odin never answers: the question shows here and waits.
+		await waitForText("their odin is closed", true, 30_000);
+		const state = readFileSync(join(home, ".odin", "agent-talk.json"), "utf8");
+		const asks = Object.values(
+			JSON.parse(state).conversations as Record<
+				string,
+				{ paneId?: string; messages: { text: string }[] }
+			>,
+		).filter((c) => c.messages[0]?.text === ask);
+		if (asks.length !== 1 || asks[0]?.paneId)
+			throw new Error(`not one ask without a session: ${state}`);
+		if (fakeClaudeRuns().some((r) => r.args.includes(ask)))
+			throw new Error("the ask started a session");
 	},
 );
 
