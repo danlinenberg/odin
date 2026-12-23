@@ -16,6 +16,14 @@ test("the brief rides with every prompt of a session in Autopilot, and the news 
 	expect(briefForPrompt("a")).toBe("");
 });
 
+test("a note goes with the prompt, after the brief in Autopilot", () => {
+	setGsdPanes(["a"], "Autopilot is on.");
+	expect(context(briefForPrompt("b", "Tell Alex."))).toBe("Tell Alex.");
+	expect(context(briefForPrompt("a", "Tell Alex."))).toBe(
+		"Autopilot is on.\n\nTell Alex.",
+	);
+});
+
 const send = {
 	tool_name: "mcp__acme__send_message",
 	tool_input: { to: "alex@example.com" },

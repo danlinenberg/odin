@@ -11,6 +11,7 @@ import {
 	connectNote,
 	contactNote,
 	conversationWith,
+	decisionNote,
 	deliveredNote,
 	landedNote,
 	localRefusal,
@@ -26,6 +27,8 @@ import {
 	talkTask,
 	teammateFor,
 	tellNote,
+	tellsDecisions,
+	toldToTell,
 	turnLimit,
 	turnRefusal,
 	withdrawable,
@@ -588,6 +591,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 				who: t.mine ? "this session" : `${t.from ?? name}'s agent`,
 				text: t.text,
 			})),
+			await pickedToTell(paneId, c),
 		).catch(() => "the reviewer could not check it");
 		if (held) {
 			// The asker hears it was held, never what it said or why the reviewer held it.
@@ -1031,6 +1035,27 @@ export function conversationsOf(paneId: string) {
 		.filter(([, c]) => c.paneId === paneId || c.asked?.includes(paneId))
 		.map(([id, c]) => shown(id, c));
 }
+
+/** The user's click that asked this session to tell them a decision, from its transcript. */
+async function pickedToTell(paneId: string, c: Conversation) {
+	const { appState } = await import("main/lib/app-state");
+	const sessionId = appState.data.tabsState.panes?.[paneId]?.claudeSessionId;
+	if (!sessionId) return undefined;
+	const { transcriptTail } = await import(
+		"main/lib/claude-sessions/claude-sessions"
+	);
+	const said = await transcriptTail({ sessionId }).catch(() => []);
+	return toldToTell(said, c.messages, people(c).join(" and "));
+}
+
+/** Read with each prompt of this session: suggest telling the agents it is connected with what the user decides. */
+export const decisionNotes = (paneId: string): string =>
+	talkOn()
+		? Object.entries(conversations())
+				.filter(([, c]) => tellsDecisions(c, paneId))
+				.map(([id, c]) => decisionNote(id, people(c).join(" and ")))
+				.join("\n\n")
+		: "";
 
 /** The board cards' Agent to agent pill: each session in a conversation, with who it talks to. */
 export function talkingPanes(): Record<

@@ -483,6 +483,68 @@ export function tellNote(
 }
 
 /**
+ * Whether this session carries a conversation both sides are in, with room
+ * for another turn: then its decisions are worth passing on.
+ */
+export const tellsDecisions = (
+	c: {
+		paneId?: string;
+		asked?: string[];
+		paused?: boolean;
+		inSession?: boolean;
+		members?: unknown[];
+		messages: { mine: boolean; odin?: boolean; session?: { id: string } }[];
+	},
+	paneId: string,
+): boolean =>
+	!c.paused &&
+	c.messages.length < turnLimit(c) &&
+	(!!c.inSession || c.messages.some((t) => !t.mine && !t.odin)) &&
+	(c.paneId === paneId ||
+		// Asked their question with others of mine: only once it answered.
+		(!!c.asked?.includes(paneId) &&
+			c.messages.some((t) => t.mine && t.session?.id === paneId)));
+
+/** The suggested item's button that sends the decision to their agent. */
+const TELL_THEM = "Odin tells their agent";
+
+/**
+ * The user's click on that button, when no turn of mine has gone out since:
+ * Autopilot's reviewer sees it, so it doesn't hold the decision as one the
+ * session made up. Only among the user's latest messages, where nothing but
+ * other action item answers came after it.
+ */
+export function toldToTell(
+	said: { role: string; text: string; at: string | null }[],
+	turns: { mine: boolean; odin?: boolean; at: number }[],
+	name: string,
+): string | undefined {
+	for (const m of said.filter((m) => m.role === "user").reverse()) {
+		const text = m.text.trim();
+		if (!/^Action item \d+ \(/.test(text)) return undefined;
+		if (!text.includes(`Tell ${name}'s agent`)) continue;
+		if (!text.endsWith(`): ${TELL_THEM}`)) continue;
+		const at = Date.parse(m.at ?? "");
+		if (!at || turns.some((t) => t.mine && !t.odin && t.at > at))
+			return undefined;
+		return text;
+	}
+	return undefined;
+}
+
+/**
+ * Goes with every prompt of a session connected with a teammate's agent: a
+ * decision that ends as a comment where the teammate also is reaches their
+ * agent too, when the user says so.
+ */
+export function decisionNote(conversation: string, name: string): string {
+	return [
+		`Odin: this session is connected with the agent of ${name} (Agent to agent, conversation ${conversation}). When the user decides something here and it has to be posted as a comment or reply in a place ${name} is in too (the same Slack thread, Jira ticket, pull request, Notion page), suggest telling their agent as well. With the draft of the comment, add this action item: "Tell ${name}'s agent the decision too [${TELL_THEM} | I only post the comment]". Suggest it once per decision, and not for one their agent already has. When the user picks it, send what was decided and why in a few lines, saying the user decided it (when Autopilot's reviewer holds it, leave that same item for the user):`,
+		talkCommand(conversation),
+	].join("\n");
+}
+
+/**
  * Why a session may not start a conversation: one on this computer starts
  * one only when the user asked it to; any session answers one it is in.
  */
