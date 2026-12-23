@@ -6,6 +6,7 @@ import { LuBellRing } from "react-icons/lu";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { profileOf } from "shared/odin-profile";
+import { PING_LINE } from "shared/ping-check";
 import type { PaneStatus } from "shared/tabs-types";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -351,6 +352,7 @@ export function conditionPrompt(condition: string, id: string): string {
 		"Watch for this yourself, with your tools and skills. Check it now, then again once an hour (a recurring CronCreate job or /loop 1h works; never more often), and keep watching until it happens - however long that takes. Don't ask me anything while you watch, and never give up on it.",
 		`If it can happen only once (a deploy is done, an edit finished): when it happens, reply with this line on its own and stop: ODIN PING ${id}: HAPPENED - <one short line on what you saw>`,
 		`If it can happen again (someone replies, a message or comment comes in): each time, reply with this line on its own and keep watching for the next one: ODIN PING ${id}: NEW - <one short line on what you saw>. Ping once for each new one, never again for one you already pinged about, and keep going until I tell you to stop.`,
+		"Write the ODIN PING line above into the prompt of every check you schedule: Odin tells a check by it, and hides the ones that found nothing from the chat.",
 		"A tool or connector that fails, disconnects or needs re-auth is not a reason to stop: try another way to check it (another tool, skill or API), and keep retrying at your interval - connectors often come back.",
 		"The watch never expires. If your scheduled checks can expire (a recurring CronCreate job expires after 7 days, and so does /loop), create them again before they expire, so the watch never lapses.",
 		"If the conversation is compacted, the watch goes on: keep this whole instruction, word for word, in the summary, and carry on checking after it.",
@@ -394,9 +396,6 @@ export function restartedWatches(
 			: [],
 	);
 }
-
-const PING_LINE =
-	/^[\s>*_`]*ODIN PING(?:\s+(\d+))?:\s*(HAPPENED|NEW|GAVE UP)\b[\s*_`]*-?\s*(.*)$/gim;
 
 const EVENTS: Record<string, ConditionEvent> = {
 	HAPPENED: "Happened",

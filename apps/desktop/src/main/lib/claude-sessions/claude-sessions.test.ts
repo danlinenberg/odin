@@ -1676,6 +1676,31 @@ describe("clip - a long message keeps its ACTION ITEMS", () => {
 
 describe("parseTranscript - only what you said is yours", () => {
 	const line = (entry: object) => JSON.stringify(entry);
+	test("a Ping me when... check that found nothing is left out", () => {
+		const check = line({
+			type: "user",
+			isMeta: true,
+			promptSource: "system",
+			turnOrigin: "scheduled",
+			message: { content: "Did Alex reply? Then say ODIN PING 7: NEW" },
+		});
+		const said = (text: string) =>
+			line({
+				type: "assistant",
+				message: { content: [{ type: "text", text }] },
+			});
+		const jsonl = [
+			said("Watching."),
+			check,
+			said("No reply yet; still watching."),
+			check,
+			said("ODIN PING 7: NEW - Alex replied"),
+		].join("\n");
+		expect(parseTranscript(jsonl).map((m) => m.text)).toEqual([
+			"Watching.",
+			"ODIN PING 7: NEW - Alex replied",
+		]);
+	});
 	const queued = (prompt: unknown, origin?: object) =>
 		line({
 			type: "attachment",
