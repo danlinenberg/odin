@@ -33,7 +33,6 @@ import type { IconType } from "react-icons";
 // biome-ignore lint/style/noRestrictedImports: the Bootstrap cloud is Odin's remote-session icon
 import { BsCloud, BsCloudSlash } from "react-icons/bs";
 import {
-	LuBellOff,
 	LuBellPlus,
 	LuBellRing,
 	LuBookOpen,
@@ -387,6 +386,8 @@ import { BOARD_COLUMN_MIN_W, NextInLine, TonightCount } from "./NextInLine";
 import { NightAgentLive } from "./NightAgentLive";
 import {
 	PING_WHEN_TITLE,
+	PingItems,
+	type PingOptions,
 	PingWhenButton,
 	PingWhenForm,
 } from "./PingWhenButton";
@@ -2379,12 +2380,8 @@ function TagMenu({
 	onRunOnHost,
 	onVsCodeOnHost,
 	onRemind,
-	watching,
-	watchWhat,
-	onWatch,
+	ping,
 	onWatchFor,
-	watchingForWhat,
-	onStopWatchFor,
 	remote,
 	onRemote,
 	keepAwake,
@@ -2438,17 +2435,10 @@ function TagMenu({
 	/** Set for a session on the host: its folder there, in VS Code over SSH. */
 	onVsCodeOnHost?: () => void;
 	onRemind: (day: string, at?: string) => void;
-	/** Whether the session's thread or PR pings you; unset when it has neither. */
-	watching?: boolean;
-	/** What it watches, for the label: "replies", "approval" or both. */
-	watchWhat?: string;
-	onWatch: () => void;
+	/** Ping me on replies or approval, and Stop watching. */
+	ping: PingOptions;
 	/** "Ping me when...": set while an agent runs in the session to watch for it. */
 	onWatchFor?: (condition: string) => void;
-	/** The conditions a running "Ping me when..." watches for; empty when none. */
-	watchingForWhat?: string[];
-	/** Stops the session's "Ping me when..." watches; unset when it has none. */
-	onStopWatchFor?: () => void;
 	/** Remote Control for this one session; unset unless Settings says "Selected sessions". */
 	remote?: boolean;
 	onRemote: () => void;
@@ -2600,41 +2590,7 @@ function TagMenu({
 					className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-attention"
 				/>
 				<DueMenuItem itemKey={dueKey} title={dueTitle} onDone={onClose} />
-				{(watching || !!watchWhat) && (
-					<button
-						type="button"
-						title="A notification whenever someone else replies in this session's Slack thread or Jira ticket, or its PR gets approved. Until then the card waits in Idle under Waiting on others"
-						onClick={() => {
-							onWatch();
-							onClose();
-						}}
-						className={cn(
-							"flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] transition-colors hover:text-primary",
-							watching ? "text-primary" : "text-muted-foreground",
-						)}
-					>
-						<LuBellRing className="size-3" aria-hidden />
-						{watching ? "Stop pinging me" : `Ping me on ${watchWhat}`}
-					</button>
-				)}
-				{onStopWatchFor && (
-					<button
-						type="button"
-						title={
-							watchingForWhat?.length
-								? `Odin stops pinging you and asks the agent to cancel its checks. Watching for: ${watchingForWhat.join("; ")}`
-								: "Clears the Happened ping and ends the watch"
-						}
-						onClick={() => {
-							onStopWatchFor();
-							onClose();
-						}}
-						className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-primary transition-colors hover:text-attention"
-					>
-						<LuBellOff className="size-3" aria-hidden />
-						Stop watching
-					</button>
-				)}
+				<PingItems ping={ping} onPicked={onClose} />
 				{onWatchFor &&
 					(!isPingWhenOpen ? (
 						<button
@@ -8367,6 +8323,7 @@ function DevBoardPage() {
 	/** Done now; on `day` it pings and waits above the columns to be resumed. */
 	// What "Ping me" watches for the right-clicked session.
 	const tagMenuWatchKeys = useSessionWatchKeys(tagMenuCard);
+	const drawerWatchKeys = useSessionWatchKeys(drawerCard ?? undefined);
 
 	// Cards are memoized, so they get one stable set of handlers that always
 	// call this render's versions.
@@ -8422,6 +8379,40 @@ function DevBoardPage() {
 			conditionPrompt(condition),
 		).then(() => toast.success("Odin pings you when it happens"));
 	};
+	/** The ping choices the session menu and the drawer's Ping me when... share. */
+	const pingOptions = (
+		paneId: string,
+		card: BoardCard | undefined,
+		keys: string[],
+	): PingOptions => ({
+		// Ping me's own watches: a "Ping me when..." isn't Ping me being on.
+		watching: Object.entries(watches).some(
+			([key, w]) => w.paneId === paneId && !key.startsWith(WHEN),
+		),
+		watchWhat: [
+			...new Set(
+				keys.map((k) => (k.startsWith("pr:") ? "approval" : "replies")),
+			),
+		].join(" and "),
+		onWatch: () => card && toggleWatch(keys, cardTitle(card), paneId),
+		watchingForWhat: watchConditions(watches, paneId),
+		onStopWatchFor: hasWatchFor(watches, paneId)
+			? () => {
+					const conditions = watchConditions(watches, paneId);
+					useReplyWatch.getState().stopWatchFor(paneId);
+					// A running Claude still has checks scheduled; a stopped one
+					// has none left, and its re-arm only fires for a live watch.
+					// A watch that already fired has nothing left to cancel.
+					if (conditions.length && agentPaneIds.has(paneId))
+						void typeIntoClaude(
+							terminalWrite.mutateAsync,
+							paneId,
+							stopWatchPrompt(conditions),
+						).then(() => toast.success("Stopped watching"));
+					else toast.success("Stopped watching");
+				}
+			: undefined,
+	});
 	cardActionsRef.current = {
 		openDrawer,
 		setDragOverIdle,
@@ -8989,48 +8980,10 @@ function DevBoardPage() {
 					dueTitle={tagMenuCard ? cardTitle(tagMenuCard) : "Session"}
 					onRename={(title) => renamePane(tagMenu.paneId, title)}
 					onRemind={(day, at) => tagMenuCard && remindMe(tagMenuCard, day, at)}
-					// Ping me's own watches: a "Ping me when..." isn't Ping me being on.
-					watching={Object.entries(watches).some(
-						([key, w]) => w.paneId === tagMenu.paneId && !key.startsWith(WHEN),
-					)}
-					watchWhat={[
-						...new Set(
-							tagMenuWatchKeys.map((k) =>
-								k.startsWith("pr:") ? "approval" : "replies",
-							),
-						),
-					].join(" and ")}
-					onWatch={() =>
-						tagMenuCard &&
-						toggleWatch(
-							tagMenuWatchKeys,
-							cardTitle(tagMenuCard),
-							tagMenuCard.pane.id,
-						)
-					}
+					ping={pingOptions(tagMenu.paneId, tagMenuCard, tagMenuWatchKeys)}
 					onWatchFor={
 						agentPaneIds.has(tagMenu.paneId) && tagMenuCard
 							? (condition) => pingWhen(tagMenuCard, condition)
-							: undefined
-					}
-					watchingForWhat={watchConditions(watches, tagMenu.paneId)}
-					onStopWatchFor={
-						hasWatchFor(watches, tagMenu.paneId)
-							? () => {
-									const paneId = tagMenu.paneId;
-									const conditions = watchConditions(watches, paneId);
-									useReplyWatch.getState().stopWatchFor(paneId);
-									// A running Claude still has checks scheduled; a stopped one
-									// has none left, and its re-arm only fires for a live watch.
-									// A watch that already fired has nothing left to cancel.
-									if (conditions.length && agentPaneIds.has(paneId))
-										void typeIntoClaude(
-											terminalWrite.mutateAsync,
-											paneId,
-											stopWatchPrompt(conditions),
-										).then(() => toast.success("Stopped watching"));
-									else toast.success("Stopped watching");
-								}
 							: undefined
 					}
 					remote={
@@ -10059,6 +10012,11 @@ function DevBoardPage() {
 								<PingWhenButton
 									// A half-typed condition stays with its own session.
 									key={drawerCard.pane.id}
+									ping={pingOptions(
+										drawerCard.pane.id,
+										drawerCard,
+										drawerWatchKeys,
+									)}
 									onWatch={(condition) => pingWhen(drawerCard, condition)}
 									className={cn(
 										"rounded-[7px] px-3 py-1.5 text-xs font-semibold",
