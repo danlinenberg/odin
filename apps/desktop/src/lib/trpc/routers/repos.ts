@@ -803,10 +803,7 @@ export const createReposRouter = (
 				// The PRs' branches are the sure signal; the transcript's cwds rarely
 				// show a worktree at all.
 				const pullRequests = transcript
-					? await pullRequestWorktrees(
-							await readFile(transcript.path, "utf-8"),
-							checkout,
-						)
+					? await pullRequestWorktrees(transcript.path, checkout)
 					: [];
 				const worktree =
 					pullRequests[0]?.worktree ??
