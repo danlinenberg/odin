@@ -490,6 +490,17 @@ test("a question of yours is not a go-ahead for Autopilot", () => {
 	expect(isOwnQuestion("is that right? \n")).toBe(true);
 	expect(isOwnQuestion("go on and fix it")).toBe(false);
 	expect(isOwnQuestion("why? do it anyway.")).toBe(false);
+	// Dictated questions often end without a "?".
+	expect(
+		isOwnQuestion(
+			"Explain for a second what I'm seeing here, please. I'm not sure I follow.",
+		),
+	).toBe(true);
+	expect(isOwnQuestion("please walk me through the three PRs")).toBe(true);
+	expect(isOwnQuestion("what does the second one do.")).toBe(true);
+	expect(isOwnQuestion("ok I don\u2019t get it")).toBe(true);
+	expect(isOwnQuestion("fix the failing test, then explain it")).toBe(false);
+	expect(isOwnQuestion("however you like, ship it")).toBe(false);
 	// What Odin typed itself is never your question.
 	expect(isOwnQuestion("Autopilot: nobody is here to answer?")).toBe(false);
 	expect(isOwnQuestion("")).toBe(false);

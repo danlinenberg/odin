@@ -422,13 +422,25 @@ export function gsdPush(
 	].join("\n");
 }
 
+/** Opens a request for an explanation: "explain ...", "what does ...", "walk me through ...". */
+const ASKS_TO_EXPLAIN =
+	/^(?:(?:please|pls|hey|so|ok(?:ay)?|wait|hmm+)[\s,.!-]+)*(?:explain|describe|clarify|elaborate|walk me through|help me understand|tell me (?:what|why|how|more)|what|why|how come|how (?:does|do|did|is|are|was|were|would|could|can)\b)/i;
+/** Says you are lost: "I'm not sure I follow", "I don't get it". */
+const SAYS_LOST =
+	/\b(?:not sure I (?:follow|understand|get)|(?:don['\u2019]?t|do not) (?:follow|understand|get it)|I['\u2019]?m (?:confused|lost)|what am I (?:seeing|looking at))\b/i;
+
 /**
- * Your own message that only asks something: it ends with a question mark.
+ * Your own message that only asks something: it ends with a question mark, or
+ * asks for an explanation in words (dictated messages often have no "?").
  * The reply to it is an answer, so Autopilot hands none of its action items
  * back - you asked, you did not tell Claude to go on.
  */
 export function isOwnQuestion(text: string): boolean {
-	return !isGsdMessage(text) && /[?\uFF1F]\s*$/.test(text);
+	if (isGsdMessage(text)) return false;
+	const said = text.trim();
+	// With a "?" inside, it decides: a question, then an instruction, is a go-ahead.
+	if (/[?\uFF1F]/.test(said)) return /[?\uFF1F]$/.test(said);
+	return ASKS_TO_EXPLAIN.test(said) || SAYS_LOST.test(said);
 }
 
 /**
