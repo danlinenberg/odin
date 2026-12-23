@@ -53,7 +53,8 @@ docker run -d --restart=always -p 127.0.0.1:8443:8443 -e TRUST_PROXY=1 \
 ```
 
 Without them, `/push` answers 503 and the rest works as before. A push holds
-only end times; the relay stores no token, and pushes to one phone at most
+only end times, and with `alert: true` (a turn just ended) a banner that
+says only how many sessions wait; the relay stores no token, and pushes to one phone at most
 every 20 seconds, 60 a minute per IP address.
 
 ## Limits

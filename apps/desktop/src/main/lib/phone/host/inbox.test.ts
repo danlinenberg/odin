@@ -65,6 +65,15 @@ describe("the phone with the Mac away: New task", () => {
 		expect(started).toEqual([addedTasks()[1].key]);
 	});
 
+	test("Start on a task the Mac left refuses context instead of dropping it", async () => {
+		await expect(
+			caller().start({ id: "task:1", context: "Keep it short" }),
+		).rejects.toThrow("context can't be added here");
+		expect(started).toEqual([]);
+		await caller().start({ id: "task:1" });
+		expect(started).toEqual(["task:1"]);
+	});
+
 	test("takes the files the phone uploaded here, named under the text", async () => {
 		const photo = join(hostPaths.attachments, "1-abc.png");
 		await caller().add({ text: "Fix the gate", paths: [photo] });
@@ -85,6 +94,13 @@ describe("the phone with the Mac away: New task", () => {
 			/Tasks with the Mac closed is off/,
 		);
 		expect(addedTasks()).toEqual([]);
+	});
+
+	test("says the Mac's list ran out, not that the switch is off", async () => {
+		writeFileSync(join(night(), "away.json"), JSON.stringify({ until: 1 }));
+		await expect(caller().add({ text: "x" })).rejects.toThrow(
+			/hasn't sent its tasks here for 3 days/,
+		);
 	});
 
 	test("the Mac takes it in as a Tasks row with the same key", () => {
@@ -117,6 +133,45 @@ describe("the phone with the Mac away: a question card's answer", () => {
 		await expect(
 			caller().keys({ paneId: SESSION, keys: ["\x03"] }),
 		).rejects.toThrow();
+	});
+});
+
+describe("the phone with the Mac away: the Terminal view", () => {
+	test("reads the session's screen here, rows as drawn", async () => {
+		const run = tmux.run;
+		tmux.run = async (args) =>
+			args[0] === "capture-pane"
+				? "> fix the gate   \n\n  ❯ 1. Yes\n    2. No  \n\n\n"
+				: run(args);
+		expect(await caller().terminal({ paneId: SESSION })).toMatchObject({
+			screen: "> fix the gate\n\n  ❯ 1. Yes\n    2. No",
+		});
+		await expect(
+			caller().terminal({ paneId: "99999999-2222-3333-4444-555555555555" }),
+		).rejects.toThrow();
+	});
+
+	test("types a key by name, and no name outside the list", async () => {
+		const typed: string[][] = [];
+		const run = tmux.run;
+		tmux.run = async (args) => {
+			if (args[0] === "send-keys") typed.push(args.slice(3));
+			return run(args);
+		};
+		for (const key of ["up", "down", "ctrl-c", "enter", "2"] as const)
+			await caller().key({ paneId: SESSION, key });
+		expect(typed).toEqual([
+			["-H", "1b", "5b", "41"],
+			["-H", "1b", "5b", "42"],
+			["-H", "3"],
+			["-H", "d"],
+			["-H", "32"],
+		]);
+		for (const key of ["ctrl-d", "\x03", "rm -rf ~\r", "4", "", "Enter"])
+			await expect(
+				caller().key({ paneId: SESSION, key: key as "enter" }),
+			).rejects.toThrow();
+		expect(typed).toHaveLength(5);
 	});
 });
 

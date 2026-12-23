@@ -13,6 +13,7 @@ import {
 	markRtlLines,
 	PROSE_LANGUAGES,
 } from "renderer/components/MarkdownRenderer/components/CodeBlock/prose";
+import { rehypeEmoji } from "renderer/lib/emoji";
 
 /**
  * A message as Claude wrote it: bold, lists, code, tables. The desktop's
@@ -24,6 +25,7 @@ export function Markdown({ text }: { text: string }) {
 		<div className="md select-text break-words">
 			<ReactMarkdown
 				remarkPlugins={[[remarkGfm, { singleTilde: false }]]}
+				rehypePlugins={[rehypeEmoji]}
 				components={{
 					a: ({ href, children }) => (
 						<a href={href} target="_blank" rel="noreferrer">
@@ -164,6 +166,14 @@ function Draft({ text }: { text: string }) {
 							dir="auto"
 							value={typed}
 							onChange={(event) => setTyped(event.target.value)}
+							onPaste={(event) => {
+								// Several lines are my version of the draft, not a one-line rule.
+								const pasted = event.clipboardData.getData("text/plain").trim();
+								if (!pasted.includes("\n")) return;
+								event.preventDefault();
+								open("rewrite");
+								setTyped(pasted);
+							}}
 							placeholder="How should drafts sound? e.g. shorter"
 						/>
 					) : (

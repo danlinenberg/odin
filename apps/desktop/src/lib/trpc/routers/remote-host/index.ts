@@ -7,9 +7,9 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import {
 	app,
@@ -40,7 +40,6 @@ import {
 	planLimitedUntil,
 } from "main/lib/remote-host/api-key-fallback";
 import {
-	AWAY_DAYS,
 	awayInbox,
 	claimScheduledRun,
 	clearAwayTasks,
@@ -50,20 +49,23 @@ import {
 } from "main/lib/remote-host/away";
 import {
 	bringUpHost,
-	canRebootInstance,
+	findReadyHost,
 	hostUp,
 	launchHost,
 	listAwsProfiles,
 	listInstances,
 	listLaunchTemplates,
 	listTagChoices,
-	rebootInstance,
+	profilesWithHosts,
 	setUpHost,
 	type UseHostStep,
 	waitForHost,
 } from "main/lib/remote-host/aws-instances";
 import { isAwsProfileName } from "main/lib/remote-host/aws-on-host";
-import { fallbackAwsProfile } from "main/lib/remote-host/aws-profile";
+import {
+	fallbackAwsProfile,
+	runsCredentialProgram,
+} from "main/lib/remote-host/aws-profile";
 import {
 	bringMirrorHome,
 	bringSessionHome,
@@ -97,6 +99,7 @@ import {
 	hostGithubLogin,
 	repoStaysLocal,
 } from "main/lib/remote-host/github-on-host";
+import type { Host } from "main/lib/remote-host/host-base";
 import {
 	asLastRun,
 	autoCluster,
@@ -117,6 +120,7 @@ import {
 	clusterServiceProblem,
 	hostProbe,
 } from "main/lib/remote-host/host-health";
+import { hostFrom } from "main/lib/remote-host/host-kind";
 import { hostLoad } from "main/lib/remote-host/host-load";
 import {
 	HOST_CONNECTORS,
@@ -163,6 +167,7 @@ import {
 	issueTicket,
 	linuxUserName,
 	mainCheckoutOf,
+	originFromGitConfig,
 	type RemoteSessionSpec,
 	repoNameOf,
 	runScript,
@@ -176,7 +181,6 @@ import {
 	waitAtMost,
 } from "main/lib/remote-host/setup-autosync";
 import {
-	connectHost,
 	copyFileFromHost,
 	copyFilesToHost,
 	runOnHost,
@@ -198,6 +202,7 @@ import {
 import { resolveElectronBinary } from "main/lib/terminal-host/electron-binary";
 import { readVoice, voiceText } from "main/lib/voice-profile";
 import { AUTO_START_SOURCES, newAutoStartRows } from "shared/auto-start";
+import { AWAY_DAYS } from "shared/away-tasks";
 import {
 	awsSignInNeeded,
 	hostNameProblem,
@@ -217,7 +222,7 @@ import { publicProcedure, router } from "../..";
 import {
 	activeProfileId,
 	listProfiles,
-	type OdinFileConfig,
+	type OdinConfig,
 	readOdinConfig,
 	readProfileConfig,
 	resolveGithubClientId,
@@ -247,7 +252,7 @@ function hostNamed(name?: string | null) {
 	return elsewhere ?? here;
 }
 
-function hostIn(config: OdinFileConfig, name?: string | null) {
+function hostIn(config: OdinConfig, name?: string | null) {
 	const { remoteHost, pastRemoteHosts = [] } = config;
 	return hostByName(
 		remoteHost,
@@ -257,7 +262,7 @@ function hostIn(config: OdinFileConfig, name?: string | null) {
 }
 
 /** The cluster's other hosts, each with the main host's settings. */
-function clusterExtras(config = readOdinConfig()): RemoteHost[] {
+function clusterExtras(config = readOdinConfig()): ConfigHost[] {
 	const { remoteHost, clusterHosts = [] } = config;
 	if (!remoteHost) return [];
 	return clusterHosts
@@ -286,7 +291,7 @@ function lastSpec(
 }
 
 /** Every host new sessions may start on: the main host first, then its cluster. */
-function clusterHostsNow(): RemoteHost[] {
+function clusterHostsNow(): ConfigHost[] {
 	const host = readOdinConfig().remoteHost;
 	return host ? [host, ...clusterExtras()] : [];
 }
@@ -334,7 +339,7 @@ function hostUser(): string {
  * Runs an SSM call to the host; on an expired AWS SSO session it signs in
  * again (the browser approval) and tries once more, as host sessions do.
  */
-async function withAwsSignIn<T>(host: RemoteHost, call: () => Promise<T>) {
+async function withAwsSignIn<T>(host: ConfigHost, call: () => Promise<T>) {
 	try {
 		return await call();
 	} catch (err) {
@@ -372,7 +377,9 @@ function recordSetupSent(
  * in Settings go there again when they changed since its last copy, so a
  * skill made here a minute ago works there. Nothing chosen: nothing copied.
  */
-const autoSyncClaudeSetup = makeAutoSync<RemoteHost>({
+const autoSyncClaudeSetup = (host: ConfigHost) => claudeSetupAutoSync(host);
+
+const claudeSetupAutoSync = makeAutoSync<ConfigHost>({
 	parts: () =>
 		(readOdinConfig().remoteHost?.claudeSetup ?? []).filter(
 			(part): part is (typeof CLAUDE_SETUP_PARTS)[number] =>
@@ -417,7 +424,8 @@ let nightNotification: Notification | null = null;
 /** Past hosts whose nights this run of Odin already stopped. */
 const nightCleared = new Set<string>();
 
-type RemoteHost = NonNullable<ReturnType<typeof readOdinConfig>["remoteHost"]>;
+/** The host in Odin's config, as a host (main/lib/remote-host/host-base). */
+type ConfigHost = NonNullable<OdinConfig["remoteHost"]>;
 
 /**
  * The rules from Automations, as the renderer last sent them (setRules). They
@@ -431,7 +439,7 @@ let hostRules: OdinRule[] = [];
  * prompt with laptop files swapped for their copies and the host note added.
  */
 async function buildSessionSpec(
-	host: RemoteHost,
+	host: ConfigHost,
 	input: {
 		pane: string;
 		repoPath: string | null;
@@ -440,7 +448,7 @@ async function buildSessionSpec(
 		odinPane?: string | null;
 		fresh?: boolean;
 	},
-): Promise<RemoteSessionSpec> {
+): Promise<Host<RemoteSessionSpec>> {
 	const { repoPath, ...rest } = input;
 	// The repo is its origin. A session worktree that is gone still
 	// names its repo: it lived at <repo>/.worktrees/<name>.
@@ -461,7 +469,7 @@ async function buildSessionSpec(
 		known: repoName ? [] : await knownRepos(),
 		voiceGuide: voiceText(await readVoice()),
 	});
-	return {
+	return hostFrom({
 		...host,
 		...rest,
 		rules: ruleHooks(hostRules, repoPath ?? ""),
@@ -481,7 +489,7 @@ async function buildSessionSpec(
 		// Its login only: the session's git and gh get the token itself from
 		// the host service at each use, so it never goes stale.
 		githubLogin: hostGithubLogin(readOdinConfig(), githubOwner(origin ?? "")),
-	};
+	});
 }
 
 /** A task as the renderer plans it for the host (use-start-item's planOnHost). */
@@ -495,7 +503,7 @@ const plannedTask = z.object({
 
 /** Each task as a ready session script for the host, and the files their prompts name. */
 async function readyTasks(
-	host: RemoteHost,
+	host: ConfigHost,
 	planned: z.infer<typeof plannedTask>[],
 ) {
 	const files: { local: string; remote: string }[] = [];
@@ -503,6 +511,9 @@ async function readyTasks(
 	for (const task of planned) {
 		const spec = await buildSessionSpec(host, {
 			pane: task.sessionId,
+			// Its card's pane is its session id: without it the session can't
+			// name itself to Odin (ODIN_PANE_ID), so asking for a secret failed.
+			odinPane: task.sessionId,
 			repoPath: task.repoPath,
 			claudeArgs: `--session-id ${task.sessionId}`,
 			prompt: task.prompt,
@@ -525,12 +536,13 @@ async function readyTasks(
  * NIGHT_PROMPT_B64_PLACEHOLDER stands in the script.
  */
 async function sessionTemplate(
-	host: RemoteHost,
+	host: ConfigHost,
 	prompt: string,
 	repoPath: string | null = null,
 ) {
 	const spec = await buildSessionSpec(host, {
 		pane: NIGHT_PANE_PLACEHOLDER,
+		odinPane: NIGHT_PANE_PLACEHOLDER,
 		repoPath,
 		claudeArgs: `--session-id ${NIGHT_PANE_PLACEHOLDER}`,
 		prompt,
@@ -583,11 +595,40 @@ async function sessionSecrets(host: {
 	});
 }
 
-/** A checkout's origin as an https clone URL, or null. */
-const originOf = (path: string) =>
-	run("git", ["-C", path, "remote", "get-url", "origin"])
+/** The config file of the repo at `path`: its own, or a worktree's main one. */
+async function gitConfigFile(path: string): Promise<string> {
+	const dotGit = join(path, ".git");
+	if ((await stat(dotGit)).isDirectory()) return join(dotGit, "config");
+	// A worktree: `.git` is "gitdir: <dir>", and that dir's commondir is the clone's.
+	const gitDir = resolve(
+		path,
+		(await readFile(dotGit, "utf8")).replace(/^gitdir:\s*/, "").trim(),
+	);
+	const common = await readFile(join(gitDir, "commondir"), "utf8").catch(
+		() => null,
+	);
+	return join(common ? resolve(gitDir, common.trim()) : gitDir, "config");
+}
+
+/**
+ * A checkout's origin as an https clone URL, or null. Read from the repo's
+ * config, not `git remote get-url`: listing every repo spawned one git per
+ * repo, and each spawn held Odin's main process for up to a second. git
+ * itself still answers when the config doesn't name origin (an include, a
+ * url rewrite).
+ */
+const originOf = async (path: string): Promise<string | null> => {
+	const config = await gitConfigFile(path)
+		.then((file) => readFile(file, "utf8"))
+		.catch(() => null);
+	const url = config === null ? null : originFromGitConfig(config);
+	if (url) return httpsCloneUrl(url);
+	// No origin and nothing that could add one: a local-only repo.
+	if (config !== null && !/\[include|insteadof/i.test(config)) return null;
+	return run("git", ["-C", path, "remote", "get-url", "origin"])
 		.then(({ stdout }) => httpsCloneUrl(stdout))
 		.catch(() => null);
+};
 
 /**
  * Every repo Odin knows on this computer, by clone URL, so an agent on the
@@ -662,6 +703,8 @@ async function launchPlace(
 	return { host: picked.name || picked.instanceId, why: null };
 }
 
+/** Where Odin looks for hosts until a region is picked, as Settings shows it. */
+const DEFAULT_AWS_REGION = "us-east-1";
 const awsTarget = z.object({
 	profile: z.string().optional(),
 	region: z.string().optional(),
@@ -742,6 +785,17 @@ function customApiKey(): string | null {
  */
 async function ensureClaudeToken(renew = false): Promise<void> {
 	if (!renew && claudeToken()) return;
+	// Several sessions started together ask for one approval, not one each.
+	if (!renew && claudeSigningIn) return claudeSigningIn;
+	const signingIn = signInClaude().finally(() => {
+		if (claudeSigningIn === signingIn) claudeSigningIn = null;
+	});
+	claudeSigningIn = signingIn;
+	return signingIn;
+}
+let claudeSigningIn: Promise<void> | null = null;
+
+async function signInClaude(): Promise<void> {
 	if (!safeStorage.isEncryptionAvailable()) {
 		throw new Error("This computer can't encrypt the Claude token.");
 	}
@@ -763,16 +817,58 @@ async function ensureClaudeToken(renew = false): Promise<void> {
  * soon after a token here changes.
  */
 async function refreshHostTokens(): Promise<void> {
-	if (!readOdinConfig().remoteHost?.on) return;
+	const on = readOdinConfig().remoteHost?.on;
 	await Promise.all(
-		clusterHostsNow().map((host) =>
-			pushHostTokens(host, (host.connectors ?? []) as HostConnector[]).catch(
-				(error) =>
+		clusterHostsNow()
+			.filter((host) => on || usedWhileOff.has(host.instanceId))
+			.map((host) =>
+				pushHostTokens(
+					host,
+					on ? ((host.connectors ?? []) as HostConnector[]) : [],
+				).catch((error) =>
 					console.warn(`[remote-host] token refresh on ${host.name}:`, error),
+				),
 			),
-		),
 	);
 }
+
+/**
+ * The hosts sessions run on while the switch is off (Remote picked for one
+ * session), each with the send of its sign-ins. A host nobody used gets none.
+ */
+const usedWhileOff = new Map<string, Promise<void>>();
+
+/**
+ * Before a session runs on a host with the switch off: the sign-ins turning
+ * it on would have sent (Claude, GitHub), without the connectors' tokens. A
+ * new session waits for them, since it clones its repo with them; one that
+ * reconnects has what it needs, so they follow behind it.
+ */
+async function sendSignInsWhileOff(
+	host: ConfigHost,
+	isNew: boolean,
+): Promise<void> {
+	if (
+		readOdinConfig().remoteHost?.on ||
+		!clusterHostsNow().some((each) => each.instanceId === host.instanceId)
+	)
+		return;
+	if (isNew) await ensureClaudeToken();
+	let sending = usedWhileOff.get(host.instanceId);
+	if (!sending) {
+		const send = () => pushHostTokens(host, []);
+		sending = (isNew ? withAwsSignIn(host, send) : send()).then(
+			() => {},
+			(error) => {
+				usedWhileOff.delete(host.instanceId);
+				console.warn(`[remote-host] sign-ins for ${host.name}:`, error);
+			},
+		);
+		usedWhileOff.set(host.instanceId, sending);
+	}
+	if (isNew) await sending;
+}
+
 type ClusterEntry = NonNullable<
 	ReturnType<typeof readOdinConfig>["clusterHosts"]
 >[number];
@@ -793,12 +889,12 @@ async function addClusterMember(extra: ClusterEntry): Promise<void> {
 	const member = clusterExtras().find(
 		(each) => each.instanceId === extra.instanceId,
 	);
-	if (!member) return;
-	if (remoteHost.on)
-		await pushHostTokens(
-			member,
-			(member.connectors ?? []) as HostConnector[],
-		).catch((error) => console.warn("[remote-host] cluster tokens:", error));
+	// Off: it gets them when a session first starts there.
+	if (!member || !remoteHost.on) return;
+	await pushHostTokens(
+		member,
+		(member.connectors ?? []) as HostConnector[],
+	).catch((error) => console.warn("[remote-host] cluster tokens:", error));
 	// Logs its own failure; recorded, so its first session doesn't copy again.
 	void autoSyncClaudeSetup(member);
 }
@@ -835,7 +931,7 @@ export async function syncHostTeams(): Promise<void> {
 	if (!readOdinConfig().remoteHost?.on) return;
 	await Promise.all(
 		clusterHostsNow().map(async (host) => {
-			const client = await connectHost(host);
+			const client = await host.connect();
 			try {
 				await syncHostTeam(host, client);
 			} finally {
@@ -845,17 +941,71 @@ export async function syncHostTeams(): Promise<void> {
 	);
 }
 
+/**
+ * With no host yet, connects to one by itself when an AWS profile here can
+ * already use it, with the switch off: new sessions stay on this computer
+ * until Remote is picked for one, or the switch is turned on. Only your Linux
+ * user is made on the host; no sign-in goes there before a session does.
+ * Needs GitHub connected, which names that user. Never asks to sign in.
+ */
+async function autoConnectHost(): Promise<void> {
+	const { githubLogin, awsInstances: picked } = readOdinConfig();
+	const known = listAwsProfiles();
+	if (!githubLogin || !known.length || hostStep) return;
+	const profileId = activeProfileId();
+	const user = hostUser();
+	const profiles = picked?.profile ? [picked.profile] : ["", ...known];
+	const found = await findReadyHost(
+		profiles.filter((profile) => !runsCredentialProgram(profile)),
+		picked?.region ?? DEFAULT_AWS_REGION,
+	);
+	// The search takes seconds: Connect may have been pressed meanwhile.
+	if (!found || hostStep) return;
+	const { target, instance } = found;
+	hostStep = { step: "setting-up", id: instance.id, action: "use" };
+	try {
+		const tools = await setUpHost(
+			target,
+			instance.id,
+			user,
+			picked?.hostPackages,
+		);
+		if (!tools.claude)
+			throw new Error(`setup could not install Claude on ${instance.name}`);
+		// Setup takes minutes: a profile switched to meanwhile is not this one's.
+		if (activeProfileId() !== profileId || readOdinConfig().remoteHost) return;
+		updateOdinConfig({
+			awsInstances: { ...readOdinConfig().awsInstances, ...target },
+			remoteHost: {
+				...target,
+				on: false,
+				instanceId: instance.id,
+				name: instance.name,
+				user,
+				adminUser: "ubuntu",
+				reposRoot: "~/repos",
+				// Copied when a session first starts there (autoSyncClaudeSetup).
+				claudeSetup: [...CLAUDE_SETUP_PARTS],
+			},
+		});
+	} finally {
+		hostStep = null;
+	}
+}
+
 let clusterSyncing: Promise<void> | null = null;
 /**
  * Every other instance Odin lists for the main host's account and region
  * (tagged Odin = host) joins its cluster, set up as Use sets up a host
  * (autoCluster); a member leaves once it is terminated or no longer
- * listed. Runs at start, every 30 minutes and when a host is picked. One run at a time; a failed AWS call waits for the next run,
+ * listed. With no main host yet, it looks for one first (autoConnectHost).
+ * Runs at start, every 30 minutes and when a host is picked. One run at a time; a failed AWS call waits for the next run,
  * with no sign-in prompt.
  */
 function syncAutoCluster(): Promise<void> {
 	if (clusterSyncing) return clusterSyncing;
 	clusterSyncing = (async () => {
+		if (!readOdinConfig().remoteHost) await autoConnectHost();
 		const host = readOdinConfig().remoteHost;
 		// A host reached over SSH has no AWS cluster to follow.
 		if (!host || host.address) return;
@@ -950,6 +1100,12 @@ export const createRemoteHostRouter = () =>
 				updateOdinConfig({ awsInstances: input });
 			}),
 		awsProfiles: publicProcedure.query(() => listAwsProfiles()),
+		/** The profiles that can use the region's hosts, "" for AWS's default; see profilesWithHosts. */
+		awsHostProfiles: publicProcedure
+			.input(awsTarget.pick({ region: true }))
+			.query(({ input }) =>
+				profilesWithHosts(["", ...listAwsProfiles()], input.region),
+			),
 		/** The profile Odin signs in with when none is picked and the AWS config has no [default]; null when AWS's own default works. */
 		awsFallbackProfile: publicProcedure.query(
 			() => fallbackAwsProfile() ?? null,
@@ -1150,14 +1306,14 @@ export const createRemoteHostRouter = () =>
 			.input(z.object({ host: z.string().optional() }).optional())
 			.query(async ({ input }) => {
 				const host = hostNamed(input?.host);
-				return host ? canRebootInstance(host, host.instanceId) : false;
+				return host ? host.mayReboot() : false;
 			}),
 		rebootHost: publicProcedure
 			.input(z.object({ host: z.string().optional() }).optional())
 			.mutation(async ({ input }) => {
 				const host = hostNamed(input?.host);
 				if (!host) throw new Error("No remote host is set up.");
-				await withAwsSignIn(host, () => rebootInstance(host, host.instanceId));
+				await withAwsSignIn(host, () => host.reboot());
 				setTimeout(() => void markHostUp(host.instanceId), 60_000);
 			}),
 		/** The host sessions start on; `on: false` keeps them on this computer. */
@@ -1165,9 +1321,11 @@ export const createRemoteHostRouter = () =>
 			// The host and the profile from one read: a launch stamps the session
 			// with this profile, so the two can't come from either side of a switch.
 			const profileId = activeProfileId();
+			const host = readProfileConfig(profileId).remoteHost;
 			return {
 				profileId,
-				host: readProfileConfig(profileId).remoteHost ?? null,
+				// Its data: the renderer gets the fields, never the kind's methods.
+				host: host ? { ...host } : null,
 				/** The cluster's other hosts, by instance id and name. */
 				cluster: clusterExtras().map(({ instanceId, name }) => ({
 					instanceId,
@@ -1336,6 +1494,7 @@ export const createRemoteHostRouter = () =>
 			if (!host) return;
 			if (input && !host.address) await ensureClaudeToken();
 			updateOdinConfig({ remoteHost: { ...host, on: input } });
+			usedWhileOff.clear();
 			// Off: no connector tokens stay behind on the hosts.
 			if (!input && host.connectors?.length)
 				await Promise.all(
@@ -1393,12 +1552,12 @@ export const createRemoteHostRouter = () =>
 				const host = readOdinConfig().remoteHost;
 				if (!host) throw new Error("No remote host is set up.");
 				// A connector off drops the host's own sign-in for it there too.
-				const next = {
+				const next = hostFrom({
 					...host,
 					connectors: input,
 					jiraHostSignIn: input.includes("jira") && host.jiraHostSignIn,
 					notionHostSignIn: input.includes("notion") && host.notionHostSignIn,
-				};
+				});
 				const kept = await withAwsSignIn(host, () =>
 					pushHostTokens(next, input),
 				);
@@ -1423,8 +1582,8 @@ export const createRemoteHostRouter = () =>
 		syncClaudeSetup: publicProcedure
 			.input(z.array(z.enum(CLAUDE_SETUP_PARTS)))
 			.mutation(({ input }) => {
-				if (!readOdinConfig().remoteHost)
-					throw new Error("No remote host is set up.");
+				const chosen = readOdinConfig().remoteHost;
+				if (!chosen) throw new Error("No remote host is set up.");
 				void requestClaudeSync(input, async (parts) => {
 					const host = readOdinConfig().remoteHost;
 					if (!host) throw new Error("No remote host is set up.");
@@ -1524,7 +1683,7 @@ export const createRemoteHostRouter = () =>
 			.mutation(async ({ input }) => {
 				const host = readOdinConfig().remoteHost;
 				if (!host) throw new Error("No remote host is set up.");
-				const next = { ...host, awsProfiles: input };
+				const next = hostFrom({ ...host, awsProfiles: input });
 				await withAwsSignIn(host, () =>
 					pushHostTokens(next, (host.connectors ?? []) as HostConnector[]),
 				);
@@ -1911,13 +2070,13 @@ export const createRemoteHostRouter = () =>
 				if (ranOn) return nameOf(ranOn);
 				const hosts = [...cluster, ...(readOdinConfig().pastRemoteHosts ?? [])];
 				const silent = new Set<string>();
-				const keeps = async (host: RemoteHost) => {
+				const keeps = async (host: ConfigHost) => {
 					let out: string;
 					try {
 						// A host that is stopped or out of reach can hold a login
 						// for minutes: 20s without an answer counts as no answer.
 						out = await Promise.race([
-							connectHost(host).then(async (client) => {
+							host.connect().then(async (client) => {
 								try {
 									return await runOnHost(
 										client,
@@ -2137,6 +2296,7 @@ export const createRemoteHostRouter = () =>
 				// A skill or setting changed here since the host's last copy goes
 				// first; a slow copy carries on behind the session, never holding it.
 				await waitAtMost(autoSyncClaudeSetup(host), AUTO_SYNC_WAIT_MS);
+				await sendSignInsWhileOff(host, !last || !!input.fresh);
 				const session = await buildSessionSpec(host, input);
 				mkdirSync(join(ODIN_HOME_DIR, "remote-specs"), {
 					recursive: true,
@@ -2171,7 +2331,7 @@ export const createRemoteHostRouter = () =>
 				const host = hostNamed(input.host);
 				if (!host || (host.name || host.instanceId) !== input.host) return null;
 				try {
-					const client = await connectHost(host);
+					const client = await host.connect();
 					try {
 						const out = await runOnHost(
 							client,
@@ -2228,7 +2388,7 @@ export const createRemoteHostRouter = () =>
 				}),
 			)
 			.query(async ({ input }) => {
-				const target = (host: RemoteHost) => ({
+				const target = (host: ConfigHost) => ({
 					profile: host.profile ?? undefined,
 					region: host.region ?? undefined,
 				});
@@ -2483,7 +2643,6 @@ export const createRemoteHostRouter = () =>
 								skill: z.string().optional(),
 							}),
 						)
-						.max(500)
 						.optional(),
 					/** Done here, so the host's own board leaves it out. */
 					done: z
@@ -2571,6 +2730,22 @@ export const createRemoteHostRouter = () =>
 				const host = readOdinConfig().remoteHost;
 				if (!host?.on || !host.awayTasks) return { taken: true };
 				return { taken: await claimScheduledRun(host, input.key) };
+			}),
+		/**
+		 * A session started on a Slack message, written to the host's ledger so
+		 * the Night Agent's own :eyes: picks skip it even when the last plan
+		 * (and its exclude list) went out before this start.
+		 */
+		claimSlackStart: publicProcedure
+			.input(z.object({ key: z.string().min(1).max(500) }))
+			.mutation(async ({ input }) => {
+				const host = readOdinConfig().remoteHost;
+				if (!host?.on) return;
+				await claimScheduledRun(
+					host,
+					input.key,
+					"/usr/local/lib/odin/night-runner.py",
+				).catch(() => {});
 			}),
 		/**
 		 * What the phone typed and marked Done on the host with this computer

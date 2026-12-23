@@ -126,12 +126,12 @@ export const HOTKEYS_REGISTRY = {
 		description: "Focus the current screen's search box",
 	},
 	// ⌘F's wider sibling: every feed row and every session, not just this
-	// screen. Not ⌘K - that's Clear Terminal. A chord, so it works from a terminal.
+	// screen. ⌘K / Ctrl+K, as in most apps' search. A chord, so it works from a terminal.
 	ODIN_SEARCH_ALL: {
 		key: {
-			mac: L("meta+shift+f"),
-			windows: L("ctrl+shift+alt+f"),
-			linux: L("ctrl+shift+alt+f"),
+			mac: L("meta+k"),
+			windows: L("ctrl+k"),
+			linux: L("ctrl+k"),
 		},
 		label: "Search All",
 		category: "Navigation",
@@ -203,7 +203,7 @@ export const HOTKEYS_REGISTRY = {
 		key: { mac: "ctrl+enter", windows: "ctrl+enter", linux: "ctrl+enter" },
 		label: "Send now",
 		category: "Navigation",
-		description: "Send a reply into Claude's running turn, in Chat or Terminal",
+		description: "Send a reply into Odin's running turn, in Chat or Terminal",
 	},
 	// Esc as inside Claude itself. Unassigned, Esc on the session screen only
 	// goes back to the board, as it did before.
@@ -211,7 +211,7 @@ export const HOTKEYS_REGISTRY = {
 		key: { mac: "escape", windows: "escape", linux: "escape" },
 		label: "Stop the turn",
 		category: "Terminal",
-		description: "Stop Claude's running turn on the session screen",
+		description: "Stop Odin's running turn on the session screen",
 	},
 	ODIN_SEARCH_ROW_MENU: {
 		key: {
@@ -692,9 +692,10 @@ export const HOTKEYS_REGISTRY = {
 		category: "Terminal",
 		description: "Close the current tab",
 	},
+	// Not ⌘K: that opens Search All, from a terminal too.
 	CLEAR_TERMINAL: {
 		key: {
-			mac: L("meta+k"),
+			mac: L("meta+shift+k"),
 			windows: L("ctrl+shift+k"),
 			linux: L("ctrl+shift+k"),
 		},

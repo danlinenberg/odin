@@ -21,6 +21,7 @@ import {
 	LuUser,
 } from "react-icons/lu";
 import type { ActiveSession } from "shared/active-sessions";
+import { hoursLeft } from "shared/hours-left";
 import type { PaneStatus } from "shared/tabs-types";
 import { SwipeAction, SwipeRow } from "./swipe-row";
 
@@ -184,6 +185,24 @@ export function Dot({ status }: { status: PaneStatus }) {
 }
 
 export { STATUS };
+
+/**
+ * A session screen's status line. While the Mac doesn't answer, the screen
+ * still holds its last answer, which can be hours old: that status is not
+ * shown as live, so a session that finished (or was Done'd) meanwhile doesn't
+ * read as Working.
+ */
+export function statusLine(
+	status: PaneStatus,
+	offline: boolean,
+): { color: string; label: string } {
+	return offline
+		? {
+				color: STATUS.idle.color,
+				label: `Not connected - last seen ${STATUS[status].label}`,
+			}
+		: STATUS[status];
+}
 
 /** A source the card names: the feed it came from. */
 const SOURCES: Partial<Record<string, { icon: IconType; label: string }>> = {
@@ -381,18 +400,23 @@ function dayFrom(days: number): string {
 const toMonday = () => (8 - new Date().getDay()) % 7 || 7;
 
 /**
- * Remind me under a swiped card: a sheet of days, tomorrow at the earliest.
+ * Remind me under a swiped card: a sheet of the hours left today, then days.
  * Nothing happens until a button is tapped - iOS fills an empty date field
  * the moment its picker opens, so a pick-on-change snoozed at once.
  */
-function RemindAction({ onPick }: { onPick: (day: string) => void }) {
+function RemindAction({
+	onPick,
+}: {
+	onPick: (day: string, at?: string) => void;
+}) {
 	const [open, setOpen] = useState(false);
 	const [day, setDay] = useState("");
-	const pick = (value: string) => {
+	const pick = (value: string, at?: string) => {
 		setOpen(false);
 		setDay("");
-		onPick(value);
+		onPick(value, at);
 	};
+	const hours = hoursLeft(Date.now());
 	const quick: [string, string][] = [
 		["Tomorrow", dayFrom(1)],
 		["In 3 days", dayFrom(3)],
@@ -426,6 +450,23 @@ function RemindAction({ onPick }: { onPick: (day: string) => void }) {
 								Remind me - off the board until
 							</div>
 							<div className="flex flex-col gap-2">
+								{hours.length > 0 && (
+									<fieldset
+										aria-label="Later today"
+										className="-mx-4 flex gap-2 overflow-x-auto px-4"
+									>
+										{hours.map((hour) => (
+											<button
+												key={hour}
+												type="button"
+												onClick={() => pick(dayFrom(0), hour)}
+												className="h-11 shrink-0 rounded-[10px] bg-secondary px-3 text-[15px]"
+											>
+												{hour}
+											</button>
+										))}
+									</fieldset>
+								)}
 								{quick.map(([label, value]) => (
 									<button
 										key={label}
@@ -491,7 +532,7 @@ export function SessionCard({
 	session: Session;
 	onStar: (starred: boolean) => void;
 	/** Swipe right: off the board now, back on the day picked. */
-	onRemind?: (day: string) => void;
+	onRemind?: (day: string, at?: string) => void;
 	/** Swipe left: off the board, as its Done. */
 	onDone?: () => void;
 	/** Swipe left on a working session: stop its turn. */
@@ -509,8 +550,8 @@ export function SessionCard({
 				onRemind &&
 				((close) => (
 					<RemindAction
-						onPick={(day) => {
-							onRemind(day);
+						onPick={(day, at) => {
+							onRemind(day, at);
 							close();
 						}}
 					/>

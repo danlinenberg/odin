@@ -1,1 +1,4 @@
-export { ScrollToBottomButton } from "./ScrollToBottomButton";
+export {
+	ScrollToBottomButton,
+	ScrollToBottomPill,
+} from "./ScrollToBottomButton";

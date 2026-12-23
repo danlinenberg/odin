@@ -15,6 +15,7 @@ import {
 import ReactDom from "react-dom/client";
 import {
 	LuArrowDown,
+	LuArrowUp,
 	LuCamera,
 	LuCheck,
 	LuChevronDown,
@@ -33,14 +34,18 @@ import {
 	LuRefreshCw,
 	LuScanQrCode,
 	LuStar,
+	LuTerminal,
 	LuUser,
 	LuX,
 } from "react-icons/lu";
+import { emojify } from "renderer/lib/emoji";
+import { startAnimationSync } from "renderer/lib/sync-animations";
 import { LIMIT_HIT_RE } from "shared/limit-hit";
 import { odinActivity, odinScreenStatus } from "shared/odin-screen-status";
 import { recentlyEnded } from "shared/recently-ended";
 import type { PaneStatus } from "shared/tabs-types";
 import superjson from "superjson";
+import { launchRequest } from "../routes/_authenticated/_odin/board/launch-request";
 import { type Move, moveButton } from "./action-card";
 import {
 	AttachButton,
@@ -72,7 +77,7 @@ import {
 	Dot,
 	LaunchNotes,
 	SessionCard,
-	STATUS,
+	statusLine,
 } from "./cards";
 import { useConnectStep } from "./connect-step";
 import { demoAnswer } from "./demo";
@@ -88,6 +93,7 @@ import {
 	routedFetch,
 } from "./odin-fetch";
 import { type Pairing, parsePairLink } from "./pair-link";
+import { onAndroid, scanPairCode } from "./platform";
 import { MenuCard, PlanCard, QuestionCard } from "./prompt-cards";
 import {
 	markStarted,
@@ -327,23 +333,27 @@ void (
 /** The lock screen widget's tap: its Recently ended list. */
 const ENDED_LINK = "odin://ended";
 
+/**
+ * An odin:// link that opened the app: the widget's Recently ended, or a pair
+ * link, saved unless it's the one already saved. Android can hand the same
+ * link over twice (launch and appUrlOpen), and saving it again would reload
+ * the board a second time.
+ */
+function openLink(link: string | undefined) {
+	if (!link) return;
+	if (link.startsWith(ENDED_LINK)) {
+		location.hash = "#/ended";
+		return;
+	}
+	const next = parsePairLink(link);
+	if (next && next.link !== pairing?.link && next.link !== hostPairing?.link)
+		pairWith(link);
+}
+
 if (native?.Plugins?.App) {
 	const app = native.Plugins.App;
-	app.addListener("appUrlOpen", ({ url }) => {
-		if (url.startsWith(ENDED_LINK)) location.hash = "#/ended";
-		else pairWith(url);
-	});
-	void app.getLaunchUrl().then((launch) => {
-		const link = launch?.url;
-		if (link?.startsWith(ENDED_LINK)) {
-			location.hash = "#/ended";
-			return;
-		}
-		const next = link && parsePairLink(link);
-		// Opened by a pair link: save it unless it's the one already saved.
-		if (next && next.link !== pairing?.link && next.link !== hostPairing?.link)
-			pairWith(link);
-	});
+	app.addListener("appUrlOpen", ({ url }) => openLink(url));
+	void app.getLaunchUrl().then((launch) => openLink(launch?.url));
 }
 
 const POLL = 3_000;
@@ -911,8 +921,8 @@ function Home() {
 									onStar={(starred) =>
 										star.mutate({ paneId: session.paneId, starred })
 									}
-									onRemind={(day) =>
-										remindCard.mutate({ paneId: session.paneId, day })
+									onRemind={(day, at) =>
+										remindCard.mutate({ paneId: session.paneId, day, at })
 									}
 									onDone={() => putAway(session.paneId, session.title)}
 									onStop={() => stopCard.mutate({ paneId: session.paneId })}
@@ -1077,15 +1087,11 @@ function NewTask({ onClose }: { onClose: () => void }) {
 				</select>
 			)}
 			{host.data && (
-				<select
-					value={(onHost ?? host.data.on) ? "host" : "local"}
-					onChange={(event) => setOnHost(event.target.value === "host")}
-					aria-label="Where Start now runs it"
-					className="h-10 rounded-[10px] border border-input bg-secondary px-3 text-[15px] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-				>
-					<option value="local">Start on: this Mac</option>
-					<option value="host">Start on: remote ({host.data.name})</option>
-				</select>
+				<StartOn
+					name={host.data.name}
+					onHost={onHost ?? host.data.on}
+					onPick={setOnHost}
+				/>
 			)}
 			<fieldset className="flex rounded-[10px] border border-input bg-secondary p-0.5">
 				<legend className="sr-only">Priority</legend>
@@ -1120,6 +1126,112 @@ function NewTask({ onClose }: { onClose: () => void }) {
 					className="h-10 rounded-full bg-(--brand) px-4 text-sm font-semibold text-primary-foreground disabled:opacity-40"
 				>
 					Start now
+				</button>
+			</div>
+		</div>
+	);
+}
+
+/** Where a session starts: this Mac or the remote host. */
+function StartOn({
+	name,
+	onHost,
+	onPick,
+}: {
+	name: string;
+	onHost: boolean;
+	onPick: (onHost: boolean) => void;
+}) {
+	return (
+		<select
+			value={onHost ? "host" : "local"}
+			onChange={(event) => onPick(event.target.value === "host")}
+			aria-label="Where the session starts"
+			className="h-10 rounded-[10px] border border-input bg-secondary px-3 text-[15px] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+		>
+			<option value="local">Start on: this Mac</option>
+			<option value="host">Start on: remote ({name})</option>
+		</select>
+	);
+}
+
+/** Start on a task, as the desktop's dialog: optional context, and where it runs. */
+function StartTask({
+	task,
+	onClose,
+}: {
+	task: PhoneTask;
+	onClose: () => void;
+}) {
+	const [context, setContext] = useState("");
+	const [onHost, setOnHost] = useState(task.onHost);
+	const host = phone.host.useQuery(undefined, { retry: false });
+	const utils = phone.useUtils();
+	const start = phone.start.useMutation({
+		onSuccess: ({ paneId }) => {
+			void utils.board.invalidate();
+			onClose();
+			if (paneId) location.hash = `#/s/${paneId}`;
+		},
+	});
+	const speech = useSpeech((words) =>
+		setContext((typed) => appendWords(typed, words)),
+	);
+	useUnsaved(
+		!!context.trim() ||
+			speech.listening ||
+			speech.transcribing ||
+			start.isPending,
+	);
+	const go = async () => {
+		const words = await speech.finish();
+		const full = (words ? appendWords(context, words) : context).trim();
+		start.mutate({
+			id: task.id,
+			...(full && { context: full }),
+			// What the picker shows is where it runs.
+			...(host.data && { onHost: onHost ?? host.data.on }),
+		});
+	};
+	return (
+		<div className="fixed inset-0 z-20 flex flex-col gap-2.5 bg-background p-4 pt-[calc(env(safe-area-inset-top)+12px)] pb-[calc(env(safe-area-inset-bottom)+12px)]">
+			<div className="flex items-center justify-between">
+				<button
+					type="button"
+					onClick={onClose}
+					className="py-1 text-[15px] text-primary"
+				>
+					Cancel
+				</button>
+				<span className="font-semibold">Start task</span>
+				<span className="w-12" />
+			</div>
+			<div className="line-clamp-3 text-[15px]">{task.title}</div>
+			<GrowingTextarea
+				value={context}
+				onChange={(event) => setContext(event.target.value)}
+				aria-label="Context"
+				placeholder="Add context or guidelines (optional)"
+				className="min-h-28 resize-none rounded-[10px] border border-input bg-secondary p-3 text-base outline-none"
+			/>
+			<SpeechStatus speech={speech} />
+			{host.data && (
+				<StartOn
+					name={host.data.name}
+					onHost={onHost ?? host.data.on}
+					onPick={setOnHost}
+				/>
+			)}
+			<ErrorLine error={start.error ?? textError(speech.error)} />
+			<div className="flex items-center justify-between">
+				<MicButton speech={speech} />
+				<button
+					type="button"
+					disabled={speech.transcribing || start.isPending}
+					onClick={() => void go()}
+					className="h-10 rounded-full bg-(--brand) px-6 text-sm font-semibold text-primary-foreground disabled:opacity-40"
+				>
+					Start
 				</button>
 			</div>
 		</div>
@@ -1185,6 +1297,29 @@ function stillWaiting(
 	);
 }
 
+/** The key row: a prompt's own keys, and the Terminal view's fuller set. */
+const PROMPT_KEYS = ["1", "2", "3", "enter", "esc"] as const;
+const TERMINAL_KEYS = [
+	"esc",
+	"up",
+	"down",
+	"1",
+	"2",
+	"3",
+	"enter",
+	"ctrl-c",
+] as const;
+const KEY_LABEL: Record<(typeof TERMINAL_KEYS)[number], string> = {
+	esc: "Esc",
+	up: "Arrow up",
+	down: "Arrow down",
+	"1": "1",
+	"2": "2",
+	"3": "3",
+	enter: "Enter",
+	"ctrl-c": "Ctrl+C",
+};
+
 function Session({ paneId }: { paneId: string }) {
 	// Faster than the board: this is the session you're watching.
 	const session = phone.session.useQuery(
@@ -1194,6 +1329,20 @@ function Session({ paneId }: { paneId: string }) {
 	// The brief Odin on the Mac already wrote: it keeps it current.
 	const brief = phone.brief.useQuery({ paneId }, { refetchInterval: 15_000 });
 	const [briefOpen, setBriefOpen] = useState(false);
+	// The Terminal view: the session's terminal screen as text, read again
+	// with the chat's poll while it is open.
+	const [terminalOpen, setTerminalOpen] = useState(false);
+	const terminalScreen = phone.terminal.useQuery(
+		{ paneId },
+		{ enabled: terminalOpen, refetchInterval: 1_500, retry: false },
+	);
+	const terminalBox = useRef<HTMLPreElement>(null);
+	const terminalRead = terminalScreen.data !== undefined;
+	// Opens at the screen's last rows, where Claude's prompt and input box are.
+	useEffect(() => {
+		const el = terminalBox.current;
+		if (terminalOpen && terminalRead && el) el.scrollTop = el.scrollHeight;
+	}, [terminalOpen, terminalRead]);
 	// Its PRs' state, under the title and in the brief. Once a minute: every
 	// PR is a `gh pr view` on the Mac.
 	const links = phone.links.useQuery(
@@ -1247,7 +1396,12 @@ function Session({ paneId }: { paneId: string }) {
 			},
 		);
 	};
-	const key = phone.key.useMutation({ onSuccess: refetch });
+	const key = phone.key.useMutation({
+		onSuccess: () => {
+			refetch();
+			if (terminalOpen) void terminalScreen.refetch();
+		},
+	});
 	const interrupt = phone.interrupt.useMutation({ onSuccess: refetch });
 	const startQueued = phone.startQueued.useMutation({ onSettled: refetch });
 	// Move to my Mac: the board's cloud goes with it.
@@ -1412,6 +1566,9 @@ function Session({ paneId }: { paneId: string }) {
 	useEffect(stick);
 	const data = session.data;
 	const status = (data?.status ?? "idle") as PaneStatus;
+	// The last poll failed: what's on screen is the last answer, not now.
+	const offline = session.isError && !!data;
+	const line = statusLine(status, offline);
 	// Needs you is often a question asked in prose. The screen box and its keys
 	// are for a prompt drawn on the screen - a numbered menu, Enter to confirm -
 	// read the way the desktop board reads it.
@@ -1483,7 +1640,19 @@ function Session({ paneId }: { paneId: string }) {
 						<LuChevronLeft className="size-5" />
 						Board
 					</a>
-					<div className="flex items-center gap-5">
+					<div className="flex items-center gap-3.5">
+						<button
+							type="button"
+							aria-pressed={terminalOpen}
+							aria-label={
+								terminalOpen ? "Back to the chat" : "Open the terminal view"
+							}
+							onClick={() => setTerminalOpen((shown) => !shown)}
+							className={`flex items-center gap-1 py-1.5 text-[15px] ${terminalOpen ? "text-primary" : "text-muted-foreground"}`}
+						>
+							<LuTerminal className="size-4" />
+							Terminal
+						</button>
 						<button
 							type="button"
 							aria-label={briefOpen ? "Close the brief" : "Open the brief"}
@@ -1523,10 +1692,10 @@ function Session({ paneId }: { paneId: string }) {
 				<div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
 					<div
 						className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold uppercase"
-						style={{ color: STATUS[status].color }}
+						style={{ color: line.color }}
 					>
-						<Dot status={status} />
-						{STATUS[status].label}
+						<Dot status={offline ? "idle" : status} />
+						{line.label}
 					</div>
 					{data && "details" in data && (
 						<Chips details={data.details as Details} />
@@ -1569,7 +1738,11 @@ function Session({ paneId }: { paneId: string }) {
 			<main
 				ref={scroller}
 				onLoadCapture={stick}
-				className="relative flex-1 overflow-y-auto px-2.5 py-2 [overflow-anchor:none]"
+				className={
+					terminalOpen
+						? "hidden"
+						: "relative flex-1 overflow-y-auto px-2.5 py-2 [overflow-anchor:none]"
+				}
 				onTouchStart={() => {
 					touching.current = true;
 				}}
@@ -1621,13 +1794,13 @@ function Session({ paneId }: { paneId: string }) {
 								{item.deliveredBy
 									? `Delivered on ${item.deliveredBy}`
 									: item.typed
-										? "Delivered · Claude reads it after its current step"
+										? "Delivered · Odin reads it after its current step"
 										: "Sending..."}
 							</div>
 						</div>
 					))}
 				</div>
-				{status === "working" && (
+				{status === "working" && !offline && (
 					<WorkingCard
 						activity={odinActivity(data?.screen ?? "")}
 						turn={data && "turn" in data ? data.turn : null}
@@ -1653,6 +1826,24 @@ function Session({ paneId }: { paneId: string }) {
 				)}
 				<div ref={bottom} />
 			</main>
+			{/* The Terminal view: Claude Code's own screen in place of the chat,
+			    scrolled both ways. The key row and the reply box type into it. */}
+			{terminalOpen && (
+				<div className="flex min-h-0 flex-1 flex-col">
+					<ErrorLine error={terminalScreen.error ?? key.error} />
+					<pre
+						ref={terminalBox}
+						className="min-h-0 flex-1 select-text overflow-auto whitespace-pre bg-card px-2.5 py-2 font-mono text-[11px] leading-snug"
+					>
+						{terminalScreen.data?.screen ||
+							(terminalScreen.isLoading
+								? "Reading the terminal…"
+								: terminalScreen.error
+									? ""
+									: "The terminal's screen is empty.")}
+					</pre>
+				</div>
+			)}
 			{/* The brief beside the chat, as the board's drawer has it: the
 			    conversation stays where you were reading. */}
 			{briefOpen && (
@@ -1690,7 +1881,7 @@ function Session({ paneId }: { paneId: string }) {
 					</aside>
 				</>
 			)}
-			{!atBottom && (
+			{!atBottom && !terminalOpen && (
 				<button
 					type="button"
 					aria-label="Scroll to the latest message"
@@ -1701,24 +1892,35 @@ function Session({ paneId }: { paneId: string }) {
 					<LuArrowDown className="size-5" />
 				</button>
 			)}
-			{asking && (
-				<div className="flex gap-2 px-2.5 pt-2">
-					{(["1", "2", "3", "enter", "esc"] as const).map((k) => (
+			{(terminalOpen || asking) && (
+				<div
+					className={`flex overflow-x-auto px-2.5 pt-2 ${terminalOpen ? "gap-1.5" : "gap-2"}`}
+				>
+					{(terminalOpen ? TERMINAL_KEYS : PROMPT_KEYS).map((k) => (
 						<button
 							key={k}
 							type="button"
+							aria-label={KEY_LABEL[k]}
 							disabled={key.isPending}
 							onClick={() => key.mutate({ paneId, key: k })}
 							className={
-								k === "1"
-									? "h-9 min-w-11 rounded-full bg-(--brand) px-3 text-sm font-semibold text-primary-foreground"
-									: "h-9 min-w-11 rounded-full border border-border bg-secondary px-3 text-sm font-semibold"
+								terminalOpen
+									? "h-9 min-w-9 shrink-0 rounded-full border border-border bg-secondary px-2.5 text-sm font-semibold"
+									: k === "1"
+										? "h-9 min-w-11 rounded-full bg-(--brand) px-3 text-sm font-semibold text-primary-foreground"
+										: "h-9 min-w-11 rounded-full border border-border bg-secondary px-3 text-sm font-semibold"
 							}
 						>
 							{k === "enter" ? (
 								<LuCornerDownLeft className="mx-auto size-4" />
+							) : k === "up" ? (
+								<LuArrowUp className="mx-auto size-4" />
+							) : k === "down" ? (
+								<LuArrowDown className="mx-auto size-4" />
 							) : k === "esc" ? (
 								"Esc"
+							) : k === "ctrl-c" ? (
+								"^C"
 							) : (
 								k
 							)}
@@ -1782,22 +1984,56 @@ const PAIR_STEPS = [
 	},
 ];
 
+/** Android camera apps don't reliably open the pair link: the app scans it. */
+const ANDROID_PAIR_STEPS = [
+	...PAIR_STEPS.slice(0, 2),
+	{
+		icon: LuScanQrCode,
+		text: "Tap Scan QR code below and point the phone at the QR code. The app pairs and shows your board.",
+	},
+];
+
+async function scanAndPair() {
+	try {
+		const text = await scanPairCode();
+		if (text && !pairWith(text))
+			alert(
+				"That QR code isn't Odin's. Scan the one in Settings, Remote, Phone.",
+			);
+	} catch (failure) {
+		// The bridge rejects with the plugin's { message }, not an Error.
+		alert((failure as { message?: string } | null)?.message ?? String(failure));
+	}
+}
+
 function Pair() {
 	return (
 		<div className="flex min-h-dvh flex-col gap-6 p-6 pt-[calc(env(safe-area-inset-top)+24px)]">
 			<h1 className="text-2xl font-bold">Pair with Odin</h1>
 			<ol className="flex flex-col gap-4">
-				{PAIR_STEPS.map(({ icon: Icon, text }, index) => (
-					<li key={text} className="flex items-start gap-3">
-						<span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-primary">
-							<Icon className="size-[18px]" />
-						</span>
-						<span className="pt-1.5 text-[15px] leading-snug">
-							<span className="font-semibold">{index + 1}.</span> {text}
-						</span>
-					</li>
-				))}
+				{(onAndroid ? ANDROID_PAIR_STEPS : PAIR_STEPS).map(
+					({ icon: Icon, text }, index) => (
+						<li key={text} className="flex items-start gap-3">
+							<span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-primary">
+								<Icon className="size-[18px]" />
+							</span>
+							<span className="pt-1.5 text-[15px] leading-snug">
+								<span className="font-semibold">{index + 1}.</span> {text}
+							</span>
+						</li>
+					),
+				)}
 			</ol>
+			{onAndroid && (
+				<button
+					type="button"
+					onClick={() => void scanAndPair()}
+					className="flex items-center justify-center gap-2 rounded-[10px] bg-primary px-4 py-3 font-semibold text-primary-foreground"
+				>
+					<LuScanQrCode className="size-5" />
+					Scan QR code
+				</button>
+			)}
 			<div className="mt-2 flex flex-col gap-2 border-t border-border pt-6">
 				<span className="text-sm text-muted-foreground">
 					No Odin on a Mac yet?
@@ -1816,7 +2052,11 @@ function Pair() {
 
 /** The Night Agent's page: read from the Mac, with its switch. */
 function NightAgent() {
-	const night = phone.night.useQuery(undefined, { refetchInterval: 15_000 });
+	// No retry: with the Mac away a second try only holds the page blank longer.
+	const night = phone.night.useQuery(undefined, {
+		refetchInterval: 15_000,
+		retry: false,
+	});
 	const toggle = phone.setNight.useMutation({
 		onSuccess: () => void night.refetch(),
 	});
@@ -1829,6 +2069,7 @@ function NightAgent() {
 	return (
 		<NightPage
 			data={night.data}
+			loading={night.isLoading}
 			error={<ErrorLine error={night.error ?? toggle.error ?? resume.error} />}
 			onToggle={(enabled) => toggle.mutate({ enabled })}
 			toggling={toggle.isPending}
@@ -1867,6 +2108,8 @@ function Tasks() {
 	});
 	const [open, setOpen] = useState<string | null>(null);
 	const [adding, setAdding] = useState(false);
+	const [starting, setStarting] = useState<PhoneTask | null>(null);
+	const away = !!(board.data as { via?: unknown } | undefined)?.via;
 	// Done with Undo, as a session card's: the row goes at once, Odin is told
 	// once the toast is gone, and the hold outlives this screen and the polls.
 	const markDone = (task: PhoneTask) => {
@@ -1885,7 +2128,7 @@ function Tasks() {
 				)
 				.finally(() => void utils.board.invalidate());
 		}, UNDO_MS);
-		toast.success(`Done - ${task.title.slice(0, 60)}`, {
+		toast.success(`Done - ${emojify(task.title).slice(0, 60)}`, {
 			duration: UNDO_MS,
 			action: {
 				label: "Undo",
@@ -1946,6 +2189,8 @@ function Tasks() {
 					{section.rows.map((task) => {
 						const due = task.due ? dueText(task.due, now) : null;
 						const expanded = open === task.id;
+						const notes =
+							task.notes && (launchRequest(task.notes) ?? task.notes);
 						return (
 							<div
 								key={task.id}
@@ -1995,17 +2240,21 @@ function Tasks() {
 									<button
 										type="button"
 										disabled={start.isPending}
-										onClick={() => start.mutate({ id: task.id })}
+										onClick={() =>
+											// With the Mac away its prompt is already written, and
+											// the host is the only place: nothing to ask.
+											away ? start.mutate({ id: task.id }) : setStarting(task)
+										}
 										className="h-9 shrink-0 rounded-full bg-secondary px-4 text-sm font-semibold text-primary"
 									>
 										Start
 									</button>
 								</div>
-								{/* Two lines of what it's about; a tap opens the rest. */}
-								{task.notes &&
+								{/* Two lines of what it's about; a tap opens the rest, without Odin's prompt. */}
+								{notes &&
 									(expanded ? (
 										<div className="mt-2 text-sm whitespace-pre-wrap text-muted-foreground select-text">
-											{task.notes}
+											{notes}
 										</div>
 									) : (
 										<button
@@ -2014,7 +2263,7 @@ function Tasks() {
 											className="mt-2 block w-full text-left text-sm whitespace-pre-wrap text-muted-foreground"
 										>
 											{/* The clamp is on a span: iOS Safari doesn't clamp a button. */}
-											<span className="line-clamp-2">{task.notes}</span>
+											<span className="line-clamp-2">{notes}</span>
 										</button>
 									))}
 							</div>
@@ -2031,6 +2280,9 @@ function Tasks() {
 			>
 				<LuPlus className="size-7" />
 			</button>
+			{starting && (
+				<StartTask task={starting} onClose={() => setStarting(null)} />
+			)}
 			{adding && (
 				<NewTask
 					onClose={() => {
@@ -2236,6 +2488,7 @@ function VoiceSaver({ children }: { children: ReactNode }) {
 }
 
 startEdgeSwipeBack();
+startAnimationSync();
 
 ReactDom.createRoot(document.getElementById("root") as HTMLElement, {
 	onUncaughtError: showCrash,

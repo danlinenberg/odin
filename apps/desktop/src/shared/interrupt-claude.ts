@@ -1,4 +1,8 @@
-import { inputBoxRows, odinScreenStatus } from "./odin-screen-status";
+import {
+	inputBoxRows,
+	odinScreenStatus,
+	remoteConnectLine,
+} from "./odin-screen-status";
 
 /**
  * Stops Claude's turn with Ctrl+C. Not Esc: with a message queued, Esc only
@@ -13,15 +17,18 @@ export async function interruptClaude(
 	readScreen: (input: { paneId: string }) => Promise<{ text: string | null }>,
 	paneId: string,
 ): Promise<boolean> {
-	const atPrompt = async () => {
-		const { text } = await readScreen({ paneId }).catch(() => ({
-			text: null,
-		}));
-		return !!text && odinScreenStatus(text) === "review";
-	};
-	if (await atPrompt()) {
+	const read = async () =>
+		(await readScreen({ paneId }).catch(() => ({ text: null }))).text;
+	const atPrompt = (text: string | null) =>
+		!!text && odinScreenStatus(text) === "review";
+	const screen = await read();
+	// A host session still connecting has no Claude to stop: Ctrl+C there
+	// reaches Odin's connect helper, which exits on it ("^C", a dead card),
+	// and Resume then finds no conversation and starts it over.
+	if (screen && remoteConnectLine(screen) !== undefined) return false;
+	if (atPrompt(screen)) {
 		await new Promise((resolve) => setTimeout(resolve, 300));
-		if (await atPrompt()) return false;
+		if (atPrompt(await read())) return false;
 	}
 	await write({ paneId, data: "\x03" });
 	// Stopped before it answered, Claude puts your message back in its input

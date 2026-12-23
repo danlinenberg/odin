@@ -21,12 +21,19 @@ import { toast } from "@odin/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
-import { LuInfo } from "react-icons/lu";
+import type { IconType } from "react-icons";
+import { LuGitPullRequest, LuInfo, LuLink } from "react-icons/lu";
+import { SiClaude, SiGmail, SiJira, SiNotion, SiSlack } from "react-icons/si";
 import { isHotkey, useHotkeyDisplay } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { copyReplyLink, useReplyJump } from "renderer/stores/reply-jump";
+import {
+	fileToken,
+	insertMention,
+	matchLibrary,
+} from "../components/file-picker";
 import { PILL } from "../components/pill";
 import {
 	type BriefLink,
@@ -34,10 +41,18 @@ import {
 	usePaneMeta,
 } from "../hooks/usePaneMeta";
 import {
+	LIBRARY_BADGE,
+	type LibraryItem,
+	siteOf,
+	useLibraryItems,
+} from "../projects/library";
+import {
+	actionItemPullRequests,
 	actionItems,
 	artifactLinks,
 	askedPullRequests,
 	type BriefMessage,
+	briefPullRequests,
 	byRepo,
 	claimOpened,
 	credentialFacts,
@@ -59,11 +74,13 @@ import {
 	parseLinks,
 	postedMessage,
 	prLabel,
+	prRepo,
 	pullRequests,
 	sessionBrief,
 	slackThread,
 	sourceLink,
 } from "./brief";
+import type { CatchUpSuggestion } from "./catch-up";
 import { phoneReply } from "./phone-resume";
 
 /**
@@ -298,12 +315,15 @@ function AddToMyTodos({ paneId, items }: { paneId: string; items: string[] }) {
 function Section({
 	label,
 	divided,
+	icon: Icon,
 	children,
 }: {
 	label: string;
-	/** Link sections get a rule above, so types don't run together. The label
-	 *  names the source - a brand-coloured dot beside it only added noise. */
+	/** Link sections get a rule above, so types don't run together. */
 	divided?: boolean;
+	/** A link section's source mark, the same one its feed tab shows. Muted like
+	 *  the label: a brand-coloured dot here only added noise. */
+	icon?: IconType;
 	children: React.ReactNode;
 }) {
 	return (
@@ -311,6 +331,7 @@ function Section({
 			className={`flex flex-col gap-1 ${divided ? "border-t border-border pt-3" : ""}`}
 		>
 			<div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
+				{Icon && <Icon className="size-3 shrink-0" aria-hidden />}
 				{label}
 			</div>
 			<div className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-soft-foreground">
@@ -594,6 +615,36 @@ function Hover({
 	);
 }
 
+/** A duplicate or drop call on the session, with where it came from. */
+export interface BriefDrop extends CatchUpSuggestion {
+	/** Opens the other card, on a duplicate. */
+	open?: () => void;
+}
+
+/**
+ * Says up top that the board thinks this task is a duplicate or can be
+ * dropped, so you Done it instead of reading the rest. On a duplicate the
+ * click opens the other card.
+ */
+function DropBanner({ drop }: { drop: BriefDrop }) {
+	const label = drop.kind === "duplicate" ? "Duplicate?" : "Can be dropped?";
+	return (
+		<button
+			type="button"
+			disabled={!drop.open}
+			title={drop.open ? "Open the other session" : undefined}
+			onClick={drop.open}
+			className={cn(
+				"rounded-[5px] px-2 py-1.5 text-left text-[12px] font-medium enabled:hover:brightness-125",
+				PILL.attention,
+			)}
+		>
+			{label} {drop.why}
+			<span className="font-normal opacity-70"> - {drop.from}</span>
+		</button>
+	);
+}
+
 /** Hover-revealed control that moves a found resource under "Hidden". */
 function HideButton({ onClick }: { onClick: () => void }) {
 	return (
@@ -722,17 +773,12 @@ function plural(label: string, found: unknown, mine: unknown[]): string {
 }
 
 /**
- * One artifact is just "Open artifact"; with several, each row needs a name -
- * the label the session gave it, else the start of the sentence it sat in.
+ * A link's name: the label the session gave it, else the start of the
+ * sentence it sat in. "Open artifact" says nothing, so it is only the last resort.
  */
-function artifactName(
-	said: BriefMessage[],
-	url: string,
-	count: number,
-): string {
-	if (count < 2) return "Open artifact";
+function linkName(said: BriefMessage[], url: string, fallback: string): string {
 	const context = linkContext(said, url);
-	return context?.title ?? context?.summary ?? "Open artifact";
+	return context?.title ?? context?.summary ?? fallback;
 }
 
 /**
@@ -790,6 +836,7 @@ export function SessionBrief({
 	live,
 	launch = null,
 	starting = false,
+	drop = null,
 	actions,
 	onClose,
 }: {
@@ -803,6 +850,8 @@ export function SessionBrief({
 	launch?: string | null;
 	/** Queued or launching: no transcript yet is expected, not an error. */
 	starting?: boolean;
+	/** The board's call that this is a duplicate or can be dropped. */
+	drop?: BriefDrop | null;
 	/** Buttons at the right end of the header. */
 	actions?: React.ReactNode;
 	/** Closes the panel, from the ⓘ Brief chip in its header. */
@@ -828,6 +877,26 @@ export function SessionBrief({
 	const addLink = usePaneMeta((s) => s.addLink);
 	const removeLink = usePaneMeta((s) => s.removeLink);
 	const [draftLink, setDraftLink] = useState("");
+	// Type `@` in the box and Library's artifacts, links, Notion pages, Slack
+	// bookmarks and docs are searchable; picking one adds it, named by its title.
+	const { items: library } = useLibraryItems();
+	const [libraryPick, setLibraryPick] = useState(0);
+	const [libraryClosed, setLibraryClosed] = useState(false);
+	const atToken = libraryClosed ? undefined : fileToken(draftLink);
+	const libraryMatches =
+		atToken === undefined
+			? []
+			: matchLibrary(library, atToken, true, 8).map(({ item }) => item);
+	const activePick = Math.min(
+		libraryPick,
+		Math.max(libraryMatches.length - 1, 0),
+	);
+	const pickLibrary = (item: LibraryItem) => {
+		// A saved doc has no url: it goes in as the file, like a dropped one.
+		addLink(paneId, item.url ?? fileUrl(item.key), item.title);
+		setDraftLink(insertMention(draftLink, "").trim());
+		setLibraryPick(0);
+	};
 	const hiddenUrls = usePaneMeta((s) => s.hiddenByPane[paneId]) ?? [];
 	const setHidden = usePaneMeta((s) => s.setHidden);
 	const hide = (url: string) => setHidden(paneId, url, true);
@@ -1006,6 +1075,10 @@ export function SessionBrief({
 			// A PR the session just linked keeps the others' chips while it loads.
 			placeholderData: (previous) => previous,
 			staleTime: 30_000,
+			// The poll pauses while Odin is in the background - where you merge
+			// the PR - so look again the moment you're back. The board turns this
+			// off for its many cards; the brief is one panel.
+			refetchOnWindowFocus: "always",
 			refetchInterval: (query) =>
 				Object.values(
 					claimOpened(linkSource ?? [], query.state.data ?? {}),
@@ -1070,13 +1143,16 @@ export function SessionBrief({
 				postedMessage(transcript?.messages ?? [], launchThread)),
 	);
 	const asked = askedPullRequests(linkSource ?? []);
-	const ownPrs = prs.filter(
-		(pr) =>
-			pr.url === launchPr?.url ||
-			launchListed.has(pr.url) ||
-			asked.has(pr.url) ||
-			addedUrls.has(pr.url) ||
-			prStates?.[pr.url]?.mine !== false,
+	const ownPrs = briefPullRequests(
+		prs,
+		prStates ?? undefined,
+		new Set([
+			...(launchPr ? [launchPr.url] : []),
+			...launchListed,
+			...asked,
+			...actionItemPullRequests(transcript?.messages ?? []),
+			...addedUrls,
+		]),
 	);
 
 	// A PR that conflicts with its base can't merge until the session resolves
@@ -1205,7 +1281,11 @@ export function SessionBrief({
 	const resources = (
 		<>
 			{(issue || mine("jira").length > 0) && (
-				<Section label={plural("Jira ticket", issue, mine("jira"))} divided>
+				<Section
+					label={plural("Jira ticket", issue, mine("jira"))}
+					divided
+					icon={SiJira}
+				>
 					<div className="flex flex-col gap-1">
 						{issue && (
 							<div className="group flex items-center gap-1.5">
@@ -1227,7 +1307,11 @@ export function SessionBrief({
 				</Section>
 			)}
 			{(thread || mine("slack").length > 0) && (
-				<Section label={plural("Slack thread", thread, mine("slack"))} divided>
+				<Section
+					label={plural("Slack thread", thread, mine("slack"))}
+					divided
+					icon={SiSlack}
+				>
 					<div className="flex flex-col gap-1.5">
 						{thread && (
 							<div className="group flex items-start gap-1.5">
@@ -1263,6 +1347,7 @@ export function SessionBrief({
 			{(ownPrs.length > 0 || mine("pr").length > 0) && (
 				<Section
 					divided
+					icon={LuGitPullRequest}
 					label={
 						ownPrs.length + mine("pr").length === 1
 							? "Pull request"
@@ -1270,34 +1355,46 @@ export function SessionBrief({
 					}
 				>
 					<div className="flex flex-col gap-1">
-						{byRepo(ownPrs).map(([repo, repoPrs]) => (
+						{/* PRs you added go under their own repo too: listed after the
+						    groups, one read as a PR of the last repo named. */}
+						{byRepo<{ repo: string; pr?: PullRequestLink; link?: BriefLink }>([
+							...ownPrs.map((pr) => ({ repo: pr.repo, pr })),
+							...mine("pr").map((link) => ({ repo: prRepo(link.url), link })),
+						]).map(([repo, rows]) => (
 							<div key={repo} className="flex flex-col gap-1">
 								<div className="mt-1 text-[11px] font-medium text-muted-foreground">
 									{repo.split("/").pop()}
 								</div>
-								{repoPrs.map((pr) => (
-									<PrMenu
-										key={pr.url}
-										url={pr.url}
-										paneId={paneId}
-										status={prStates?.[pr.url]}
-									>
-										<div className="group flex items-center gap-1.5">
-											<Hover text={hoverFor(pr.url)}>
-												<PrLine pr={pr} status={prStates?.[pr.url]} />
-											</Hover>
-											<HideButton onClick={() => hide(pr.url)} />
-										</div>
-									</PrMenu>
-								))}
+								{rows.map(({ pr, link }) =>
+									pr ? (
+										<PrMenu
+											key={pr.url}
+											url={pr.url}
+											paneId={paneId}
+											status={prStates?.[pr.url]}
+										>
+											<div className="group flex items-center gap-1.5">
+												<Hover text={hoverFor(pr.url)}>
+													<PrLine pr={pr} status={prStates?.[pr.url]} />
+												</Hover>
+												<HideButton onClick={() => hide(pr.url)} />
+											</div>
+										</PrMenu>
+									) : (
+										link && myLink(link)
+									),
+								)}
 							</div>
 						))}
-						{mine("pr").map(myLink)}
 					</div>
 				</Section>
 			)}
 			{(page || mine("notion").length > 0) && (
-				<Section label={plural("Notion page", page, mine("notion"))} divided>
+				<Section
+					label={plural("Notion page", page, mine("notion"))}
+					divided
+					icon={SiNotion}
+				>
 					<div className="flex flex-col gap-1">
 						{page && (
 							<div className="group flex items-center gap-1.5">
@@ -1321,6 +1418,7 @@ export function SessionBrief({
 				<Section
 					label={plural("Artifact", artifacts, mine("artifact"))}
 					divided
+					icon={SiClaude}
 				>
 					<div className="flex flex-col gap-1">
 						{artifacts.map((url) => (
@@ -1330,7 +1428,7 @@ export function SessionBrief({
 										// biome-ignore lint/a11y/noAutofocus: opened by the rename click
 										autoFocus
 										defaultValue={names?.[url] ?? ""}
-										placeholder={artifactName(said, url, artifacts.length)}
+										placeholder={linkName(said, url, "Open artifact")}
 										onFocus={(e) => e.currentTarget.select()}
 										onBlur={(e) => {
 											setName(paneId, url, e.currentTarget.value);
@@ -1352,9 +1450,7 @@ export function SessionBrief({
 											onClick={() => openUrl(url)}
 											className="block min-w-0 flex-1 truncate text-left text-[12px] text-link hover:underline"
 										>
-											{names?.[url] ??
-												artifactName(said, url, artifacts.length)}{" "}
-											↗
+											{names?.[url] ?? linkName(said, url, "Open artifact")} ↗
 										</button>
 									</Hover>
 								)}
@@ -1374,7 +1470,11 @@ export function SessionBrief({
 				</Section>
 			)}
 			{(email || mine("email").length > 0) && (
-				<Section label={plural("Email", email, mine("email"))} divided>
+				<Section
+					label={plural("Email", email, mine("email"))}
+					divided
+					icon={SiGmail}
+				>
 					<div className="flex flex-col gap-1">
 						{email && (
 							<div className="group flex items-center gap-1.5">
@@ -1384,7 +1484,7 @@ export function SessionBrief({
 										onClick={() => openUrl(email)}
 										className="block min-w-0 flex-1 truncate text-left text-[12px] text-link hover:underline"
 									>
-										Open email ↗
+										{linkName(said, email, "Open email")} ↗
 									</button>
 								</Hover>
 								<HideButton onClick={() => hide(email)} />
@@ -1395,7 +1495,7 @@ export function SessionBrief({
 				</Section>
 			)}
 			{mine("other").length > 0 && (
-				<Section label="Links" divided>
+				<Section label="Links" divided icon={LuLink}>
 					<div className="flex flex-col gap-1">{mine("other").map(myLink)}</div>
 				</Section>
 			)}
@@ -1445,7 +1545,7 @@ export function SessionBrief({
 					<div className="text-[12px] text-muted-foreground">
 						{isSearching
 							? "looking for the transcript…"
-							: "This session has no Claude conversation id - nothing to read."}
+							: "This session has no conversation id - nothing to read."}
 					</div>
 				) : (
 					<>
@@ -1454,6 +1554,7 @@ export function SessionBrief({
 								{transcript.title}
 							</div>
 						)}
+						{drop && <DropBanner drop={drop} />}
 						{conflictNote}
 						{/* `starting` is also true for any working session, so a
 						    transcript on disk means it did start - show the real error. */}
@@ -1600,10 +1701,72 @@ export function SessionBrief({
 					</div>
 				)}
 				<div className="mt-auto flex flex-col gap-1 pt-2">
+					{atToken !== undefined && (
+						<div className="flex flex-col overflow-hidden rounded-[7px] border border-border bg-background py-0.5">
+							{libraryMatches.length ? (
+								libraryMatches.map((item, index) => (
+									<button
+										key={item.key}
+										type="button"
+										title={item.url ?? item.key}
+										// Keeps focus in the box, so arrows and Enter go on working.
+										onMouseDown={(event) => event.preventDefault()}
+										onClick={() => pickLibrary(item)}
+										onMouseEnter={() => setLibraryPick(index)}
+										className={cn(
+											"flex min-w-0 flex-col px-2 py-0.5 text-left",
+											index === activePick && "bg-primary/15",
+										)}
+									>
+										<span className="truncate text-[12px] text-foreground">
+											{item.title}
+										</span>
+										<span className="truncate text-[11px] text-muted-foreground">
+											{LIBRARY_BADGE[item.source]} ·{" "}
+											{(item.url && siteOf(item.url)) || item.from}
+										</span>
+									</button>
+								))
+							) : (
+								<div className="px-2 py-0.5 text-[11px] text-muted-foreground">
+									{library.length
+										? `Nothing in Library matches @${atToken}`
+										: "Library is empty"}
+								</div>
+							)}
+						</div>
+					)}
 					<input
 						value={draftLink}
-						onChange={(event) => setDraftLink(event.target.value)}
+						onChange={(event) => {
+							setDraftLink(event.target.value);
+							setLibraryPick(0);
+							setLibraryClosed(false);
+						}}
 						onKeyDown={(event) => {
+							if (atToken !== undefined) {
+								const count = libraryMatches.length;
+								if (event.key === "Escape") {
+									event.preventDefault();
+									setLibraryClosed(true);
+									return;
+								}
+								if (count && event.key === "ArrowDown") {
+									event.preventDefault();
+									setLibraryPick((activePick + 1) % count);
+									return;
+								}
+								if (count && event.key === "ArrowUp") {
+									event.preventDefault();
+									setLibraryPick((activePick - 1 + count) % count);
+									return;
+								}
+								if (count && (event.key === "Enter" || event.key === "Tab")) {
+									event.preventDefault();
+									pickLibrary(libraryMatches[activePick]);
+									return;
+								}
+							}
 							if (event.key !== "Enter") return;
 							// Several pasted at once become several links; one link
 							// takes the rest of the line as its name.
@@ -1611,7 +1774,7 @@ export function SessionBrief({
 							for (const link of parsed) addLink(paneId, link.url, link.name);
 							if (parsed.length) setDraftLink("");
 						}}
-						placeholder="Add a link (+ a name), Enter, or drop a file"
+						placeholder="Add a link (+ a name), @ for Library, or drop a file"
 						className="rounded-[7px] border border-border bg-background px-2 py-1 text-[12px] text-soft-foreground placeholder:text-faint-foreground focus:border-primary focus:outline-none"
 					/>
 				</div>

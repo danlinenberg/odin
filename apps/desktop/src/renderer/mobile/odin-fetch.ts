@@ -10,6 +10,7 @@ import {
 import superjson from "superjson";
 import { setConnectStep } from "./connect-step";
 import type { Pairing } from "./pair-link";
+import { onAndroid } from "./platform";
 
 /**
  * The app's `fetch` to Odin: each request goes through the end-to-end
@@ -101,7 +102,12 @@ async function attempt(
 		return await connectChannel(websocketPipe(socket), {
 			me,
 			host: fromBase64url(pairing.host),
-			hello: { v: 1, code: pairing.code },
+			// The name Settings > Phone lists this phone under.
+			hello: {
+				v: 1,
+				code: pairing.code,
+				name: onAndroid ? "Android" : "iPhone",
+			},
 		});
 	} catch (error) {
 		// It connected, and the other end hung up on the handshake: that's Odin
@@ -313,6 +319,8 @@ const ON_HOST = new Set([
 	// A question, plan or menu card's answer, typed into the session there.
 	"keys",
 	"key",
+	// The Terminal view's screen, read from the session's terminal there.
+	"terminal",
 	"brief",
 	"links",
 	"dismissed",

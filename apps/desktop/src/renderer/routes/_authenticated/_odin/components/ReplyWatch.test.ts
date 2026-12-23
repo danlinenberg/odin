@@ -145,20 +145,30 @@ test("a condition happened when Claude says so on a line of its own", () => {
 				said("Deploy finished.\n**ODIN PING: HAPPENED** - web-server is live"),
 			],
 			SINCE,
+			"1",
 		),
-	).toEqual({ event: "Happened", detail: "web-server is live" });
+	).toEqual({
+		event: "Happened",
+		detail: "web-server is live",
+		at: Date.parse("2026-10-21T10:05:00Z"),
+	});
 	expect(
 		conditionOutcome(
 			[said("ODIN PING: GAVE UP - no access to Datadog")],
 			SINCE,
+			"1",
 		),
-	).toEqual({ event: "Gave up", detail: "no access to Datadog" });
+	).toEqual({
+		event: "Gave up",
+		detail: "no access to Datadog",
+		at: Date.parse("2026-10-21T10:05:00Z"),
+	});
 });
 
 test("a condition is not met by the prompt, an old line or a promise", () => {
-	const prompt = conditionPrompt("the deploy is done");
+	const prompt = conditionPrompt("the deploy is done", "1");
 	expect(prompt).toContain("the deploy is done");
-	expect(prompt).toContain("ODIN PING: HAPPENED");
+	expect(prompt).toContain("ODIN PING 1: HAPPENED");
 	expect(prompt).toContain("Never widen what you check");
 	expect(prompt).toContain("needs re-auth is not a reason to stop");
 	expect(prompt).not.toContain("GAVE UP");
@@ -182,6 +192,7 @@ test("a condition is not met by the prompt, an old line or a promise", () => {
 				said("Still deploying, next check in 5 minutes."),
 			],
 			SINCE,
+			"1",
 		),
 	).toBeNull();
 });
@@ -194,7 +205,7 @@ test("Ping me when... keeps the session's other watches and fires once", () => {
 	expect(key).toBeDefined();
 	expect(s().watches["jira:W-1"]?.paneId).toBe("pane-w");
 	expect(watchEvent(key ?? "", s().watches[key ?? ""])).toBe("Happened");
-	s().fire(key ?? "", "Happened");
+	s().fire(key ?? "", { event: "Happened", detail: "", at: 0 });
 	expect(s().watches[key ?? ""]?.reply).toBe("the deploy is done");
 	expect(s().watches[key ?? ""]?.stamp).toBe("fired");
 	// Writing in the session reads it, and a condition that fired is done.
@@ -204,13 +215,46 @@ test("Ping me when... keeps the session's other watches and fires once", () => {
 	s().stop("pane-w");
 });
 
+test("a condition that can happen again pings each time until you stop it", () => {
+	const s = () => useReplyWatch.getState();
+	s().watchFor("Alex replies to my email", "Quote", "pane-r");
+	const key =
+		Object.keys(s().watches).find((k) => s().watches[k]?.paneId === "pane-r") ??
+		"";
+	const start = s().watches[key]?.since ?? 0;
+	const at = (ms: number) => new Date(start + ms).toISOString();
+	const chat = [said("ODIN PING: NEW - Alex sent the quote", at(1000))];
+	const check = () => conditionOutcome(chat, s().watches[key]?.since ?? 0, "1");
+
+	const first = check();
+	if (!first) throw new Error("the first reply did not ping");
+	s().fire(key, first);
+	expect(unreadPing(s().watches, "pane-r")).toBe("New: Alex sent the quote");
+	expect(check()).toBeNull();
+	// Read, by writing in the session or with its ✕: still watching.
+	s().seen("pane-r");
+	expect(unreadPing(s().watches, "pane-r")).toBeNull();
+	expect(watchingFor(s().watches, "pane-r")).toBe(true);
+
+	chat.push(said("ODIN PING: NEW - Alex lowered the price", at(2000)));
+	expect(check()?.detail).toBe("Alex lowered the price");
+	s().stopWatchFor("pane-r");
+	expect(s().watches[key]).toBeUndefined();
+});
+
+test("a ping line with an id is only that watch's", () => {
+	const chat = [said("ODIN PING 7: HAPPENED - deployed")];
+	expect(conditionOutcome(chat, SINCE, "7")?.event).toBe("Happened");
+	expect(conditionOutcome(chat, SINCE, "8")).toBeNull();
+});
+
 test("a condition Claude gave up on says so", () => {
 	const s = () => useReplyWatch.getState();
 	s().watchFor("the edit is done", "Edit", "pane-g");
 	const key = Object.keys(s().watches).find(
 		(k) => s().watches[k]?.paneId === "pane-g",
 	);
-	s().fire(key ?? "", "Gave up");
+	s().fire(key ?? "", { event: "Gave up", detail: "", at: 0 });
 	expect(watchEvent(key ?? "", s().watches[key ?? ""])).toBe("Gave up");
 	s().stop("pane-g");
 });
@@ -266,7 +310,7 @@ test("the ✕ on one ping dismisses only that ping", () => {
 	s().watchFor("the deploy is done", "Deploy", "pane-d");
 	const when =
 		Object.keys(s().watches).find((k) => k.startsWith("when:")) ?? "";
-	s().fire(when, "Happened");
+	s().fire(when, { event: "Happened", detail: "", at: 0 });
 	s().dismiss("jira:D-1");
 	expect(s().watches["jira:D-1"]?.reply).toBeUndefined();
 	expect(s().watches["jira:D-1"]?.paneId).toBe("pane-d");
@@ -315,7 +359,7 @@ test("a session watching for a condition is left uncompacted until it fires", ()
 		"";
 	expect(watchingFor(s().watches, "pane-c")).toBe(true);
 	expect(watchingFor(s().watches, "pane-other")).toBe(false);
-	s().fire(key, "Happened");
+	s().fire(key, { event: "Happened", detail: "", at: 0 });
 	expect(watchingFor(s().watches, "pane-c")).toBe(false);
 	s().stop("pane-c");
 });
@@ -347,15 +391,15 @@ test("a watch is handed back only to a Claude that left and came back", () => {
 	expect(restartedWatches(watches, back, new Map(back))).toEqual([]);
 	// Gone and back: the pending watch only, not the fired one or a thread.
 	expect(restartedWatches(watches, new Map(), back)).toEqual([
-		{ paneId: "p1", condition: "the deploy is done" },
+		{ paneId: "p1", condition: "the deploy is done", id: "1" },
 	]);
 	// Restarted between two looks: never seen gone, but its terminal is new.
 	expect(
 		restartedWatches(watches, back, new Map([...back, ["p1", "t2"]])),
-	).toEqual([{ paneId: "p1", condition: "the deploy is done" }]);
-	const prompt = resumeWatchPrompt("the deploy is done");
+	).toEqual([{ paneId: "p1", condition: "the deploy is done", id: "1" }]);
+	const prompt = resumeWatchPrompt("the deploy is done", "1");
 	expect(prompt).toContain("This session restarted");
-	expect(prompt).toContain(conditionPrompt("the deploy is done"));
+	expect(prompt).toContain(conditionPrompt("the deploy is done", "1"));
 });
 
 test("a dismissed reply stays read when a check reads an older stamp", () => {
@@ -415,7 +459,7 @@ test("Stop watching clears a Happened ping that was never read", () => {
 	const key = Object.keys(s().watches).find(
 		(k) => s().watches[k]?.paneId === "pane-f",
 	);
-	s().fire(key ?? "", "Happened");
+	s().fire(key ?? "", { event: "Happened", detail: "", at: 0 });
 	expect(watchConditions(s().watches, "pane-f")).toEqual([]);
 	expect(hasWatchFor(s().watches, "pane-f")).toBe(true);
 	expect(unreadPing(s().watches, "pane-f")).toContain("Happened");

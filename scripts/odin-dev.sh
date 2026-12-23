@@ -94,13 +94,14 @@ DEV_BUNDLE="$REPO/apps/desktop/node_modules/electron/dist/Odin Dev.app"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 trap '"$LSREGISTER" -u "$DEV_BUNDLE" >/dev/null 2>&1' EXIT
 
-# The port is the renderer's origin, and localStorage is per origin: tasks,
-# Done, the sweep's answers. Taking whichever port is free meant a restart could
-# land on another origin and show a board from days ago. So the last run's port
-# goes first; the others are only for when something else holds it.
-PORT_FILE="$(dirname "$LOG")/dev-vite-port"
+# The port is the renderer's origin, and localStorage is per origin: projects,
+# tasks' notes, Done, the sweep's answers. 5173 is home and always goes first,
+# whenever it is free. The others are only for a run where something else holds
+# 5173, and are never remembered: remembering one kept every later restart on
+# that origin, and its empty localStorage made projects look deleted.
+HOME_PORT=5173
 if [[ -z "${DESKTOP_VITE_PORT:-}" ]]; then
-  for port in $(cat "$PORT_FILE" 2>/dev/null) 5173 5273 5373 5473; do
+  for port in $HOME_PORT 5273 5373 5473; do
     if ! lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
       DESKTOP_VITE_PORT="$port"
       break
@@ -111,8 +112,15 @@ if [[ -z "${DESKTOP_VITE_PORT:-}" ]]; then
   echo "odin-dev: no free vite port among 5173 5273 5373 5473" >&2
   exit 1
 fi
+if [[ "$DESKTOP_VITE_PORT" != "$HOME_PORT" ]]; then
+  holder=$(lsof -nP -iTCP:"$HOME_PORT" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 {print $1" (pid "$2")"}')
+  warn="odin-dev: port $HOME_PORT is held by ${holder:-another process}, so Odin runs on $DESKTOP_VITE_PORT this time. Projects and other saved state live on $HOME_PORT and will look empty: stop that process and restart Odin."
+  echo "$warn" >&2
+  echo "$warn" >>"$LOG"
+fi
 export DESKTOP_VITE_PORT
-echo "$DESKTOP_VITE_PORT" >"$PORT_FILE"
+# For tools that look up the running port (scripts/cdp-cpu-profile.ts); never read back here.
+echo "$DESKTOP_VITE_PORT" >"$(dirname "$LOG")/dev-vite-port"
 
 echo "    vite port: $DESKTOP_VITE_PORT" >>"$LOG"
 

@@ -5,7 +5,11 @@ import { connect } from "node:http2";
  * The lock screen widget's silent pushes (apps/mobile/ios/App/OdinWidget),
  * signed here with the App Store app's APNs key, so no Odin user needs one:
  *
- *   POST /push   {token, ended: [ms, ...], sandbox?}
+ *   POST /push   {token, ended: [ms, ...], sandbox?, alert?}
+ *
+ * With alert (a turn just ended), the push also shows a banner on the phone
+ * that says only how many sessions wait: never a title, since it goes
+ * through Apple.
  *
  * Odin on the user's computer sends it when the sessions that ended in the
  * last hour change (apps/desktop/src/main/lib/phone/push.ts). The push holds
@@ -122,7 +126,12 @@ export function pushRoute(
 		} else if (++window.count > PER_IP_MINUTE) return json(429);
 		const text = await req.text();
 		if (text.length > MAX_BODY) return json(413);
-		let input: { token?: unknown; ended?: unknown; sandbox?: unknown };
+		let input: {
+			token?: unknown;
+			ended?: unknown;
+			sandbox?: unknown;
+			alert?: unknown;
+		};
 		try {
 			input = JSON.parse(text);
 		} catch {
@@ -136,6 +145,7 @@ export function pushRoute(
 			!ended.every((at) => Number.isFinite(at))
 		)
 			return json(400);
+		const alert = input.alert === true && ended.length > 0;
 
 		if (now - (lastByToken.get(token) ?? 0) < TOKEN_GAP_MS) return json(429);
 		lastByToken.set(token, now);
@@ -146,12 +156,25 @@ export function pushRoute(
 		cache = providerToken(config, now, cache);
 		const headers = {
 			authorization: `bearer ${cache.jwt}`,
-			"apns-push-type": "background",
-			"apns-priority": "5",
+			"apns-push-type": alert ? "alert" : "background",
+			"apns-priority": alert ? "10" : "5",
 			"apns-topic": config.topic,
 			"content-type": "application/json",
 		};
-		const body = JSON.stringify({ aps: { "content-available": 1 }, ended });
+		const aps = alert
+			? {
+					alert: {
+						title: "Odin",
+						body:
+							ended.length === 1
+								? "A session is waiting on you"
+								: `${ended.length} sessions are waiting on you`,
+					},
+					sound: "default",
+					"content-available": 1,
+				}
+			: { "content-available": 1 };
+		const body = JSON.stringify({ aps, ended });
 		// An Xcode build's token is the sandbox's, an App Store build's
 		// production's; Odin says which once it knows.
 		const order: Env[] =

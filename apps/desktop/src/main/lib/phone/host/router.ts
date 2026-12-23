@@ -28,6 +28,7 @@ import {
 } from "renderer/routes/_authenticated/_odin/board/brief";
 import { imageLines } from "renderer/routes/_authenticated/_odin/board/launch-request";
 import { parseScreenMenu } from "renderer/routes/_authenticated/_odin/board/screen-menu";
+import { AWAY_DAYS } from "shared/away-tasks";
 import { getImageMimeType } from "shared/file-types";
 import superjson from "superjson";
 import { z } from "zod";
@@ -38,11 +39,12 @@ import {
 	transcriptTail,
 } from "../../claude-sessions/claude-sessions";
 import { namedMessages, namedText } from "../mention-names";
-import { menuKey, menuKeys, rawKey } from "../menu-keys";
+import { menuKey, menuKeys, rawKey, terminalText } from "../menu-keys";
 import { hostRows, serviceCall } from "./feeds";
 import { addTask, doneMarks, markDone } from "./inbox";
 import {
 	awayBacklog,
+	awayLeft,
 	type EndedTurn,
 	findSession,
 	type HostSession,
@@ -291,6 +293,15 @@ const typeKey = (target: string, key: string) =>
 		...[...Buffer.from(key, "utf8")].map((byte) => byte.toString(16)),
 	]);
 
+/** Why the phone's tasks can't be taken here: the switch is off, or the Mac's list ran out. */
+const noAwayList = (todo: string) =>
+	new TRPCError({
+		code: "PRECONDITION_FAILED",
+		message: awayLeft()
+			? `Your Mac is away and hasn't sent its tasks here for ${AWAY_DAYS} days. Open Odin on your Mac to ${todo}.`
+			: `Your Mac is away and Tasks with the Mac closed is off. Open Odin on your Mac to ${todo}.`,
+	});
+
 /** The runner's start of a task here, as the phone's answer. */
 async function startHere(id: string) {
 	const { code, out } = await shell.startTask(id);
@@ -427,7 +438,7 @@ export const hostPhoneRouter = t.router({
 		.input(
 			paneInput.extend({
 				text: z.string().max(20_000),
-				paths: z.array(z.string()).max(10).default([]),
+				paths: z.array(z.string()).max(100).default([]),
 				now: z.boolean().default(false),
 			}),
 		)
@@ -482,7 +493,16 @@ export const hostPhoneRouter = t.router({
 			return { via: { host: hostName() } };
 		}),
 
-	/** One raw key for a prompt Claude draws as a menu: Enter, Esc, a digit. */
+	/** The session's terminal screen here, as text: as the laptop's `terminal`. */
+	terminal: t.procedure.input(paneInput).query(async ({ input }) => {
+		const session = await sessionOrThrow(input.paneId);
+		return {
+			screen: terminalText(await readScreen(session.tmux)),
+			via: { host: hostName() },
+		};
+	}),
+
+	/** One key by name (menu-keys.ts): Enter, Esc, an arrow, Ctrl+C, a digit. */
 	key: t.procedure
 		.input(paneInput.extend({ key: menuKey }))
 		.mutation(async ({ input }) => {
@@ -508,8 +528,23 @@ export const hostPhoneRouter = t.router({
 	 * starts here in tmux, and the laptop puts it on the board when it wakes.
 	 */
 	start: t.procedure
-		.input(z.object({ id: z.string().min(1).max(500) }))
-		.mutation(({ input }) => startHere(input.id)),
+		.input(
+			z.object({
+				id: z.string().min(1).max(500),
+				context: z.string().optional(),
+			}),
+		)
+		.mutation(({ input }) => {
+			// The laptop wrote the task's prompt before it left: say so, rather
+			// than start without what was typed.
+			if (input.context)
+				throw new TRPCError({
+					code: "PRECONDITION_FAILED",
+					message:
+						"Your Mac just went away, and context can't be added here. Clear it to start the task as it is, or put it in a new task.",
+				});
+			return startHere(input.id);
+		}),
 
 	/**
 	 * New task on the phone with the Mac away: kept here for the Mac to add to
@@ -523,7 +558,7 @@ export const hostPhoneRouter = t.router({
 		.input(
 			z.object({
 				text: z.string().max(20_000),
-				paths: z.array(z.string()).max(10).default([]),
+				paths: z.array(z.string()).max(100).default([]),
 				repo: z.string().optional(),
 				start: z.boolean().default(false),
 				onHost: z.boolean().optional(),
@@ -547,12 +582,7 @@ export const hostPhoneRouter = t.router({
 					code: "BAD_REQUEST",
 					message: "Type the task first.",
 				});
-			if (!readAway())
-				throw new TRPCError({
-					code: "PRECONDITION_FAILED",
-					message:
-						"Your Mac is away and Tasks with the Mac closed is off. Open Odin on your Mac to add it.",
-				});
+			if (!readAway()) throw noAwayList("add it");
 			const task = addTask(
 				[input.text.trim() || "From my phone", ...input.paths].join("\n\n"),
 			);
@@ -564,12 +594,7 @@ export const hostPhoneRouter = t.router({
 	 * marks its task done when it wakes (inbox.ts).
 	 */
 	done: t.procedure.input(paneInput).mutation(async ({ input }) => {
-		if (!readAway())
-			throw new TRPCError({
-				code: "PRECONDITION_FAILED",
-				message:
-					"Your Mac is away and Tasks with the Mac closed is off. Open Odin on your Mac to mark it done.",
-			});
+		if (!readAway()) throw noAwayList("mark it done");
 		const session = await sessionOrThrow(input.paneId);
 		const ran = ranRows().find((row) => row.sessionId === session.sessionId);
 		markDone({
@@ -589,12 +614,7 @@ export const hostPhoneRouter = t.router({
 	drop: t.procedure
 		.input(z.object({ id: z.string().min(1) }))
 		.mutation(async ({ input }) => {
-			if (!readAway())
-				throw new TRPCError({
-					code: "PRECONDITION_FAILED",
-					message:
-						"Your Mac is away and Tasks with the Mac closed is off. Open Odin on your Mac to mark it done.",
-				});
+			if (!readAway()) throw noAwayList("mark it done");
 			const task = awayBacklog(Date.now(), await hostRows()).find(
 				(row) => row.id === input.id,
 			);

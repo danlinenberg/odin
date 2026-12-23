@@ -1,3 +1,4 @@
+import type { Pane } from "shared/tabs-types";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -38,6 +39,9 @@ export function plainText(markdown: string): string {
 export const linkUrl = (link: BriefLink | string) =>
 	typeof link === "string" ? link : link.url;
 
+/** The marks you put on a card, which live on its pane. */
+type CardMarks = Pick<Pane, "odinStarred" | "odinPriority">;
+
 /**
  * Extra board metadata that isn't part of the tabs store, keyed by paneId and
  * persisted so it survives app restart:
@@ -62,6 +66,8 @@ interface KeptBrief {
 	links?: (BriefLink | string)[];
 	hidden?: string[];
 	names?: Record<string, string>;
+	/** Its star and priority: the launch that resumes it puts them back. */
+	card?: CardMarks;
 }
 
 export const usePaneMeta = create<{
@@ -113,7 +119,11 @@ export const usePaneMeta = create<{
 	 *  the pane outright) - otherwise these localStorage maps only ever grow,
 	 *  and a stale paneByPage makes a Notion task look like it still has a
 	 *  session. */
-	forgetPane: (paneId: string, sessionId?: string | null) => void;
+	forgetPane: (
+		paneId: string,
+		sessionId?: string | null,
+		card?: CardMarks,
+	) => void;
 	/** A resumed conversation's new pane takes back what you wrote on it. */
 	adoptSession: (paneId: string, sessionId: string) => void;
 }>()(
@@ -268,7 +278,7 @@ export const usePaneMeta = create<{
 				set((s) => ({
 					paneByPage: { ...s.paneByPage, [pageId]: paneId },
 				})),
-			forgetPane: (paneId, sessionId) =>
+			forgetPane: (paneId, sessionId, card) =>
 				set((s) => {
 					const drop = <T>(map: Record<string, T>) => {
 						const { [paneId]: _, ...rest } = map;
@@ -281,9 +291,15 @@ export const usePaneMeta = create<{
 						links: s.linksByPane[paneId],
 						hidden: s.hiddenByPane[paneId],
 						names: s.namesByPane[paneId],
+						card: card?.odinStarred || card?.odinPriority ? card : undefined,
 					};
 					const hasKept =
-						kept.notes || kept.todos || kept.links || kept.hidden || kept.names;
+						kept.notes ||
+						kept.todos ||
+						kept.links ||
+						kept.hidden ||
+						kept.names ||
+						kept.card;
 					return {
 						keptBySession:
 							sid && hasKept

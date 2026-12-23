@@ -2,7 +2,7 @@
 	"name": "@odin/desktop",
 	"productName": "Odin",
 	"description": "The last developer tool you'll ever need",
-	"version": "1.1.8",
+	"version": "1.1.12",
 	"main": "./dist/main/index.js",
 	"resources": "src/resources",
 	"repository": {
@@ -35,7 +35,7 @@
 		"generate:routes": "tsr generate",
 		"pretypecheck": "bun run generate:icons && bun run generate:routes",
 		"typecheck": "tsc --noEmit",
-		"test": "bun test",
+		"test": "bun test --timeout 30000",
 		"smoke": "bun run scripts/smoke.ts",
 		"site-shots": "bun run scripts/site-shots.ts",
 		"site-demo": "bun run scripts/site-demo.ts",

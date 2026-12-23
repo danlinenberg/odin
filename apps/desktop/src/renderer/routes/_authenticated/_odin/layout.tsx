@@ -22,7 +22,9 @@ import {
 	type MachineLoad,
 	machineLoad,
 } from "shared/machine-load";
+import { useAgentInbox } from "./agent-talk/use-agent-inbox";
 import { useApplyDropRules } from "./all/drop-rules";
+import { RowPreview } from "./all/row-preview";
 import { useWakeWaiting } from "./all/use-wake-waiting";
 import { GsdBackground } from "./board/GsdBackground";
 import { ClaudeSignInBanner } from "./components/ClaudeSignInBanner";
@@ -64,6 +66,8 @@ import {
 import { useRemoteAutoStart } from "./hooks/useRemoteAutoStart";
 import { useSlackAutoLaunch } from "./hooks/useStartReaction";
 import { NewProjectDialog } from "./projects/NewProjectDialog";
+import { useApplyProjectRules } from "./projects/project-rules";
+import { useReviewRows } from "./review/use-review-rows";
 
 /**
  * Odin's shell - minimal chrome for the Dev Board, My Tasks, Slack, Session
@@ -218,6 +222,8 @@ const ShellRunners = memo(function ShellRunners({
 	);
 	// "Drop tasks like this" rules put new matching rows away as they arrive.
 	useApplyDropRules();
+	// A project's "Assign here" rule files the new tasks it describes.
+	useApplyProjectRules();
 	// Due dates ping from the shell, not from the feed that set them: the feed
 	// you set it on is the one you're least likely to have open on the day.
 	// Jira's own Due Date rides along, so a deadline nobody retyped into Odin
@@ -486,6 +492,15 @@ function OdinShell() {
 	}, [newTaskChord]);
 	electronTrpc.menu.subscribe.useSubscription(undefined, {
 		onData: (event) => {
+			if (event.type === "passkey-page") {
+				toast("Passkeys don't work in Odin's browser", {
+					id: "passkey-page",
+					description:
+						"Click Try another way and pick your password or a phone prompt.",
+					duration: 30_000,
+				});
+				return;
+			}
 			if (event.type !== "new-task") return;
 			setHideOnQuickAddClose(event.data.fromElsewhere);
 			setIsQuickAddOpen(true);
@@ -504,6 +519,26 @@ function OdinShell() {
 	const [isSearchAllOpen, setIsSearchAllOpen] = useState(false);
 	useHotkey("ODIN_SEARCH_ALL", () => setIsSearchAllOpen(true));
 
+	// What Review's Drop list holds, on its rail icon.
+	const { dropCount } = useReviewRows();
+	// What waits for you on the Agent to agent page, a dot on its rail icon.
+	const { needsCount } = useAgentInbox(15_000);
+	// Open sessions talking with a teammate's agent, on Agent to agent's icon:
+	// a conversation outlives its session by days, and a paused one is not active.
+	const talkOn = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
+	const { data: talking } = electronTrpc.agentTalk.talking.useQuery(undefined, {
+		enabled: talkOn,
+		refetchInterval: 15_000,
+	});
+	const talkCount = useTabsStore((s) =>
+		talkOn && talking
+			? Object.entries(talking).filter(
+					([paneId, t]) =>
+						!t.paused && s.panes[paneId] && !s.panes[paneId].completed,
+				).length
+			: 0,
+	);
+
 	const renderRailItem = ({
 		to,
 		label,
@@ -515,7 +550,20 @@ function OdinShell() {
 		const isFeeds = to === "/all";
 		const isActive = isFeeds ? isFeedRoute : !!matchRoute({ to, fuzzy: true });
 		const keys = hotkey ? railHotkeys[hotkey].text : "";
-		const hint = keys ? `${label} (${keys})` : label;
+		const [badge, badgeWord] =
+			to === "/review"
+				? [dropCount, "to drop"]
+				: to === "/agent-talk"
+					? [talkCount, "active"]
+					: [0, ""];
+		const waiting = to === "/agent-talk" ? needsCount : 0;
+		const counts = [
+			badge && `${badge} ${badgeWord}`,
+			waiting && `${waiting} waiting for you`,
+		]
+			.filter(Boolean)
+			.join(", ");
+		const hint = `${label}${counts && ` - ${counts}`}${keys ? ` (${keys})` : ""}`;
 		return (
 			<Tooltip key={to} delayDuration={300}>
 				<TooltipTrigger asChild>
@@ -525,13 +573,24 @@ function OdinShell() {
 						aria-current={isActive ? "page" : undefined}
 						onClick={() => navigate({ to })}
 						className={cn(
-							"flex size-9 items-center justify-center rounded-[9px] transition-colors",
+							"relative flex size-9 items-center justify-center rounded-[9px] transition-colors",
 							isActive
 								? BUTTON.selected
 								: "text-muted-foreground hover:text-foreground",
 						)}
 					>
 						<Icon className="size-[17px]" />
+						{waiting > 0 && (
+							<span
+								aria-hidden
+								className="absolute top-1 right-1 size-2 rounded-full bg-attention"
+							/>
+						)}
+						{badge > 0 && (
+							<span className="absolute right-0.5 bottom-0.5 min-w-[15px] rounded-full bg-secondary px-1 text-center text-[10px] font-semibold leading-[15px] text-foreground tabular-nums">
+								{badge > 99 ? "99+" : badge}
+							</span>
+						)}
 					</button>
 				</TooltipTrigger>
 				<TooltipContent side="right">{hint}</TooltipContent>
@@ -673,8 +732,11 @@ function OdinShell() {
 				{/* `relative`: the page drawers anchor to this area, not the viewport,
 				    so they can't slide under the native traffic lights. */}
 				<div className="relative min-w-0 flex-1 overflow-hidden">
-					<div className="h-full">
-						<Outlet />
+					<div className="flex h-full">
+						<div className="h-full min-w-0 flex-1">
+							<Outlet />
+						</div>
+						<RowPreview />
 					</div>
 					<GettingStarted
 						onAddTask={() => setIsQuickAddOpen(true)}

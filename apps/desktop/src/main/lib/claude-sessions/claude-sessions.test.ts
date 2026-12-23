@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	appendFileSync,
 	copyFileSync,
 	mkdirSync,
 	mkdtempSync,
@@ -318,6 +319,20 @@ describe("summarizeTranscript", () => {
 			text: "datadog and cost together",
 		});
 		expect(summary.snippets[2]?.text).toBe("just datadog here");
+	});
+
+	test("the voice samples Odin adds to a launch prompt are not searched", () => {
+		const opening = [
+			"Task: check the deploy",
+			"Work in the current workspace. Investigate, make the changes.",
+			"My real messages:\n- [dm] the secret plan for payroll",
+		].join("\n\n");
+		const summary = summarizeTranscript(user(opening), ["payroll"]);
+		expect(summary.matches).toBe(0);
+		expect(summary.snippets).toEqual([]);
+		expect(
+			summarizeTranscript(user(opening), ["deploy"]).snippets[0]?.text,
+		).toBe("Task: check the deploy");
 	});
 });
 
@@ -792,6 +807,40 @@ describe("parseTranscript / readTranscript", () => {
 				text: "Found https://acme.slack.com/archives/C0456/p2",
 				at: null,
 			},
+		]);
+	});
+
+	test("a push reaches the links, though its turn quoted no link and arrived in a later read", async () => {
+		const root = mkdtempSync(join(tmpdir(), "claude-sessions-"));
+		const project = join(root, "-Users-me-dev-app");
+		mkdirSync(project, { recursive: true });
+		const file = join(project, "ffff1111-2222-3333-4444-555566667777.jsonl");
+		const push = JSON.stringify({
+			type: "assistant",
+			message: {
+				content: [
+					{
+						type: "tool_use",
+						id: "t1",
+						name: "Bash",
+						input: {
+							command: "git push origin HEAD:fix/teammate 2>&1 | tail -1",
+						},
+					},
+				],
+			},
+		});
+		writeFileSync(
+			file,
+			`${task("fix the PR")}\n${assistant("Fixing the tests now.")}\n`,
+		);
+		const sessionId = "ffff1111-2222-3333-4444-555566667777";
+		await readTranscript({ sessionId, root });
+		appendFileSync(file, `${push}\n`);
+		const { links } = await readTranscript({ sessionId, root });
+		expect(links.flatMap((m) => m.pushed ?? [])).toEqual(["fix/teammate"]);
+		expect(transcriptLinks(readFileSync(file, "utf8"))).toEqual([
+			expect.objectContaining({ text: "", pushed: ["fix/teammate"] }),
 		]);
 	});
 
@@ -1566,7 +1615,12 @@ test("parseTranscript keeps a message sent while Claude was working", () => {
 		}),
 	].join("\n");
 	expect(parseTranscript(jsonl)).toEqual([
-		{ role: "user", text: "also scroll down", at: "2026-10-21T10:00:00Z" },
+		{
+			role: "user",
+			text: "also scroll down",
+			at: "2026-10-21T10:00:00Z",
+			queued: true,
+		},
 	]);
 });
 
@@ -1622,6 +1676,31 @@ describe("clip - a long message keeps its ACTION ITEMS", () => {
 
 describe("parseTranscript - only what you said is yours", () => {
 	const line = (entry: object) => JSON.stringify(entry);
+	test("a Ping me when... check that found nothing is left out", () => {
+		const check = line({
+			type: "user",
+			isMeta: true,
+			promptSource: "system",
+			turnOrigin: "scheduled",
+			message: { content: "Did Alex reply? Then say ODIN PING 7: NEW" },
+		});
+		const said = (text: string) =>
+			line({
+				type: "assistant",
+				message: { content: [{ type: "text", text }] },
+			});
+		const jsonl = [
+			said("Watching."),
+			check,
+			said("No reply yet; still watching."),
+			check,
+			said("ODIN PING 7: NEW - Alex replied"),
+		].join("\n");
+		expect(parseTranscript(jsonl).map((m) => m.text)).toEqual([
+			"Watching.",
+			"ODIN PING 7: NEW - Alex replied",
+		]);
+	});
 	const queued = (prompt: unknown, origin?: object) =>
 		line({
 			type: "attachment",

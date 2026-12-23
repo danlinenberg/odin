@@ -268,6 +268,23 @@ describe("remoteLaunchBlocker", () => {
 			"box has 3.1 GB free",
 		);
 	});
+
+	it("holds a launch on a host short of disk", () => {
+		expect(
+			remoteLaunchBlocker(
+				{ ...reading(20_000, 2), diskFreeGb: 12.7 },
+				"odin-remote",
+				0,
+			),
+		).toBe("odin-remote has only 12 GB of disk free");
+		expect(
+			remoteLaunchBlocker(
+				{ ...reading(20_000, 2), diskFreeGb: 300 },
+				"odin-remote",
+				0,
+			),
+		).toBeNull();
+	});
 });
 
 describe("remoteFrozenReason", () => {
@@ -318,6 +335,16 @@ describe("pickClusterHost", () => {
 				now,
 			),
 		).toEqual({ host: a, reason: null });
+	});
+
+	it("skips a host short of disk, even with the most free memory", () => {
+		expect(
+			pickClusterHost(
+				[a, b],
+				[{ ...reading("i-a", 20), diskFreeGb: 5 }, reading("i-b", 10)],
+				now,
+			),
+		).toEqual({ host: b, reason: null });
 	});
 
 	it("puts a host with no reading after the ones with a reading", () => {

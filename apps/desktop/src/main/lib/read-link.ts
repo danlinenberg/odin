@@ -4,6 +4,7 @@ import {
 	resolveSlackToken,
 } from "lib/trpc/routers/odin-config";
 import { slackFile, slackThreadText } from "lib/trpc/routers/slack";
+import { SLACK_SEND_OFF } from "./agent-setup/slack-tools";
 import { githubAccessToken, githubApiFetch } from "./github-token";
 import { jiraRequestContext } from "./jira-token";
 import { linkKind } from "./link-kind";
@@ -450,7 +451,7 @@ export function slackSendRefusal(
 ): string | null {
 	if (sendAllowed || service !== "slack" || !SLACK_SEND_METHOD.test(path))
 		return null;
-	return "Sending Slack messages is off. Turn on Settings > Personalization > Let sessions send Slack messages, or write a draft for the user to send.";
+	return SLACK_SEND_OFF;
 }
 
 /** `path` under `base`, or null when it would leave base's host. */
@@ -469,17 +470,20 @@ export async function callService(
 	path: string,
 	method = "GET",
 	body?: string,
-	options: { profile?: string; limit?: string } = {},
+	options: { profile?: string; limit?: string; pane?: string } = {},
 ): Promise<string> {
 	// Gmail has no REST token here: `path` is a search, read over IMAP, never a send.
 	if (service === "gmail") {
 		const { gmailService } = await import("./gmail-service");
 		return gmailService(path, options.profile, Number(options.limit));
 	}
+	// A Slack send passes when Settings lets every session, or when the
+	// calling session (pane=) has "Let this session send Slack messages".
+	const { sessionMaySendSlack } = await import("./slack-send-panes");
 	const refused = slackSendRefusal(
 		service,
 		path,
-		readOdinConfig().slackSendAllowed === true,
+		sessionMaySendSlack(options.pane ?? ""),
 	);
 	if (refused) return refused;
 	const target = await serviceBase(service);

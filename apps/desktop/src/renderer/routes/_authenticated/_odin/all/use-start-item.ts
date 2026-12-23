@@ -15,12 +15,13 @@ import {
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { focusStarted, usePendingFocus } from "../hooks/usePendingFocus";
+import { projectNote } from "../projects/project-sections";
 import { type AllItem, livePanesOn, paneMatchRule } from "./all-items";
 import { useTaskMeta } from "./task-meta";
 
 /** Hover text on Start / Start task, in the panel and on a row. */
 export const START_SESSION_TIP =
-	"Start a Claude session on this task: pick where it runs, then it starts on the Dev Board with the task (and your notes) as its brief. The session stays linked to the task, so this button turns into Open on board while it runs.";
+	"Start an Odin session on this task: pick where it runs, then it starts on the Dev Board with the task (and your notes) as its brief. The session stays linked to the task, so this button turns into Open on board while it runs.";
 
 /** Hover text on Start another session, on a row or in the panel. */
 export const START_ANOTHER_TIP =
@@ -49,6 +50,13 @@ function taskOnHost(item: AllItem): boolean | undefined {
 	return useOdinTasks
 		.getState()
 		.tasks.find((task) => task.id === item.launch.key)?.onHost;
+}
+
+function myProject(item: AllItem): string | null {
+	const { projects, customProjects } = useTaskMeta.getState();
+	return projectNote(
+		customProjects.find((p) => p.id === projects[item.key])?.label,
+	);
 }
 
 function myNotes(item: AllItem): string | null {
@@ -153,6 +161,7 @@ export function useStartAllItem(
 		const description = [
 			item.launch.description,
 			myNotes(item),
+			myProject(item),
 			offHours?.instructions,
 		]
 			.filter(Boolean)
@@ -189,10 +198,10 @@ export function useStartAllItem(
 		if (focusStarted(result.paneId, asked, stayOnList))
 			navigate({ to: "/board" });
 		else
-			toast.success(
-				"Started in the background",
-				stayOnList ? openOnBoard(result.paneId) : undefined,
-			);
+			toast.success("Started in the background", {
+				description: item.launch.title,
+				...(stayOnList ? openOnBoard(result.paneId) : {}),
+			});
 		return started;
 	};
 

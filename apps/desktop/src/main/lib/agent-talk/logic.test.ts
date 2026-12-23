@@ -1,15 +1,36 @@
 import { describe, expect, test } from "bun:test";
+import { agentTalkMessage } from "renderer/routes/_authenticated/_odin/board/action-items";
 import {
+	cleanNames,
+	connectNote,
+	contactNote,
+	conversationWith,
+	deliveredNote,
+	landedNote,
+	localRefusal,
 	MAX_TURNS,
+	mayAnswer,
 	mergeHostTeam,
+	nameFromSlack,
+	notRelated,
+	notSentNote,
 	type Peer,
 	parseTeamLink,
 	pickPerson,
+	QUIET_MS,
+	questionNote,
+	quietSince,
+	type SlackPerson,
 	secretIn,
+	sendTurns,
+	slackPersonFor,
 	talkNote,
 	teamLink,
 	teammateFor,
+	tellNote,
+	turnLimit,
 	turnRefusal,
+	withdrawable,
 } from "./logic";
 
 const KEY = "A".repeat(43);
@@ -58,6 +79,16 @@ describe("turnRefusal", () => {
 			"Not sent",
 		);
 		expect(turnRefusal({ messages: [] }, " ")).toBe("Need text.");
+	});
+	test("a group gets 10 more turns for each teammate beyond the first", () => {
+		const members = ["k1", "k2"];
+		expect(turnLimit({ members })).toBe(MAX_TURNS + 20);
+		expect(
+			turnRefusal({ members, messages: turns(MAX_TURNS) }, "hi"),
+		).toBeNull();
+		expect(
+			turnRefusal({ members, messages: turns(MAX_TURNS + 20) }, "hi"),
+		).toContain(`${MAX_TURNS + 20} turns`);
 	});
 });
 
@@ -137,4 +168,258 @@ describe("teammateFor", () => {
 		).toBeNull();
 		expect(teammateFor(people, "")).toBeNull();
 	});
+});
+
+test("cleanNames keeps short one-line names, and tells none sent from nobody", () => {
+	expect(cleanNames(["Idan\nLevi", "", 7, "x".repeat(99)])).toEqual([
+		"Idan Levi",
+		"x".repeat(60),
+	]);
+	expect(cleanNames([])).toEqual([]);
+	expect(cleanNames(undefined)).toBeUndefined();
+	expect(cleanNames("Idan")).toBeUndefined();
+});
+
+describe("sendTurns", () => {
+	const turn = (text: string, to?: string[]) => ({
+		mine: true,
+		text,
+		pending: true,
+		to,
+	});
+
+	test("a group turn reaches everyone; one Odin that's closed keeps only its copy", async () => {
+		const got: string[] = [];
+		const turns = [
+			turn("one", ["alex", "riley"]),
+			turn("two", ["alex", "riley"]),
+		];
+		await sendTurns(turns, "alex", async (key, t) => {
+			if (key === "riley") throw new Error("closed");
+			got.push(`${key}:${t.text}`);
+			return false;
+		});
+		expect(got).toEqual(["alex:one", "alex:two"]);
+		expect(turns.map((t) => t.to)).toEqual([["riley"], ["riley"]]);
+		expect(turns.every((t) => t.pending)).toBe(true);
+
+		// Riley's Odin opens: both go, oldest first, and nothing reaches Alex twice.
+		await sendTurns(turns, "alex", async (key, t) => {
+			got.push(`${key}:${t.text}`);
+			return false;
+		});
+		expect(got.slice(2)).toEqual(["riley:one", "riley:two"]);
+		expect(turns.some((t) => t.pending)).toBe(false);
+	});
+
+	test("a turn with no list goes to the one peer; a pause stops the rest", async () => {
+		const got: string[] = [];
+		const turns = [turn("one"), turn("two")];
+		const out = await sendTurns(turns, "alex", async (key, t) => {
+			got.push(`${key}:${t.text}`);
+			return true;
+		});
+		expect(out.paused).toBe(true);
+		expect(got).toEqual(["alex:one"]);
+		expect(turns[1]?.pending).toBe(true);
+	});
+});
+
+describe("conversationWith", () => {
+	test("a session's latest conversation with that teammate, groups included", () => {
+		const all = {
+			old: { paneId: "p1", peer: "riley", at: 1 },
+			new: { paneId: "p1", peer: "riley", at: 2 },
+			group: { paneId: "p2", peer: "alex", members: ["riley"], at: 3 },
+			other: { paneId: "p3", peer: "riley", at: 4 },
+		};
+		expect(conversationWith(all, "p1", "riley")).toBe("new");
+		expect(conversationWith(all, "p2", "riley")).toBe("group");
+		expect(conversationWith(all, "p1", "alex")).toBeUndefined();
+	});
+});
+
+describe("delivery notes", () => {
+	test("a turn in their session says their agent has it", () => {
+		expect(landedNote("Meirav", true)).toBe(
+			"Meirav's agent has it in their session.",
+		);
+	});
+
+	test("a turn not in a session says what their agent waits on", () => {
+		expect(landedNote("Alex", false)).toContain("their Odin asks Alex first");
+	});
+
+	test("a delivered waiting turn names the conversation and where it landed", () => {
+		const note = deliveredNote("97c1f76ed854aff165ff8778", "Meirav", false);
+		expect(note).toContain("reached Meirav's Odin");
+		expect(note).toContain("conversation 97c1f76ed854aff165ff8778");
+		expect(note).toContain("hasn't seen it yet");
+	});
+});
+
+describe("a question to several sessions", () => {
+	test("reads back as the teammate's bubble in the chat, and says others may answer", () => {
+		const note = questionNote("97c1f76ed854aff165ff8778", "Alex", "Which env?");
+		expect(agentTalkMessage(note)).toEqual({
+			name: "Alex",
+			conversation: "97c1f76ed854aff165ff8778",
+			said: "Which env?",
+		});
+		expect(note).toContain("other sessions of the user's may answer too");
+		expect(note).toContain("Not related to this session.");
+	});
+});
+
+describe("localRefusal", () => {
+	test("a session on this computer starts a conversation only when the user asked", () => {
+		const local = { remote: false, asked: false, answering: false };
+		expect(localRefusal(local)).toContain("only when the user asks");
+		expect(localRefusal({ ...local, asked: true })).toBeNull();
+		expect(localRefusal({ ...local, answering: true })).toBeNull();
+		expect(localRefusal({ ...local, remote: true })).toBeNull();
+	});
+});
+
+describe("mayAnswer", () => {
+	test("only the session it is in, a session Odin asked, or the task's first session answers", () => {
+		expect(mayAnswer({ paneId: "p1" }, "p1")).toBe("own");
+		expect(mayAnswer({ paneId: "p1" }, "p2")).toBeNull();
+		expect(mayAnswer({ asked: ["p1", "p2"] }, "p2")).toBe("asked");
+		expect(mayAnswer({ asked: ["p1"] }, "p3")).toBeNull();
+		expect(mayAnswer({ tasked: true }, "p4")).toBe("claim");
+		// A question still waiting for the user, or declined: no session takes it.
+		expect(mayAnswer({}, "p4")).toBeNull();
+	});
+});
+
+describe("a reply that never went", () => {
+	test("the asker hears why from Odin, never the reply itself", () => {
+		const note = notSentNote(
+			"Alex",
+			"Fix billing",
+			"Autopilot held it for Alex to check",
+		);
+		expect(note).toContain(
+			'Alex\'s session "Fix billing" wrote a reply that was not sent',
+		);
+		expect(note).toContain("Autopilot held it");
+	});
+
+	test("the drawer says so once my turn waited a while with no answer", () => {
+		const now = 10 * QUIET_MS;
+		const mine = { mine: true, at: now - QUIET_MS };
+		// My two turns and their Odin's note, no agent answer: quiet since my last turn.
+		expect(
+			quietSince([mine, { mine: false, odin: true, at: now - 100 }, mine], now),
+		).toBe(mine.at);
+		expect(quietSince([{ mine: true, at: now - 60_000 }], now)).toBeNull();
+		expect(quietSince([mine, { mine: false, at: now }], now)).toBeNull();
+		// Still waiting for their Odin: the turn itself says so.
+		expect(quietSince([{ ...mine, pending: true }], now)).toBeNull();
+	});
+});
+
+describe("notRelated", () => {
+	test("an asked session's not-related reply, quoted or not, never reaches the asker", () => {
+		expect(notRelated("Not related to this session.")).toBe(true);
+		expect(notRelated(' "not related to this session" ')).toBe(true);
+		expect(notRelated("Not related to this session, but try infra.")).toBe(
+			false,
+		);
+	});
+});
+
+describe("contactNote", () => {
+	test("asks the requester's agent to check their diagnosis and to try the fix, not only to clarify", () => {
+		const note = contactNote("Alex");
+		expect(note).toContain("without waiting to be told");
+		expect(note).toContain("check their diagnosis");
+		expect(note).toContain("try it on their side");
+		expect(note).toContain('"invite=Alex"');
+		expect(note).not.toContain("skip it");
+	});
+});
+
+describe("what I write on the Agent to agent page", () => {
+	test("my question goes into the note that starts the conversation", () => {
+		expect(connectNote("Alex", "Which env?")).toContain("Which env?");
+		expect(connectNote("Alex")).not.toContain("What the user wants");
+	});
+
+	test("my words to my session carry how to pass them on", () => {
+		const note = tellNote("abc123", "Alex", "Use staging");
+		expect(note).toContain("Use staging");
+		expect(note).toContain("conversation=abc123");
+	});
+});
+
+describe("teammates in Slack", () => {
+	const person = (id: string, name: string, handle: string): SlackPerson => ({
+		id,
+		name,
+		names: [name, handle],
+		photo: `https://example.com/${id}.png`,
+	});
+	const people = [
+		person("U1", "Riley Jones", "riley.j"),
+		person("U2", "Alex Moss", "alex"),
+		person("U3", "Alex Stone", "alex.s"),
+		person("U4", "Zoé Hart", "zoe.h"),
+		person("U5", "Sam Lake", "sam.l"),
+		person("U6", "Sam Lake", "sam.lake2"),
+		person("U7", "Marileyna West", "marileyna"),
+	];
+	const found = (name: string) => slackPersonFor(people, name)?.id;
+
+	test("found by the whole name however it is spaced, a first name, or a first name and initial", () => {
+		expect(found("rileyjones")).toBe("U1");
+		expect(found("riley-jones")).toBe("U1");
+		expect(found("Riley")).toBe("U1");
+		expect(found("Riley J")).toBe("U1");
+		expect(found("zoe")).toBe("U4");
+		expect(found("Alex S")).toBe("U3");
+	});
+
+	test("nobody, or several people, is no one; one person's two accounts are one", () => {
+		expect(found("Jones")).toBeUndefined();
+		expect(found("Riley K")).toBeUndefined();
+		expect(found("Al")).toBeUndefined();
+		expect(found("")).toBeUndefined();
+		expect(
+			slackPersonFor(
+				[...people.slice(2), person("U8", "Alex Hill", "a.h")],
+				"Alex",
+			),
+		).toBeNull();
+		expect(found("Sam")).toBe("U5");
+	});
+
+	test("a teammate keeps who they were found as until they change their name in Odin", () => {
+		const peers: Record<string, Peer> = {
+			k: { name: "Riley", relay: "wss://r", at: 0 },
+		};
+		expect(nameFromSlack(peers, people)).toBe(true);
+		expect(peers.k?.slack?.name).toBe("Riley Jones");
+		expect(nameFromSlack(peers, people)).toBe(false);
+		// Another profile's Slack, with another Riley in it.
+		expect(nameFromSlack(peers, [person("U9", "Riley Fox", "riley")])).toBe(
+			false,
+		);
+		expect(peers.k?.slack?.id).toBe("U1");
+		if (peers.k) peers.k.name = "Sam Lake";
+		expect(nameFromSlack(peers, people)).toBe(true);
+		expect(peers.k?.slack?.id).toBe("U5");
+		if (peers.k) peers.k.name = "Nobody";
+		expect(nameFromSlack(peers, people)).toBe(true);
+		expect(peers.k?.slack).toBeUndefined();
+	});
+});
+
+test("an ask is mine to take back until their side answers or lets it in", () => {
+	const mine = { mine: true };
+	expect(withdrawable({ messages: [mine, mine] })).toBe(true);
+	expect(withdrawable({ messages: [mine, { mine: false }] })).toBe(false);
+	expect(withdrawable({ messages: [mine], kept: true })).toBe(false);
+	expect(withdrawable({ messages: [] })).toBe(false);
 });

@@ -1,5 +1,6 @@
 import Capacitor
 import UIKit
+import UserNotifications
 
 /// The lock screen widget's side of the screens (renderer/mobile/widget.ts):
 /// `update` saves the end times the board shows for the widget, and
@@ -32,8 +33,9 @@ public class OdinWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
-/// The APNs token, asked for once per launch. Silent pushes need no
-/// permission prompt; the AppDelegate reports what iOS answers.
+/// The APNs token, asked for once per launch; the AppDelegate reports what
+/// iOS answers. Silent pushes need no permission, but the banner when a turn
+/// ends does: iOS asks once, and Settings > Notifications > Odin turns it off.
 enum PushToken {
     private static var token: String?
     private static var waiting: [(Result<String, Error>) -> Void] = []
@@ -42,7 +44,9 @@ enum PushToken {
         DispatchQueue.main.async {
             if let token { return done(.success(token)) }
             waiting.append(done)
-            if waiting.count == 1 { UIApplication.shared.registerForRemoteNotifications() }
+            guard waiting.count == 1 else { return }
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            UIApplication.shared.registerForRemoteNotifications()
         }
     }
 

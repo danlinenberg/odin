@@ -2,6 +2,7 @@ import { slackReactions } from "@odin/local-db";
 import { TRPCError } from "@trpc/server";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { createClaudeSettingsJson } from "main/lib/agent-setup/agent-wrappers";
+import type { SlackPerson } from "main/lib/agent-talk/logic";
 import { localDb } from "main/lib/local-db";
 import { z } from "zod";
 import { publicProcedure, router } from "../..";
@@ -32,9 +33,13 @@ import {
 	pickEyedMessages,
 	QUEUE_REACTION,
 	type ReactionStatus,
+	reactionId,
 	reactionStatus,
+	releaseLaunch,
 	replaceMentions,
+	reReacted,
 	rowsToVerify,
+	SAVE_REACTION,
 	type SlackAttachment,
 	type SlackFile,
 	type SlackReactionsListItem,
@@ -141,16 +146,20 @@ interface SlackMember {
 	id?: string;
 	name?: string;
 	real_name?: string;
-	profile?: { display_name?: string; real_name?: string };
+	profile?: { display_name?: string; real_name?: string; image_72?: string };
 }
 
 /** `users.list`, page by page. Kept an hour: people join a team rarely. */
-let peopleCache: { at: number; value: Promise<string[]> } | null = null;
-function workspacePeople(token: string): Promise<string[]> {
-	if (peopleCache && Date.now() - peopleCache.at < 60 * 60_000)
+let peopleCache: {
+	at: number;
+	token: string;
+	value: Promise<SlackPerson[]>;
+} | null = null;
+function workspacePeople(token: string): Promise<SlackPerson[]> {
+	if (peopleCache?.token === token && Date.now() - peopleCache.at < 60 * 60_000)
 		return peopleCache.value;
 	const value = (async () => {
-		const names = new Set<string>();
+		const people: SlackPerson[] = [];
 		let cursor = "";
 		do {
 			const res = await slackApi<
@@ -167,17 +176,31 @@ function workspacePeople(token: string): Promise<string[]> {
 					m.profile?.real_name ||
 					m.profile?.display_name ||
 					m.name;
-				if (name) names.add(name);
+				if (m.id && name)
+					people.push({
+						id: m.id,
+						name,
+						names: [name, m.profile?.display_name, m.name].filter(
+							(n): n is string => !!n,
+						),
+						photo: m.profile?.image_72,
+					});
 			}
 			cursor = res.response_metadata?.next_cursor ?? "";
 		} while (cursor);
-		return [...names].sort((a, b) => a.localeCompare(b));
+		return people;
 	})();
-	peopleCache = { at: Date.now(), value };
+	peopleCache = { at: Date.now(), token, value };
 	value.catch(() => {
 		peopleCache = null;
 	});
 	return value;
+}
+
+/** Everyone in the workspace but bots; nobody with Slack not connected. */
+export async function slackPeople(): Promise<SlackPerson[]> {
+	const token = slackToken();
+	return token ? workspacePeople(token) : [];
 }
 
 interface Identity {
@@ -380,13 +403,38 @@ async function syncReactions(token: string, reaction: string): Promise<void> {
 			.map((row) => [row.id, row]),
 	);
 
+	// Every sync stamps the rows it sees, so the newest stamp is the last sync.
+	const lastSyncAt = Math.max(
+		0,
+		...[...existing.values()].map((row) => row.lastSeenAt),
+	);
+	const pageIndex = new Map(
+		items.map((item, i) => [
+			reactionId(item.channel ?? "", item.message?.ts ?? ""),
+			i,
+		]),
+	);
+
 	for (const message of eyed) {
 		const text = await resolveMentions(message.text, token);
-		if (existing.has(message.id)) {
-			// Re-reacting after un-reacting puts the row back in the queue.
+		const row = existing.get(message.id);
+		if (row) {
+			// Re-reacting after un-reacting puts the row back in the queue, and
+			// out of Done or In progress when the reaction is a fresh one.
+			const back = reReacted(
+				row,
+				lastSyncAt,
+				pageIndex.get(message.id) ?? items.length,
+			);
+			if (back) releaseLaunch(message.id);
 			localDb
 				.update(slackReactions)
-				.set({ lastSeenAt: now, unreactedAt: null, text })
+				.set({
+					lastSeenAt: now,
+					unreactedAt: null,
+					text,
+					...(back && { doneAt: null, startedAt: null }),
+				})
 				.where(eq(slackReactions.id, message.id))
 				.run();
 			continue;
@@ -465,6 +513,9 @@ async function syncReactions(token: string, reaction: string): Promise<void> {
 /** How many missing rows one sync asks Slack about. `reactions.get` is tier 3
  * (~50/min) and the queue polls every 2 minutes, so this is nowhere near it. */
 const VERIFY_PER_SYNC = 8;
+
+/** How many pages of 100 reactions Library reads for :bookmark:s. */
+const BOOKMARK_PAGES = 3;
 
 /**
  * What happened in the conversation itself after a queued message.
@@ -1275,6 +1326,81 @@ export const createSlackRouter = () => {
 			};
 		}),
 
+		/**
+		 * Library's Slack rows: messages you reacted :bookmark: on. Read live
+		 * from Slack, not stored - un-reacting takes one off. Up to
+		 * BOOKMARK_PAGES pages of your newest reactions, so a bookmark behind
+		 * that many newer reactions of any kind drops off.
+		 */
+		bookmarks: publicProcedure.query(async () => {
+			const token = slackToken();
+			if (!token) return { rows: [], connected: false, error: null };
+			try {
+				const me = await getIdentity(token);
+				const items: SlackReactionsListItem[] = [];
+				let cursor = "";
+				for (let page = 0; page < BOOKMARK_PAGES; page++) {
+					const res = await slackApi<
+						SlackResponse & {
+							items?: SlackReactionsListItem[];
+							response_metadata?: { next_cursor?: string };
+						}
+					>(
+						"reactions.list",
+						{
+							user: me.userId,
+							limit: "100",
+							full: "true",
+							...(cursor && { cursor }),
+						},
+						token,
+					);
+					items.push(...(res.items ?? []));
+					cursor = res.response_metadata?.next_cursor ?? "";
+					if (!cursor) break;
+				}
+				const saved = pickEyedMessages(
+					items,
+					me.userId,
+					SAVE_REACTION,
+					SAVE_REACTION,
+				);
+				const rows = await Promise.all(
+					saved.map(async (message) => {
+						const [channelName, authorName, text] = await Promise.all([
+							lookupChannelName(message.channelId, token),
+							lookupUserName(message.authorId, token),
+							resolveMentions(message.text, token),
+						]);
+						return {
+							id: message.id,
+							text,
+							channelName,
+							authorName,
+							at: Number(message.messageTs) * 1000,
+							permalink:
+								message.permalink ??
+								(me.teamUrl
+									? buildPermalink({
+											teamUrl: me.teamUrl,
+											channelId: message.channelId,
+											messageTs: message.messageTs,
+											threadTs: message.threadTs,
+										})
+									: null),
+						};
+					}),
+				);
+				return { rows, connected: true, error: null };
+			} catch (error) {
+				return {
+					rows: [],
+					connected: true,
+					error: error instanceof Error ? error.message : String(error),
+				};
+			}
+		}),
+
 		/** Names for Slack user ids, so a copied <@U123> pastes as "@Name". */
 		userNames: publicProcedure
 			.input(z.object({ ids: z.array(z.string()) }))
@@ -1296,8 +1422,8 @@ export const createSlackRouter = () => {
 		 * Bots, apps and deactivated accounts are left out.
 		 */
 		people: publicProcedure.query(async () => {
-			const token = slackToken();
-			return token ? workspacePeople(token) : [];
+			const names = new Set((await slackPeople()).map((p) => p.name));
+			return [...names].sort((a, b) => a.localeCompare(b));
 		}),
 
 		/**

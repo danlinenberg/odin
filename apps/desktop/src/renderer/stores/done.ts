@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { DoneRow } from "./done-check";
 
-export { type DoneRow, doneChecker } from "./done-check";
+export { type DoneRow, doneChecker, doneKeysOf } from "./done-check";
 
 /** Long past the point a feed still lists a task you finished. */
 const KEEP_MS = 90 * 86_400_000;

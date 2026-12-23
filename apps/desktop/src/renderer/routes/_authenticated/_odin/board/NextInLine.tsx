@@ -67,7 +67,12 @@ import { useDone } from "../hooks/useDone";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useMyTasks } from "../hooks/useOdinTasks";
 import type { SweptRow } from "../review/verdicts";
-import { duplicateOf, type LedgerRow, liveRows } from "./duplicates";
+import {
+	duplicateOf,
+	type LedgerRow,
+	liveRows,
+	ownTaskRows,
+} from "./duplicates";
 import { applyManualOrder, movedOrder } from "./manual-order";
 import { useNightAgentIntro } from "./NightAgentIntro";
 
@@ -356,12 +361,31 @@ export function useNextInLineQueue(showHidden = false) {
 	);
 	// The same ask arriving through a second feed. It stays in the column,
 	// marked, for you to start or tick off - the Night Agent won't.
-	const panes = useTabsStore((s) => s.panes);
-	const known = useMemo(
-		() => [...liveRows(Object.values(panes), Date.now()), ...(ledger ?? [])],
-		[panes, ledger],
+	// The live rows as a string, so a pane's status or output changing (every
+	// few seconds per running session) neither re-renders this nor re-runs the
+	// duplicate check below - only a change to what the sessions work on does.
+	const liveKey = useTabsStore((s) =>
+		JSON.stringify(liveRows(Object.values(s.panes), 0)),
 	);
-	const duplicateFor = (item: AllItem) => duplicateOf(item, known);
+	const known = useMemo(
+		() => [
+			...(JSON.parse(liveKey) as LedgerRow[]),
+			...(ledger ?? []),
+			...ownTaskRows(
+				todos.filter((task) => !isDone({ key: `task:${task.id}` })),
+			),
+		],
+		[liveKey, ledger, todos, isDone],
+	);
+	// Each row checked once per change of rows or ledger, not on every render.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: new rows (a retitled item keeps its key) must clear the cache
+	const duplicateFor = useMemo(() => {
+		const found = new Map<string, LedgerRow | null>();
+		return (item: AllItem) => {
+			if (!found.has(item.key)) found.set(item.key, duplicateOf(item, known));
+			return found.get(item.key) ?? null;
+		};
+	}, [known, rows]);
 	// Rows not waiting (a session on them, now or ever, or Done) and waiting
 	// rows that repeat one: the host's Night Agent must skip these too.
 	const waitingKeys = new Set(waiting.map((item) => item.key));
@@ -813,7 +837,8 @@ export function NextInLine() {
 									className={`mt-1 line-clamp-2 w-full rounded-[5px] px-[7px] py-px text-[11px] font-medium ${PILL.attention}`}
 								>
 									Suspected duplicate of: {cleanTitle(duplicate.title)} ·{" "}
-									{LEDGER_FEED[duplicate.source]} · started{" "}
+									{LEDGER_FEED[duplicate.source]} ·{" "}
+									{duplicate.added ? "added" : "started"}{" "}
 									{new Date(duplicate.startedAt).toLocaleDateString(undefined, {
 										month: "short",
 										day: "numeric",

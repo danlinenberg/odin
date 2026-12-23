@@ -46,6 +46,17 @@ export function hostDone(
 	return out;
 }
 
+/**
+ * My own Tasks the host's board can still list. The list keeps every task ever
+ * finished, and the host would only drop those again.
+ */
+export function openTodos<T extends { id: string }>(
+	todos: T[],
+	done: ReturnType<typeof hostDone>,
+): T[] {
+	return todos.filter((task) => !done[`task:${task.id}`]);
+}
+
 /** A run the board should adopt: the phone's, not on the board, not adopted before. */
 export function adoptable(
 	run: { away?: boolean; sessionId: string; at: number },
@@ -262,7 +273,7 @@ export function useAwayTasksSync() {
 				const doneHere = useDoneStore.getState().done;
 				const done = hostDone(doneHere, taken);
 				// My own Tasks, for the host's board.
-				const todos = mine.current.todos.map(
+				const todos = openTodos(mine.current.todos, done).map(
 					({ id, title, notes, createdAt, priority, skill }) => ({
 						id,
 						title,

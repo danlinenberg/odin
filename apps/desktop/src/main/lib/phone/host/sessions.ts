@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import {
 	appendFileSync,
+	existsSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
@@ -349,6 +350,10 @@ export function readAway(now = Date.now()): AwayList | null {
 		return null;
 	}
 }
+
+/** Whether the laptop left a list here, expired or not: turning the switch off deletes it. */
+export const awayLeft = () =>
+	existsSync(join(hostPaths.odin, "night", "away.json"));
 
 /** What the runner started here (its ledger). */
 export function ranRows(): {

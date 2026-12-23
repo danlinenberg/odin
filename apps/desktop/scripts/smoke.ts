@@ -44,9 +44,7 @@ const WIN = process.platform === "win32";
 // stays the terminal's find (hotkeys/registry.ts).
 const MOD = WIN ? "ctrlKey" : "metaKey";
 const SEARCH = WIN ? "ctrlKey: true, shiftKey: true" : "metaKey: true";
-const SEARCH_ALL = WIN
-	? "ctrlKey: true, shiftKey: true, altKey: true"
-	: "metaKey: true, shiftKey: true";
+const SEARCH_ALL = WIN ? "ctrlKey: true" : "metaKey: true";
 // Short root: Darwin caps a unix socket path at 104 bytes.
 const home = mkdtempSync(join(WIN ? tmpdir() : "/tmp", "odin-smoke-"));
 const env: Record<string, string | undefined> = {
@@ -97,6 +95,77 @@ writeFileSync(
 				"pane-smoke-broken": { status: "idle" },
 			},
 		},
+	}),
+);
+
+// Agent to agent: a teammate's question waiting for a Let it in, and a
+// conversation of this Odin's whose answer came from one of their sessions.
+const now = Date.now();
+writeFileSync(
+	join(home, ".odin", "agent-talk.json"),
+	JSON.stringify({
+		conversations: {
+			aaaaaaaaaaaaaaaaaaaaaaaa: {
+				peer: "teammate-alex",
+				name: "Alex",
+				question: "waiting",
+				at: now,
+				messages: [
+					{
+						mine: false,
+						unseen: true,
+						at: now,
+						text: "Smoke migration question: which env ran it?",
+					},
+				],
+			},
+			// Asked by a session closed since, and nobody answered: taken back.
+			cccccccccccccccccccccccc: {
+				peer: "teammate-sam",
+				name: "Sam",
+				paneId: "pane-smoke-closed",
+				at: now - 2,
+				messages: [
+					{ mine: true, pending: true, at: now - 2, text: "Smoke closed ask" },
+				],
+			},
+			bbbbbbbbbbbbbbbbbbbbbbbb: {
+				peer: "teammate-riley",
+				name: "Riley",
+				paneId: "pane-smoke-question",
+				at: now - 1,
+				digest: {
+					turns: 2,
+					topic: "Smoke refund topic",
+					gist: "Smoke digest: Riley's agent answered.",
+				},
+				messages: [
+					{ mine: true, at: now - 3, text: "Smoke ask to Riley" },
+					{
+						mine: false,
+						at: now - 2,
+						text: "Smoke answer from Riley's session",
+						session: { id: "pane-r1", title: "Smoke refund job" },
+					},
+				],
+			},
+		},
+	}),
+);
+
+// A teammate to ask, whose Odin never answers.
+writeFileSync(
+	join(home, ".odin", "agent-team.json"),
+	JSON.stringify({
+		peers: {
+			"teammate-sam": {
+				name: "Sam",
+				relay: "ws://127.0.0.1:9",
+				at: now,
+				linked: true,
+			},
+		},
+		requests: {},
 	}),
 );
 
@@ -367,14 +436,19 @@ async function rail(label: string) {
 	}
 	await click("button", label);
 }
-/** Every time the fake claude ran: its pid and the argv it was given. */
+/**
+ * Every time the fake claude ran as a session: its pid and the argv it was
+ * given. Not the headless \`claude -p\` calls Odin makes by itself (a project
+ * page's Suggested): their prompt holds task titles, a session's name too.
+ */
 function fakeClaudeRuns() {
 	return readdirSync(home)
 		.filter((f) => /^claude-\d+\.args$/.test(f))
 		.map((f) => ({
 			pid: Number(f.match(/\d+/)?.[0]),
 			args: readFileSync(join(home, f), "utf8"),
-		}));
+		}))
+		.filter((run) => !run.args.startsWith("-p\n"));
 }
 function isAlive(pid: number) {
 	try {
@@ -445,6 +519,7 @@ const SCREENS: [string, string][] = [
 	["Automations", "add automation"],
 	["Insights", "who asks"],
 	["Night Agent", "after the picks"],
+	["Agent to agent", "told each other"],
 	["Done", "every session odin launched"],
 	["Dev Board", "next in line"],
 ];
@@ -454,6 +529,65 @@ for (const [label, line] of SCREENS) {
 		await waitForText(line);
 	});
 }
+
+await step(
+	"Agent to agent: a teammate's question waits for Let it in, a row opens its turns and Connect",
+	async () => {
+		await rail("Agent to agent");
+		// Riley's conversation is in an open session; Alex's question is in none.
+		const count = await page<string | undefined>(
+			`document.querySelector('button[aria-label="Agent to agent"]')?.textContent`,
+		);
+		if (count !== "1")
+			throw new Error(`the rail counts "${count}" active sessions, not 1`);
+		await waitForText("needs you");
+		await waitForText("smoke migration question");
+		await waitForText("smoke digest");
+		// The question needs me, so it is open first; the other opens on a click.
+		const row = await page<boolean>(`(() => {
+			const e = [...document.querySelectorAll('nav[aria-label="Conversations"] button')]
+				.find((b) => b.textContent.includes("Smoke refund topic"));
+			e?.click();
+			return !!e;
+		})()`);
+		if (!row) throw new Error("no row for Riley's conversation");
+		await waitForText("smoke answer from riley's session");
+		await waitForText("smoke refund job");
+		await waitForText("connect with this session");
+		// A click on a group's heading folds its rows away, the next brings them back.
+		for (const [verb, shown] of [
+			["Hide", false],
+			["Show", true],
+		] as const) {
+			await click("button", `${verb} In progress`);
+			const listed = await page<boolean>(
+				`document.querySelector('nav[aria-label="Conversations"]').textContent.includes("Smoke refund topic")`,
+			);
+			if (listed !== shown)
+				throw new Error(`${verb} In progress left its rows listed: ${listed}`);
+		}
+		// Huginn asks too, whichever screen is open.
+		await waitForText("asks your sessions something. let it in?");
+		if (SHOTS) {
+			const { data } = await send("Page.captureScreenshot");
+			await Bun.write(
+				join(SHOTS, "agent-to-agent.png"),
+				Buffer.from(data as string, "base64"),
+			);
+		}
+		// No in the bubble: the question leaves the page and the bubble goes.
+		const no = await page<boolean>(`(() => {
+			const e = document.querySelector("[data-sonner-toast] button[data-cancel]");
+			e?.click();
+			return !!e;
+		})()`);
+		if (!no) throw new Error("no No button in Huginn's bubble");
+		await waitForText("asks your sessions something. let it in?", false);
+		await waitForText("needs you", false);
+		await waitForText("you said no");
+		await rail("Dev Board");
+	},
+);
 
 await step("the Today view opens from the top bar and back", async () => {
 	const header = `!!document.querySelector('section[aria-label="Today"] h1')`;
@@ -963,16 +1097,16 @@ await step("A task's title opens its details beside the list", async () => {
 	await waitForText("Tasks feed →", false);
 });
 
-await step("⌘⇧F Search all finds a task and opens its details", async () => {
+await step("⌘K Search all finds a task and opens its details", async () => {
 	await rail("Dev Board");
 	await waitForText("next in line");
 	await page(`document.activeElement?.blur()`);
 	await page(
-		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", ${SEARCH_ALL}, bubbles: true }))`,
+		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ${SEARCH_ALL}, bubbles: true }))`,
 	);
 	await sleep(300);
 	await fill(
-		'input[placeholder="Search feeds, the board and every past session"]',
+		'input[placeholder="Search feeds, the board, Library and every past session"]',
 		TASK,
 	);
 	// The board can show the task too: wait for it as the palette's picked hit.
@@ -1004,7 +1138,7 @@ await step("the rail takes a click while a dialog is open", async () => {
 	await waitForText("next in line");
 	await page(`document.activeElement?.blur()`);
 	await page(
-		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", ${SEARCH_ALL}, bubbles: true }))`,
+		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ${SEARCH_ALL}, bubbles: true }))`,
 	);
 	const open = `!!document.querySelector('[role="dialog"]')`;
 	for (const end = Date.now() + 5_000; !(await page<boolean>(open)); ) {
@@ -1256,6 +1390,7 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 		throw new Error(`unexpected answer: ${added}`);
 	// In no project: the Projects step expects it under Suggested.
 	await odin({ action: "add", text: "Sort the picked apples" });
+	await odin({ action: "add", text: "Peel the picked pears" });
 	const tasks = JSON.parse(await odin({ action: "tasks" })) as {
 		title: string;
 	}[];
@@ -1264,9 +1399,9 @@ await step("an agent adds an Odin task through Odin's API", async () => {
 });
 
 await step(
-	"Projects: a card opens the project's page, which takes existing tasks",
+	"Library: a project card opens the project's page, which takes existing tasks",
 	async () => {
-		await rail("Projects");
+		await rail("Library");
 		await waitForText("smoke project");
 		await click("button", "New project");
 		await fill('[role="dialog"] input[aria-label="Project name"]', "Picked");
@@ -1274,6 +1409,9 @@ await step(
 		// A new project opens on its own page, empty.
 		await waitForText("no tasks in this project yet");
 		// A task with a word of the project's name is suggested, with its own Add.
+		// Hide takes one off the list; it stays on your tasks.
+		await click('[data-suggested-task="Peel the picked pears"] button', "Hide");
+		await waitForText("peel the picked pears", false);
 		await click('[data-suggested-task="Sort the picked apples"] button', "Add");
 		await waitForText("1 open · 0 done");
 		await click("button", "Add existing tasks");
@@ -1286,7 +1424,16 @@ await step(
 		if (!ticked) throw new Error("no open task to pick");
 		await click('[role="dialog"] button', "Add 1 task");
 		await waitForText("2 open · 0 done");
-		await click("a", "Projects");
+		// A task's title opens its side panel right here, not in Tasks.
+		await page(
+			`[...document.querySelectorAll("button")].find((e) => e.textContent.trim() === "Sort the picked apples")?.click()`,
+		);
+		await waitForText("Tasks feed →");
+		if (!(await page<string>("location.hash")).startsWith("#/projects/"))
+			throw new Error("a project's task opened outside its project page");
+		await click("button", "Close details");
+		await waitForText("Tasks feed →", false);
+		await click("a", "Library");
 		const cards = await page<string[]>(
 			`[...document.querySelectorAll("[data-project-card]")].map((e) => e.dataset.projectCard)`,
 		);
@@ -1367,39 +1514,19 @@ await step(
 			.find((c) => c.textContent.includes(${JSON.stringify(SESSION)}))
 			?.click()`);
 		await waitForText("the export is ready.", true, 30_000);
-		// Autopilot is an experiment: no switch until Settings > Advanced turns it on.
-		if (await page<boolean>(`!!__find("button", "Autopilot:")`))
-			throw new Error("Autopilot switch shown while the setting is off");
-		await page(
-			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
-		);
-		await rail("Settings");
-		await click("a", "Advanced");
-		await waitForText("adds the autopilot switch");
-		const gsdSwitch = await page<string | null>(`(() => {
-			const e = document.getElementById("gsd-mode");
-			e?.click();
-			return e?.getAttribute("aria-checked") ?? null;
-		})()`);
-		if (!gsdSwitch)
-			throw new Error("no Autopilot switch in Settings > Advanced");
-		await click("a", "Back");
-		await rail("Dev Board");
-		await page(`[...document.querySelectorAll('[role="button"][draggable="true"]')]
-			.find((c) => c.textContent.includes(${JSON.stringify(SESSION)}))
-			?.click()`);
-		await waitForText("the export is ready.", true, 30_000);
 		// The switch shows once the board has read the session as live.
 		await waitForText("autopilot", true, 30_000);
 		await click("button", "Autopilot:");
+		// The first turn-on asks you to agree to its risk.
+		await click("button", "I agree");
 		// The item Claude can decide goes back, and the one it left for you is
 		// questioned: is it needed, is there a way around it.
 		// Odin's own message is one quiet line in the chat; opened, it reads in full.
-		await waitForText("autopilot told claude to carry on", true, 30_000);
+		await waitForText("autopilot told odin to carry on", true, 30_000);
 		// The line is drawn again once the message reaches the transcript,
 		// closed: open it until its text stays.
 		for (const end = Date.now() + 30_000; ; ) {
-			await click("button", "Autopilot told Claude to carry on");
+			await click("button", "Autopilot told Odin to carry on");
 			try {
 				await waitForText("odin won't wait on these action items", true, 3_000);
 				break;
@@ -1410,6 +1537,11 @@ await step(
 		await waitForText("try every way around it");
 		// By its title: the quiet line above is a button that starts with "Autopilot" too.
 		await click("button", "Autopilot is on");
+		// Ping me when... sits in the footer of a session whose agent runs.
+		await click("button", "Ping me when");
+		await waitForText("until it happens");
+		await click("button", "Ping me when");
+		await waitForText("until it happens", false);
 		await page(
 			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
 		);
@@ -1599,7 +1731,7 @@ await step("right-click → Done takes the session off the board", async () => {
 });
 
 await step(
-	"New session in the drawer's session list opens the new session there",
+	"New session in the drawer's session list starts in the background, and the toast opens it",
 	async () => {
 		const stamp = Date.now();
 		const start = async (prompt: string) => {
@@ -1643,6 +1775,19 @@ await step(
 			page<string>(
 				`document.querySelector('button[title$="Click to rename this session"]')?.textContent ?? ""`,
 			);
+		// Starting it doesn't take you off the session you were on.
+		await sleep(2000);
+		if ((await drawerTitle()) === third)
+			throw new Error("the new session took the drawer");
+		// The toast comes once the launch is done. Sonner puts the newest first.
+		for (const end = Date.now() + 30_000; ; await sleep(250)) {
+			try {
+				await click("[data-sonner-toast] button", "Open on board");
+				break;
+			} catch (error) {
+				if (Date.now() > end) throw error;
+			}
+		}
 		for (
 			const end = Date.now() + 30_000;
 			(await drawerTitle()) !== third;
@@ -1769,6 +1914,77 @@ await macStep(
 		} finally {
 			rmSync(join(home, "no-git"), { force: true });
 		}
+	},
+);
+
+await step(
+	"Agent to agent: Ask a teammate's agent sends my question with no session or task",
+	async () => {
+		const ask = "Smoke ask: which env has the new index?";
+		await rail("Agent to agent");
+		await click("button", "Ask a teammate's agent");
+		await waitForText("me, on this page");
+		await fill(
+			'textarea[placeholder="Which env did the migration run on?"]',
+			ask,
+		);
+		await sleep(300);
+		if (SHOTS) {
+			const { data } = await send("Page.captureScreenshot");
+			await Bun.write(
+				join(SHOTS, "ask-teammate.png"),
+				Buffer.from(data as string, "base64"),
+			);
+		}
+		// Click for as long as the form lets me: it still asks once.
+		const closed = await page<boolean>(`(async () => {
+			for (let i = 0; i < 600; i++) {
+				const ask = __find("button[type=submit]", "Ask Sam's agent");
+				if (!ask) return true;
+				ask.click();
+				await new Promise((r) => setTimeout(r, 25));
+			}
+			return false;
+		})()`);
+		if (!closed) throw new Error("the form stayed open after Ask");
+		// Sam's Odin never answers: the question shows here and waits.
+		await waitForText("their odin is closed", true, 30_000);
+		const state = readFileSync(join(home, ".odin", "agent-talk.json"), "utf8");
+		const asks = Object.values(
+			JSON.parse(state).conversations as Record<
+				string,
+				{ paneId?: string; messages: { text: string }[] }
+			>,
+		).filter((c) => c.messages[0]?.text === ask);
+		if (asks.length !== 1 || asks[0]?.paneId)
+			throw new Error(`not one ask without a session: ${state}`);
+		if (fakeClaudeRuns().some((r) => r.args.includes(ask)))
+			throw new Error("the ask started a session");
+	},
+);
+
+await step(
+	"Agent to agent: closing the session or Withdraw takes back an unanswered ask",
+	async () => {
+		const saved = () =>
+			JSON.parse(readFileSync(join(home, ".odin", "agent-talk.json"), "utf8"));
+		const closed = "cccccccccccccccccccccccc";
+		if (saved().conversations[closed] || !saved().withdrawn[closed])
+			throw new Error("the closed session's ask was not taken back");
+		await rail("Agent to agent");
+		await click("button", "Smoke ask: which env");
+		if (SHOTS) {
+			const { data } = await send("Page.captureScreenshot");
+			await Bun.write(
+				join(SHOTS, "withdraw.png"),
+				Buffer.from(data as string, "base64"),
+			);
+		}
+		await click("button", "Take the question back");
+		await waitForText("smoke ask: which env", false);
+		const left = JSON.stringify(saved().conversations);
+		if (left.includes("Smoke ask: which env"))
+			throw new Error("Withdraw kept the ask");
 	},
 );
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { linkSite, opensInOdin } from "./in-odin-links";
+import { isClaudeArtifact, linkSite, opensInOdin } from "./in-odin-links";
 
 describe("opensInOdin", () => {
 	it("keeps the task sources' links in Odin", () => {
@@ -38,5 +38,22 @@ describe("linkSite", () => {
 		expect(linkSite("https://acme.notion.site/Page")).toBe("notion");
 		expect(linkSite("https://app.clickup.com/t/86c1ab2cd")).toBe("clickup");
 		expect(linkSite("https://www.google.com")).toBeNull();
+	});
+});
+
+describe("isClaudeArtifact", () => {
+	it("knows a claude.ai artifact's page", () => {
+		expect(isClaudeArtifact("https://claude.ai/artifact/abc-123")).toBe(true);
+		expect(isClaudeArtifact("https://claude.ai/code/artifact/abc")).toBe(true);
+	});
+
+	it("leaves the rest of claude.ai and look-alikes alone", () => {
+		for (const url of [
+			"https://claude.ai/new",
+			"https://claude.ai/artifact/",
+			"https://claude.ai.evil.io/artifact/abc",
+			"http://claude.ai/artifact/abc",
+		])
+			expect(isClaudeArtifact(url)).toBe(false);
 	});
 });

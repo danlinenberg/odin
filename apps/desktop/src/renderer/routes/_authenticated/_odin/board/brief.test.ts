@@ -1,10 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import {
+	actionItemPullRequests,
 	actionItems,
 	artifactLinks,
 	askedPullRequests,
 	type BriefMessage,
 	blockerItem,
+	briefPullRequests,
 	byRepo,
 	ciRunning,
 	claimOpened,
@@ -38,6 +40,7 @@ import {
 	prBlockers,
 	prLabel,
 	projectSlug,
+	prRepo,
 	prsDropped,
 	pullRequests,
 	reviewEnded,
@@ -396,6 +399,27 @@ describe("askedPullRequests", () => {
 		expect([...askedPullRequests(messages)].sort()).toEqual([
 			"https://github.com/acme/api/pull/12",
 			"https://github.com/acme/web/pull/7",
+		]);
+	});
+});
+
+describe("actionItemPullRequests", () => {
+	it("is every PR an ACTION ITEMS list names, not one only mentioned above it", () => {
+		const messages: BriefMessage[] = [
+			{
+				role: "assistant",
+				text: "Looked at https://github.com/acme/api/pull/3\n\nACTION ITEMS\n1. Approve https://github.com/acme/api/pull/12",
+				at: null,
+			},
+			{ role: "assistant", text: "Updated the brief.", at: null },
+			{
+				role: "user",
+				text: "ACTION ITEMS\n1. https://github.com/acme/api/pull/40",
+				at: null,
+			},
+		];
+		expect([...actionItemPullRequests(messages)]).toEqual([
+			"https://github.com/acme/api/pull/12",
 		]);
 	});
 });
@@ -1207,6 +1231,20 @@ describe("byRepo", () => {
 	});
 });
 
+describe("prRepo", () => {
+	it("puts a PR you added in its own repo's group", () => {
+		const own = { repo: "imagenai/app-web-server", url: "a" };
+		const added = {
+			repo: prRepo("https://github.com/imagenai/touchpoint/pull/864/files"),
+			url: "b",
+		};
+		expect(byRepo([own, added])).toEqual([
+			["imagenai/app-web-server", [own]],
+			["imagenai/touchpoint", [added]],
+		]);
+	});
+});
+
 describe("nothingLeft", () => {
 	it("is a reply whose ACTION ITEMS say none", () => {
 		expect(nothingLeft([claude("Shipped.\n\nACTION ITEMS: none")])).toBe(true);
@@ -1289,4 +1327,31 @@ it("pullRequests sees a message whose text changed after a first read", () => {
 	expect(pullRequests([message]).map((pr) => pr.number)).toEqual([1]);
 	message.text = "opened https://github.com/acme/app/pull/2";
 	expect(pullRequests([message]).map((pr) => pr.number)).toEqual([2]);
+});
+
+describe("briefPullRequests", () => {
+	const mine = { url: "https://github.com/acme/api/pull/1" };
+	const theirs = { url: "https://github.com/acme/api/pull/2" };
+	const unknown = { url: "https://github.com/acme/web/pull/3" };
+	const states = {
+		[mine.url]: { state: "OPEN", mine: true },
+		[theirs.url]: { state: "OPEN", mine: false },
+	};
+	it("drops someone else's PR the session only linked", () => {
+		expect(
+			briefPullRequests([mine, theirs, unknown], states, new Set()),
+		).toEqual([mine, unknown]);
+	});
+	it("keeps someone else's PR the session is about", () => {
+		expect(
+			briefPullRequests([mine, theirs], states, new Set([theirs.url])),
+		).toEqual([mine, theirs]);
+	});
+	it("drops one you hid", () => {
+		expect(
+			briefPullRequests([mine, theirs], states, new Set([theirs.url]), [
+				mine.url,
+			]),
+		).toEqual([theirs]);
+	});
 });

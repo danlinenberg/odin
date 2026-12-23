@@ -35,6 +35,8 @@
  * host needs nothing installed.
  */
 
+import { SLACK_SEND_OFF } from "../agent-setup/slack-tools";
+
 /**
  * Each host user's ports, from their uid: the service's, and the one the
  * session helper's tunnel to Odin on the laptop binds. Uids are unique, so
@@ -417,14 +419,26 @@ def send(url, headers, body, method):
         return e.code, e.read().decode("utf-8", "replace")
 
 
+def session_may_send(pane):
+    """Odin on the laptop holds the session ticks: no answer (asleep) is a no."""
+    if not pane:
+        return False
+    req = urllib.request.Request(TUNNEL + "/slack/send-allowed?pane=" + urllib.parse.quote(pane), headers={"X-Odin-Tunnel": tokens().get("tunnel") or ""})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as res:
+            return res.read().decode().strip() == "yes"
+    except Exception:
+        return False
+
+
 def call_service(form):
     fresh_from_laptop()
     name = form.get("service", "")
     base, headers = service_base(name, tokens())
     if not base:
         return 200, name + " isn't on this host. Turn it on in Odin: Settings > Remote > Connectors on the host.\\n"
-    if name == "slack" and not tokens().get("slackSend") and re.match(r"^/*chat[.](postMessage|postEphemeral|scheduleMessage|meMessage|update|delete|deleteScheduledMessage)\\b", form.get("path", ""), re.I):
-        return 200, "Sending Slack messages is off. Turn on Settings > Personalization > Let sessions send Slack messages, or write a draft for the user to send.\\n"
+    if name == "slack" and not tokens().get("slackSend") and re.match(r"^/*chat[.](postMessage|postEphemeral|scheduleMessage|meMessage|update|delete|deleteScheduledMessage)\\b", form.get("path", ""), re.I) and not session_may_send(form.get("pane", "")):
+        return 200, ${JSON.stringify(SLACK_SEND_OFF)} + "\\n"
     url = urllib.parse.urljoin(base, form.get("path", "").lstrip("/"))
     if urllib.parse.urlsplit(url).netloc != urllib.parse.urlsplit(base).netloc:
         return 200, "path must be relative to " + base + "\\n"
@@ -734,6 +748,24 @@ done
 `;
 
 /**
+ * Each host user's worktree prune runs only while one of their sessions is
+ * open (session.ts pruneLoop), so a user who stopped coming kept every
+ * worktree and its installs for good, and the host's disk filled. This one,
+ * run by root every hour, runs each user's own pass (~/.odin/prune-pass.sh,
+ * which their sessions write) as that user. ODIN_USERS ("<user> <home>" lines)
+ * stands in for the passwd list, and a run that isn't root skips runuser (tests).
+ */
+export const HOST_PRUNE_ALL_SH = `#!/bin/bash
+users=\${ODIN_USERS:-$(getent passwd | awk -F: '$3 >= 1000 && $3 < 65534 { print $1 " " $6 }')}
+while read -r user home; do
+  pass=$home/.odin/prune-pass.sh
+  [ -f "$pass" ] && [ "$(stat -c %U "$pass")" = "$user" ] || continue
+  as=(); [ "$(id -u)" = 0 ] && as=(runuser -u "$user" --)
+  timeout 1800 "\${as[@]}" env HOME="$home" USER="$user" LOGNAME="$user" flock -n "$home/.odin/prune.lock" bash "$pass" || true
+done <<<"$users"
+`;
+
+/**
  * A host session lives in tmux, but its Claude and everything it starts in
  * the background (a dev server, an app, a viewer) run in a memory scope of
  * the host user's own systemd (session.ts MEMORY_LIMIT_SCRIPT). Without
@@ -774,6 +806,10 @@ export function hostServiceInstallScript(user: string): string {
 		`  printf %s '${Buffer.from(HOST_MEMORY_WATCH_SH).toString("base64")}' | base64 -d > /usr/local/lib/odin/memory-watch.sh`,
 		"  printf '%s\\n' '[Unit]' 'Description=Odin: stops the biggest session process when all sessions run out of memory' '[Service]' 'ExecStart=/bin/bash /usr/local/lib/odin/memory-watch.sh' 'Restart=always' 'RestartSec=5' '[Install]' 'WantedBy=multi-user.target' > /etc/systemd/system/odin-memory-watch.service",
 		"  systemctl daemon-reload && systemctl enable odin-memory-watch >/dev/null 2>&1 && systemctl restart odin-memory-watch",
+		`  printf %s '${Buffer.from(HOST_PRUNE_ALL_SH).toString("base64")}' | base64 -d > /usr/local/lib/odin/prune-all.sh`,
+		"  printf '%s\\n' '[Unit]' 'Description=Odin: worktree prune for every host user' '[Service]' 'Type=oneshot' 'Nice=10' 'IOSchedulingClass=idle' 'ExecStart=/bin/bash /usr/local/lib/odin/prune-all.sh' > /etc/systemd/system/odin-prune.service",
+		"  printf '%s\\n' '[Unit]' 'Description=Odin: worktree prune for every host user, hourly' '[Timer]' 'OnBootSec=15min' 'OnUnitActiveSec=1h' '[Install]' 'WantedBy=timers.target' > /etc/systemd/system/odin-prune.timer",
+		"  systemctl daemon-reload && systemctl enable --now odin-prune.timer >/dev/null 2>&1",
 		`  ${lingerScript(user)}`,
 		"fi",
 	].join("\n");

@@ -1,6 +1,6 @@
+import type { Duplex } from "node:stream";
 import { Client, utils } from "ssh2";
-import { isSshHost, SSH_LOGIN_HELP, sshConnectConfig } from "./ssh-login";
-import { keyRefused, openSsmStream, pushOneTimeKey } from "./ssm";
+import type { Host } from "./host-base";
 
 /**
  * An ed25519 key pair ssh2 can sign with. Now and then ssh2 can't parse a
@@ -36,76 +36,17 @@ export interface HostLogin {
 	adminUser?: string | null;
 }
 
-/** The same host, logged in as its admin login. */
-export const adminLogin = (host: HostLogin): HostLogin => ({
-	...host,
-	user: host.adminUser || host.user,
-});
-
 /**
- * An SSH connection to the host over SSM, with a one-time key. A host too busy
- * to finish the handshake in time gets two more tries, 10s apart.
+ * Logs in over an open stream. A connection that dies without a word (the
+ * computer slept, the network changed) never errors by itself, and every
+ * command on it hung for good: the keepalive drops it after about a minute.
  */
-export async function connectHost(host: HostLogin): Promise<Client> {
-	if (isSshHost(host)) return connectSsh(host);
-	for (let attempt = 1; ; attempt++) {
-		try {
-			return await connectOnce(host);
-		} catch (err) {
-			if (keyRefused(err)) return await connectOnce(host, { overSsm: true });
-			const level = (err as { level?: string }).level;
-			const handshake = level === "client-timeout" || level === "client-socket";
-			if (!handshake || attempt === 3) throw err;
-			await new Promise((resolve) => setTimeout(resolve, 10_000));
-		}
-	}
-}
-
-/** An SSH connection straight to a host on the user's network. */
-export async function connectSsh(host: HostLogin): Promise<Client> {
-	const client = new Client();
-	const config = await sshConnectConfig(host);
-	await new Promise<void>((resolve, reject) => {
-		client.once("ready", resolve).on("error", (err) => {
-			reject(
-				keyRefused(err)
-					? new Error(`${host.address} refused the login. ${SSH_LOGIN_HELP}`)
-					: err,
-			);
-		});
-		client.connect({
-			...config,
-			readyTimeout: 20_000,
-			keepaliveInterval: 10_000,
-			keepaliveCountMax: 3,
-		});
-	});
-	return client;
-}
-
-async function connectOnce(
-	host: HostLogin,
-	{ overSsm = false }: { overSsm?: boolean } = {},
+export async function login(
+	sock: Duplex,
+	username: string,
+	privateKey: string,
+	keepaliveInterval = 15_000,
 ): Promise<Client> {
-	const target = {
-		instanceId: host.instanceId,
-		name: host.name,
-		profile: host.profile,
-		region: host.region,
-	};
-	const key = loginKeyPair();
-	// An Instance Connect key lasts 60s, so it goes once the stream is open;
-	// the SSM one lasts 3 minutes and goes first.
-	if (overSsm)
-		await pushOneTimeKey(target, host.user, key.public, { overSsm: true });
-	const sock = await openSsmStream(target);
-	if (!overSsm)
-		await pushOneTimeKey(target, host.user, key.public).catch(
-			(err: unknown) => {
-				sock.destroy();
-				throw err;
-			},
-		);
 	const client = new Client();
 	await new Promise<void>((resolve, reject) => {
 		// Not once: a handshake timeout emits an error, then the SSM socket's
@@ -117,9 +58,11 @@ async function connectOnce(
 		});
 		client.connect({
 			sock,
-			username: host.user,
-			privateKey: key.private,
+			username,
+			privateKey,
 			readyTimeout: 60_000,
+			keepaliveInterval,
+			keepaliveCountMax: 4,
 		});
 	});
 	return client;
@@ -140,10 +83,18 @@ export function runOnHost(
 				.on("data", (chunk: Buffer) => {
 					out += chunk;
 				})
-				.on("close", (code: number) =>
-					code === 0 || code === undefined
+				// No code: the connection dropped before the command ended.
+				.on("close", (code?: number | null) =>
+					code === 0
 						? resolve(out.trim())
-						: reject(new Error(errors.trim() || `exit ${code}`)),
+						: reject(
+								new Error(
+									errors.trim() ||
+										(code === undefined
+											? "The connection to the host dropped"
+											: `exit ${code}`),
+								),
+							),
 				);
 			stream.stderr.on("data", (chunk: Buffer) => {
 				errors += chunk;
@@ -168,13 +119,13 @@ function forget(key: string, entry: Kept): void {
 }
 
 /** The open SFTP connection to this host and login, or a new one. */
-function sftpSession(host: HostLogin): { entry: Kept; reused: boolean } {
+function sftpSession(host: Host): { entry: Kept; reused: boolean } {
 	const key = `${host.instanceId}:${host.user}`;
 	const hit = kept.get(key);
 	if (hit) return { entry: hit, reused: true };
 	const entry: Kept = {
 		ready: (async () => {
-			const client = await connectHost(host);
+			const client = await host.connect();
 			client
 				.on("close", () => forget(key, entry))
 				.on("error", () => forget(key, entry));
@@ -204,7 +155,7 @@ function sftpSession(host: HostLogin): { entry: Kept; reused: boolean } {
  * meanwhile is opened again once.
  */
 async function withSftp(
-	host: HostLogin,
+	host: Host,
 	work: (sftp: import("ssh2").SFTPWrapper) => Promise<void>,
 ): Promise<void> {
 	const key = `${host.instanceId}:${host.user}`;
@@ -263,7 +214,7 @@ export function unlessStalled(
 
 /** Copies laptop files to the host over SFTP (paths relative to the login user's home). */
 export function copyFilesToHost(
-	host: HostLogin,
+	host: Host,
 	files: { local: string; remote: string }[],
 ): Promise<void> {
 	return withSftp(host, async (sftp) => {
@@ -280,7 +231,7 @@ export function copyFilesToHost(
  * the host's own error.
  */
 export function copyFileFromHost(
-	host: HostLogin,
+	host: Host,
 	remote: string,
 	local: string,
 ): Promise<void> {

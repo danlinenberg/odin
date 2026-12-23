@@ -1,6 +1,8 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import type { Host } from "main/lib/remote-host/host-base";
+import { hostFrom } from "main/lib/remote-host/host-kind";
 import { DEFAULT_PROFILE_ID, PROFILE_RESTORE_MS } from "shared/odin-profile";
 
 /**
@@ -34,6 +36,69 @@ export interface IgnoredEmail {
 	subject: string;
 }
 
+/** A remote host as Odin's config file keeps it (main/lib/remote-host/host-kind). */
+export interface RemoteHostConfig {
+	on: boolean;
+	instanceId: string;
+	name: string;
+	profile?: string;
+	region?: string;
+	/** The Linux user sessions run as: this Odin user's own (linuxUserName). */
+	user: string;
+	/** The instance's own login with sudo (ubuntu), for root's work. Unset: from when users shared `user`. */
+	adminUser?: string;
+	/** Where the host keeps its clones, e.g. ~/repos. */
+	reposRoot: string;
+	/** Connectors whose tokens are kept on the host, for sessions there with this computer asleep. */
+	connectors?: string[];
+	/** Parts of ~/.claude copied to the host (main/lib/remote-host/claude-sync). */
+	claudeSetup?: string[];
+	/** When they were last copied, epoch ms. */
+	claudeSetupSyncedAt?: number;
+	/** Hooks the last sync left out on the host: they name files it doesn't have. */
+	claudeSetupDropped?: string[];
+	/** true: sessions there move to ANTHROPIC_API_KEY at the plan limit. Unset: as claude-auto does on this computer (api-key-fallback). */
+	apiKeyFallback?: boolean;
+	/**
+	 * Logins of the connected GitHub accounts whose token may go to the
+	 * host - with a session, and as the GitHub connector. Unset: the main
+	 * connection alone, as before the switches existed
+	 * (main/lib/remote-host/github-on-host).
+	 */
+	githubOnHost?: string[];
+	/**
+	 * Logins the host has a GitHub sign-in of its own for, done from
+	 * Settings (main/lib/remote-host/github-host-login). The host keeps
+	 * and refreshes those; this computer's token goes for the others.
+	 */
+	githubHostSignIns?: string[];
+	/**
+	 * The host has a Jira sign-in of its own (jira-oauth for the host),
+	 * which it refreshes. Dropped with the Jira connector.
+	 */
+	jiraHostSignIn?: boolean;
+	/** The same for Notion (notion-oauth for the host). Dropped with the Notion connector. */
+	notionHostSignIn?: boolean;
+	/** Claude Code connectors (mcpOAuth keys) the host has a sign-in of its own for, which its Claude Code refreshes. */
+	mcpHostSignIns?: string[];
+	/** AWS profile names defined on the host, signed in with its instance role (main/lib/remote-host/aws-on-host). */
+	awsProfiles?: string[];
+	/**
+	 * Files under home the user brings to the host, one by one: copied to
+	 * the same place in the host user's home, mode 0600
+	 * (main/lib/remote-host/local-credentials). Unset or empty: none.
+	 */
+	bringFiles?: string[];
+	/** Env var names the user brings: their values from this computer, for that user's host sessions only. */
+	bringEnv?: string[];
+	/**
+	 * Settings > Remote > Phone, "Tasks with the Mac closed": the top of
+	 * Next in line is kept on the host, for the phone to start there with
+	 * this computer away (main/lib/remote-host/away). Unset: off.
+	 */
+	awayTasks?: boolean;
+}
+
 export interface OdinFileConfig {
 	/** Notion OAuth access token. */
 	notionToken?: string;
@@ -58,7 +123,7 @@ export interface OdinFileConfig {
 	 * Hosts picked before the current one, newest first: a session keeps
 	 * running on the host it started on, and its pane finds it here by name.
 	 */
-	pastRemoteHosts?: NonNullable<OdinFileConfig["remoteHost"]>[];
+	pastRemoteHosts?: RemoteHostConfig[];
 	/**
 	 * More instances new sessions may start on beside `remoteHost`, its
 	 * cluster: a launch picks the one with the most free memory. Each runs
@@ -78,71 +143,7 @@ export interface OdinFileConfig {
 	 */
 	claudeSetupSent?: Record<string, string>;
 	/** The EC2 host new sessions run on, reached through SSM, while `on` is true. */
-	remoteHost?: {
-		on: boolean;
-		instanceId: string;
-		name: string;
-		profile?: string;
-		region?: string;
-		/** Set for a machine reached over SSH, no AWS (main/lib/remote-host/ssh-login). */
-		address?: string;
-		/** That machine's SSH port; 22 when unset. */
-		port?: number;
-		/** The Linux user sessions run as: this Odin user's own (linuxUserName). */
-		user: string;
-		/** The instance's own login with sudo (ubuntu), for root's work. Unset: from when users shared `user`. */
-		adminUser?: string;
-		/** Where the host keeps its clones, e.g. ~/repos. */
-		reposRoot: string;
-		/** Connectors whose tokens are kept on the host, for sessions there with this computer asleep. */
-		connectors?: string[];
-		/** Parts of ~/.claude copied to the host (main/lib/remote-host/claude-sync). */
-		claudeSetup?: string[];
-		/** When they were last copied, epoch ms. */
-		claudeSetupSyncedAt?: number;
-		/** Hooks the last sync left out on the host: they name files it doesn't have. */
-		claudeSetupDropped?: string[];
-		/** true: sessions there move to ANTHROPIC_API_KEY at the plan limit. Unset: as claude-auto does on this computer (api-key-fallback). */
-		apiKeyFallback?: boolean;
-		/**
-		 * Logins of the connected GitHub accounts whose token may go to the
-		 * host - with a session, and as the GitHub connector. Unset: the main
-		 * connection alone, as before the switches existed
-		 * (main/lib/remote-host/github-on-host).
-		 */
-		githubOnHost?: string[];
-		/**
-		 * Logins the host has a GitHub sign-in of its own for, done from
-		 * Settings (main/lib/remote-host/github-host-login). The host keeps
-		 * and refreshes those; this computer's token goes for the others.
-		 */
-		githubHostSignIns?: string[];
-		/**
-		 * The host has a Jira sign-in of its own (jira-oauth for the host),
-		 * which it refreshes. Dropped with the Jira connector.
-		 */
-		jiraHostSignIn?: boolean;
-		/** The same for Notion (notion-oauth for the host). Dropped with the Notion connector. */
-		notionHostSignIn?: boolean;
-		/** Claude Code connectors (mcpOAuth keys) the host has a sign-in of its own for, which its Claude Code refreshes. */
-		mcpHostSignIns?: string[];
-		/** AWS profile names defined on the host, signed in with its instance role (main/lib/remote-host/aws-on-host). */
-		awsProfiles?: string[];
-		/**
-		 * Files under home the user brings to the host, one by one: copied to
-		 * the same place in the host user's home, mode 0600
-		 * (main/lib/remote-host/local-credentials). Unset or empty: none.
-		 */
-		bringFiles?: string[];
-		/** Env var names the user brings: their values from this computer, for that user's host sessions only. */
-		bringEnv?: string[];
-		/**
-		 * Settings > Remote > Phone, "Tasks with the Mac closed": the top of
-		 * Next in line is kept on the host, for the phone to start there with
-		 * this computer away (main/lib/remote-host/away). Unset: off.
-		 */
-		awayTasks?: boolean;
-	};
+	remoteHost?: RemoteHostConfig;
 	/**
 	 * The secret a remote host's service sends with every request through the
 	 * tunnel to this computer's Odin (main/lib/notifications/listen
@@ -314,12 +315,14 @@ export interface OdinFileConfig {
 	 */
 	slackSendAllowed?: boolean;
 	/**
-	 * Settings > Advanced > Agent to agent: sessions talk with teammates'
+	 * Settings > Remote > Agent to agent: sessions talk with teammates'
 	 * Odin sessions over the encrypted relay line (main/lib/agent-talk).
-	 * `overlap` swaps session summaries with teammates' Odins to find the
-	 * same work; `name` is the name teammates see (default: the OS user).
+	 * It also swaps session summaries with teammates' Odins to find the same
+	 * work. `name` is the name teammates see (default: the OS user).
+	 * Odin brings in only sessions on a remote host; a session on this
+	 * computer talks only when the user asks it to (Talk with a teammate's agent).
 	 */
-	agentTalk?: { on?: boolean; overlap?: boolean; name?: string };
+	agentTalk?: { on?: boolean; name?: string };
 	/**
 	 * Settings > Remote > Auto-start: the sources (AUTO_START_SOURCES) whose
 	 * new tasks start a session on their own while the remote host is on.
@@ -390,6 +393,9 @@ const SHARED_KEYS = [
 	"airtableClientSecret",
 	"airtableRedirectUrl",
 	"githubClientId",
+	// Agent to agent: the team, its identity and the matches are one set per machine,
+	// so the switch is too - per profile, changing profile turned it off unseen.
+	"agentTalk",
 ] as const;
 
 interface DeletedProfile extends OdinProfile {
@@ -452,6 +458,12 @@ function readRoot(): RootConfig {
 		const owner = profiles.find((p) => p.config?.[key] !== undefined);
 		if (owner) (shared as Record<string, unknown>)[key] = owner.config[key];
 	}
+	// A profile's own copy would override the shared value on read and outlive every change to it.
+	for (const profile of profiles) {
+		for (const key of SHARED_KEYS) {
+			delete (profile.config as Record<string, unknown>)?.[key];
+		}
+	}
 
 	// Jira's old API-token trio, from before sign-in existed. Dropped on read,
 	// so a live token stops being handed out now and leaves the file on the
@@ -498,11 +510,32 @@ function writeRoot(root: RootConfig): void {
 	chmodSync(path, 0o600);
 }
 
+/**
+ * The config as Odin reads it: the file's, with its hosts as hosts
+ * (hostFrom) instead of their JSON. Written back, they are JSON again.
+ */
+export type OdinConfig = Omit<
+	OdinFileConfig,
+	"remoteHost" | "pastRemoteHosts"
+> & {
+	remoteHost?: Host<RemoteHostConfig>;
+	pastRemoteHosts?: Host<RemoteHostConfig>[];
+};
+
+function withHosts(config: OdinFileConfig): OdinConfig {
+	const { remoteHost: host, pastRemoteHosts: past, ...rest } = config;
+	return {
+		...rest,
+		...(host && { remoteHost: hostFrom(host) }),
+		...(past && { pastRemoteHosts: past.map((one) => hostFrom(one)) }),
+	};
+}
+
 /** The active profile's credentials, plus the machine-wide keys. */
-export function readOdinConfig(): OdinFileConfig {
+export function readOdinConfig(): OdinConfig {
 	const root = readRoot();
 	const active = root.profiles.find((p) => p.id === root.activeProfileId);
-	return { ...root.shared, ...active?.config };
+	return withHosts({ ...root.shared, ...active?.config });
 }
 
 /**
@@ -510,7 +543,7 @@ export function readOdinConfig(): OdinFileConfig {
  * `undefined` is deleted rather than written as null, so "disconnect" leaves
  * no residue.
  */
-export function updateOdinConfig(patch: OdinFileConfig): OdinFileConfig {
+export function updateOdinConfig(patch: OdinFileConfig): OdinConfig {
 	const root = readRoot();
 	const active =
 		root.profiles.find((p) => p.id === root.activeProfileId) ??
@@ -526,14 +559,14 @@ export function updateOdinConfig(patch: OdinFileConfig): OdinFileConfig {
 	}
 	active.config = config as OdinFileConfig;
 	writeRoot({ ...root, shared: shared as OdinFileConfig });
-	return { ...shared, ...config } as OdinFileConfig;
+	return withHosts({ ...shared, ...config } as OdinFileConfig);
 }
 
 /** A profile's config as `readOdinConfig` gives the active one's; {} for an id Odin doesn't know. */
-export function readProfileConfig(id: string): OdinFileConfig {
+export function readProfileConfig(id: string): OdinConfig {
 	const root = readRoot();
 	const profile = root.profiles.find((p) => p.id === id);
-	return profile ? { ...root.shared, ...profile.config } : {};
+	return profile ? withHosts({ ...root.shared, ...profile.config }) : {};
 }
 
 export function activeProfileId(): string {

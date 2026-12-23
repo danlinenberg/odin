@@ -8,6 +8,14 @@ most free memory. You never pick a host.
 
 So a host needs only two things: an instance, and the tag.
 
+You may not even need Connect: while no host is connected and GitHub is, Odin
+looks at start and every 30 minutes for a running host one of your AWS
+profiles can use, and connects to it by itself. It leaves **Run new sessions
+on the host** off, so new sessions stay on your computer until you turn on
+**Remote** for one or turn that switch on. It looks in the profile and region
+under Advanced (every profile, and us-east-1, until you pick), and never opens
+an AWS sign-in, starts a stopped host or changes the account's IAM for it.
+
 ## An instance you already have
 
 Add the tag. Any Ubuntu or Amazon Linux instance works. It needs a way out to
@@ -56,7 +64,8 @@ under Advanced, and select **Connect**. The first setup takes a few minutes.
 
 ## It is not in the list
 
-- The profile or region under Advanced is not the instance's.
+- The profile or region under Advanced is not the instance's. Once Odin finds
+  profiles that can use the hosts in the region, the others are greyed out.
 - The instance has no `Odin = host` tag (the first command above adds it).
 - Your AWS sign-in has expired: `aws sso login --profile <profile>`.
 

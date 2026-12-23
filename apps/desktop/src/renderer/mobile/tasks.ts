@@ -12,6 +12,8 @@ export interface PhoneTask {
 	priority?: number;
 	/** Where it came from (Slack, Jira, GitHub, Notion); absent on my own tasks. */
 	source?: string;
+	/** Where the New task box set it to run: true is the remote host. */
+	onHost?: boolean;
 }
 
 /** Up next in its order, then the rest by priority, High first; ties keep the list's order. */

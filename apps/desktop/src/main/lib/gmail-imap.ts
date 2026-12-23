@@ -199,6 +199,8 @@ export function partText(mimeHeaders: string, raw: string): string {
 /** One FETCH response's sections by name ("HEADER.FIELDS (FROM SUBJECT)", "1", ...). */
 export function fetchSections(response: ImapPart[]): {
 	uid: string | null;
+	/** Gmail's own message id (X-GM-MSGID), when the FETCH asked for it. */
+	msgId: string | null;
 	internalDate: string | null;
 	sections: Record<string, string>;
 } {
@@ -212,6 +214,7 @@ export function fetchSections(response: ImapPart[]): {
 	}
 	return {
 		uid: head.match(/UID (\d+)/)?.[1] ?? null,
+		msgId: head.match(/X-GM-MSGID (\d+)/)?.[1] ?? null,
 		internalDate: head.match(/INTERNALDATE "([^"]+)"/)?.[1] ?? null,
 		sections,
 	};
@@ -219,6 +222,8 @@ export function fetchSections(response: ImapPart[]): {
 
 /** One email found by searchGmail: its headers decoded and its first part as text. */
 export interface FoundEmail {
+	/** Gmail's message id in hex, as its web URLs spell it (#all/<id>). */
+	id: string | null;
 	subject: string;
 	from: string;
 	body: string;
@@ -248,13 +253,13 @@ export async function searchGmail(
 				.filter(Boolean)
 				.slice(-limit);
 			if (!uids?.length) return "NOOP";
-			return `UID FETCH ${uids.join(",")} (UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)] BODY.PEEK[1.MIME] BODY.PEEK[1])`;
+			return `UID FETCH ${uids.join(",")} (UID X-GM-MSGID INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)] BODY.PEEK[1.MIME] BODY.PEEK[1])`;
 		},
 	]);
 	return fetched
 		.map(fetchSections)
 		.filter(({ sections }) => sections["1"] !== undefined)
-		.map(({ internalDate, sections }) => {
+		.map(({ msgId, internalDate, sections }) => {
 			const headers = sections["HEADER.FIELDS (FROM SUBJECT)"] ?? "";
 			const field = (name: string) =>
 				decodeHeader(
@@ -270,6 +275,7 @@ export async function searchGmail(
 				? Date.parse(internalDate.replace(/-/g, " "))
 				: Number.NaN;
 			return {
+				id: msgId ? BigInt(msgId).toString(16) : null,
 				subject: field("Subject"),
 				from: field("From"),
 				body: partText(sections["1.MIME"] ?? "", sections["1"]),

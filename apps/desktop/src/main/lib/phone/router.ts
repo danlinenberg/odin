@@ -61,7 +61,7 @@ import { attachments } from "./attachments";
 import { forSession } from "./host-files";
 import { hostLinkFor, hostLinksFor } from "./host-link";
 import { namedMessages } from "./mention-names";
-import { menuKey, menuKeys, rawKey } from "./menu-keys";
+import { menuKey, menuKeys, rawKey, terminalText } from "./menu-keys";
 import { readableTitle, readableTitles } from "./readable-title";
 import { readScreens } from "./screens";
 import { rememberFromPhone } from "./sent";
@@ -378,6 +378,7 @@ export const phoneRouter = t.router({
 				priority?: number;
 				/** Slack, Jira, GitHub or Notion; absent on my own tasks. */
 				source?: string;
+				onHost?: boolean;
 			}[],
 		);
 		const [sessionRows, backlogRows, doneRows] = await Promise.all([
@@ -633,7 +634,7 @@ export const phoneRouter = t.router({
 			paneInput
 				.extend({
 					text: z.string().max(20_000),
-					paths: z.array(attachment).max(10).default([]),
+					paths: z.array(attachment).max(100).default([]),
 					/** Claude reads it mid-turn instead of once the turn ends. */
 					now: z.boolean().default(false),
 				})
@@ -816,7 +817,7 @@ export const phoneRouter = t.router({
 			if (!runnableCommands(tail).includes(input.command))
 				throw new TRPCError({
 					code: "BAD_REQUEST",
-					message: "That command isn't in Claude's latest reply.",
+					message: "That command isn't in Odin's latest reply.",
 				});
 			const local = localCommand(input.command);
 			if (local) {
@@ -877,7 +878,18 @@ export const phoneRouter = t.router({
 		.input(z.object({ native: z.number().int() }))
 		.query(({ input }) => input.native < NATIVE_API),
 
-	/** One raw key for a prompt Claude draws as a menu: Enter, Esc, a digit. */
+	/** The session's terminal screen as it is now, as text: the phone's Terminal view. */
+	terminal: t.procedure.input(paneInput).query(async ({ input }) => ({
+		screen: terminalText(
+			stripAnsi(
+				(await terminal()
+					.readScreen(input)
+					.catch(() => null)) ?? "",
+			),
+		),
+	})),
+
+	/** One key by name (menu-keys.ts): Enter, Esc, an arrow, Ctrl+C, a digit. */
 	key: t.procedure
 		.input(paneInput.extend({ key: menuKey }))
 		.mutation(({ input }) => {
@@ -889,7 +901,7 @@ export const phoneRouter = t.router({
 			z
 				.object({
 					text: z.string().max(20_000),
-					paths: z.array(attachment).max(10).default([]),
+					paths: z.array(attachment).max(100).default([]),
 					/** A checkout from `repos`; none = the default the window picks. */
 					repo: z.string().optional(),
 					/** Start it on the board now, not just save it to the backlog. */
@@ -948,9 +960,24 @@ export const phoneRouter = t.router({
 		}),
 
 	start: t.procedure
-		.input(z.object({ id: z.string().min(1) }))
+		.input(
+			z.object({
+				id: z.string().min(1),
+				/** Goes in the session's first message, under the task. */
+				context: z.string().max(20_000).optional(),
+				/** This Mac or the remote host; unset keeps the switch in Settings. */
+				onHost: z.boolean().optional(),
+			}),
+		)
 		.mutation(async ({ input }) =>
-			startedPane(await board("start", { ids: input.id, open: "true" })),
+			startedPane(
+				await board("start", {
+					ids: input.id,
+					open: "true",
+					...(input.context && { context: input.context }),
+					...(input.onHost !== undefined && { host: String(input.onHost) }),
+				}),
+			),
 		),
 
 	/** The drawer's Start now on a session the launch gate held back. */
@@ -987,11 +1014,23 @@ export const phoneRouter = t.router({
 				throw new TRPCError({ code: "NOT_FOUND", message: answer });
 		}),
 
-	/** Remind me: off the board now, back on `day` (YYYY-MM-DD), as the board's bell. */
+	/** Remind me: off the board now, back on `day` (YYYY-MM-DD), at `at` (HH:MM) if given, as the board's bell. */
 	remind: t.procedure
-		.input(paneInput.extend({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))
+		.input(
+			paneInput.extend({
+				day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+				at: z
+					.string()
+					.regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+					.optional(),
+			}),
+		)
 		.mutation(({ input }) =>
-			board("remind", { paneId: input.paneId, day: input.day }),
+			board("remind", {
+				paneId: input.paneId,
+				day: input.day,
+				...(input.at && { at: input.at }),
+			}),
 		),
 
 	/** The Night Agent page: its schedule, whether it runs now, and its nights. */

@@ -225,10 +225,23 @@ describe("pullRequestState", () => {
 			`pr view ${URL} --json`,
 			"auth status",
 			"auth token --user danlinenberg",
-			`pr view ${URL} --json`,
 			"auth token --user dan-acme",
 			`pr view ${URL} --json`,
+			`pr view ${URL} --json`,
 		]);
+	});
+
+	test("offline: one gh call, no account fallback and no REST retry storm", async () => {
+		const calls: string[][] = [];
+		const exec: GhExec = async (args) => {
+			calls.push(args);
+			throw Object.assign(new Error("Command failed: gh"), {
+				stderr: "error connecting to api.github.com\n",
+			});
+		};
+		expect(await pullRequestState(URL, exec)).toBeNull();
+		// GraphQL once, then REST once: no auth status, no per-account tokens.
+		expect(calls.map((args) => args[0])).toEqual(["pr", "api"]);
 	});
 
 	test("falls back to REST when GraphQL is rate limited", async () => {
@@ -587,6 +600,29 @@ describe("ghAsAnyAccount", () => {
 		);
 		expect(out).toBe("ok");
 		expect(tokens).toEqual([undefined, "personal", "work"]);
+	});
+
+	test("goes straight to the token that read the owner's repos last time", async () => {
+		let revoked = false;
+		const tokens: (string | undefined)[] = [];
+		const exec: GhExec = async (_args, env) => {
+			tokens.push(env?.GH_TOKEN);
+			if (env?.GH_TOKEN === "work" && !revoked) return { stdout: "ok" };
+			if (env?.GH_TOKEN === "personal" && revoked) return { stdout: "ok" };
+			throw new Error("Could not resolve to a Repository");
+		};
+		const connections = async () => ["personal", "work"];
+		const run = () =>
+			ghAsAnyAccount(["pr", "view", URL], (s) => s, exec, connections);
+		await run();
+		tokens.length = 0;
+		expect(await run()).toBe("ok");
+		expect(tokens).toEqual(["work"]);
+		// A token that stops working is forgotten and the search starts over.
+		revoked = true;
+		tokens.length = 0;
+		expect(await run()).toBe("ok");
+		expect(tokens).toEqual(["work", undefined, "personal"]);
 	});
 });
 

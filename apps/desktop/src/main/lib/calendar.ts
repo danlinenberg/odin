@@ -106,7 +106,10 @@ export function parseMeetings(
 
 	const events = root
 		.getAllSubcomponents("vevent")
-		.map((component) => new ICAL.Event(component));
+		// `exceptions: []` stops each Event from scanning the whole calendar and
+		// wrapping every moved occurrence of every series (quadratic: seconds of
+		// main-thread time on a busy calendar). The loop below relates by uid.
+		.map((component) => new ICAL.Event(component, { exceptions: [] }));
 	const series = new Map<string, ICAL.Event>();
 	for (const event of events) {
 		if (!event.isRecurrenceException()) series.set(event.uid, event);

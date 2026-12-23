@@ -23,3 +23,14 @@ describe("slackSendRefusal", () => {
 		expect(slackSendRefusal("github", "chat.postMessage", false)).toBeNull();
 	});
 });
+
+describe("remote host proxy", () => {
+	test("asks Odin on the laptop for the calling session's tick", async () => {
+		const { HOST_SERVICE_PY } = await import("./remote-host/host-service");
+		expect(HOST_SERVICE_PY).toContain(
+			'and not session_may_send(form.get("pane", ""))',
+		);
+		expect(HOST_SERVICE_PY).toContain('"/slack/send-allowed?pane="');
+		expect(HOST_SERVICE_PY).toContain("Let this session send Slack messages");
+	});
+});

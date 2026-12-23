@@ -5,7 +5,6 @@ import {
 	DescribeTagsCommand,
 	EC2Client,
 	type Filter,
-	RebootInstancesCommand,
 	RunInstancesCommand,
 	StartInstancesCommand,
 } from "@aws-sdk/client-ec2";
@@ -247,41 +246,82 @@ export async function listInstances(
 	};
 }
 
+/**
+ * Whether this AWS role can run sessions on a host here: there is an instance
+ * tagged Odin = host, and the role may send it commands. Listing is not
+ * enough, a read-only role can do that too. SSM has no dry run, so this sends
+ * a parameter the document doesn't have: AWS checks the role first, then
+ * turns the command down, and nothing runs on the host.
+ */
+export async function canUseHosts(target: AwsTarget): Promise<boolean> {
+	const host = (await listInstances(target, [])).instances[0];
+	if (!host) return false;
+	try {
+		await new SSMClient(awsClientConfig(target)).send(
+			new SendCommandCommand({
+				InstanceIds: [host.id],
+				DocumentName: "AWS-RunShellScript",
+				Parameters: { odinAccessCheck: ["true"] },
+			}),
+		);
+		return true;
+	} catch (err) {
+		// A stopped host is turned down as an invalid instance, also after the role.
+		return ["InvalidParameters", "InvalidInstanceId"].includes(
+			(err as { name?: string }).name ?? "",
+		);
+	}
+}
+
+const PROFILE_CHECK_MS = 15_000;
+
+/**
+ * The profiles that can use the hosts in the region; "" is AWS's own default.
+ * One that is signed out, fails or takes too long is left out.
+ */
+export async function profilesWithHosts(
+	profiles: string[],
+	region?: string,
+): Promise<string[]> {
+	const usable = await Promise.all(
+		profiles.map((profile) =>
+			Promise.race([
+				canUseHosts({ profile: profile || undefined, region }).catch(
+					() => false,
+				),
+				delay(PROFILE_CHECK_MS).then(() => false),
+			]),
+		),
+	);
+	return profiles.filter((_, at) => usable[at]);
+}
+
+/**
+ * A host Odin can connect to by itself: the first profile that can use the
+ * region's hosts, and one of them that is up. A stopped host, or one SSM does
+ * not see, is left for Connect: starting it costs money and giving it access
+ * changes the account.
+ */
+export async function findReadyHost(
+	profiles: string[],
+	region: string,
+): Promise<{ target: AwsTarget; instance: AwsInstance } | null> {
+	for (const profile of await profilesWithHosts(profiles, region)) {
+		const target = { ...(profile && { profile }), region };
+		const instance = (await listInstances(target, [])).instances.find(
+			(each) => each.state === "running" && each.ssmOnline,
+		);
+		if (instance) return { target, instance };
+	}
+	return null;
+}
+
 export async function startInstance(
 	target: AwsTarget,
 	id: string,
 ): Promise<void> {
 	await new EC2Client(awsClientConfig(target)).send(
 		new StartInstancesCommand({ InstanceIds: [id] }),
-	);
-}
-
-/**
- * Whether this AWS role may reboot the instance: a dry run, nothing reboots.
- * AWS answers DryRunOperation when it would have allowed it. Anything else
- * (not allowed, signed out, no network) counts as no, so Odin offers Reboot
- * only to a role that can use it - on a shared host, its administrators.
- */
-export async function canRebootInstance(
-	target: Parameters<typeof awsClientConfig>[0],
-	id: string,
-): Promise<boolean> {
-	try {
-		await new EC2Client(awsClientConfig(target)).send(
-			new RebootInstancesCommand({ InstanceIds: [id], DryRun: true }),
-		);
-		return false;
-	} catch (err) {
-		return (err as { name?: string }).name === "DryRunOperation";
-	}
-}
-
-export async function rebootInstance(
-	target: AwsTarget,
-	id: string,
-): Promise<void> {
-	await new EC2Client(awsClientConfig(target)).send(
-		new RebootInstancesCommand({ InstanceIds: [id] }),
 	);
 }
 
@@ -485,6 +525,25 @@ export const HOST_MEMORY_GUARD_SCRIPT = [
 ].join("\n");
 
 /**
+ * Lets sshd drop a client that stopped answering. A pane's SSH connection
+ * holds the user's tunnel port to Odin on the laptop (remote-shell
+ * forwardOdin); when its SSM link died without closing, sshd (ClientAlive off
+ * by default) kept that port forever, every call to the laptop hung, and no
+ * other pane could take the port over. Now sshd gives up on a silent client
+ * after 45s, the port frees, and another pane binds it (holdForward). Applies
+ * to connections made after it runs. Safe to run again.
+ */
+export const HOST_SSH_KEEPALIVE_SCRIPT = [
+	"if [ -d /etc/ssh ]; then",
+	"  mkdir -p /etc/ssh/sshd_config.d",
+	"  grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\\.d/' /etc/ssh/sshd_config 2>/dev/null || sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config",
+	"  printf 'ClientAliveInterval 15\\nClientAliveCountMax 3\\n' > /etc/ssh/sshd_config.d/00-odin-keepalive.conf",
+	"  if sshd -t 2>/dev/null; then systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null; else rm -f /etc/ssh/sshd_config.d/00-odin-keepalive.conf; fi",
+	"fi",
+	"true",
+].join("\n");
+
+/**
  * What a host needs for Odin's sessions, installed when missing - run by SSM
  * as root, so it needs no sudo: tmux, git, curl, python3 and ffmpeg from the
  * system's package manager, Node 22 when the host's node is older
@@ -531,6 +590,7 @@ export function setUpScript(
 		`sudo -u ${sh(user)} -H bash -c ${sh(ownerCheckScript(owners))} || exit 1`,
 		HIDE_OTHERS_PROCESSES_SCRIPT,
 		HOST_MEMORY_GUARD_SCRIPT,
+		HOST_SSH_KEEPALIVE_SCRIPT,
 		hostServiceInstallScript(user),
 		// Not sudo -i: it escapes each newline into a line continuation, which
 		// glued the script's lines together (fifor ...).

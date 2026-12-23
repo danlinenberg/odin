@@ -22,8 +22,9 @@
 import { NIGHT_TASK_PLACEHOLDER } from "shared/away-tasks";
 import { MIN_HOST_FREE_MEMORY_SHARE } from "shared/launch-gate";
 import type { Client } from "ssh2";
+import type { Host } from "./host-base";
 import { sh } from "./session";
-import { adminLogin, connectHost, type HostLogin, runOnHost } from "./ssh";
+import { runOnHost } from "./ssh";
 
 /** The placeholder a task's run script names its secrets dir by. */
 export const SECRETS_DIR_PLACEHOLDER = "__ODIN_SECRETS_DIR__";
@@ -327,8 +328,10 @@ def picked_tasks(plan, skip, now):
     by_key = {c["key"]: c for c in cands}
     order = list(by_key)
     try:
-        ranked = [k for k in (rank(cands, fb.get("rank") or "") or []) if k in by_key]
-        order = list(dict.fromkeys(ranked)) + [k for k in order if k not in ranked]
+        ranked = rank(cands, fb.get("rank") or "")
+        # Only what the ranking kept: a key it left out is one the instructions rule out.
+        if ranked is not None:
+            order = list(dict.fromkeys(k for k in ranked if k in by_key))
     except Exception as e:
         print("ranking failed, so the list's own order: %s" % e)
     tasks = []
@@ -363,7 +366,10 @@ def main():
         last = started[-1]["sessionId"]
         if alive(last) and not os.path.exists(HOME + "/stopped/" + last):
             return
-    skip = {r.get("key") for r in ledger()} | set(plan.get("exclude") or []) | {s["key"] for s in started}
+    # The schedule ledger too: the laptop claims there each Slack message it starts a session on,
+    # so a message auto-started here after the plan was sent is not picked again tonight.
+    skip = ({r.get("key") for r in ledger()} | {r.get("key") for r in jsonl(SCHEDULED)}
+            | set(plan.get("exclude") or []) | {s["key"] for s in started})
     task = next((t for t in plan["tasks"] if t["key"] not in skip), None)
     if not task:
         if "picked" not in tonight:
@@ -468,7 +474,10 @@ def run_schedules(now=None):
 
 
 def claim(key, now=None):
-    """The laptop's run of an automation: prints taken, or already when the host started it."""
+    """The laptop's run of an automation, or its session on a Slack message: prints taken, or already when the host started it."""
+    if any(r.get("key") == key for r in ledger()):
+        print("already")
+        return 0
     print("taken" if take({"key": key, "at": now or time.time(), "claimed": True}) else "already")
     return 0
 
@@ -597,7 +606,7 @@ export function nightInstallScript(user: string): string {
  */
 export async function ensureNightRunner(
 	client: Client,
-	host: HostLogin,
+	host: Host,
 ): Promise<void> {
 	const installed = await runOnHost(
 		client,
@@ -606,7 +615,7 @@ export async function ensureNightRunner(
 	);
 	if (installed === "yes") return;
 	try {
-		const admin = await connectHost(adminLogin(host));
+		const admin = await host.asAdmin().connect();
 		await runOnHost(
 			admin,
 			`sudo -n bash -c ${sh(nightInstallScript(host.user))}`,
@@ -624,12 +633,12 @@ export async function ensureNightRunner(
  * mode 0600, written over SSH stdin.
  */
 export async function pushNightPlan(
-	host: HostLogin,
+	host: Host,
 	plan: NightPlan,
 	secrets: string,
 	files: { local: string; remote: string }[],
 ): Promise<void> {
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		await ensureNightRunner(client, host);
 		const write = (path: string) =>
@@ -656,14 +665,14 @@ export async function pushNightPlan(
  * What the host's runner started for the current plan, oldest first; which
  * night its plan is for; and the windows that opened there with no plan.
  */
-export async function readNightStarted(host: HostLogin): Promise<{
+export async function readNightStarted(host: Host): Promise<{
 	started: NightStarted[];
 	planFrom: number | null;
 	planUntil: number | null;
 	missed: NightMissed[];
 	scheduled: ScheduledRun[];
 }> {
-	const client = await connectHost(host);
+	const client = await host.connect();
 	try {
 		const raw = await runOnHost(client, `python3 -c ${sh(READ_NIGHT_PY)}`);
 		return parseNightRead(raw);
@@ -714,8 +723,8 @@ print(json.dumps({"started": ran(), "planFrom": plan.get("from"), "planUntil": p
 `;
 
 /** Stops a host's nights: the plan goes, the ledger stays. For a host this computer no longer sends plans to. */
-export async function clearNightPlan(host: HostLogin): Promise<void> {
-	const client = await connectHost(host);
+export async function clearNightPlan(host: Host): Promise<void> {
+	const client = await host.connect();
 	try {
 		await runOnHost(client, "rm -f ~/.odin/night/plan.json");
 	} finally {

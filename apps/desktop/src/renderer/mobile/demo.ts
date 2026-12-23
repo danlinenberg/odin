@@ -4,6 +4,8 @@
  * the same answers to the Simulator. Answers tRPC's batch format.
  */
 
+import { buildIssuePrompt } from "../routes/_authenticated/_odin/feed-prompts";
+
 type Message = {
 	role: "user" | "assistant";
 	text: string;
@@ -194,6 +196,27 @@ const night = {
 /** The brief links the demo hid, per session. */
 const hiddenLinks: Record<string, string[]> = {};
 
+/** The demo's Terminal view: Claude Code's screen, waiting on that prompt. */
+const terminal = [
+	"> run the migration on dev",
+	"",
+	"● The sort is fixed and 14 tests pass. Next is the migration.",
+	"",
+	"● Bash(alembic upgrade head)",
+	"",
+	"╭──────────────────────────────────────────────────────────────╮",
+	"│ Bash command                                                 │",
+	"│                                                              │",
+	"│   alembic upgrade head                                       │",
+	"│   Apply the pending migrations to the dev database           │",
+	"│                                                              │",
+	"│ Do you want to proceed?                                      │",
+	"│ ❯ 1. Yes                                                     │",
+	"│   2. Yes, and don't ask again for alembic commands           │",
+	"│   3. No, and say what to do differently (esc)                │",
+	"╰──────────────────────────────────────────────────────────────╯",
+].join("\n");
+
 export function answer(
 	path: string,
 	input: Record<string, string> | undefined,
@@ -226,6 +249,17 @@ export function answer(
 						started: false,
 						priority: 1,
 						repo: "api",
+					},
+					{
+						id: "jira:PAY-214",
+						title: "PAY-214: Refund shows twice on the invoice",
+						started: false,
+						source: "Jira",
+						notes: buildIssuePrompt(
+							"PAY-214",
+							"https://jira.example.com/browse/PAY-214",
+							"Refund shows twice on the invoice",
+						),
 					},
 					{
 						id: "slack:C0123-1700000000.000100",
@@ -263,6 +297,8 @@ export function answer(
 					},
 				}),
 			};
+		case "terminal":
+			return { screen: terminal };
 		case "moveHere":
 			movedHere.add(paneId);
 			return null;
@@ -339,6 +375,9 @@ export function answer(
 				).starred;
 			return "ok";
 		}
+		case "start":
+			console.log("  start", JSON.stringify(input));
+			return { paneId: "p1" };
 		case "add":
 			console.log("  add", JSON.stringify(input));
 			return {};

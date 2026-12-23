@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { remoteConnectLine } from "shared/odin-screen-status";
+import { isAllowOnceItem } from "./action-items";
 import {
 	ActionItemRow,
 	actionItemEntries,
@@ -47,6 +48,7 @@ import {
 	nextHostStep,
 	opensTerminalScreen,
 	outputTokens,
+	queuedAfterAll,
 	segments,
 	shownTldr,
 	shrankBelow,
@@ -756,6 +758,26 @@ describe("isYouOnly", () => {
 	});
 });
 
+describe("isAllowOnceItem", () => {
+	test("an item the rules forbid gets Allow once, (you only) or not", () => {
+		expect(
+			isAllowOnceItem(
+				"Rules forbid me to do this: open the share and enter your password.",
+			),
+		).toBe(true);
+		expect(
+			isAllowOnceItem("Restart the worker - my rules forbid it (you only)"),
+		).toBe(true);
+	});
+	test("other items, approvals and choices keep their own button", () => {
+		expect(isAllowOnceItem("Reload the Odin window (you only).")).toBe(false);
+		expect(isAllowOnceItem("Approve the forbidden write on prod")).toBe(false);
+		expect(
+			isAllowOnceItem("Pick how to run what my rules forbid [now | later]"),
+		).toBe(false);
+	});
+});
+
 describe("itemReply", () => {
 	test("an empty answer box sends the item itself", () => {
 		expect(itemReply("Tell me commit and push to update PR #760", "  ")).toBe(
@@ -960,6 +982,23 @@ describe("ChatView sent bubble", () => {
 	});
 });
 
+describe("queuedAfterAll - a Not delivered message Claude queued", () => {
+	const lost = { text: "another example", lost: true };
+	test("finds it in the queue, behind its image mark", () => {
+		expect(queuedAfterAll([lost], ["[Image #1] another example"])).toEqual([
+			lost,
+		]);
+	});
+	test("leaves one not in the queue, not lost, or without text", () => {
+		const queue = ["[Image #1] something else"];
+		expect(queuedAfterAll([lost], queue)).toEqual([]);
+		expect(
+			queuedAfterAll([{ text: "something else", lost: false }], queue),
+		).toEqual([]);
+		expect(queuedAfterAll([{ text: "", lost: true }], queue)).toEqual([]);
+	});
+});
+
 describe("arrived - Claude took the sent message", () => {
 	const sent = { text: "fix it", seen: new Set(["a"]) };
 	const old = { kind: "user", id: "a" };
@@ -988,6 +1027,12 @@ describe("interruptClaude", () => {
 	};
 	test("mid-turn: Ctrl+C, never Esc", async () => {
 		expect(await run([busy])).toEqual({ sent: true, writes: ["\x03"] });
+	});
+	test("a host session still connecting: no Ctrl+C - it kills the connect helper", async () => {
+		expect(await run(["\nOdin: connecting to i-0abc123...\n"])).toEqual({
+			sent: false,
+			writes: [],
+		});
 	});
 	test("at the prompt: no Ctrl+C - it would stop the background agents", async () => {
 		expect(await run([idle, idle])).toEqual({ sent: false, writes: [] });
@@ -1431,6 +1476,30 @@ test("commands go under the item that runs them, not one that shares loose words
 		"df -h /System/Volumes/Data | tail -1",
 	])
 		expect(commandItem(command, items)).toBe(0);
+});
+
+test("a command goes under the item that points at its block, not one that shouts a word it has", () => {
+	const command =
+		"!local echo no | avdmanager create avd -n scan_test; adb shell input tap $XY # Scan QR code";
+	const items = [
+		"Press Run on the block above and paste back what it prints. It doesn't need you at the screen. [ran it]",
+		'Pairing still needs you at the Mac: press Run on the pairing block from earlier (the one that starts with `screencapture`). If it still says "NO QR CODE", grant Screen Recording.',
+	];
+	expect(commandItem(command, items)).toBe(0);
+	// With no item pointing at it, an item from earlier still doesn't take it.
+	expect(
+		commandItem(command, ["Watch CI on the PR.", items[1] as string]),
+	).toBe(-1);
+});
+
+test("a Run label reads the sentence that points at the block over a first sentence of commentary", () => {
+	expect(
+		commandLabel(
+			"That doesn't fully prove the fix, though. My tap had already started the download. To test the case that broke, the step below runs the app on a fresh emulator. It deletes it afterwards.",
+		),
+	).toBe(
+		"To test the case that broke, the step below runs the app on a fresh emulator",
+	);
 });
 
 test("a Run label keeps the underscores inside a word", () => {

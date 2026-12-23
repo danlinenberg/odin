@@ -11,11 +11,12 @@ import { appendFile, mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { EC2Client, RebootInstancesCommand } from "@aws-sdk/client-ec2";
 import { Client, type SFTPWrapper } from "ssh2";
 import { hostLoadCommand, parseHostLoad } from "../../shared/host-load";
 import { ODIN_HOME_DIR } from "../lib/app-environment";
-import { canRebootInstance, setUpHost } from "../lib/remote-host/aws-instances";
+import { setUpHost } from "../lib/remote-host/aws-instances";
+import type { Host } from "../lib/remote-host/host-base";
+import { hostFrom } from "../lib/remote-host/host-kind";
 import { hostPorts } from "../lib/remote-host/host-service";
 import { hostUpSince, markHostUp } from "../lib/remote-host/host-up";
 import {
@@ -37,8 +38,8 @@ import {
 	awsClientConfig,
 	hostLabel,
 	keyRefused,
-	openSsmStream,
-	pushOneTimeKey,
+	openSsmLogin,
+	type openSsmStream,
 	userMissing,
 } from "../lib/remote-host/ssm";
 import {
@@ -190,7 +191,7 @@ async function localConversation(sessionId: string): Promise<string | null> {
 async function sendConversation(
 	client: Client,
 	sftp: SFTPWrapper,
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 ): Promise<void> {
 	const sessionId = spec.claudeArgs.match(/--resume (\S+)/)?.[1];
 	if (!sessionId) return;
@@ -252,7 +253,7 @@ const PASS_MS = 30_000;
 function mirrorTranscript(
 	client: Client,
 	first: SFTPWrapper,
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 ): () => void {
 	let sftp = first;
 	// Set by each pass: a chunk read pushes its time limit back.
@@ -455,7 +456,6 @@ const enterOrSignedIn = (profile: string | null | undefined) =>
 			finish = r;
 		});
 		const onData = (key: Buffer) => {
-			if (key[0] === 3) process.exit(1);
 			if (key[0] === 13 || key[0] === 10) finish();
 		};
 		process.stdin.on("data", onData);
@@ -468,7 +468,7 @@ const enterOrSignedIn = (profile: string | null | undefined) =>
 	});
 
 /** Asks the user to approve a new AWS sign-in until they do; the session can't connect before. */
-async function signInAgain(spec: RemoteSessionSpec): Promise<void> {
+async function signInAgain(spec: Host<RemoteSessionSpec>): Promise<void> {
 	// Another pane may have signed in already while this one was connecting.
 	if (await signedIn(spec.profile)) return;
 	for (;;) {
@@ -526,7 +526,7 @@ let userSetUpTried = false;
  * pane's SSM key push already uses. Fails with what to do instead.
  */
 async function setUpMissingUser(
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<void> {
 	const fix = `Your AWS role needs the permissions in docs/remote-host.md (Who can use a host); ask an administrator to add them.`;
@@ -554,25 +554,14 @@ async function setUpMissingUser(
 }
 
 async function login(
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<Client> {
 	if (isSshHost(spec)) return connectSsh(spec);
 	const key = loginKeyPair();
-	// An Instance Connect key lasts 60s: pushed before a slow SSM session
-	// start, it ran out before the handshake, and every retry did the same
-	// ("All configured authentication methods failed"). So it goes once the
-	// stream is open; the SSM key lasts 3 minutes and goes first.
-	if (keyOverSsm)
-		await pushOneTimeKey(target, spec.user, key.public, { overSsm: true });
-	const sock = await openSsmStream(target);
-	if (!keyOverSsm)
-		await pushOneTimeKey(target, spec.user, key.public).catch(
-			(err: unknown) => {
-				sock.destroy();
-				throw err;
-			},
-		);
+	const sock = await openSsmLogin(target, spec.user, key.public, {
+		overSsm: keyOverSsm,
+	});
 	const client = new Client();
 	// A failed or closed handshake leaves the SSM plugin running otherwise.
 	const ready = untilReady(client, () => sock.destroy());
@@ -595,7 +584,7 @@ async function login(
  * (docs/remote-host.md). Retrying cannot help, so the pane stops.
  */
 class NoAccess extends Error {
-	constructor(spec: RemoteSessionSpec, cause: unknown) {
+	constructor(spec: Host<RemoteSessionSpec>, cause: unknown) {
 		super(
 			`your AWS role may not log in to ${hostLabel(spec)} as ${spec.user} (${cause instanceof Error ? cause.message : String(cause)}).\r\n  Your AWS role needs the permissions in docs/remote-host.md (Who can use a host); ask an administrator to add them. Then start this session again.`,
 		);
@@ -608,7 +597,7 @@ class NoAccess extends Error {
  * good. A login that finishes after that is closed.
  */
 const loginWithin = (
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 	target: Parameters<typeof openSsmStream>[0],
 ) =>
 	settleWithin(
@@ -619,7 +608,7 @@ const loginWithin = (
 	);
 
 async function connectOnce(
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<Client> {
 	return loginWithin(spec, target).catch(async (err: unknown) => {
@@ -660,7 +649,7 @@ let opened = false;
  */
 async function attach(
 	client: Client,
-	spec: RemoteSessionSpec,
+	spec: Host<RemoteSessionSpec>,
 	env: string,
 ): Promise<boolean> {
 	// A host that took the login but stalls after it (out of memory) left the
@@ -774,7 +763,6 @@ const waitOrR = (ms: number, back: () => boolean, keys: boolean) =>
 			resolve(pressed);
 		};
 		const onKey = (key: Buffer) => {
-			if (key[0] === 3) process.exit(1);
 			if (key[0] === 0x72 || key[0] === 0x52) done(true);
 		};
 		const timer = setTimeout(() => done(false), ms);
@@ -802,7 +790,6 @@ const stuckChoice = (ms: number, back: () => boolean, mayReboot: boolean) =>
 		const timer = setTimeout(() => done("auto"), ms);
 		const poll = setInterval(() => back() && done("retry"), HOST_UP_POLL_MS);
 		const onKey = (key: Buffer) => {
-			if (key[0] === 3) process.exit(1);
 			const pick: StuckChoice | null =
 				key[0] === 13 || key[0] === 10
 					? "retry"
@@ -822,11 +809,13 @@ async function main(): Promise<void> {
 	const startedAt = Date.now();
 	const arg = process.argv[2] ?? "";
 	// A command from before the spec moved to a file carries it as base64.
-	const spec = JSON.parse(
-		existsSync(arg)
-			? readFileSync(arg, "utf8")
-			: Buffer.from(arg, "base64").toString(),
-	) as RemoteSessionSpec;
+	const spec = hostFrom(
+		JSON.parse(
+			existsSync(arg)
+				? readFileSync(arg, "utf8")
+				: Buffer.from(arg, "base64").toString(),
+		) as RemoteSessionSpec,
+	);
 	const env = await tokens(process.argv[3]);
 	const target = {
 		instanceId: spec.instanceId,
@@ -836,7 +825,7 @@ async function main(): Promise<void> {
 	};
 	// Claude keeps working in tmux on the host while the connection is down;
 	// the reconnect's spec resumes it, prompt and all (reconnectSpec).
-	const again = reconnectSpec(spec, startedAt);
+	const again = hostFrom(reconnectSpec(spec, startedAt));
 	// Set as each wait starts: only a pane that got in after it counts.
 	let waitingSince = Date.now();
 	// This pane's share of the spread when another pane gets in (hostUpSince).
@@ -851,22 +840,19 @@ async function main(): Promise<void> {
 			},
 			attach: (client, _first, fresh) => {
 				const now = opened ? again : spec;
-				return attach(client, fresh ? { ...now, fresh } : now, env);
+				return attach(client, fresh ? hostFrom({ ...now, fresh }) : now, env);
 			},
 			pause: (ms, offerReboot) => {
 				waitingSince = Date.now();
 				return waitOrR(ms, back, offerReboot);
 			},
 			reboot: async () => {
-				await new EC2Client(awsClientConfig(target)).send(
-					new RebootInstancesCommand({ InstanceIds: [spec.instanceId] }),
-				);
+				await spec.reboot();
 				say(`rebooting ${hostLabel(spec)} - reconnecting once it is back...`);
 				// Its sessions restart there and resume; give it time to boot.
 				await new Promise((resolve) => setTimeout(resolve, 60_000));
 			},
-			mayReboot: async () =>
-				!isSshHost(spec) && canRebootInstance(target, spec.instanceId),
+			mayReboot: () => spec.mayReboot(),
 			stuck: (reason, tries, retryInMs, mayReboot) => {
 				const at = new Date(Date.now() + retryInMs).toLocaleTimeString([], {
 					hour: "2-digit",
@@ -878,7 +864,7 @@ async function main(): Promise<void> {
 					),
 				);
 				process.stderr.write(
-					`  Press Enter to try again${mayReboot ? "," : " or"} F to start Claude over on the host (it resumes this conversation)${mayReboot ? ", or R to reboot the host" : ""}.\r\n`,
+					`  Press Enter to try again${mayReboot ? "," : " or"} F to start the session over on the host (it resumes this conversation)${mayReboot ? ", or R to reboot the host" : ""}.\r\n`,
 				);
 				waitingSince = Date.now();
 				return stuckChoice(retryInMs, back, mayReboot);
@@ -890,6 +876,12 @@ async function main(): Promise<void> {
 	);
 	process.exit(0);
 }
+
+// A Ctrl+C while the pane connects or waits (the chat's stop sends one when
+// it can't tell Claude isn't on screen) ended the helper, and the session with
+// it, while Claude was still on the host. The pane keeps trying to reconnect;
+// closing the session ends it. Attached, keys go to the host as typed.
+process.on("SIGINT", () => {});
 
 /** The connection the pane is on, for the crash handler to close. */
 let current: Client | undefined;

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import {
+	answeredConnectNote,
 	answeredLeaderNote,
+	CONNECT_NOTE_START,
 	groupName,
 	groupNotifyMode,
 	keepGroupsTogether,
@@ -18,6 +20,8 @@ import {
 	withGroupNotify,
 	withLeader,
 	withOfferedUpdate,
+	withoutLoneParents,
+	withPlaceOf,
 	withStartedBy,
 } from "./session-group";
 
@@ -205,6 +209,33 @@ describe("session groups", () => {
 	});
 });
 
+describe("answeredConnectNote", () => {
+	const note = {
+		role: "user",
+		text: `${CONNECT_NOTE_START}you and Alex both said yes.`,
+	};
+	const work = { role: "user", text: "Fix the build" };
+	const reply = { role: "assistant", text: "Done." };
+
+	it("is true for a turn only about connecting", () => {
+		expect(answeredConnectNote([work, reply, note, reply])).toBe(true);
+		expect(
+			answeredConnectNote([note, reply, { ...note, queued: true }, reply]),
+		).toBe(true);
+	});
+
+	it("is false when the turn also did work", () => {
+		expect(
+			answeredConnectNote([work, reply, { ...note, queued: true }, reply]),
+		).toBe(false);
+		expect(
+			answeredConnectNote([note, reply, { ...work, queued: true }, reply]),
+		).toBe(false);
+		expect(answeredConnectNote([note, reply, work, reply])).toBe(false);
+		expect(answeredConnectNote([])).toBe(false);
+	});
+});
+
 describe("a session that starts sessions", () => {
 	type T = P & { odinTaskTitle?: string };
 	const board = (): Record<string, T> => ({
@@ -239,6 +270,63 @@ describe("a session that starts sessions", () => {
 		const next = withStartedBy(taken, "lead", "a");
 		expect(next.lead.odinGroup?.name).toBe("Work every open ticket 2");
 		expect(next.b.odinGroup?.leader).toBeUndefined();
+	});
+});
+
+describe("withoutLoneParents", () => {
+	type T = P & { odinTaskTitle?: string };
+	const without = (board: Record<string, T>, ...ids: string[]) =>
+		Object.fromEntries(
+			Object.entries(board).filter(([id]) => !ids.includes(id)),
+		);
+	const started = (): Record<string, T> =>
+		withStartedBy(
+			withStartedBy(
+				{
+					lead: { id: "lead", odinTaskTitle: "Run" },
+					a: { id: "a" },
+					b: { id: "b" },
+				},
+				"lead",
+				"a",
+			),
+			"lead",
+			"b",
+		);
+
+	it("removes the group once its last child session closes", () => {
+		const board = started();
+		const oneLeft = withoutLoneParents(board, without(board, "a"));
+		expect(oneLeft.lead.odinGroup?.leader).toBe(true);
+		const none = withoutLoneParents(oneLeft, without(oneLeft, "b"));
+		expect(none.lead).toEqual({ id: "lead", odinTaskTitle: "Run" });
+		expect(listGroups(none)).toHaveLength(0);
+	});
+
+	it("keeps a group with no parent, and one still being made", () => {
+		const byHand = withGroup(
+			withGroup(panes("x", "y"), "x", "Mine"),
+			"y",
+			"Mine",
+		);
+		expect(
+			withoutLoneParents(byHand, without(byHand, "y")).x.odinGroup?.name,
+		).toBe("Mine");
+		const led = withLeader(byHand, "x", true);
+		// Taken out from the menu, not closed: the group stays.
+		const out = withGroup(led, "y", undefined);
+		expect(withoutLoneParents(led, out)).toBe(out);
+	});
+
+	it("follows the same rule for a hand-made group with a parent", () => {
+		const led = withLeader(
+			withGroup(withGroup(panes("x", "y"), "x", "Mine"), "y", "Mine"),
+			"x",
+			true,
+		);
+		expect(
+			withoutLoneParents(led, without(led, "y")).x.odinGroup,
+		).toBeUndefined();
 	});
 });
 
@@ -280,10 +368,60 @@ describe("keepGroupsTogether", () => {
 		]);
 	});
 
+	it("keeps a group's idle members in idle, together", () => {
+		const out = keepGroupsTogether(
+			[
+				card("m1", "idle", "G"),
+				card("lead", "permission", "G", true),
+				card("m2", "idle", "G"),
+			],
+			rank,
+			"idle",
+		);
+		expect(out.map((c) => [c.pane.id, c.place])).toEqual([
+			["m1", "idle"],
+			["m2", "idle"],
+			["lead", "permission"],
+		]);
+	});
+
 	it("leaves a board with no groups as it was", () => {
 		const cards = [card("a", "idle"), card("b", "working")];
 		expect(keepGroupsTogether(cards, rank)).toEqual(
 			cards.map((c) => ({ ...c, place: c.status })),
 		);
+	});
+
+	it("a start-over takes the old card's group, parent role, star and priority", () => {
+		const group: SessionGroup = {
+			name: "review",
+			color: "purple",
+			leader: true,
+		};
+		const before = {
+			old: {
+				id: "old",
+				odinGroup: group,
+				odinStarred: true,
+				odinPriority: "high",
+			},
+			kid: {
+				id: "kid",
+				odinGroup: { name: "review", color: "purple" as const },
+			},
+			fresh: { id: "fresh" },
+		} as Record<string, P & { odinStarred?: boolean; odinPriority?: string }>;
+		const after = withPlaceOf(before, "old", "fresh");
+		expect(after.fresh).toEqual({
+			id: "fresh",
+			odinGroup: group,
+			odinStarred: true,
+			odinPriority: "high",
+		});
+		const { old: _, ...rest } = after;
+		expect(memberNoteTarget(rest, "kid")).toBe("fresh");
+		// Nothing to carry: the same object back.
+		const plain = panes("a", "b");
+		expect(withPlaceOf(plain, "a", "b")).toBe(plain);
 	});
 });

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
 	linkParts,
+	meetingPrepAsk,
 	moveSelection,
-	ownPullRequests,
+	type PrepRow,
 	prepGuidelines,
 	type SideRow,
 	todaySide,
@@ -46,6 +47,26 @@ describe("todaySide", () => {
 			["today", 0],
 			["soon", 2],
 		]);
+	});
+
+	test("mail lists important mail once, not started, not parked, not already due", () => {
+		const mail = (key: string, extra: Partial<SideRow> = {}) =>
+			row(key, { source: "Email", important: true, ...extra });
+		const side = todaySide({
+			rows: [
+				mail("m1"),
+				mail("plain", { important: false }),
+				mail("started", { started: true }),
+				mail("parked"),
+				mail("dated", { due: "2026-01-03" }),
+			],
+			queue: ["m1"],
+			waiting: { parked: { on: "Alex", until: "2026-01-05" } },
+			daysUntil,
+		});
+		expect(side.mail.map((r) => r.key)).toEqual(["m1"]);
+		expect(side.due.map((r) => r.key)).toEqual(["dated"]);
+		expect(side.upNext).toEqual([]);
 	});
 
 	test("a repeating meeting is listed once, at its next occurrence", () => {
@@ -130,17 +151,6 @@ describe("moveSelection", () => {
 	});
 });
 
-describe("ownPullRequests", () => {
-	const api = { repo: "acme/api", number: 1 };
-	const web = { repo: "acme/web", number: 2 };
-	test("keeps the session's own repo, drops the pull request it only quoted", () => {
-		expect(ownPullRequests([api, web], "web")).toEqual([web]);
-	});
-	test("a session with none in its repo keeps them all", () => {
-		expect(ownPullRequests([api, web], "docs")).toEqual([api, web]);
-	});
-});
-
 describe("linkParts", () => {
 	test("cuts a url out of the sentence, without its closing punctuation", () => {
 		expect(
@@ -164,6 +174,55 @@ test("prepGuidelines: the ask, the picked sessions' transcripts, then read-later
 	expect(text.startsWith("Check the cost numbers\n\n")).toBe(true);
 	expect(text).toContain("- Cost report: ~/.claude/projects/*/abc-123.jsonl");
 	expect(text).toContain("right before the meeting");
+	// It does the homework: checks the facts, recommends and drafts what to say.
+	expect(text).toContain("check every number, claim and status");
+	expect(text).toContain("your recommendation on each decision");
+	expect(text).toContain("a short draft of what I say or post");
 	// Nothing typed, nothing picked: only the read-later line.
 	expect(prepGuidelines("", [])).not.toContain("\n\n");
+});
+
+describe("meetingPrepAsk", () => {
+	const row = (over: Partial<PrepRow>): PrepRow => ({
+		key: "k",
+		title: "",
+		source: "Slack",
+		person: null,
+		details: [],
+		launch: { description: "" },
+		ask: { kind: "message" },
+		...over,
+	});
+	test("people from organizer and With, tasks that name them or the title", () => {
+		const meeting = row({
+			key: "meeting:1",
+			source: "Calendar",
+			title: "Alex / Riley: pricing weekly",
+			person: "Alex Smith",
+			details: [["With", "Riley Jones, sam@example.com"]],
+			launch: { description: "Prepare for this meeting" },
+			ask: { kind: "meeting", at: 1000 },
+		});
+		const ask = meetingPrepAsk(
+			meeting,
+			[
+				meeting,
+				row({ key: "a", title: "Pricing page copy" }),
+				row({ key: "b", title: "Unrelated weekly thing" }),
+				row({ key: "c", title: "Fix login", person: "Riley Jones" }),
+				row({ key: "d", source: "Calendar", title: "Pricing again" }),
+			],
+			[{ sessionId: "s1", title: "Session" }],
+		);
+		expect(ask.people).toEqual([
+			"Alex Smith",
+			"Riley Jones",
+			"sam@example.com",
+		]);
+		expect(ask.start).toBe(1000);
+		expect(ask.tasks).toEqual([
+			"- Slack: Pricing page copy",
+			"- Slack: Fix login (Riley Jones)",
+		]);
+	});
 });

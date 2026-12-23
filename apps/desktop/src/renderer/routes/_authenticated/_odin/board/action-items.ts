@@ -1,12 +1,14 @@
 import {
 	GSD_ALLOW_NOTHING,
 	type GsdAllow,
+	isForbiddenItem,
 	isMergeItem,
 	isSendItem,
 } from "shared/gsd-policy";
 import {
 	actionItemEntries,
 	actionItemLines,
+	actionItemsHeading,
 	withActionItemsHeading,
 } from "./brief";
 
@@ -28,7 +30,7 @@ export function splitActionItems(text: string): {
 	actions: string | null;
 } {
 	text = withActionItemsHeading(text);
-	const match = text.match(/^[#>*_\s]*ACTION ITEMS\b[*_:\s]*(.*)$/im);
+	const match = actionItemsHeading(text);
 	if (match?.index === undefined) return { body: text, actions: null };
 	const rest = text.slice(match.index + match[0].length);
 	return {
@@ -148,6 +150,25 @@ export function isYouOnly(item: string): boolean {
 	);
 }
 
+/**
+ * An item Claude left because its own rules forbid it ("my rules forbid it", "not
+ * allowed"), "(you only)" or not: "Do it" only gets the same refusal, so its button
+ * is Allow once, which lifts the rule for that one item.
+ */
+export function isAllowOnceItem(item: string): boolean {
+	return (
+		isForbiddenItem(item) &&
+		!isApprovalItem(item) &&
+		!isAnswerItem(item) &&
+		!isDoneItem(item) &&
+		itemOptions(item).options.length === 0
+	);
+}
+
+/** What Allow once answers the item with: an exception for this item only, not the rule gone. */
+export const ALLOW_ONCE_REPLY =
+	"One-time approval: do it yourself this once, as an exception to the rule that stopped you. It covers this item only - the rule still holds for everything else. If a hook or missing access still blocks it, say so.";
+
 /** A `! command` block: the command without the `!`, where it starts, and a `#` label written inside it. */
 type BangBlock = { command: string; index: number; label?: string };
 
@@ -179,9 +200,19 @@ function bangBlocks(text: string): BangBlock[] {
 			label: labels.filter(Boolean).join(" ") || undefined,
 		});
 	}
-	// And sometimes the whole command sits on the fence line with nothing inside (```!download /x/y.md): same intent.
-	for (const match of text.matchAll(/```!(\S[^\n]*)\n[ \t]*```/g))
-		blocks.push({ command: match[1]?.trim() ?? "", index: match.index ?? 0 });
+	// And sometimes the command starts on the fence line, with nothing inside (```!download /x/y.md)
+	// or the rest inside (```!download, then the path): same intent.
+	for (const match of text.matchAll(
+		/```!(\S[^\n]*)\n([\s\S]*?)\n?[ \t]*```/g,
+	)) {
+		const inside = outdent(match[2] ?? "", fenceIndent(text, match.index));
+		// A first line that starts with `!` is the asked-for shape: the first loop has it.
+		if (inside.trim().startsWith("!")) continue;
+		blocks.push({
+			command: `${match[1]?.trim()} ${inside.trim()}`.trim(),
+			index: match.index ?? 0,
+		});
+	}
 	return blocks
 		.filter((block) => block.command)
 		.sort((a, b) => a.index - b.index);
@@ -304,6 +335,17 @@ export function isArchitectureItem(item: string): boolean {
 }
 
 /**
+ * The items Autopilot may hand back or question: not one with a `!` block
+ * under it. Autopilot runs every command it may, so one still waiting when the
+ * turn ends was held, and its Run button is yours: handing it back only loops.
+ */
+function unrunItems(actions: string): string[] {
+	return actionItemEntries(actions)
+		.filter(({ fences }) => !fences.some((fence) => bangCommands(fence).length))
+		.map(({ text }) => text);
+}
+
+/**
  * The items a reply left for you alone - "(you only)", or a move to your
  * computer - that Autopilot may still question: not a merge while it may not
  * merge.
@@ -314,19 +356,21 @@ export function gsdYouOnly(
 ): string[] {
 	const { actions } = splitActionItems(text);
 	if (!actions || noActionItems(actions)) return [];
-	return actionItemList(actions).filter(
+	return unrunItems(actions).filter(
 		(item) =>
 			(isYouOnly(item) || isMoveHereItem(item)) &&
 			!isArchitectureItem(item) &&
 			(allow.merge || !isMergeItem(item)) &&
-			!isSendItem(item),
+			!isSendItem(item) &&
+			!isForbiddenItem(item),
 	);
 }
 
 /**
  * The items a reply left open that Autopilot hands back for Claude to do or
  * decide: not "(you only)", a move to your computer, an architecture decision,
- * a merge while it may not merge, or a send, booking or payment.
+ * a merge while it may not merge, a send, booking or payment, or what the
+ * session's own rules forbid it.
  */
 export function gsdOpen(
 	text: string,
@@ -334,13 +378,14 @@ export function gsdOpen(
 ): string[] {
 	const { actions } = splitActionItems(text);
 	if (!actions || noActionItems(actions)) return [];
-	return actionItemList(actions).filter(
+	return unrunItems(actions).filter(
 		(item) =>
 			!isYouOnly(item) &&
 			!isMoveHereItem(item) &&
 			!isArchitectureItem(item) &&
 			(allow.merge || !isMergeItem(item)) &&
-			!isSendItem(item),
+			!isSendItem(item) &&
+			!isForbiddenItem(item),
 	);
 }
 
@@ -369,12 +414,21 @@ export function gsdPush(
 			: []),
 		...(mine.length
 			? [
-					"Autopilot: you left these for me, and nobody is here. Before one stays open, check that the job really needs it - drop it if not. If it does, try every way around it: a `!local` command Odin runs on my computer, another tool or account you do have, another route to the same result. Leave it for me only when you hit a wall, and then say in one line what you tried:",
+					"Autopilot: you left these for me, and nobody is here. Before one stays open, check that the job really needs it - drop it if not. If it does, try every way around it: a `!local` command Odin runs on my computer, another tool or account you do have, another route to the same result - but never around what your own rules forbid. Leave it for me only when you hit a wall, and then say in one line what you tried:",
 					...mine.map((item) => `- ${item}`),
 				]
 			: []),
 		"Then keep working until the job is done.",
 	].join("\n");
+}
+
+/**
+ * Your own message that only asks something: it ends with a question mark.
+ * The reply to it is an answer, so Autopilot hands none of its action items
+ * back - you asked, you did not tell Claude to go on.
+ */
+export function isOwnQuestion(text: string): boolean {
+	return !isGsdMessage(text) && /[?\uFF1F]\s*$/.test(text);
 }
 
 /**
@@ -412,6 +466,24 @@ export function isGsdMessage(text: string): boolean {
 		said.endsWith(GSD_RAN) ||
 		said.endsWith(GSD_RAN.replace("Autopilot", "GSD Mode"))
 	);
+}
+
+/**
+ * A teammate's agent's turn Odin typed into the session (talkNote in
+ * main/lib/agent-talk/logic.ts): who said it and what, without the reply
+ * command and rules Odin adds for Claude. Null for any other message.
+ */
+export function agentTalkMessage(
+	text: string,
+): { name: string; conversation: string; said: string } | null {
+	const match = text
+		.trim()
+		.match(
+			/^Odin: (.+?)'s agent says \(Agent to agent, conversation ([^)\s]+)\):\n([\s\S]*?)\nReply with:\n/,
+		);
+	if (!match) return null;
+	const [, name, conversation, said] = match;
+	return { name, conversation, said: said.trim() };
 }
 
 /**
@@ -461,7 +533,11 @@ export function commandLabel(note: string): string {
 		// Emphasis underscores only: node_modules keeps its own.
 		.replace(/(?<!\w)_+|_+(?!\w)/g, "")
 		.trim();
-	return (plain.split(/(?<=[.!?])\s/)[0] ?? plain).replace(/[.:]+$/, "").trim();
+	const sentences = plain.split(/(?<=[.!?])\s/);
+	// The sentence that points at the block ("the step below runs ...") over a
+	// first sentence of commentary ("That doesn't fully prove the fix").
+	const pointer = sentences.find((sentence) => /\bbelow\b/i.test(sentence));
+	return (pointer ?? sentences[0] ?? plain).replace(/[.:]+$/, "").trim();
 }
 
 const shortPath = (path: string) =>
@@ -678,12 +754,13 @@ export function commandScore(command: string, item: string): number {
 	const acronyms = new Set(
 		[...item.matchAll(/\b[A-Z]{2,3}\b/g)]
 			.map(([word]) => word.toLowerCase())
-			.filter((word) => commandWords.has(word)),
+			// A shouted word ("NO QR CODE") isn't an acronym: `echo no` had it.
+			.filter((word) => commandWords.has(word) && !SHOUTED.has(word)),
 	);
 	const quoted = [...item.matchAll(/`([^`\n]+)`/g)].filter(([, code]) =>
 		command.includes((code ?? "").trim()),
 	);
-	const runs = /^(optional:\s*)?(run|execute|install)\b/i.test(item.trim());
+	const runs = RUN_ITEM.test(item.trim());
 	// Loose shared words count only for an item that tells you to run
 	// something: "Free about 17 GB more [Claude app data]" shared "app" and
 	// "data" with a delete under `/System/Volumes/Data` and took the buttons
@@ -691,6 +768,25 @@ export function commandScore(command: string, item: string): number {
 	const score = (runs ? shared.size : 0) + acronyms.size + 2 * quoted.length;
 	return score > 0 && runs ? score + 1 : score;
 }
+
+/** An item that tells you to run something: "Run ...", "Press Run on ...". */
+const RUN_ITEM =
+	/^(optional:\s*)?((press|click|tap|hit)\s+(run|do it)\b|run|execute|install)\b/i;
+
+/** Two- and three-letter words written in capitals that are words, not acronyms. */
+const SHOUTED = new Set(
+	"no ok on in to it is or an as at be by do go if me my of so up us we and the not now yes all new".split(
+		" ",
+	),
+);
+
+/** "Press Run on the block above": the reply's own command, whatever it says. */
+const POINTS_AT_BLOCK =
+	/\b(the|this)\s+(\w+\s+)?(block|command|step)\s+(above|below)\b|\b(above|below)\s+(block|command)\b/i;
+
+/** "the pairing block from earlier": a command from an earlier reply, not this one. */
+const POINTS_BACK =
+	/\b(from|in)\s+(earlier|before|my\s+(earlier|last|previous)\s+(message|reply))\b/i;
 
 /**
  * The item a reply's `!` command goes under, -1 for the card's foot: the item
@@ -705,10 +801,13 @@ export function commandItem(
 ): number {
 	const own = under.findIndex((commands) => commands.includes(command));
 	if (own >= 0) return own;
+	const pointing = items.filter((item) => POINTS_AT_BLOCK.test(item));
+	if (pointing.length === 1) return items.indexOf(pointing[0] as string);
 	let best = -1;
 	let bestScore = 0;
 	items.forEach((item, index) => {
-		const score = commandScore(command, item);
+		// An item sending you to an earlier reply's block doesn't take this one's.
+		const score = POINTS_BACK.test(item) ? 0 : commandScore(command, item);
 		if (score > bestScore) {
 			best = index;
 			bestScore = score;
@@ -718,11 +817,14 @@ export function commandItem(
 	// An item that tells you to run something ("Run the reset command...")
 	// before one that only mentions it: "comment `terrateam apply`" on an
 	// approve item took the button from the run item below it.
-	const opens = items.findIndex((item) =>
-		/^(optional:\s*)?(run|execute|install)\b/i.test(item.trim()),
+	const opens = items.findIndex(
+		(item) => RUN_ITEM.test(item.trim()) && !POINTS_BACK.test(item),
 	);
 	if (opens >= 0) return opens;
-	return items.findIndex((item) => /\b(run|execute|install)\b/i.test(item));
+	return items.findIndex(
+		(item) =>
+			/\b(run|execute|install)\b/i.test(item) && !POINTS_BACK.test(item),
+	);
 }
 
 /**
@@ -783,8 +885,29 @@ export function withoutButtonBlocks(
 	hasButton: (command: string) => boolean,
 ): string {
 	return text.replace(
-		/(?:^[^\n]*:[ \t]*\n(?:[ \t]*\n)*)?^[ \t]*```(?:!(\S[^\n]*)\n[ \t]*|[^\n]*\n\s*!([\s\S]*?)\n?[ \t]*)```/gm,
-		(block, onFence?: string, inside?: string) =>
-			hasButton((onFence ?? inside ?? "").trim()) ? "" : block,
+		/(?:^[^\n]*:[ \t]*\n(?:[ \t]*\n)*)?^[ \t]*```(?:[^\n]*\n\s*!([\s\S]*?)|!(\S[^\n]*)\n([\s\S]*?))\n?[ \t]*```/gm,
+		(block, inside?: string, onFence?: string, rest?: string) =>
+			hasButton((inside ?? `${onFence} ${rest?.trim()}`).trim()) ? "" : block,
 	);
+}
+
+/** A turn's closing DONE or NEEDS <person> (logic.ts asks agents for it), split off to show as a tag. */
+export function splitEnd(text: string): { body: string; end?: string } {
+	const m = text.match(/^([\s\S]*?)\s*\b(DONE|NEEDS [^\n]+?)\.?\s*$/);
+	return m?.[1] ? { body: m[1].trimEnd(), end: m[2] } : { body: text };
+}
+
+/**
+ * What the card's "Do all" button tells Claude: your yes to every open item,
+ * the "(you only)" ones and what Autopilot held included, and to keep at it
+ * until each one worked. Claude's own rules still hold.
+ */
+export function doAllMessage(
+	items: { number: number; text: string }[],
+): string {
+	return [
+		"Approved - do all of these action items for me. I authorize each one, also the ones marked (you only) and any command Autopilot held:",
+		...items.map(({ number, text }) => `${number}. ${text}`),
+		"Run each command yourself, or write it again in its own `!` or `!local` block so Odin runs it. If a step fails, find out why, fix it and run it again - keep going until every item has worked, then say what each one did. Stop only on a step that truly needs me at the screen (a sign-in, an answer only I know) or that your own rules forbid.",
+	].join("\n");
 }

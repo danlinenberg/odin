@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
 	doneChecker,
+	doneKeysOf,
 	migrateDone,
 	sessionDocKey,
 	sessionIdOfDocKey,
@@ -82,4 +83,18 @@ test("Done on one meeting leaves the rest of its series, which shares the call l
 		"pr:1": { at: 1, title: "PR", source: "pr", url },
 	});
 	expect(prDone({ key: tomorrow, url })).toBe(false);
+});
+
+test("Undo finds the Done entry that put a row away by its link", () => {
+	const url = "https://example.com/acme/app/pull/7";
+	const done = {
+		"pr:acme/app#7": { at: 1, title: "PR 7", source: "GitHub", url },
+		"task:1": { at: 1, title: "Mine", source: "Tasks", url: null },
+		"meeting:a": { at: 1, title: "Standup", source: "Calendar", url },
+	};
+	const row = { key: "github:123", url };
+	expect(doneChecker(done)(row)).toBe(true);
+	expect(doneKeysOf(done, row)).toEqual(["pr:acme/app#7"]);
+	expect(doneKeysOf(done, { key: "task:1", url: null })).toEqual(["task:1"]);
+	expect(doneKeysOf(done, { key: "task:2", url: null })).toEqual([]);
 });

@@ -329,7 +329,7 @@ function SessionsPage() {
 															: "text-muted-foreground",
 													)}
 												>
-													{snippet.role === "user" ? "you" : "claude"}
+													{snippet.role === "user" ? "you" : "odin"}
 												</span>
 												<Highlight text={snippet.text} terms={terms} />
 											</div>
@@ -358,8 +358,8 @@ function SessionsPage() {
 				<div ref={sentinelRef} />
 				{rows.length > 0 && !hasNextPage && !query && (
 					<div className="py-4 text-center text-[11px] text-muted-foreground">
-						That's everything still on disk - Claude Code deletes transcripts
-						after 30 days.
+						That's everything still on disk - transcripts are deleted after 30
+						days.
 					</div>
 				)}
 			</div>

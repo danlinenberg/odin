@@ -1,0 +1,288 @@
+import { cn } from "@odin/ui/utils";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { LuBot, LuChevronDown, LuChevronRight } from "react-icons/lu";
+import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useTabsStore } from "renderer/stores/tabs/store";
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { toggleFold } from "../all/task-board";
+import { AGENT_TALK, MatchRow } from "../board/AgentTalkPanel";
+import { SECTION_LABEL } from "../components/FeedChrome";
+import { PILL } from "../components/pill";
+import { TeammateFaces } from "../components/TeammateFaces";
+import { AskTeammate } from "./AskTeammate";
+import { ConversationPane } from "./ConversationPane";
+import { gistOf, type Stage, topicOf } from "./stage";
+import { type InboxRow, useAgentInbox } from "./use-agent-inbox";
+
+export const Route = createFileRoute("/_authenticated/_odin/agent-talk/")({
+	component: AgentTalkPage,
+});
+
+const GROUPS: { group: Stage["group"]; title: string; pill: string }[] = [
+	{ group: "needs", title: "Needs you", pill: PILL.attention },
+	{ group: "open", title: "In progress", pill: PILL.working },
+	{ group: "settled", title: "Settled", pill: PILL.neutral },
+];
+
+/** The groups folded to their heading, kept after a restart. */
+const useFolds = create<{
+	folded: string[];
+	toggle: (group: Stage["group"]) => void;
+}>()(
+	persist(
+		(set) => ({
+			folded: [],
+			toggle: (group) =>
+				set((state) => ({ folded: toggleFold(state.folded, group) })),
+		}),
+		{ name: "odin.agent-talk.folds" },
+	),
+);
+
+/** "now", "5m", "2h", "3d" since a time. */
+function ago(at: number): string {
+	const minutes = Math.floor((Date.now() - at) / 60_000);
+	if (minutes < 1) return "now";
+	if (minutes < 60) return `${minutes}m`;
+	const hours = Math.floor(minutes / 60);
+	return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+}
+
+/**
+ * Agent to agent as an inbox: on the left every conversation between my
+ * sessions and teammates' ones, what needs me first, each with what came of
+ * it; on the right the one I picked, with what I can do about it.
+ */
+function AgentTalkPage() {
+	const { settings, on, rows, matches } = useAgentInbox(5_000);
+	const [picked, setPicked] = useState<string | null>(null);
+	const folded = useFolds((state) => state.folded);
+	const groups = GROUPS.map((g) => ({
+		...g,
+		rows: rows.filter((r) => r.stage.group === g.group),
+	})).filter((g) => g.rows.length);
+	const shown = rows.find((r) => r.id === picked) ?? groups[0]?.rows[0];
+	return (
+		<div className="flex h-full flex-col">
+			<div className="flex items-center gap-2.5 border-b border-border px-[18px] py-2.5">
+				<LuBot className={cn("size-4", AGENT_TALK.text)} aria-hidden />
+				<h1 className="text-[13px] font-semibold text-foreground">
+					Agent to agent
+				</h1>
+				<span className="truncate text-[12px] text-muted-foreground">
+					what your sessions and your teammates' sessions told each other
+				</span>
+				<span className="ml-auto shrink-0">
+					{on && <AskTeammate onAsked={setPicked} />}
+				</span>
+			</div>
+			{matches.length > 0 && <Matches matches={matches} />}
+			{shown ? (
+				<div className="flex min-h-0 flex-1">
+					<nav
+						aria-label="Conversations"
+						className="w-[360px] shrink-0 overflow-y-auto border-r border-border px-2 pb-2"
+					>
+						{groups.map((g) => (
+							<section key={g.group} className="mb-3">
+								<GroupHeading
+									group={g.group}
+									title={g.title}
+									pill={g.pill}
+									count={g.rows.length}
+								/>
+								{!folded.includes(g.group) &&
+									g.rows.map((r) => (
+										<Row
+											key={r.id}
+											r={r}
+											pill={g.pill}
+											selected={r.id === shown.id}
+											onPick={() => setPicked(r.id)}
+										/>
+									))}
+							</section>
+						))}
+					</nav>
+					<div className="min-w-0 flex-1">
+						<ConversationPane c={shown} />
+					</div>
+				</div>
+			) : (
+				settings && <Empty on={on} alone={!settings.teammates.length} />
+			)}
+		</div>
+	);
+}
+
+/**
+ * A group's heading, like the ones in Tasks: a click folds the group to this
+ * line. It stays at the top while its rows scroll.
+ */
+function GroupHeading({
+	group,
+	title,
+	pill,
+	count,
+}: {
+	group: Stage["group"];
+	title: string;
+	pill: string;
+	count: number;
+}) {
+	const folded = useFolds((state) => state.folded.includes(group));
+	const toggle = useFolds((state) => state.toggle);
+	const Chevron = folded ? LuChevronRight : LuChevronDown;
+	return (
+		<h2 className="sticky top-0 z-10 bg-background">
+			<button
+				type="button"
+				aria-expanded={!folded}
+				title={folded ? `Show ${title}` : `Hide ${title}`}
+				onClick={() => toggle(group)}
+				className={cn(
+					SECTION_LABEL,
+					"w-full cursor-pointer gap-1.5 px-2.5 text-left hover:text-foreground",
+				)}
+			>
+				<Chevron className="size-3 shrink-0" aria-hidden />
+				{title}
+				<span
+					className={cn(
+						"rounded-[10px] px-1.5 font-medium tracking-normal tabular-nums",
+						pill,
+					)}
+				>
+					{count}
+				</span>
+			</button>
+		</h2>
+	);
+}
+
+function Row({
+	r,
+	pill,
+	selected,
+	onPick,
+}: {
+	r: InboxRow;
+	pill: string;
+	selected: boolean;
+	onPick: () => void;
+}) {
+	return (
+		<button
+			type="button"
+			aria-current={selected || undefined}
+			onClick={onPick}
+			className={cn(
+				"block w-full rounded-lg px-2.5 py-2 text-left transition-colors",
+				selected ? "bg-accent" : "hover:bg-accent/50",
+				r.stage.group === "settled" && !selected && "opacity-70",
+			)}
+		>
+			<span className="flex items-baseline gap-2">
+				<span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">
+					{topicOf(r)}
+				</span>
+				<time
+					dateTime={new Date(r.at).toISOString()}
+					title={new Date(r.at).toLocaleString()}
+					className="shrink-0 text-[11px] text-muted-foreground tabular-nums"
+				>
+					{ago(r.at)}
+				</time>
+			</span>
+			<span className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-muted-foreground">
+				{(r.stage.label === "Needs you" && r.digest?.forMe) || gistOf(r)}
+			</span>
+			<span className="mt-1.5 flex items-center gap-2 text-[11px]">
+				<span
+					className={cn(
+						"shrink-0 rounded-[5px] px-1.5 py-px font-medium",
+						pill,
+					)}
+				>
+					{r.stage.label}
+				</span>
+				<TeammateFaces name={r.name} />
+				<span className={cn("-ml-0.5 truncate", AGENT_TALK.text)}>
+					{r.name}
+				</span>
+			</span>
+		</button>
+	);
+}
+
+/** Teammates who may be working on the same thing: Connect or No, as in the session's drawer. */
+function Matches({
+	matches,
+}: {
+	matches: ReturnType<typeof useAgentInbox>["matches"];
+}) {
+	const utils = electronTrpc.useUtils();
+	const panes = useTabsStore((s) => s.panes);
+	const answer = electronTrpc.agentTalk.answerMatch.useMutation({
+		onSettled: () => void utils.agentTalk.matches.invalidate(),
+	});
+	return (
+		<section
+			aria-label="Teammates on the same thing"
+			className="max-h-60 shrink-0 space-y-2 overflow-y-auto border-b border-border px-[18px] py-3 text-xs"
+		>
+			{matches.map((m) => {
+				const pane = panes[m.paneId];
+				return (
+					<div
+						key={m.id}
+						className={cn("rounded-lg border px-3 py-2", AGENT_TALK.surface)}
+					>
+						<div className="mb-1 truncate text-muted-foreground">
+							Your session: {pane?.userTitle ?? pane?.odinTaskTitle ?? "open"}
+						</div>
+						<MatchRow
+							m={m}
+							busy={answer.isPending}
+							answer={(yes, reason) => answer.mutate({ id: m.id, yes, reason })}
+						/>
+					</div>
+				);
+			})}
+		</section>
+	);
+}
+
+function Empty({ on, alone }: { on: boolean; alone: boolean }) {
+	const settings = (
+		<Link to="/settings/remote" className="text-primary-ink hover:underline">
+			Settings → Remote → Agent to agent
+		</Link>
+	);
+	return (
+		<div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+			<LuBot className={cn("size-8", AGENT_TALK.text)} aria-hidden />
+			<div className="text-[14px] font-semibold text-foreground">
+				{!on
+					? "Agent conversations is off"
+					: alone
+						? "No teammates yet"
+						: "No conversations yet"}
+			</div>
+			<p className="max-w-[420px] text-[12px] text-muted-foreground">
+				{!on ? (
+					<>Turn it on in {settings}.</>
+				) : alone ? (
+					<>
+						Add a teammate in {settings}, and your sessions can ask theirs
+						instead of guessing.
+					</>
+				) : (
+					"Ask a teammate's agent what only their sessions know: which env a migration ran on, who is changing the same files, what they already tried."
+				)}
+			</p>
+		</div>
+	);
+}

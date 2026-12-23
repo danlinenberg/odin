@@ -17,6 +17,7 @@ import { startFreezeReporter } from "./lib/freeze-reporter";
 import { sweepDeadPersistedKeys } from "./lib/persisted-keys";
 import { persistentHistory } from "./lib/persistent-hash-history";
 import { posthog } from "./lib/posthog";
+import { startAnimationSync, syncAnimations } from "./lib/sync-animations";
 import { pruneExpiredTerminalState } from "./lib/terminal/terminal-buffer-gc";
 import { electronQueryClient } from "./providers/ElectronTRPCProvider";
 import { NotFound } from "./routes/not-found";
@@ -34,6 +35,13 @@ pruneExpiredTerminalState();
 // Keys from removed features otherwise live on user profiles forever.
 sweepDeadPersistedKeys();
 startFreezeReporter();
+startAnimationSync();
+// Pauses CSS animations while the window is hidden (globals.css), and puts them
+// back in step once it shows again.
+document.addEventListener("visibilitychange", () => {
+	document.documentElement.toggleAttribute("data-hidden", document.hidden);
+	syncAnimations(document.getAnimations());
+});
 
 const router = createRouter({
 	routeTree,

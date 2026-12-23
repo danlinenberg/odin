@@ -1,6 +1,7 @@
 import type { Client } from "ssh2";
+import type { Host } from "./host-base";
 import { sh } from "./session";
-import { connectHost, type HostLogin, runOnHost } from "./ssh";
+import { runOnHost } from "./ssh";
 
 /**
  * Asks that overlap share one connection: a bulk Resume checks its rows a
@@ -11,9 +12,9 @@ let shared: { key: string; client: Promise<Client>; users: number } | null =
 	null;
 
 export async function withSharedHost<T>(
-	host: HostLogin,
+	host: Host,
 	fn: (client: Client) => Promise<T>,
-	connect: (host: HostLogin) => Promise<Client> = connectHost,
+	connect: (host: Host) => Promise<Client> = (host) => host.connect(),
 ): Promise<T> {
 	const key = `${host.instanceId}/${host.user}`;
 	if (shared?.key !== key) shared = { key, client: connect(host), users: 0 };
@@ -37,9 +38,9 @@ export async function withSharedHost<T>(
  * one there. Throws when the host can't be reached - that is not a no.
  */
 export function hostHasConversation(
-	host: HostLogin,
+	host: Host,
 	sessionId: string,
-	connect?: (host: HostLogin) => Promise<Client>,
+	connect?: (host: Host) => Promise<Client>,
 ): Promise<boolean> {
 	return withSharedHost(
 		host,

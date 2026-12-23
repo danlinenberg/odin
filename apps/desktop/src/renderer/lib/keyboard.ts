@@ -27,3 +27,67 @@ export const isTypingElsewhere = (active: Element | null) =>
 export const canClaimKeyboard = () =>
 	!isTypingElsewhere(document.activeElement) &&
 	!document.querySelector('[aria-modal="true"]');
+
+/** A pause this long after the last keystroke and a bare key is a shortcut again. */
+export const TYPING_GRACE_MS = 5_000;
+
+/**
+ * Is a bare key the rest of a sentence? A text field can go away mid-word
+ * with nobody leaving it: the reply box makes way for a question from Claude,
+ * a session ends or restarts, a terminal is re-created. Focus falls to the
+ * page, and the next letters would each run a single-key shortcut ("t" opens
+ * Tasks). So a bare key that lands on nothing right after one typed into a
+ * field is still typing. Enter, Esc, Tab and a click are how you leave a
+ * field yourself: after those, keys are shortcuts again at once.
+ */
+export function typingTracker(graceMs = TYPING_GRACE_MS) {
+	let typedAt = Number.NEGATIVE_INFINITY;
+	return {
+		/** Every keydown, with where it landed. True when it is stranded typing. */
+		keydown(
+			key: string,
+			where: "field" | "nowhere" | "elsewhere",
+			at: number,
+		): boolean {
+			if (key === "Enter" || key === "Escape" || key === "Tab") {
+				typedAt = Number.NEGATIVE_INFINITY;
+				return false;
+			}
+			if (where === "field") typedAt = at;
+			if (where !== "nowhere" || at - typedAt >= graceMs) return false;
+			typedAt = at;
+			return true;
+		},
+		pointerdown() {
+			typedAt = Number.NEGATIVE_INFINITY;
+		},
+	};
+}
+
+const typing = typingTracker();
+let strandedKey: Event | null = null;
+if (typeof window !== "undefined") {
+	window.addEventListener(
+		"keydown",
+		(event) => {
+			const target = event.target as HTMLElement | null;
+			const active = document.activeElement;
+			const stranded = typing.keydown(
+				event.key,
+				target?.isContentEditable ||
+					/^(?:INPUT|TEXTAREA)$/.test(target?.tagName ?? "")
+					? "field"
+					: !active || active === document.body
+						? "nowhere"
+						: "elsewhere",
+				event.timeStamp,
+			);
+			strandedKey = stranded ? event : null;
+		},
+		true,
+	);
+	window.addEventListener("pointerdown", typing.pointerdown, true);
+}
+
+/** True for a key typed after its text field went away: bare, it is no shortcut. */
+export const isStrandedTyping = (event: KeyboardEvent) => event === strandedKey;

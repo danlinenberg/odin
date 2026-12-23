@@ -34,7 +34,7 @@ export const TODAY_GROUPS: {
 		label: "Almost done",
 		hint: "only a merge, a look or a test is left",
 	},
-	{ id: "running", label: "Running", hint: "Claude is working on it" },
+	{ id: "running", label: "Running", hint: "Odin is working on it" },
 	{
 		id: "waiting",
 		label: "Waiting on someone",
@@ -287,6 +287,41 @@ export function yourMove(move: string | null | undefined): string | null {
 	return said[0].toUpperCase() + said.slice(1);
 }
 
+/** What one action item costs you: 1 a click, 2 a typed answer, 3 work of your own. */
+export function itemEffort(item: string): number {
+	const kind = itemKind(item);
+	if (kind === "Do") return 3;
+	return kind === "Answer" && !itemOptions(item).options.length ? 2 : 1;
+}
+
+/**
+ * Waiting on you, low-hanging fruit first. Overdue or due today stays on
+ * top; after that the task that asks the least of you (its action items'
+ * effort added up) comes first, and ties keep Today's order. A task whose
+ * items are not read yet, or that left none, counts as nothing when only a
+ * merge or a look is left and as one typed answer otherwise.
+ */
+export function lowHangingFirst<
+	T extends { id: string; group: TodayGroup; items: { due?: string | null }[] },
+>(
+	tasks: readonly T[],
+	todoOf: (id: string) => readonly string[] | undefined,
+	today = "",
+): T[] {
+	const now = (task: T) =>
+		task.items.some((item) => item.due && item.due <= today) ? 0 : 1;
+	const effort = (task: T) => {
+		const todo = todoOf(task.id);
+		if (todo?.length)
+			return todo.reduce((sum, item) => sum + itemEffort(item), 0);
+		return task.group === "almost-done" ? 0 : 2;
+	};
+	return tasks
+		.map((task, i) => ({ task, i, now: now(task), effort: effort(task) }))
+		.sort((a, b) => a.now - b.now || a.effort - b.effort || a.i - b.i)
+		.map(({ task }) => task);
+}
+
 /**
  * The page's two lanes. Waiting on you: tasks that need you or only wait on
  * your merge, and any other task whose next step is yours. Moving without
@@ -369,4 +404,16 @@ export function shouldShowToday({
 export function askNext<T>(asked: T[], live: T[], writing: boolean): T[] {
 	if (writing || JSON.stringify(asked) === JSON.stringify(live)) return asked;
 	return live;
+}
+
+/** Behind the board, a new write-up starts at most this often. */
+export const WARM_EVERY_MS = 15 * 60_000;
+
+/**
+ * Whether the board may be asked about again now. With Today open, always.
+ * Behind the board each write is a model call nobody is waiting for, so a
+ * busy board is written up every 15 minutes, not on every change.
+ */
+export function mayAsk(open: boolean, askedAt: number, now: number): boolean {
+	return open || now - askedAt >= WARM_EVERY_MS;
 }

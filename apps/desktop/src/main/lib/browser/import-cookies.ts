@@ -16,7 +16,10 @@ import { app, safeStorage, session } from "electron";
 import { IN_APP_BROWSER_PARTITION } from "shared/constants";
 import { LINK_HOSTS, type LinkSiteId } from "shared/in-odin-links";
 import {
+	listProfiles,
+	type OdinFileConfig,
 	readOdinConfig,
+	readProfileConfig,
 	updateOdinConfig,
 } from "../../../lib/trpc/routers/odin-config";
 
@@ -29,6 +32,7 @@ const run = promisify(execFile);
  */
 const BROWSERS = [
 	{ name: "Arc", dir: "Arc/User Data", keychain: "Arc Safe Storage" },
+	{ name: "Dia", dir: "Dia/User Data", keychain: "Dia Safe Storage" },
 	{ name: "Chrome", dir: "Google/Chrome", keychain: "Chrome Safe Storage" },
 	{
 		name: "Brave",
@@ -49,9 +53,21 @@ const SIGN_IN_HOSTS: Partial<Record<LinkSiteId, readonly string[]>> = {
 	notion: ["notion.com"],
 };
 
-/** The connections this profile is signed in to. */
+/**
+ * The connections any profile is signed in to. Every profile shares the in-app
+ * browser's one cookie store: going by the active profile alone, starting Odin
+ * on one without Gmail deleted the Google sign-in the others use.
+ */
 export function connectedSites(): LinkSiteId[] {
-	const config = readOdinConfig();
+	const signedIn = new Set(
+		listProfiles().flatMap(({ id }) => sitesOf(readProfileConfig(id))),
+	);
+	return (Object.keys(LINK_HOSTS) as LinkSiteId[]).filter((id) =>
+		signedIn.has(id),
+	);
+}
+
+function sitesOf(config: OdinFileConfig): LinkSiteId[] {
 	const signedIn: Record<LinkSiteId, unknown> = {
 		slack: config.slackToken,
 		jira: config.jiraRefreshToken ?? config.jiraAccessToken,
@@ -69,17 +85,30 @@ export function connectedSites(): LinkSiteId[] {
 }
 
 /**
- * The only sites whose cookies the in-app browser keeps: the connections
- * you are signed in to. Gmail's sign-in is Google's, which covers every
+ * The only sites whose cookies the in-app browser keeps: claude.ai and the
+ * connections you are signed in to, in any profile. Gmail's sign-in is Google's, which covers every
  * Google app. Cookies sit in the in-app browser where any process running as
  * you can read them - none for your bank, your mail or anything else.
  */
 export function cookieDomains(connected = connectedSites()): string[] {
-	return connected.flatMap((id) =>
-		id === "gmail"
-			? ["google.com"]
-			: [...LINK_HOSTS[id], ...(SIGN_IN_HOSTS[id] ?? [])],
-	);
+	return [
+		// claude.ai artifacts open in the in-app browser, so its sign-in stays.
+		"claude.ai",
+		...connected.flatMap((id) =>
+			id === "gmail"
+				? ["google.com"]
+				: [...LINK_HOSTS[id], ...(SIGN_IN_HOSTS[id] ?? [])],
+		),
+	];
+}
+
+/**
+ * The sites an import copies: the kept ones, without Google. Google renews a
+ * session's cookies every few minutes, so a copy leaves two browsers renewing
+ * one session apart, and Google ends it. Signed in to here, it has its own.
+ */
+export function importDomains(kept = cookieDomains()): string[] {
+	return kept.filter((domain) => domain !== "google.com");
 }
 
 export function isConnectionCookie(hostKey: string, domains: string[]) {
@@ -237,12 +266,15 @@ export async function importBrowserCookies({ ask = true } = {}): Promise<{
 	browser: string;
 	profile: string;
 	imported: number;
+	/** Google is connected but was left out: you sign in to it in the panel. */
+	skippedGoogle: boolean;
 } | null> {
 	if (process.platform !== "darwin") {
 		throw new Error("Importing cookies works on macOS only.");
 	}
 	const source = newestCookieDb();
-	if (!source) throw new Error("No Chrome, Arc, Brave or Edge profile found.");
+	if (!source)
+		throw new Error("No Chrome, Arc, Dia, Brave or Edge profile found.");
 
 	const password =
 		savedKeychainPassword(source.browser) ??
@@ -271,7 +303,8 @@ export async function importBrowserCookies({ ask = true } = {}): Promise<{
 
 		const now = Date.now() / 1000;
 		const cookies = session.fromPartition(IN_APP_BROWSER_PARTITION).cookies;
-		const domains = cookieDomains();
+		const kept = cookieDomains();
+		const domains = importDomains(kept);
 		let imported = 0;
 		for (const row of rows) {
 			if (!isConnectionCookie(row.host_key, domains)) continue;
@@ -288,6 +321,7 @@ export async function importBrowserCookies({ ask = true } = {}): Promise<{
 			browser: source.browser.name,
 			profile: source.profile,
 			imported,
+			skippedGoogle: domains.length < kept.length,
 		};
 	} finally {
 		await rm(tmp, { recursive: true, force: true });

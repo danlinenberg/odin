@@ -100,23 +100,24 @@ export function RemoteHostSection() {
 	const refresh = () => utils.remoteHost.get.invalidate();
 	// Turning the host on runs `claude setup-token` first when no token is saved.
 	const onError = (error: { message: string }) => toast.error(error.message);
+	// A new host gets everything: every connector and the whole Claude
+	// setup, so its sessions work as they do here. Choose narrows it.
+	const giveEverything = () => {
+		setConnectorList(CONNECTORS.map(([id]) => id));
+		syncSetup.mutate(SETUP_PARTS.map(([id]) => id));
+		// And Claude Code's connectors each get a sign-in of the host's own.
+		void utils.remoteHost.mcpConnectors.fetch().then(
+			(list) => {
+				for (const { key, hostSignIn } of list)
+					if (!hostSignIn) queueOwnSignIn(`mcp:${key}`);
+			},
+			() => {},
+		);
+	};
 	const use = electronTrpc.remoteHost.set.useMutation({
 		onSuccess: ({ restored }, sent) => {
 			// A host Odin used before is back as it was: nothing to set up again.
-			// A machine reached over SSH gets no sign-ins or copies: it has its own.
-			if (restored || sent.address) return refresh();
-			// A new host gets everything: every connector and the whole Claude
-			// setup, so its sessions work as they do here. Choose narrows it.
-			setConnectorList(CONNECTORS.map(([id]) => id));
-			syncSetup.mutate(SETUP_PARTS.map(([id]) => id));
-			// And Claude Code's connectors each get a sign-in of the host's own.
-			void utils.remoteHost.mcpConnectors.fetch().then(
-				(list) => {
-					for (const { key, hostSignIn } of list)
-						if (!hostSignIn) queueOwnSignIn(`mcp:${key}`);
-				},
-				() => {},
-			);
+			if (!restored) giveEverything();
 			return refresh();
 		},
 		onError,
@@ -149,7 +150,11 @@ export function RemoteHostSection() {
 		onError,
 	});
 	const setOn = electronTrpc.remoteHost.setOn.useMutation({
-		onSuccess: refresh,
+		onSuccess: (_data, on) => {
+			// A host Odin connected to by itself has never been given its connectors.
+			if (on && current?.host && !current.host.connectors) giveEverything();
+			return refresh();
+		},
 		onError,
 	});
 	const setApiKeyFallback =
@@ -205,6 +210,7 @@ export function RemoteHostSection() {
 		onSuccess: () => {
 			utils.remoteHost.health.invalidate();
 			utils.remoteHost.awsInstances.invalidate();
+			utils.remoteHost.awsHostProfiles.invalidate();
 		},
 		onError,
 	});
@@ -421,13 +427,16 @@ export function RemoteHostSection() {
 		renew.isPending ||
 		(setOn.isPending && setOn.variables === true && !current?.hasClaudeToken) ||
 		(use.isPending && !current?.hasClaudeToken);
+	// The first session on a host that is off signs in to Claude from outside this page.
+	const awaitingClaude =
+		signingIn || (!!current?.host && !current.hasClaudeToken);
 	// On Windows Claude waits for the code from its sign-in page: Odin opens
 	// the page, and this shows its link and takes the code.
 	const claudeSignIn = electronTrpc.remoteHost.claudeSignIn.useQuery(
 		undefined,
-		{ refetchInterval: signingIn ? 1000 : false },
+		{ refetchInterval: awaitingClaude ? 1000 : false },
 	);
-	const signInPrompt = signingIn ? claudeSignIn.data : null;
+	const signInPrompt = awaitingClaude ? claudeSignIn.data : null;
 	const [claudeCode, setClaudeCode] = useState("");
 	const sendClaudeCode = electronTrpc.remoteHost.submitClaudeCode.useMutation({
 		onSuccess: () => {
@@ -437,8 +446,8 @@ export function RemoteHostSection() {
 		onError,
 	});
 	useEffect(() => {
-		if (!signingIn) sendClaudeCode.reset();
-	}, [signingIn, sendClaudeCode.reset]);
+		if (!awaitingClaude) sendClaudeCode.reset();
+	}, [awaitingClaude, sendClaudeCode.reset]);
 
 	const { data: saved } = electronTrpc.remoteHost.awsSettings.useQuery();
 	const { data: profiles = [] } =
@@ -569,6 +578,15 @@ export function RemoteHostSection() {
 
 	const error = instances.error;
 	const [advancedOpen, setAdvancedOpen] = useState(false);
+	// Only the profiles that can use the hosts can be picked. None found (no
+	// host yet, or signed out everywhere) leaves them all open. The saved
+	// region, so typing one doesn't check every profile per key.
+	const hostProfiles = electronTrpc.remoteHost.awsHostProfiles.useQuery(
+		{ region: saved?.region ?? DEFAULT_REGION },
+		{ enabled: loaded && advancedOpen, staleTime: 5 * 60_000 },
+	);
+	const cannotUseHosts = (name: string) =>
+		!!hostProfiles.data?.length && !hostProfiles.data.includes(name);
 	// What the host gets: one line, its switches behind Choose.
 	const [choosing, setChoosing] = useState(false);
 	// Every Odin = host instance in the account and region, narrowed by the search.
@@ -749,7 +767,7 @@ export function RemoteHostSection() {
 					description={
 						current.host.on
 							? "On. Turn it off to start new sessions on this computer."
-							: "Off: new sessions start on this computer."
+							: "Off: new sessions start on this computer, unless you turn on Remote when you start one."
 					}
 				>
 					<Switch
@@ -1102,7 +1120,7 @@ export function RemoteHostSection() {
 								? "Approve Claude in the browser window that opened."
 								: current?.hasClaudeToken
 									? "Signed in with your Claude plan. The host gets its own sign-in, so it offers extra usage at a usage limit. Sign in again if a host session asks you to log in."
-									: "Turning the host on opens your browser once to approve Claude. The host then signs in to your Claude plan on its own."
+									: "Turning the host on, or starting the first session there, opens your browser once to approve Claude. The host then signs in to your Claude plan on its own."
 						}
 					>
 						{current?.hasClaudeToken && (
@@ -1269,9 +1287,13 @@ export function RemoteHostSection() {
 					<SettingRow
 						label="AWS profile"
 						description={
-							fallbackProfile
-								? `From your AWS config. It has no default profile, so Odin uses ${fallbackProfile} until you pick another.`
-								: "From your AWS config. Leave on Default to use the default profile."
+							hostProfiles.isLoading
+								? "Checking which profiles can use Odin hosts..."
+								: hostProfiles.data?.length
+									? "Only profiles that can use the Odin hosts in this region can be picked."
+									: fallbackProfile
+										? `From your AWS config. It has no default profile, so Odin uses ${fallbackProfile} until you pick another.`
+										: "From your AWS config. Leave on Default to use the default profile."
 						}
 					>
 						<Select
@@ -1287,10 +1309,16 @@ export function RemoteHostSection() {
 							</SelectTrigger>
 							<SelectContent>
 								{!fallbackProfile && (
-									<SelectItem value="__default">Default</SelectItem>
+									<SelectItem value="__default" disabled={cannotUseHosts("")}>
+										Default
+									</SelectItem>
 								)}
 								{profiles.map((name) => (
-									<SelectItem key={name} value={name}>
+									<SelectItem
+										key={name}
+										value={name}
+										disabled={cannotUseHosts(name)}
+									>
 										{name}
 									</SelectItem>
 								))}

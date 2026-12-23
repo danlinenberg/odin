@@ -23,3 +23,18 @@ export function SlackEmoji({ name }: { name: string }) {
 		shown
 	);
 }
+
+/**
+ * Text with its `:shortcodes:` drawn as `SlackEmoji` does: a standard one as
+ * the character, a workspace custom one (`:party-parrot:`) as its image.
+ */
+export function SlackText({ text }: { text: string }) {
+	return text.split(/(:[a-z0-9_+-]+:)/gi).map((part, i) =>
+		i % 2 ? (
+			// biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed string
+			<SlackEmoji key={i} name={part.slice(1, -1)} />
+		) : (
+			part
+		),
+	);
+}

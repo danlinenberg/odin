@@ -15,6 +15,7 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import {
 	HOST_MEMORY_WATCH_SH,
+	HOST_PRUNE_ALL_SH,
 	HOST_SERVICE_PY,
 	hostGithubLoginFile,
 	hostPorts,
@@ -695,6 +696,43 @@ test("setup keeps the host user's systemd up between logins, so a dropped connec
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("setup runs every host user's worktree prune hourly, as that user", () => {
+	const script = hostServiceInstallScript("odin-dan");
+	expect(script).toContain(
+		`printf %s '${Buffer.from(HOST_PRUNE_ALL_SH).toString("base64")}' | base64 -d > /usr/local/lib/odin/prune-all.sh`,
+	);
+	expect(script).toContain("'OnUnitActiveSec=1h'");
+	expect(script).toContain("systemctl enable --now odin-prune.timer");
+});
+
+// stat -c, flock and timeout: Linux, as on a host.
+test.skipIf(process.platform !== "linux")(
+	"the hourly prune runs each user's own pass, and skips one with none",
+	() => {
+		const dir = mkdtempSync(join(tmpdir(), "odin-prune-all-"));
+		try {
+			const home = join(dir, "alex");
+			mkdirSync(join(home, ".odin"), { recursive: true });
+			writeFileSync(
+				join(home, ".odin", "prune-pass.sh"),
+				'echo "$HOME" > "$HOME/ran"\n',
+			);
+			mkdirSync(join(dir, "riley"));
+			const me = execFileSync("id", ["-un"], { encoding: "utf8" }).trim();
+			execFileSync("bash", ["-c", HOST_PRUNE_ALL_SH], {
+				env: {
+					PATH: "/usr/bin:/bin",
+					ODIN_USERS: `${me} ${home}\n${me} ${join(dir, "riley")}`,
+				},
+			});
+			expect(readFileSync(join(home, "ran"), "utf8")).toBe(`${home}\n`);
+			expect(existsSync(join(dir, "riley", "ran"))).toBe(false);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	},
+);
 
 test("setup runs the host's memory watch, which leaves processes alone while all sessions have room", () => {
 	const script = hostServiceInstallScript("odin-dan");

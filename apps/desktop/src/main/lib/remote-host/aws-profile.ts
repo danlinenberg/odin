@@ -90,6 +90,25 @@ export function profileSetting(
 	return undefined;
 }
 
+/**
+ * Whether signing in with a profile runs a program of the user's own
+ * (credential_process), which may ask for a fingerprint or a password: not
+ * something to start in the background.
+ */
+export const runsCredentialProgram = (
+	profile: string,
+	config = localAwsConfig(),
+): boolean => {
+	const name = awsProfileFor(profile) ?? process.env.AWS_PROFILE ?? "default";
+	return config
+		.split(/^(?=\s*\[)/m)
+		.some(
+			(section) =>
+				profileNames(section, "").includes(name) &&
+				/^\s*credential_process\s*=/m.test(section),
+		);
+};
+
 /** The region a profile's section in the AWS config sets, if any. */
 export const profileRegion = (config: string, profile: string) =>
 	profileSetting(config, profile, "region");

@@ -106,6 +106,9 @@ test("connector reads pass", () => {
 	expect(mcp("mcp__claude_ai_Gmail__search_threads")).toBe("pass");
 	expect(mcp("mcp__claude_ai_Google_Calendar__list_calendars")).toBe("pass");
 	expect(mcp("mcp__claude_ai_Datadog__search_datadog_logs")).toBe("pass");
+	expect(mcp("mcp__claude_ai_Gmail__get_message")).toBe("pass");
+	expect(mcp("mcp__claude_ai_Slack__read_message")).toBe("pass");
+	expect(mcp("mcp__claude_ai_Gmail__send_message")).toBe("block");
 });
 
 test("the hook's deny is Claude Code's PreToolUse shape", () => {
@@ -141,5 +144,23 @@ test("a held call is put in words for the Allow question", () => {
 			tool_name: "Bash",
 			tool_input: { command: "mail a@b.c" },
 		}),
-	).toEqual({ what: "mail a@b.c" });
+	).toEqual({ what: "Run mail" });
+	expect(
+		gsdCallSummary({
+			tool_name: "Bash",
+			tool_input: {
+				command: 'grep -rnE "open -a|osascript" src | head; cat src/app.ts',
+			},
+		}),
+	).toEqual({ what: "Search the files and read app.ts" });
+	expect(
+		gsdCallSummary({
+			tool_name: "Bash",
+			tool_input: {
+				command:
+					"curl -s http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=service",
+				description: "Post the ECR repo ask to #devops on Slack",
+			},
+		}),
+	).toEqual({ what: "Post the ECR repo ask to #devops on Slack" });
 });

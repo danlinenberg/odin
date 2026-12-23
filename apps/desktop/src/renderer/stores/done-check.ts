@@ -24,6 +24,26 @@ export interface DoneRow {
 const linkIsTheTask = (key: string) => !key.startsWith("meeting:");
 
 /**
+ * Every Done entry that puts this row away: its own key, and any other entry
+ * with its link. Undo clears them all, or a row done by link never comes back.
+ */
+export function doneKeysOf(
+	done: Record<string, DoneRow>,
+	item: { key: string; url?: string | null },
+): string[] {
+	return Object.entries(done)
+		.filter(
+			([key, row]) =>
+				key === item.key ||
+				(!!item.url &&
+					linkIsTheTask(item.key) &&
+					linkIsTheTask(key) &&
+					row.url === item.url),
+		)
+		.map(([key]) => key);
+}
+
+/**
  * Is this row done? By key, or by link for PRs, which the feeds key by id and
  * the sweep by repo#n. A mention newer than the Done brings the row back -
  * someone asked me something on it since - and Done again puts it away.

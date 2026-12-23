@@ -9,6 +9,7 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { actionItemsHeading } from "renderer/routes/_authenticated/_odin/board/brief";
 import { launchRequest } from "renderer/routes/_authenticated/_odin/board/launch-request";
 import {
 	parseShell,
@@ -16,6 +17,7 @@ import {
 } from "renderer/routes/_authenticated/_odin/board/shell-output";
 import { toolDescription } from "renderer/routes/_authenticated/_odin/board/tool-description";
 import { PR_RULES_HEADER } from "shared/odin-rules";
+import { quietCheckReader } from "shared/ping-check";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
 import {
 	assetDepth,
@@ -25,7 +27,7 @@ import {
 	urlQuery,
 } from "./asset-ids";
 import { credentialReader, type SessionCredential } from "./credential";
-import { feedLine, feedLines, type LineReader } from "./lines";
+import { feedFile, feedLine, feedLines, type LineReader } from "./lines";
 import { type McpSignedOut, mcpSignedOutReader } from "./mcp-sign-in";
 import { type SessionUsage, usageReader } from "./usage";
 
@@ -364,8 +366,12 @@ function digestReader(
 			// and it's identical in every session, so it can't tell them apart.
 			if (role === "user" && !command && !isTypedByUser(entry, text)) return;
 			if (turnsToo) {
-				turns.push({ role, text });
-				idsInText(text, ids);
+				// A launch prompt is searched for the request you typed only: the
+				// rules and voice samples Odin adds after it are in every session,
+				// and their quoted messages showed up as another session's snippet.
+				const own = role === "user" ? (launchRequest(text) ?? text) : text;
+				turns.push({ role, text: own });
+				idsInText(own, ids);
 			}
 			if (role === "user" && !prompt) {
 				// Before cleanPrompt, which strips the marker off the stored prompt.
@@ -683,6 +689,8 @@ export interface TranscriptMessage {
 	at: string | null;
 	/** PR urls `gh pr create` printed: this session opened them. */
 	opened?: true;
+	/** Sent while Claude was working: it joined the turn already running. */
+	queued?: true;
 	/** Branches this session pushed from the turn this message belongs to. */
 	pushed?: string[];
 	/** Pasted images as data URLs, only when asked for (`withImages`). */
@@ -761,11 +769,8 @@ function base64Images(content: unknown[]): string[] {
 	});
 }
 
-/** An ACTION ITEMS line, in the shapes splitActionItems reads. */
-const ACTION_ITEMS = /^[#>*_\s]*ACTION ITEMS\b/gim;
-
-/** Where a `! command` block opens: `!` on its first line, or as the fence's language (```!). */
-const BANG_BLOCK = /```(?:[^\n]*\n\s*!|![ \t]*\n)/g;
+/** Where a `! command` block opens: `!` on its first line, or right after the fence (```! or ```!download). */
+const BANG_BLOCK = /```(?:[^\n]*\n\s*!|!)/g;
 
 /**
  * A message cut to `max` characters. A reply ends on its `!` commands and
@@ -775,7 +780,7 @@ const BANG_BLOCK = /```(?:[^\n]*\n\s*!|![ \t]*\n)/g;
 export function clip(text: string, max: number): string {
 	if (text.length <= max) return text;
 	const keep = (at: number) => text.length - at <= max / 2;
-	const items = [...text.matchAll(ACTION_ITEMS)].at(-1)?.index;
+	const items = actionItemsHeading(text)?.index;
 	const blocks = [...text.matchAll(BANG_BLOCK)]
 		.map((match) => match.index)
 		.filter(keep);
@@ -816,12 +821,14 @@ function messagesReader(
 	const prCreates = new Set<string>();
 	// Artifact publishes by tool_use id: the label and summary the brief shows.
 	const publishes = new Map<string, { title: string; description: string }>();
+	const isQuiet = quietCheckReader();
 	return {
 		messages,
 		line(line, parse) {
 			if (!line) return;
 			const entry = parse() as Record<string, unknown> | undefined;
 			if (entry === undefined) return;
+			const quiet = isQuiet(entry);
 			// A message sent while Claude works waits as an attachment, and is
 			// the user's turn all the same.
 			// A background agent's notice queues the same way: only a human's counts.
@@ -841,6 +848,7 @@ function messagesReader(
 						role: "user",
 						text,
 						at: typeof entry.timestamp === "string" ? entry.timestamp : null,
+						queued: true,
 					});
 				return;
 			}
@@ -933,7 +941,7 @@ function messagesReader(
 			}
 			if (entry.type === "user" && !isTypedByUser(entry, raw)) return;
 			const text = entry.type === "user" ? spokenText(raw) : raw;
-			if (!text) return;
+			if (!text || quiet) return;
 			const images =
 				withImages && entry.type === "user" && Array.isArray(message?.content)
 					? base64Images(message.content)
@@ -958,6 +966,37 @@ const ANY_URL = /https:\/\/[^\s)>\]"'`|]+/g;
  * messages to fall out of it. The rest of the line is what the session said
  * the link is - the brief's hover reads it.
  */
+/**
+ * `transcriptLinks` and `sessionName` of a transcript file, read in chunks:
+ * only the URL-quoting lines are kept, never the whole file.
+ */
+export async function transcriptLinksOfFile(
+	path: string,
+	extra: LineReader[] = [],
+): Promise<{ links: TranscriptMessage[]; name: string | null }> {
+	const reader = messagesReader(Number.POSITIVE_INFINITY, false, false);
+	const links: TranscriptMessage[] = [];
+	let aiTitle: string | null = null;
+	let head = "";
+	const named: LineReader = {
+		line(line) {
+			if (head.length < FIRST_PROMPT_BYTES)
+				head += `${line.slice(0, FIRST_PROMPT_BYTES - head.length)}\n`;
+			if (!line.includes('"aiTitle"')) return;
+			for (const match of line.matchAll(/"aiTitle":("(?:[^"\\]|\\.)*")/g))
+				aiTitle = JSON.parse(match[1] as string) as string;
+		},
+	};
+	await feedFile(path, [reader, named, ...extra], () => {
+		for (const message of reader.messages.splice(0)) {
+			const link = linkOf(message);
+			if (link) links.push(link);
+		}
+	});
+	const title = (aiTitle as string | null)?.trim();
+	return { links, name: title || firstPrompt(head) };
+}
+
 export function transcriptLinks(jsonl: string): TranscriptMessage[] {
 	return parseTranscript(
 		jsonl,
@@ -983,7 +1022,35 @@ function linkOf(message: TranscriptMessage): TranscriptMessage | null {
 			line.length > 600 ? (line.match(ANY_URL) ?? []) : [line],
 		)
 		.filter((line) => line.includes("https://"));
-	return lines.length ? { ...message, text: lines.join("\n") } : null;
+	if (lines.length) return { ...message, text: lines.join("\n") };
+	// A push claims its PR for the brief even when the turn quoted no link.
+	return message.pushed?.length ? { ...message, text: "" } : null;
+}
+
+/**
+ * Every branch the session pushed to, across the whole file. A push is kept
+ * on the message before it, but the links reader hands its messages off
+ * chunk by chunk: a push read after its message left was dropped.
+ */
+function pushesReader(): LineReader & { branches: Set<string> } {
+	const branches = new Set<string>();
+	return {
+		branches,
+		line(line, parse) {
+			if (!line.includes('"tool_use"') || !line.includes("push")) return;
+			const entry = parse() as Record<string, unknown> | undefined;
+			if (!entry || entry.type !== "assistant" || entry.isSidechain) return;
+			const content = (entry.message as { content?: unknown } | undefined)
+				?.content;
+			if (!Array.isArray(content)) return;
+			for (const block of content)
+				if (block?.type === "tool_use" && block.name === "Bash")
+					for (const branch of pushedBranches(
+						String(block.input?.command ?? ""),
+					))
+						branches.add(branch);
+		},
+	};
 }
 
 /** Reject anything that isn't a bare directory / file name from the renderer. */
@@ -1165,6 +1232,7 @@ type TranscriptState = {
 	digest: ReturnType<typeof digestReader>;
 	tailIn: ReturnType<typeof messagesReader>;
 	linksIn: ReturnType<typeof messagesReader>;
+	pushes: ReturnType<typeof pushesReader>;
 	loop: ReturnType<typeof loopReader>;
 	rules: ReturnType<typeof ruleFiringsReader>;
 	usage: ReturnType<typeof usageReader>;
@@ -1203,6 +1271,7 @@ function freshState(
 		tailIn: messagesReader(MESSAGE_CHARS, withImages, false),
 		// Unclipped and without images, as transcriptLinks reads them.
 		linksIn: messagesReader(Number.POSITIVE_INFINITY, false, false),
+		pushes: pushesReader(),
 		loop: loopReader(),
 		rules: ruleFiringsReader(),
 		usage: usageReader(),
@@ -1232,6 +1301,7 @@ function freshState(
 		state.digest,
 		state.tailIn,
 		state.linksIn,
+		state.pushes,
 		lastRan,
 		state.loop,
 		state.rules,
@@ -1347,7 +1417,17 @@ function resultOf(
 	return {
 		path: state.path,
 		messages: state.messages.slice(-TAIL_MESSAGES),
-		links: state.links.slice(),
+		links: state.pushes.branches.size
+			? [
+					...state.links,
+					{
+						role: "assistant",
+						text: "",
+						at: null,
+						pushed: [...state.pushes.branches],
+					},
+				]
+			: state.links.slice(),
 		cwd,
 		title: aiTitle,
 		prompt,
@@ -1507,8 +1587,18 @@ export async function readTranscript({
  * even when it's gone: the pruner removes a worktree and Resume brings it back.
  */
 export function ranHere(cwd: string | null): boolean {
-	return !cwd || cwd.startsWith(`${homedir()}/`) || existsSync(cwd);
+	if (!cwd || cwd.startsWith(`${homedir()}/`)) return true;
+	// A Mac has no /home of its own: each lookup there goes through the
+	// automounter and held main for seconds per transcript of a host session.
+	if (process.platform === "darwin" && cwd.startsWith("/home/")) return false;
+	if (cwdsHere.has(cwd)) return true;
+	const here = existsSync(cwd);
+	if (here) cwdsHere.add(cwd);
+	return here;
 }
+
+/** Folders outside home seen here; a missing one is asked again, it may appear. */
+const cwdsHere = new Set<string>();
 
 /**
  * The Slack conversations this session drafted a reply into, as
@@ -2123,21 +2213,55 @@ export async function sessionLoop(
 		now - cached.checkedAt < LOOP_RECHECK_MS
 	)
 		return cached.loop;
-	const loop = activeLoop(await readFile(file.path, "utf-8"), now);
+	const reader = loopReader();
+	await feedFile(file.path, [reader]);
+	const loop = reader.result(now);
 	loopCache.set(file.path, { mtimeMs: file.mtimeMs, checkedAt: now, loop });
 	return loop;
 }
 
+/**
+ * Folders found missing, each with the checkout its parent sits in. A remote
+ * session's folders are the host's: on a Mac every lookup under `/home` goes
+ * through the automounter, about 50ms each, and Insights asks about thousands
+ * of them - it sat on its spinner for a minute and a half. One lookup finds
+ * the host's home missing, and every folder under it shares that answer.
+ */
+const missingDirs = new Map<string, { at: number; root: string | null }>();
+/** Short, so a worktree made a moment ago is found on the next look. */
+const MISSING_MS = 60_000;
+
 /** The checkout containing `dir`, or null outside a repo. */
-function repoRootOf(dir: string): string | null {
-	let current = dir;
-	while (true) {
-		// A worktree's `.git` is a file, a clone's is a directory - either is a root.
-		if (existsSync(join(current, ".git"))) return current;
-		const parent = dirname(current);
-		if (parent === current) return null;
-		current = parent;
+function repoRootOf(
+	dir: string,
+	exists: (path: string) => boolean = existsSync,
+	now = Date.now(),
+): string | null {
+	const walkUp = (from: string) => {
+		let current = from;
+		while (true) {
+			// A worktree's `.git` is a file, a clone's is a directory - either is a root.
+			if (exists(join(current, ".git"))) return current;
+			const parent = dirname(current);
+			if (parent === current) return null;
+			current = parent;
+		}
+	};
+	const chain = [dir];
+	while (dirname(chain[0] as string) !== chain[0])
+		chain.unshift(dirname(chain[0] as string));
+	for (const ancestor of chain) {
+		const hit = missingDirs.get(ancestor);
+		if (hit && now - hit.at < MISSING_MS) return hit.root;
+		if (!exists(ancestor)) {
+			// Nothing below a missing folder is there either, so the walk
+			// starts above it. A deleted worktree still lands on its clone.
+			const root = walkUp(dirname(ancestor));
+			missingDirs.set(ancestor, { at: now, root });
+			return root;
+		}
 	}
+	return walkUp(dir);
 }
 
 /**
@@ -2175,8 +2299,11 @@ export function ownerRepoOf(checkout: string): string {
  * or a scratchpad would otherwise pass for one. A deleted worktree still
  * resolves, since its path walks up into the clone that held it.
  */
-export function repoOfDir(dir: string): string | null {
-	const root = repoRootOf(dir);
+export function repoOfDir(
+	dir: string,
+	exists?: (path: string) => boolean,
+): string | null {
+	const root = repoRootOf(dir, exists);
 	return root && !holdsClones(root) ? repoNameOf(root) : null;
 }
 
@@ -2361,26 +2488,33 @@ const tallyCache = new Map<
 >();
 
 /** Each transcript line's folders: its cwd first, then the folders of the files it edited. */
-function votingDirs(text: string): { dirs: string[]; index: number }[] {
+function votingDirsReader(): LineReader & {
+	votes: { dirs: string[]; index: number }[];
+} {
 	const votes: { dirs: string[]; index: number }[] = [];
 	let index = 0;
-	for (const line of text.split("\n")) {
-		index += 1;
-		let entry: { cwd?: unknown; message?: unknown };
-		try {
-			entry = JSON.parse(line);
-		} catch {
-			continue; // blank line, or a truncated write mid-line
-		}
-		// The folder of each file the entry edited votes beside its cwd. A `cd`
-		// that ends outside the session's working directories snaps back to the
-		// start folder, so a worktree cut beside the clone (`~/dev/dbt-fix` next
-		// to `~/dev/dbt`) never shows up as a cwd - only its edits name it.
-		const dirs = editedFilesOf(entry.message).map(dirname);
-		if (typeof entry.cwd === "string" && entry.cwd) dirs.unshift(entry.cwd);
-		if (dirs.length) votes.push({ dirs, index });
-	}
-	return votes;
+	return {
+		votes,
+		line(_line, parse) {
+			index += 1;
+			// Undefined for a blank line, or a truncated write mid-line.
+			const entry = parse() as { cwd?: unknown; message?: unknown } | undefined;
+			if (!entry || typeof entry !== "object") return;
+			// The folder of each file the entry edited votes beside its cwd. A `cd`
+			// that ends outside the session's working directories snaps back to the
+			// start folder, so a worktree cut beside the clone (`~/dev/dbt-fix` next
+			// to `~/dev/dbt`) never shows up as a cwd - only its edits name it.
+			const dirs = editedFilesOf(entry.message).map(dirname);
+			if (typeof entry.cwd === "string" && entry.cwd) dirs.unshift(entry.cwd);
+			if (dirs.length) votes.push({ dirs, index });
+		},
+	};
+}
+
+function votingDirs(text: string): { dirs: string[]; index: number }[] {
+	const reader = votingDirsReader();
+	feedLines(text, reader);
+	return reader.votes;
 }
 
 /** Every folder a transcript ran commands in or edited files in, each once. */
@@ -2424,7 +2558,9 @@ async function tallyTranscript(
 ): Promise<Tallied> {
 	const perCheckout = new Map<string, Tally>();
 	const checkoutOfDir = new Map<string, string | null>();
-	for (const { dirs, index } of votingDirs(await readFile(path, "utf-8"))) {
+	const voting = votingDirsReader();
+	await feedFile(path, [voting]);
+	for (const { dirs, index } of voting.votes) {
 		for (const dir of dirs) {
 			if (!checkoutOfDir.has(dir))
 				checkoutOfDir.set(dir, await checkouts.rootOf(dir));
@@ -2509,7 +2645,13 @@ function titleFromPrompt(prompt: string): string {
  * Sessions that open with nothing typed (a resume, an empty pane) have no
  * answer, which is honest; the caller names them by id.
  */
-export function firstPrompt(jsonl: string, headBytes = 300_000): string | null {
+/** How far into a transcript `firstPrompt` looks. */
+const FIRST_PROMPT_BYTES = 300_000;
+
+export function firstPrompt(
+	jsonl: string,
+	headBytes = FIRST_PROMPT_BYTES,
+): string | null {
 	for (const line of jsonl.slice(0, headBytes).split("\n")) {
 		// A clipped final line can't be parsed; skip it rather than throw.
 		if (!line.endsWith("}")) continue;
@@ -2525,7 +2667,20 @@ export function firstPrompt(jsonl: string, headBytes = 300_000): string | null {
 		const command = slashCommand(raw);
 		const text = command ?? raw;
 		if (!text || (!command && !isTypedByUser(entry, text))) continue;
-		return titleFromPrompt(cleanPrompt(text)) || null;
+		// Only the request: the rules and context Odin adds after it are the
+		// same in every session and buried the ask in a one-line label.
+		return titleFromPrompt(cleanPrompt(launchRequest(text) ?? text)) || null;
 	}
 	return null;
+}
+
+/**
+ * What to call a session in a list: Claude Code's own name for it (it reads
+ * like a task, and the latest one wins), else its opening ask.
+ */
+export function sessionName(jsonl: string): string | null {
+	let aiTitle: string | null = null;
+	for (const match of jsonl.matchAll(/"aiTitle":("(?:[^"\\]|\\.)*")/g))
+		aiTitle = JSON.parse(match[1] as string) as string;
+	return aiTitle?.trim() || firstPrompt(jsonl);
 }

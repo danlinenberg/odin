@@ -57,6 +57,8 @@ mock.module("@aws-sdk/client-ssm", () => ({
 
 const {
 	bringUpHost,
+	canUseHosts,
+	findReadyHost,
 	giveSsmAccess,
 	hostUp,
 	instanceFilters,
@@ -66,8 +68,10 @@ const {
 	MAX_INSTANCES,
 	parseTools,
 	profileNames,
+	profilesWithHosts,
 	HIDE_OTHERS_PROCESSES_SCRIPT,
 	HOST_MEMORY_GUARD_SCRIPT,
+	HOST_SSH_KEEPALIVE_SCRIPT,
 	setUpScript,
 	tagChoices,
 	toInstances,
@@ -264,6 +268,14 @@ describe("aws-instances", () => {
 		expect(setUpScript("odin-dan")).toContain(HOST_MEMORY_GUARD_SCRIPT);
 		expect(HOST_MEMORY_GUARD_SCRIPT).toContain("MemoryMax=80%%");
 		expect(HOST_MEMORY_GUARD_SCRIPT).toContain("OOMScoreAdjust=-1000");
+	});
+
+	test("setup makes sshd drop silent clients, so a dead pane frees the laptop tunnel's port", () => {
+		expect(setUpScript("odin-dan")).toContain(HOST_SSH_KEEPALIVE_SCRIPT);
+		expect(HOST_SSH_KEEPALIVE_SCRIPT).toContain("ClientAliveInterval 15");
+		expect(HOST_SSH_KEEPALIVE_SCRIPT).toContain("ClientAliveCountMax 3");
+		// A config sshd rejects is removed, never reloaded.
+		expect(HOST_SSH_KEEPALIVE_SCRIPT).toMatch(/if sshd -t .* else rm -f/);
 	});
 
 	test("setup hides other users' processes, now and after a reboot, with one /proc line in fstab", () => {
@@ -895,5 +907,84 @@ describe("hostUp", () => {
 		answer = (name) =>
 			name === "DescribeInstancesCommand" ? fail("ExpiredToken")() : undefined;
 		await expect(hostUp({}, "i-1")).rejects.toThrow("ExpiredToken");
+	});
+});
+
+describe("canUseHosts", () => {
+	const refused = (errName: string) => (name: string) => {
+		if (name === "SendCommandCommand")
+			throw Object.assign(new Error(errName), { name: errName });
+		return undefined;
+	};
+
+	test("a role that may send a host commands can; the check names no command to run", async () => {
+		sent.length = 0;
+		answer = refused("InvalidParameters");
+		expect(await canUseHosts({})).toBe(true);
+		const check = sent.find((call) => call.name === "SendCommandCommand")
+			?.input as { Parameters: Record<string, string[]> };
+		expect(Object.keys(check.Parameters)).toEqual(["odinAccessCheck"]);
+		answer = refused("InvalidInstanceId");
+		expect(await canUseHosts({})).toBe(true);
+	});
+
+	test("a role that only lists hosts can't, nor can one in an account with none", async () => {
+		answer = refused("AccessDeniedException");
+		expect(await canUseHosts({})).toBe(false);
+		sent.length = 0;
+		answer = (name) =>
+			name === "DescribeInstancesCommand" ? { Reservations: [] } : undefined;
+		expect(await canUseHosts({})).toBe(false);
+		expect(names()).not.toContain("SendCommandCommand");
+	});
+
+	test("profilesWithHosts leaves out a profile AWS turns down", async () => {
+		answer = refused("InvalidParameters");
+		expect(await profilesWithHosts(["", "work"])).toEqual(["", "work"]);
+		answer = () => {
+			throw new Error("signed out");
+		};
+		expect(await profilesWithHosts(["", "work"])).toEqual([]);
+	});
+});
+
+describe("findReadyHost", () => {
+	const hosts =
+		(state: string, PingStatus: string) =>
+		(name: string): unknown => {
+			if (name === "DescribeInstancesCommand")
+				return {
+					Reservations: [
+						{ Instances: [{ InstanceId: "i-1", State: { Name: state } }] },
+					],
+				};
+			if (name === "DescribeInstanceInformationCommand")
+				return {
+					InstanceInformationList: [{ InstanceId: "i-1", PingStatus }],
+				};
+			if (name === "SendCommandCommand")
+				throw Object.assign(new Error("no"), { name: "InvalidParameters" });
+			return undefined;
+		};
+
+	test("a host that is up, with the first profile that can use it", async () => {
+		answer = hosts("running", "Online");
+		const found = await findReadyHost(["work", "other"], "us-east-1");
+		expect(found?.target).toEqual({ profile: "work", region: "us-east-1" });
+		expect(found?.instance.id).toBe("i-1");
+		// AWS's own default is no profile, not one named "".
+		expect((await findReadyHost([""], "us-east-1"))?.target).toEqual({
+			region: "us-east-1",
+		});
+	});
+
+	test("never one that is stopped or out of SSM's reach, and it starts nothing", async () => {
+		sent.length = 0;
+		answer = hosts("stopped", "ConnectionLost");
+		expect(await findReadyHost(["work"], "us-east-1")).toBeNull();
+		answer = hosts("running", "ConnectionLost");
+		expect(await findReadyHost(["work"], "us-east-1")).toBeNull();
+		expect(names()).not.toContain("StartInstancesCommand");
+		expect(names()).not.toContain("AttachRolePolicyCommand");
 	});
 });

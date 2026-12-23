@@ -147,6 +147,11 @@ export function byRepo<T extends Pick<PullRequestLink, "repo">>(
 	return [...groups];
 }
 
+/** "owner/repo" of a PR url, so a PR you added sits under its own repo. */
+export function prRepo(url: string): string {
+	return /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+/.exec(url)?.[1] ?? "";
+}
+
 export interface NotionPageLink {
 	url: string;
 	/** The 32-hex page id: the same page linked by slug and by /p/ is one page. */
@@ -513,6 +518,23 @@ export function askedPullRequests(messages: BriefMessage[]): Set<string> {
 }
 
 /**
+ * The PR urls Claude's ACTION ITEMS name. A teammate's PR the session hands
+ * you to merge or approve is part of its work, though it never opened or
+ * pushed to it: the brief dropped it as one it only linked.
+ */
+export function actionItemPullRequests(messages: BriefMessage[]): Set<string> {
+	return listedPullRequests(
+		messages
+			.filter((m) => m.role === "assistant")
+			.map((m) => {
+				const at = m.text.toUpperCase().lastIndexOf("ACTION ITEMS");
+				return at < 0 ? "" : m.text.slice(at);
+			})
+			.join("\n"),
+	);
+}
+
+/**
  * The PRs "Ping me" waits on for approval: every PR the session's brief
  * lists. That is the one it launched on, every one it printed across the
  * whole session (`links`; `messages` is only the tail), and the ones you
@@ -745,8 +767,24 @@ export function actionItems(messages: BriefMessage[]): string[] {
  * no ACTION ITEMS line: Claude still asked you something, so its last
  * paragraph is read as the one item. Anything else comes back unchanged.
  */
+/**
+ * An ACTION ITEMS heading line: "ACTION ITEMS" in capitals, or "Action items"
+ * in any case only when a colon or the line's end follows ("## Action items",
+ * "Action items: none"). A sentence that opens with the words ("Action items
+ * that your rules forbid now have a button") is not one.
+ */
+export const ACTION_ITEMS_HEADING =
+	/^[#>*_\s]*(?:ACTION ITEMS\b|[Aa]ction [Ii]tems(?=[*_]*\s*(?::|$)))[*_:\s]*(.*)$/gm;
+
+/** The last ACTION ITEMS heading in `text`: the reply's own, not one quoted above it. */
+export function actionItemsHeading(text: string): RegExpExecArray | undefined {
+	return [...text.matchAll(ACTION_ITEMS_HEADING)].at(-1) as
+		| RegExpExecArray
+		| undefined;
+}
+
 export function withActionItemsHeading(text: string): string {
-	if (/^[#>*_\s]*ACTION ITEMS\b/im.test(text)) return text;
+	if (actionItemsHeading(text)) return text;
 	const trimmed = text.trimEnd();
 	const at = trimmed.search(/\n\s*\n(?![\s\S]*\n\s*\n)/);
 	const last = trimmed.slice(at < 0 ? 0 : at).trim();
@@ -934,6 +972,27 @@ export type PrStates = Record<
 		headSha?: string | null;
 	} | null
 >;
+
+/**
+ * The PRs a session's brief lists, out of every one it quoted: none you hid,
+ * and none someone else wrote that it only linked to - unless it is the
+ * session's subject (`subject`: the PR it launched on, one its launch message
+ * lists, one you asked about or added). Someone else's PR stays listed until
+ * GitHub names its author, so the list doesn't flash empty. The session
+ * brief and the Today card both list these, so they never disagree.
+ */
+export function briefPullRequests<T extends { url: string }>(
+	prs: T[],
+	states: PrStates | undefined,
+	subject: Set<string>,
+	hidden: string[] = [],
+): T[] {
+	return prs.filter(
+		(pr) =>
+			!hidden.includes(pr.url) &&
+			(subject.has(pr.url) || states?.[pr.url]?.mine !== false),
+	);
+}
 
 /**
  * A PR this session opened or pushed to is yours, whoever GitHub says wrote

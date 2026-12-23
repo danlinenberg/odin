@@ -27,6 +27,11 @@ export function PrepareMeeting({
 	) => Promise<void>;
 }) {
 	const [picked, setPicked] = useState<string[]>([]);
+	const [search, setSearch] = useState("");
+	const query = search.trim().toLowerCase();
+	const shown = query
+		? sessions.filter((session) => session.title.toLowerCase().includes(query))
+		: sessions;
 	return (
 		<OdinPromptDialog
 			heading={`Prepare: ${title}`}
@@ -52,8 +57,17 @@ export function PrepareMeeting({
 						Sessions to read for context
 						{picked.length > 0 && ` (${picked.length})`}
 					</summary>
+					<input
+						type="search"
+						aria-label="Search sessions"
+						placeholder="Search sessions"
+						value={search}
+						onChange={(event) => setSearch(event.target.value)}
+						className="mt-1 w-full rounded-md border border-border bg-card px-2 py-1 text-[12px] text-foreground outline-none focus-visible:border-primary"
+					/>
 					<div className="mt-1 flex max-h-[150px] flex-col gap-1 overflow-y-auto pl-1">
-						{sessions.map((session) => (
+						{shown.length === 0 && <span>No open session matches that</span>}
+						{shown.map((session) => (
 							<label
 								key={session.sessionId}
 								className="flex items-center gap-2 text-foreground"

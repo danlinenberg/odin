@@ -5,7 +5,8 @@
  * the leader's turn ends Odin types a short note into the other members; on
  * "Ask me first" it offers the note and you pick who gets it. The other way,
  * each member's finished turn is noted to the leader (resumed when closed),
- * except a turn that only answered the leader's own note.
+ * except a turn that only answered the leader's own note, or one only about
+ * connecting with a teammate's agent.
  *
  * A group lives on its members' panes and nowhere else (`Pane.odinGroup`), so
  * it persists with the session state like the star and priority do, and goes
@@ -307,6 +308,32 @@ export function answeredLeaderNote(
 	return !!asked?.text.trimStart().startsWith(LEADER_NOTE_START);
 }
 
+/** How every note about connecting a session with a teammate's agent starts. */
+export const CONNECT_NOTE_START = "Odin, connecting agents: ";
+
+/**
+ * The member's turn was only about connecting with a teammate's agent: the
+ * message that started it, and any queued into it, are all such notes. One
+ * that landed in a turn of real work doesn't hide that work from the leader.
+ */
+export function answeredConnectNote(
+	messages: { role: string; text: string; queued?: boolean }[],
+): boolean {
+	const start = messages.findLastIndex(
+		(message) => message.role === "user" && !message.queued,
+	);
+	return (
+		start >= 0 &&
+		messages
+			.slice(start)
+			.every(
+				(message) =>
+					message.role !== "user" ||
+					message.text.trimStart().startsWith(CONNECT_NOTE_START),
+			)
+	);
+}
+
 const GIST_CHARS = 400;
 
 /** A reply in a few lines: its own TL;DR line when it has one, else its start. */
@@ -340,6 +367,27 @@ export function memberNote({
 		? ` Its transcript is ~/.claude/projects/*/${sessionId}.jsonl.`
 		: "";
 	return `[Odin] "${memberTitle}", a session in the group "${group}" you are the parent of, just finished a turn.${said}${where} If it needs a next step from you, take it; if not, carry on.`;
+}
+
+/**
+ * The note typed into the parent when a member sends it a message on demand
+ * (`/odin` action=tell-parent), not waiting for its turn to end.
+ */
+export function memberMessage({
+	group,
+	memberTitle,
+	text,
+	sessionId,
+}: {
+	group: string;
+	memberTitle: string;
+	text: string;
+	sessionId?: string;
+}): string {
+	const where = sessionId
+		? ` Its transcript is ~/.claude/projects/*/${sessionId}.jsonl.`
+		: "";
+	return `[Odin] "${memberTitle}", a session in the group "${group}" you are the parent of, sends you this message: "${text.trim()}"${where}`;
 }
 
 /** A free group name for a session's own group: its title, or the title and a number. */
@@ -386,9 +434,38 @@ export function withStartedBy<T extends Grouped & { odinTaskTitle?: string }>(
 	return withGroup(next, childPaneId, next[starterPaneId]?.odinGroup?.name);
 }
 
+/**
+ * A new session that replaces `fromPaneId` (a start-over of a card whose
+ * conversation is gone) takes its place: its group, its parent role in it,
+ * its star and its priority. Without this the group lost the member when the
+ * old card was removed.
+ */
+export function withPlaceOf<
+	T extends Grouped & { odinStarred?: boolean; odinPriority?: unknown },
+>(
+	panes: Record<string, T>,
+	fromPaneId: string,
+	toPaneId: string,
+): Record<string, T> {
+	const from = panes[fromPaneId];
+	const to = panes[toPaneId];
+	if (!from || !to || fromPaneId === toPaneId) return panes;
+	const { odinGroup, odinStarred, odinPriority } = from;
+	if (!odinGroup && !odinStarred && !odinPriority) return panes;
+	return {
+		...panes,
+		[toPaneId]: {
+			...to,
+			...(odinGroup && { odinGroup }),
+			...(odinStarred && { odinStarred }),
+			...(odinPriority ? { odinPriority } : {}),
+		},
+	};
+}
+
 /** The line a started session's prompt gets: who leads its group, and how it reports. */
 export function ledByLine(leaderTitle: string, group: string): string {
-	return `The Odin session "${leaderTitle}" started this session and leads its session group "${group}". Report to it: when your turn ends, Odin types your last reply into that session for you. To reach it sooner, use SendMessage to it if your agent list shows it.`;
+	return `The Odin session "${leaderTitle}" started this session and leads its session group "${group}". Report to it: when your turn ends, Odin types your last reply into that session for you. To send it something now (when I ask you to tell or send the parent something), run \`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=tell-parent --data-urlencode from=$ODIN_PANE_ID --data-urlencode "text=<message>"\`.`;
 }
 
 /**
@@ -397,15 +474,26 @@ export function ledByLine(leaderTitle: string, group: string): string {
  * then the other members in their order. `place` is the status a card sits
  * under; its own `status` is left as it is, so the card still says what it
  * is doing. Ungrouped cards keep their place; a group takes the place of its
- * first card in that status.
+ * first card in that status. A card in `apart` (Idle, on the board) stays
+ * there, with its group's other cards in `apart`: a session put down is not
+ * pulled into a busier column, where Idle would read empty.
  */
 export function keepGroupsTogether<
 	C extends { pane: { id: string; odinGroup?: SessionGroup }; status: S },
 	S extends string,
->(cards: C[], rank: (status: S) => number): (C & { place: S })[] {
+>(
+	cards: C[],
+	rank: (status: S) => number,
+	apart?: NoInfer<S>,
+): (C & { place: S })[] {
+	// The group's cards in `apart` keep together as a block of their own there.
+	const groupOf = (card: C) => {
+		const name = card.pane.odinGroup?.name;
+		return name && card.status === apart ? `${name}\0${apart}` : name;
+	};
 	const groups = new Map<string, C[]>();
 	for (const card of cards) {
-		const name = card.pane.odinGroup?.name;
+		const name = groupOf(card);
 		if (name) groups.set(name, [...(groups.get(name) ?? []), card]);
 	}
 	const target = new Map<string, S>();
@@ -418,13 +506,13 @@ export function keepGroupsTogether<
 	// Where each group lands: its first card already in its target status.
 	const firstAt = new Map<string, number>();
 	cards.forEach((card, index) => {
-		const name = card.pane.odinGroup?.name;
+		const name = groupOf(card);
 		if (name && !firstAt.has(name) && card.status === target.get(name))
 			firstAt.set(name, index);
 	});
 	const out: (C & { place: S })[] = [];
 	cards.forEach((card, index) => {
-		const name = card.pane.odinGroup?.name;
+		const name = groupOf(card);
 		if (!name) {
 			out.push({ ...card, place: card.status });
 			return;
@@ -439,5 +527,27 @@ export function keepGroupsTogether<
 			].map((member) => ({ ...member, place })),
 		);
 	});
+	return out;
+}
+
+/**
+ * Sessions left the board (closed, finished or deleted): a group they were in
+ * that now holds only its parent goes away, so the parent card is no longer
+ * shown in a group with no one else in it. A group with no parent, made by
+ * hand, stays as it is. Only panes gone from `next` count: taking a session
+ * out of its group from the menu, or a group still being made, leaves it.
+ */
+export function withoutLoneParents<T extends Grouped>(
+	previous: Record<string, T>,
+	next: Record<string, T>,
+): Record<string, T> {
+	const emptied = new Set<string>();
+	for (const [paneId, pane] of Object.entries(previous))
+		if (pane?.odinGroup && !next[paneId]) emptied.add(pane.odinGroup.name);
+	if (!emptied.size) return next;
+	let out = next;
+	for (const group of listGroups(next))
+		if (emptied.has(group.name) && group.count === 1 && group.leaderPaneId)
+			out = withGroup(out, group.leaderPaneId, undefined);
 	return out;
 }

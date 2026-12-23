@@ -78,7 +78,7 @@ export function QuestionCard({
 	};
 	return (
 		<div className={CARD}>
-			<div className={LABEL}>Claude is asking</div>
+			<div className={LABEL}>Odin is asking</div>
 			<div className="flex flex-col gap-4">
 				{questions.map((question, qi) => (
 					<div key={`${qi}-${question.question}`}>
@@ -165,7 +165,7 @@ export function PlanCard({
 	const plan = typeof input.plan === "string" ? input.plan : "";
 	return (
 		<div className={CARD}>
-			<div className={LABEL}>Claude's plan - ready to start?</div>
+			<div className={LABEL}>Odin's plan - ready to start?</div>
 			{plan && (
 				<div className="mb-3 max-h-[50dvh] overflow-y-auto rounded-lg border border-border bg-card px-3 py-2 text-[15px] leading-snug text-soft-foreground">
 					<Markdown text={plan} />
@@ -188,7 +188,7 @@ export function PlanCard({
 						value={feedback}
 						disabled={sent}
 						onChange={(event) => setFeedback(event.target.value)}
-						placeholder="Or tell Claude what to change"
+						placeholder="Or tell Odin what to change"
 						className={`${INPUT} flex-1 border-input`}
 					/>
 					<button

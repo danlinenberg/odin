@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { compactedAtAfter, stopStatus } from "./useAgentHookListener";
+import {
+	compactedAtAfter,
+	compactingStatus,
+	stopStatus,
+} from "./useAgentHookListener";
 
 describe("stopStatus", () => {
 	test("a turn that ended while you were elsewhere is Done", () => {
@@ -35,5 +39,20 @@ describe("compactedAtAfter", () => {
 			expect(compactedAtAfter(eventType, 2, 5)).toBe(2);
 			expect(compactedAtAfter(eventType, undefined, 5)).toBeUndefined();
 		}
+	});
+});
+
+describe("compactingStatus", () => {
+	test("a card parked in Idle stays parked through a compaction", () => {
+		expect(
+			compactingStatus({ status: "idle", odinParked: true }),
+		).toBeUndefined();
+		expect(compactingStatus({ odinParked: true })).toBeUndefined();
+	});
+
+	test("any other card shows Working while it compacts", () => {
+		expect(compactingStatus({ status: "review" })).toBe("working");
+		expect(compactingStatus({ status: "idle" })).toBe("working");
+		expect(compactingStatus(undefined)).toBe("working");
 	});
 });

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -9,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { firstPrompt, repoOfDir } from "./claude-sessions";
+import { firstPrompt, repoOfDir, sessionName } from "./claude-sessions";
 import {
 	activeIntervals,
 	computeWorkload,
@@ -621,6 +622,35 @@ describe("firstPrompt", () => {
 	test("a session with nothing typed has no title to give", () => {
 		expect(firstPrompt('{"type":"summary"}')).toBeNull();
 	});
+
+	test("the standing rules Odin adds after the ask stay out of the title", () => {
+		expect(
+			firstPrompt(
+				typed(
+					[
+						"Task: why is storage not going down?",
+						"",
+						"Standing rules - follow each one whenever its situation comes up during this session, without being asked:",
+						"- When you open a pull request: auto merge",
+						"",
+						"Work in the current workspace. Investigate.",
+					].join("\n"),
+				),
+			),
+		).toBe("why is storage not going down?");
+	});
+
+	test("a session is named by Claude Code's latest title over its prompt", () => {
+		const jsonl = [
+			typed("Task: why is storage not going down?"),
+			JSON.stringify({ type: "ai-title", aiTitle: "Storage check" }),
+			JSON.stringify({ type: "ai-title", aiTitle: "Storage cost review" }),
+		].join("\n");
+		expect(sessionName(jsonl)).toBe("Storage cost review");
+		expect(sessionName(typed("fix the board scanner"))).toBe(
+			"fix the board scanner",
+		);
+	});
 });
 
 describe("repoOfDir", () => {
@@ -644,6 +674,21 @@ describe("repoOfDir", () => {
 		});
 		expect(repoOfDir(dev)).toBeNull();
 		expect(repoOfDir(join(dev, "acme", "web-server"))).toBe("web-server");
+	});
+
+	test("folders of another machine share one lookup of the missing home", () => {
+		const home = mkdtempSync(join(tmpdir(), "repo-of-dir-"));
+		const host = join(home, "host-user");
+		let lookups = 0;
+		const exists = (path: string) => {
+			if (path.startsWith(host)) lookups++;
+			return existsSync(path);
+		};
+		for (let n = 0; n < 50; n++)
+			expect(
+				repoOfDir(join(host, "repos", "app", ".worktrees", `w${n}`), exists),
+			).toBeNull();
+		expect(lookups).toBe(1);
 	});
 });
 

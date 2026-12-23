@@ -36,6 +36,7 @@ const briefed = new Set<string>();
  * prompt, so a resumed or compacted session never works without it.
  */
 export function briefForPrompt(paneId: string): string {
+	forgetDeclined(paneId);
 	if (gsdPanes.has(paneId) && gsdBrief) {
 		briefed.add(paneId);
 		return gsdHookContext(gsdBrief);
@@ -49,6 +50,18 @@ export const inGsdMode = (paneId: string): boolean => gsdPanes.has(paneId);
 /** Calls you allowed in a session: the same call runs from then on without asking again. */
 const allowed = new Set<string>();
 const MAX_ALLOWED = 500;
+
+/**
+ * Kinds of call you said no to (Don't allow, or no answer) in a session:
+ * Claude's retries of the same send, reworded, are held without asking again
+ * until the session's next prompt, so one no is one question.
+ */
+const declined = new Set<string>();
+const declinedKey = (paneId: string, why: string) => `${paneId}\n${why}`;
+function forgetDeclined(paneId: string): void {
+	for (const key of declined)
+		if (key.startsWith(`${paneId}\n`)) declined.delete(key);
+}
 
 /** How long Odin's Allow / Don't allow waits for you: under the hook's own 110s curl limit. */
 export const GSD_ASK_MS = 95_000;
@@ -87,7 +100,8 @@ function settingsAllowRules(): unknown {
  * Code's deny JSON. A session not in Autopilot always runs. A call the guard
  * would hold asks you first (Allow / Don't allow): Allow runs it, now and
  * whenever the session makes the same call again; anything else - Don't
- * allow, no answer, no window - holds it.
+ * allow, no answer, no window - holds it, and holds that kind of call
+ * without asking until the session's next prompt.
  */
 export async function guardToolCall(
 	paneId: string,
@@ -107,8 +121,11 @@ export async function guardToolCall(
 	const key = `${paneId}\n${call.tool_name}\n${JSON.stringify(call.tool_input)}`;
 	if (allowed.has(key)) return "";
 	const { why } = triage;
-	if (!(await ask(paneId, call, why).catch(() => false)))
+	if (declined.has(declinedKey(paneId, why))) return gsdHookDeny(why);
+	if (!(await ask(paneId, call, why).catch(() => false))) {
+		declined.add(declinedKey(paneId, why));
 		return gsdHookDeny(why);
+	}
 	if (allowed.size >= MAX_ALLOWED) allowed.clear();
 	allowed.add(key);
 	return "";

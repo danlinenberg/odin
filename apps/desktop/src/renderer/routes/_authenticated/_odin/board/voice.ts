@@ -160,8 +160,8 @@ export function useHoldToTalk({
 		// there picks options, so send nothing.
 		if (before === null) {
 			hold.current = null;
-			toast("Claude is not at its input box", {
-				description: "Answer what Claude shows first, then hold Space to talk.",
+			toast("Odin is not at its input box", {
+				description: "Answer what Odin shows first, then hold Space to talk.",
 			});
 			return;
 		}
@@ -227,7 +227,7 @@ export function useHoldToTalk({
 			// Nothing heard: clear what the hold left in Claude's box (a
 			// dropped hold types its spaces), so the next hold starts clean.
 			await write("\x15");
-			toast("Claude heard nothing", {
+			toast("Odin heard nothing", {
 				description:
 					"It records from the Mac's default input. Check System Settings > Sound > Input (a closed MacBook lid mutes its microphone).",
 			});

@@ -7,6 +7,7 @@ import {
 	useLaunchTaskSession,
 } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { emojify } from "renderer/lib/emoji";
 import * as terminalCache from "renderer/screens/main/components/WorkspaceView/ContentView/TabsContent/Terminal/v1-terminal-cache";
 import {
 	claudeWithFlags,
@@ -17,6 +18,8 @@ import {
 import { type CrowChat, useCrowChats } from "renderer/stores/crow-chats";
 import { useDismissedActions } from "renderer/stores/dismissed-actions";
 import { useDoneStore } from "renderer/stores/done";
+import { sendToParent } from "renderer/stores/group-updates";
+import { showHostScreen } from "renderer/stores/host-view";
 import {
 	inOffHours,
 	useNextInLinePrompt,
@@ -46,7 +49,7 @@ import {
 } from "shared/session-group";
 import stripAnsi from "strip-ansi";
 import { create } from "zustand";
-import { type AllItem, rowFinishedWith } from "../all/all-items";
+import { type AllItem, rowFinishedWith, rowOfPane } from "../all/all-items";
 import {
 	existingProject,
 	MAX_CUSTOM_OPTIONS,
@@ -55,8 +58,7 @@ import {
 	projectNamed,
 	useTaskMeta,
 } from "../all/task-meta";
-import { useSearchableItems } from "../all/use-all-items";
-import { paneWorksOn } from "../all/use-start-item";
+import { useAllItems, useSearchableItems } from "../all/use-all-items";
 import { useCardFlags } from "../board/card-flags";
 import { useNextInLineQueue } from "../board/NextInLine";
 import { phoneMove, phoneReply, phoneStart } from "../board/phone-resume";
@@ -64,8 +66,11 @@ import { remindSession } from "../board/SessionReminders";
 import { type PromptImage, sessionTitle } from "../components/OdinPromptDialog";
 import { useReminders } from "../components/Reminders";
 import { unreadPing, useReplyWatch } from "../components/ReplyWatch";
+import { askSecret } from "../components/SecretPrompt";
 import { phoneNights } from "../night-agent/night-log";
-import { addSchedule } from "./crow-schedule";
+import { sessionProject } from "../projects/project-sections";
+import { listProjects, openItems, projectAction } from "./crow-projects";
+import { addSchedule, editSchedule, listSchedules } from "./crow-schedule";
 import { confirmInWindow, readSettings, writeSetting } from "./crow-settings";
 import { readState, runAction, writeState } from "./crow-state";
 import { startedOnHost } from "./host-started";
@@ -74,7 +79,13 @@ import { phoneSourceRow, phoneSourceTasks } from "./phone-tasks";
 import { endSession, useDone } from "./useDone";
 import { useOdinFeeds } from "./useOdinFeeds";
 import { useOdinProfile } from "./useOdinProfile";
-import { taskPrompt, useMyTasks, useOdinTasks } from "./useOdinTasks";
+import {
+	type OdinTask,
+	parseTask,
+	taskPrompt,
+	useMyTasks,
+	useOdinTasks,
+} from "./useOdinTasks";
 import { useOdinWorkspace } from "./useOdinWorkspace";
 import { usePaneMeta } from "./usePaneMeta";
 import { blockedMove } from "./usePendingFocus";
@@ -415,7 +426,7 @@ export function useCrow() {
 		const pane = paneId ? store.panes[paneId] : undefined;
 		const place = followUp ? openAt : await placeOf(pane);
 		if (!pane || !place) {
-			toast.error("Couldn't start a Claude session for the raven");
+			toast.error("Couldn't start a session for the raven");
 			return false;
 		}
 		const { workspaceId } = place;
@@ -478,7 +489,7 @@ export function useCrow() {
 		void (async () => {
 			if (!(await waitForPrompt(pane, workspaceId))) {
 				useTabsStore.getState().setPaneStatus(pane.id, "permission");
-				toast.error("Claude didn't reach its prompt - type it in");
+				toast.error("The session didn't reach its prompt - type it in");
 				return;
 			}
 			await utils.client.terminal.write.mutate({
@@ -543,12 +554,11 @@ export function useCrow() {
 	const { todos, add, setPane } = useMyTasks();
 	const { isDone, set: setRowDone } = useDone();
 	const rows = useSearchableItems();
-	// What the phone's Tasks lists beside my own: Next in line as its column
-	// shows it, less a row that repeats one already taken.
+	// What the phone's Tasks lists beside my own: Tasks > All's rows (every
+	// source, not Done, duplicates merged), less those with a live session,
+	// which the phone's Board shows.
 	const queue = useNextInLineQueue();
-	const waiting = [...queue.pinned, ...queue.unpinned].filter(
-		(row) => !queue.duplicateFor(row),
-	);
+	const waiting = useAllItems().filter((row) => !queue.livePaneFor(row));
 	const { syncStale } = useOdinFeeds();
 	const { launch } = useLaunchTaskSession();
 	const odinReply = electronTrpc.notifications.odinReply.useMutation();
@@ -678,13 +688,15 @@ async function launchTask(
 	onFailed?: (error: string) => void,
 	/** The session that asked for it (`from=`): the new one joins its group. */
 	from?: string,
+	/** Context typed on the phone's Start, as the desktop's "+ Add context". */
+	context?: string,
 ): Promise<string | null> {
 	// Its Slack thread already has a session the host's Night Agent started:
 	// a second one would do the same work over.
 	const ran = await startedOnHost(taskPrompt(task));
 	if (ran) {
 		const why = `Not started: the remote host already ran a session on this task's Slack thread ("${ran.title}").`;
-		toast.info(`${task.title}: ${why}`);
+		toast.info(`${emojify(task.title)}: ${why}`);
 		onFailed?.(why);
 		return null;
 	}
@@ -704,17 +716,31 @@ async function launchTask(
 		skill: task.skill,
 		repoPath: task.repo,
 		onHost,
-		...(lead && { guidelines: ledByLine(lead.title, lead.group) }),
+		guidelines: [lead && ledByLine(lead.title, lead.group), context]
+			.filter(Boolean)
+			.join("\n\n"),
 		onCreated: (created) => {
 			if (lead)
 				useTabsStore.setState((state) => ({
 					panes: withGroup(state.panes, created.paneId, lead.group),
 				}));
+			// Linked once the card is up, not when the launch returns: a remote
+			// launch can take minutes, and an unlinked task looks never started,
+			// so the "already ran" guard let a rerun start it a second time.
+			deps.setPane(task.id, created.paneId);
 			onCreated?.(created.paneId);
 		},
 	});
 	if (!result.ok) {
-		toast.error(`${task.title}: ${result.error}`);
+		// The card is gone again: the task goes back to how it was.
+		useOdinTasks.setState((state) => ({
+			tasks: state.tasks.map((t) =>
+				t.id === task.id
+					? { ...t, paneId: task.paneId, paneIds: task.paneIds }
+					: t,
+			),
+		}));
+		toast.error(`${emojify(task.title)}: ${result.error}`);
 		onFailed?.(result.error);
 		return null;
 	}
@@ -753,14 +779,23 @@ function openedPane(
 	task: CrowDeps["todos"][number],
 	deps: CrowDeps,
 	onHost?: boolean,
+	context?: string,
 ): Promise<string> {
 	return new Promise((resolve) => {
 		let error = "Couldn't start it.";
 		const answer = (paneId: string | null) =>
 			resolve(JSON.stringify(paneId ? { paneId } : { error }));
-		void launchTask(task, deps, answer, onHost, (why) => {
-			error = why;
-		}).then(answer);
+		void launchTask(
+			task,
+			deps,
+			answer,
+			onHost,
+			(why) => {
+				error = why;
+			},
+			undefined,
+			context,
+		).then(answer);
 	});
 }
 
@@ -783,6 +818,69 @@ export function awayProfile(
 	return own === activeId ? undefined : own;
 }
 
+/** How long an add counts as a retry of the same one, not a second task. */
+const RETRY_WINDOW_MS = 30 * 60_000;
+
+/**
+ * The task a retried `add` already made: same title and notes, added in the
+ * last half hour and not a schedule. A call that timed out on the session's
+ * side (a slow tunnel, a busy window) often still lands, so the retry would
+ * otherwise add, and start, the same task twice.
+ */
+export function retriedAdd(
+	tasks: OdinTask[],
+	text: string,
+	now = Date.now(),
+): OdinTask | undefined {
+	const { title, notes } = parseTask(text);
+	return tasks.find(
+		(task) =>
+			!task.cron &&
+			task.title === title &&
+			task.notes === notes &&
+			now - task.createdAt < RETRY_WINDOW_MS,
+	);
+}
+
+const TWIN_WINDOW_MS = 30 * 24 * 60 * 60_000;
+
+/** A title's first three words, lowercased, punctuation dropped. */
+function titleHead(title: string): string | undefined {
+	const words = title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+	return words.length >= 3 ? words.slice(0, 3).join(" ") : undefined;
+}
+
+/**
+ * A session already started, in the last 30 days, on work whose title opens
+ * with the same three words, done or not: a second start would redo it.
+ * The tasks and sessions lists hide finished ones, so a session that looks
+ * there finds nothing and starts the same work again.
+ */
+export function startedTwin(
+	tasks: OdinTask[],
+	text: string,
+	now = Date.now(),
+): OdinTask | undefined {
+	const head = titleHead(parseTask(text).title);
+	if (!head) return undefined;
+	return tasks.find(
+		(task) =>
+			!task.cron &&
+			!!task.paneId &&
+			now - task.createdAt < TWIN_WINDOW_MS &&
+			titleHead(task.title) === head,
+	);
+}
+
+/** Why a start was refused: the earlier session, and how to go on anyway. */
+function twinNote(earlier: OdinTask, open: boolean): string {
+	const when = new Date(earlier.createdAt).toISOString().slice(0, 10);
+	const where = open
+		? "its session is still on the board"
+		: "its session has finished";
+	return `a session already ran on "${earlier.title}" (added ${when}; ${where}). Check what it left (its PRs, files and replies) before redoing that work. If this really is other work, ask again with --data-urlencode again=true.`;
+}
+
 /** Sessions asked for from another profile: each starts once Odin is on its profile. */
 const heldStarts: { taskId: string; profileId: string; from: string }[] = [];
 
@@ -795,7 +893,7 @@ type CrowDeps = {
 	isDone: ReturnType<typeof useDone>["isDone"];
 	setRowDone: ReturnType<typeof useDone>["set"];
 	/** Every feed row, Done'd ones included - what a session was started on. */
-	rows: AllItem[];
+	rows: (AllItem & { done: boolean })[];
 	/** Next in line, in its order: my own tasks and the feeds' rows not started. */
 	waiting: AllItem[];
 	startRow: ReturnType<typeof useNextInLineQueue>["start"];
@@ -813,12 +911,42 @@ type CrowDeps = {
  * removed the pane, so the task went back to waiting, as if never started.
  */
 function endSessionAndRow(pane: Pane, deps: CrowDeps) {
-	const row = deps.rows.find((item) => paneWorksOn(pane, item));
+	const row = rowOfPane(deps.rows, pane);
 	// Another session still open on the same task keeps it open.
 	const others = Object.values(useTabsStore.getState().panes);
-	if (row && !deps.isDone(row) && rowFinishedWith(others, pane.id, row))
+	if (
+		row &&
+		!deps.isDone(row) &&
+		rowFinishedWith(others, pane.id, row, deps.rows)
+	)
 		deps.setRowDone(row, true);
 	endSession(pane.id);
+}
+
+/**
+ * A child session's message to its group's parent, sent now instead of at the
+ * end of its turn: typed into the parent like the end-of-turn note, and a
+ * closed parent is resumed with it. A parent parked in Idle gets nothing.
+ */
+export function tellParent(
+	args: Record<string, string | undefined>,
+	panes: Record<string, Pane>,
+	send = sendToParent,
+): string {
+	const from = args.from ?? "";
+	const text = args.text?.trim();
+	if (!panes[from]) return "Need from=$ODIN_PANE_ID: the session sending it.";
+	if (!text) return "Need text: the message for the parent.";
+	const parentId = memberNoteTarget(panes, from);
+	const parent = parentId ? panes[parentId] : undefined;
+	if (!parentId || !parent)
+		return "This session has no parent: it is in no session group, its group has no parent, or it is the parent.";
+	const title = parent.userTitle ?? parent.odinTaskTitle ?? parent.name;
+	if (parent.odinParked)
+		return `Not sent: the parent "${title}" is parked in Idle by the user.`;
+	if (!send(from, parentId, text))
+		return "Not sent: Odin's board isn't open to type it.";
+	return `Sent to the parent "${title}". Odin types it in when its prompt is free, or resumes it with it if it is closed.`;
 }
 
 /** One `/odin` call, answered as the text the crow reads back. */
@@ -865,6 +993,8 @@ function runOdinAction(
 				// A session was started on it at some point, open or not.
 				ran: !!task.paneId,
 				queued: queued(task.paneId),
+				// Where the New task box set it to run, if it did.
+				onHost: task.onHost,
 			})),
 			...(forPhone ? phoneSourceTasks(deps.waiting, queue) : []),
 		]);
@@ -880,6 +1010,7 @@ function runOdinAction(
 					queued: pane.odinQueued?.reason,
 				})),
 		);
+	if (action === "tell-parent") return tellParent(args, panes);
 	if (action === "add") {
 		if (!args.text?.trim()) return "Need text.";
 		const place = parseQueuePlace(args.up_next);
@@ -888,17 +1019,45 @@ function runOdinAction(
 		const due = parseDueDay(args.due);
 		if (due === null) return "due must be a day as YYYY-MM-DD.";
 		// Before the task is added: a project that can't be made adds nothing.
-		// No project named: a session of a group that was made a project files
-		// what it starts in that project.
+		// No project named: what a session adds goes in its own task's project,
+		// and a session of a group that was made a project files what it starts
+		// in that project.
 		const project = args.project?.trim()
 			? projectNamed(args.project)
-			: args.start === "true" && args.from
-				? existingProject(
-						useTabsStore.getState().panes[args.from]?.odinGroup?.name,
-					)
+			: args.from
+				? (sessionProject(
+						args.from,
+						useOdinTasks.getState().tasks,
+						useTaskMeta.getState().projects,
+					) ??
+					(args.start === "true"
+						? existingProject(
+								useTabsStore.getState().panes[args.from]?.odinGroup?.name,
+							)
+						: undefined))
 				: undefined;
 		if (project === null)
-			return `No room for a new project (${MAX_CUSTOM_OPTIONS} at most). Use one that exists, or remove one on the Projects page.`;
+			return `No room for a new project (${MAX_CUSTOM_OPTIONS} at most). Use one that exists, or remove one on the Library page.`;
+		const twin = retriedAdd(useOdinTasks.getState().tasks, args.text);
+		if (twin) {
+			const running = started(twin.paneId) || !!queued(twin.paneId);
+			// Asked to start, added but never started: start it now, once.
+			if (
+				args.start === "true" &&
+				!twin.paneId &&
+				!awayProfile(args.from, deps.activeId)
+			) {
+				void launchTask(twin, deps, undefined, undefined, undefined, args.from);
+				return `"${twin.title}" was already added a moment ago, so it wasn't added again. Started it on the board.`;
+			}
+			return `"${twin.title}" was already added a moment ago${running ? " and its session is on the board" : ""}, so it wasn't added${args.start === "true" ? " or started" : ""} again.`;
+		}
+		const earlier =
+			args.start === "true" && args.open !== "true" && args.again !== "true"
+				? startedTwin(useOdinTasks.getState().tasks, args.text)
+				: undefined;
+		if (earlier)
+			return `Not added: ${twinNote(earlier, started(earlier.paneId))}`;
 		const before = useOdinTasks.getState().tasks[0];
 		// Asked by a session of another profile: the task goes on that
 		// profile's list, not the one on screen.
@@ -944,7 +1103,13 @@ function runOdinAction(
 		void launchTask(task, deps, undefined, onHost, undefined, args.from);
 		return `Added "${title}"${lined} and started it on the board.`;
 	}
-	if (action === "schedule") return addSchedule(args, deps.add);
+	// A session's own profile's schedules, whichever profile the window is on.
+	const profileId = awayProfile(args.from, deps.activeId) ?? deps.activeId;
+	if (action === "schedules") return listSchedules(profileId);
+	if (action === "schedule")
+		return args.id
+			? editSchedule(args, profileId)
+			: addSchedule(args, deps.add);
 	if (action === "profile") {
 		// The same switch as the profile menu: the window follows, feeds reload.
 		if (!args.id) return "Need id.";
@@ -1005,11 +1170,14 @@ function runOdinAction(
 		if (awayProfile(args.from, deps.activeId))
 			return "Not started: Odin's window is on another profile than this session's, so those tasks and the sessions started for them would belong to that profile. Ask again when the user is back on this session's profile.";
 		const ids = (args.ids ?? "").split(",").map((id) => id.trim());
-		// The phone's Start on a feed's row: as Next in line's, with nothing asked.
+		// The phone's Start asks these two, as the desktop's Start dialog does.
+		const context = args.context ?? "";
+		const onHost = args.host ? args.host === "true" : undefined;
+		// The phone's Start on a feed's row: as Next in line's, already answered.
 		const row = phoneSourceRow(deps.waiting, args.ids ?? "");
 		if (row)
 			return deps
-				.startRow(row, undefined, { guidelines: "", images: [] })
+				.startRow(row, undefined, { guidelines: context, images: [], onHost })
 				.then((result) =>
 					JSON.stringify(
 						result.ok ? { paneId: result.paneId } : { error: result.error },
@@ -1030,7 +1198,7 @@ function runOdinAction(
 			return `Lined up ${added.length} to run one by one (${line.length + added.length} waiting) - Odin starts each when the last stops working: ${added.map(title).join("; ")}`;
 		}
 		if (args.open === "true" && tasks.length === 1)
-			return openedPane(tasks[0], deps);
+			return openedPane(tasks[0], deps, onHost, context);
 		// A task that already has an open session (Remote auto-start may have
 		// started it a moment ago) gets no second one: Start another session
 		// on the board is how you ask for that.
@@ -1044,6 +1212,16 @@ function runOdinAction(
 						pane.odinTaskTitle === task.title ||
 						pane.odinBrief === taskPrompt(task)),
 			);
+		// A session asking to start work it, or another session, already ran.
+		if (args.from && args.again !== "true")
+			for (const task of tasks) {
+				const earlier = startedTwin(
+					useOdinTasks.getState().tasks.filter((other) => other.id !== task.id),
+					task.title,
+				);
+				if (earlier)
+					return `Not started: ${twinNote(earlier, started(earlier.paneId))}`;
+			}
 		const todo = tasks.filter((task) => !running(task));
 		const skipped = tasks.filter(running);
 		// Not awaited: a launch can sit behind the machine's capacity gate.
@@ -1143,6 +1321,26 @@ function runOdinAction(
 			nights: phoneNights(nightLog, offHours, paneOf),
 		});
 	}
+	// A session needs a secret: you type the value, it goes to Odin's main
+	// process for that session, and the session hears only whether you gave it.
+	if (action === "secret") {
+		const pane = panes[args.paneId ?? ""];
+		const title =
+			pane?.userTitle ?? pane?.odinTaskTitle ?? pane?.name ?? "A session";
+		const name = args.name ?? "";
+		return askSecret(
+			title,
+			name,
+			args.why ?? "",
+			(value) =>
+				deps.utils.client.secrets.give.mutate({
+					pane: args.paneId ?? "",
+					name,
+					value,
+				}),
+			10 * 60_000,
+		);
+	}
 	// Autopilot's guard held one of a session's own calls: you decide, here and now.
 	if (action === "gsd-approve") {
 		const pane = panes[args.paneId ?? ""];
@@ -1151,15 +1349,19 @@ function runOdinAction(
 		// A question of its own (a teammate match) is asked with or without Autopilot.
 		return confirmInWindow(
 			args.question
-				? `"${title}" ${args.question}`
-				: `"${title}" wants to ${args.app ? `use ${args.app}` : "run a command"}. Allow it?`,
+				? `${title} ${args.question}`
+				: `${title} wants to ${args.app ? `use ${args.app}` : "run a command"}`,
 			{
-				note: `${args.question ? "" : `Autopilot stopped it: ${args.why ?? "it may act in your name"}.\n\n`}${args.what ?? ""}\n\nNo answer in 90 seconds means no: ${args.noAnswer ?? "Claude leaves it for you as an action item."}`,
+				lead: args.what,
+				note: `${args.question ? "" : `Autopilot paused it: ${args.why ?? "it may act in your name"}.\n`}No answer in 90 seconds means no${args.noAnswer ? `: ${args.noAnswer}` : "."}`,
 				waitMs: 90_000,
 			},
 		).then((yes) => (yes ? "allow" : "deny"));
 	}
 	if (action === "guide") return odinGuide(args.q);
+	if (action === "projects") return listProjects(deps.rows);
+	if (action === "project") return projectAction(args, deps.rows);
+	if (action === "items") return openItems(deps.rows, args.q);
 	if (action === "state") return readState(args);
 	if (action === "set") return writeState(args);
 	if (action === "run") return runAction(args);
@@ -1174,6 +1376,18 @@ function runOdinAction(
 		if (blocked) return blocked;
 		void deps.router.navigate({ to: args.to });
 		return `Opened ${args.to}.`;
+	}
+	// `electron-run view` on a remote host: the app's screen opens in the
+	// session's drawer whichever view shows it. A `!view` block opens it only
+	// from the chat view, and in the terminal view `!` is bash mode.
+	if (action === "view") {
+		const port = Number(args.port);
+		if (!args.paneId || !panes[args.paneId])
+			return "No session with that paneId.";
+		if (!Number.isInteger(port) || port < 1 || port > 65535 || !args.password)
+			return "Need paneId, port and password.";
+		showHostScreen(args.paneId, { port, password: args.password });
+		return "Opened the app's screen in the session's View tab in Odin.";
 	}
 	// The phone's reply: resume an exited session with it, or "live".
 	if (action === "phone-reply")
@@ -1268,7 +1482,7 @@ function runOdinAction(
 			),
 		);
 	}
-	// The phone's Remind me: as the board's bell, done now and back on `day`.
+	// The phone's Remind me: as the board's bell, done now and back on `day`, at `at` when it came.
 	if (action === "remind") {
 		const pane = args.paneId ? panes[args.paneId] : undefined;
 		if (!pane || !args.day)
@@ -1282,9 +1496,10 @@ function runOdinAction(
 		remindSession(
 			{ sessionId, cwd, title, brief: meta.briefByPane[pane.id] },
 			args.day,
+			args.at,
 		);
 		endSessionAndRow(pane, deps);
-		return `Reminding you ${args.day} - ${title}.`;
+		return `Reminding you ${args.day}${args.at ? ` ${args.at}` : ""} - ${title}.`;
 	}
-	return `Unknown action "${action}" - use guide, tasks, start, add, star, sessions, night, done, remind, resume, settings, setting, state, set, open, api or call.`;
+	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, schedule, schedules, star, sessions, tell-parent, night, done, remind, resume, settings, setting, state, set, open, api or call.`;
 }

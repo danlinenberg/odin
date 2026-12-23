@@ -57,7 +57,9 @@ export function hostReady(screen: string): boolean {
  * main/lib/remote-host/session.ts). Enter there resumes the conversation.
  */
 export function idleStopped(screen: string): boolean {
-	return /Odin stopped Claude here after .* with no output/.test(screen);
+	return /Odin stopped (?:Claude|the session) here after .* with no output/.test(
+		screen,
+	);
 }
 
 /**

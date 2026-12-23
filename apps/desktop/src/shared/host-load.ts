@@ -22,11 +22,13 @@ export interface HostLoadReading extends HostLoad {
  * freezes every session while /proc/meminfo still shows gigabytes free.
  * The slice's current figure counts its file cache too, which the kernel
  * drops before it gets near the cap; UserSliceCache is that part (file pages
- * less shared memory, which can't be dropped). DiskFree is the home volume's
- * free GB, which runs out first as worktrees pile up.
+ * less shared memory, which can't be dropped, plus the kernel's reclaimable
+ * slab: file names and inodes, gigabytes on a host full of worktrees).
+ * DiskFree is the home volume's free GB, which runs out first as worktrees
+ * pile up.
  */
 export const HOST_LOAD_COMMAND =
-	'cat /proc/meminfo /proc/loadavg; echo UserSliceCurrent: $(cat /sys/fs/cgroup/user.slice/memory.current 2>/dev/null); echo UserSliceMax: $(cat /sys/fs/cgroup/user.slice/memory.max 2>/dev/null); echo UserSliceCache: $(awk \'$1=="file"{f=$2} $1=="shmem"{s=$2} END{if(f!="")print f-s}\' /sys/fs/cgroup/user.slice/memory.stat 2>/dev/null); echo DiskFree: $(df -Pk ~ 2>/dev/null | awk \'NR==2{printf "%.1f", $4/1048576}\'); nproc';
+	'cat /proc/meminfo /proc/loadavg; echo UserSliceCurrent: $(cat /sys/fs/cgroup/user.slice/memory.current 2>/dev/null); echo UserSliceMax: $(cat /sys/fs/cgroup/user.slice/memory.max 2>/dev/null); echo UserSliceCache: $(awk \'$1=="file"{f=$2} $1=="shmem"{s=$2} $1=="slab_reclaimable"{r=$2} END{if(f!="")printf "%.0f", f-s+r}\' /sys/fs/cgroup/user.slice/memory.stat 2>/dev/null); echo DiskFree: $(df -Pk ~ 2>/dev/null | awk \'NR==2{printf "%.1f", $4/1048576}\'); nproc';
 
 /**
  * Two reads of /proc/stat a second apart, for `parseHostLoad`'s `cpuPercent`.

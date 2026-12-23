@@ -228,6 +228,75 @@ function statusOf(pr: PrJson): PullRequestStatus | null {
 }
 
 /**
+ * The token that last read each owner's repos, by gh runner. Without it every
+ * poll of a PR the active account can't see spawned a failing `gh` first, and
+ * a spawn from Odin's main process can hold it for a second on a busy Mac.
+ */
+const tokenByOwner = new WeakMap<GhExec, Map<string, string>>();
+
+/**
+ * GitHub can't be reached at all: no network, DNS, a proxy or firewall cutting
+ * the connection, a timeout. Another account can't do better, so the fallback
+ * stops there instead of spawning a dozen more gh (and keychain) processes.
+ */
+const OFFLINE =
+	/error connecting to|could not resolve host|timed? ?out|i\/o timeout|connection (refused|reset)|network is unreachable|no such host|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|TLS handshake/i;
+
+export function isOffline(error: unknown): boolean {
+	const stderr =
+		error && typeof error === "object" && "stderr" in error
+			? String((error as { stderr?: unknown }).stderr ?? "")
+			: "";
+	const message = error instanceof Error ? error.message : String(error);
+	return OFFLINE.test(`${stderr}\n${message}`);
+}
+
+/**
+ * Each logged-in gh account's token. `gh auth status` and every `gh auth token`
+ * read the keychain, and a busy board asked for them on every missed poll, so
+ * Odin's own gh keeps the list for a few minutes.
+ */
+const ACCOUNT_TOKENS_MS = 5 * 60_000;
+let defaultTokens: { at: number; tokens: Promise<string[]> } | null = null;
+
+function accountTokens(exec: GhExec): Promise<string[]> {
+	if (
+		exec === gh &&
+		defaultTokens &&
+		Date.now() - defaultTokens.at < ACCOUNT_TOKENS_MS
+	)
+		return defaultTokens.tokens;
+	const tokens = (async () => {
+		const { stdout } = await exec(["auth", "status"]);
+		const out: string[] = [];
+		for (const [, account] of stdout.matchAll(ACCOUNT)) {
+			try {
+				const { stdout: token } = await exec([
+					"auth",
+					"token",
+					"--user",
+					account,
+				]);
+				if (token.trim()) out.push(token.trim());
+			} catch {
+				// This account's keychain entry is gone: the others may still work.
+			}
+		}
+		return out;
+	})().catch(() => [] as string[]);
+	if (exec === gh) {
+		const entry = { at: Date.now(), tokens };
+		defaultTokens = entry;
+		// Nothing found is not worth keeping: gh may be signing in right now.
+		void tokens.then((found) => {
+			if (!found.length && defaultTokens === entry) defaultTokens = null;
+		});
+	}
+	return tokens;
+}
+const OWNER = /github\.com\/([\w.-]+)\/|(?:^|\s)repos\/([\w.-]+)\//;
+
+/**
  * `gh` talks to github.com as its *active* account, so a repo only a second
  * logged-in account can see 404s - a work org while the personal account is
  * active, or the reverse. The owner in the url doesn't name the account that
@@ -248,38 +317,50 @@ export async function ghAsAnyAccount<T>(
 	/** Each account's failure as it happens, for a caller that reports why. */
 	onError?: (error: unknown) => void,
 ): Promise<T | null> {
+	const owner = args.join(" ").match(OWNER)?.slice(1).find(Boolean);
+	const remembered = tokenByOwner.get(exec) ?? new Map<string, string>();
+	tokenByOwner.set(exec, remembered);
+	const known = owner ? remembered.get(owner) : undefined;
+	if (known) {
+		try {
+			return parse((await exec(args, { GH_TOKEN: known })).stdout);
+		} catch (error) {
+			onError?.(error);
+			if (isOffline(error)) return null;
+			// Revoked or rotated: look again from the top.
+			if (owner) remembered.delete(owner);
+		}
+	}
+	const found = (token: string) => {
+		if (owner) remembered.set(owner, token);
+	};
 	try {
 		return parse((await exec(args)).stdout);
 	} catch (error) {
-		// Fall through to the connections and the other accounts.
 		onError?.(error);
+		if (isOffline(error)) return null;
+		// Fall through to the connections and the other accounts.
 	}
 	for (const token of await connections().catch(() => [])) {
+		if (token === known) continue;
 		try {
-			return parse((await exec(args, { GH_TOKEN: token })).stdout);
+			const out = parse((await exec(args, { GH_TOKEN: token })).stdout);
+			found(token);
+			return out;
 		} catch (error) {
 			// Not this connection's repo either.
 			onError?.(error);
 		}
 	}
-	let authStatus: string;
-	try {
-		authStatus = (await exec(["auth", "status"])).stdout;
-	} catch {
-		return null;
-	}
-	for (const [, account] of authStatus.matchAll(ACCOUNT)) {
+	for (const token of await accountTokens(exec)) {
 		try {
-			const { stdout: token } = await exec([
-				"auth",
-				"token",
-				"--user",
-				account,
-			]);
-			return parse((await exec(args, { GH_TOKEN: token.trim() })).stdout);
+			const out = parse((await exec(args, { GH_TOKEN: token })).stdout);
+			found(token);
+			return out;
 		} catch (error) {
 			// Not this account's repo either.
 			onError?.(error);
+			if (isOffline(error)) return null;
 		}
 	}
 	return null;
@@ -454,18 +535,55 @@ export async function pullRequestState(
  * one answer, including one still in flight. closePullRequest drops its url.
  */
 const STATE_SHARE_MS = 20_000;
+/**
+ * No account could answer: offline, or a PR nobody here can see. Asking again
+ * every poll spawned the whole account fallback for every PR on the board, so
+ * that answer is kept for a few minutes instead.
+ */
+const MISS_SHARE_MS = 3 * 60_000;
+/**
+ * gh processes for PR states at once. Coming back to Odin resumes every card's
+ * poll together, and each lookup is one to several gh processes.
+ */
+const MAX_LOOKUPS = 4;
+let lookups = 0;
+const waiting: Array<() => void> = [];
+
+async function limited<T>(run: () => Promise<T>): Promise<T> {
+	if (lookups >= MAX_LOOKUPS)
+		await new Promise<void>((resolve) => waiting.push(resolve));
+	lookups += 1;
+	try {
+		return await run();
+	} finally {
+		lookups -= 1;
+		waiting.shift()?.();
+	}
+}
 const sharedStates = new Map<
 	string,
-	{ at: number; state: Promise<PullRequestStatus | null> }
+	{ at: number; state: Promise<PullRequestStatus | null>; miss?: boolean }
 >();
 
 export function sharedPullRequestState(
 	url: string,
 ): Promise<PullRequestStatus | null> {
 	const hit = sharedStates.get(url);
-	if (hit && Date.now() - hit.at < STATE_SHARE_MS) return hit.state;
-	const state = pullRequestState(url);
-	sharedStates.set(url, { at: Date.now(), state });
+	if (hit && Date.now() - hit.at < (hit.miss ? MISS_SHARE_MS : STATE_SHARE_MS))
+		return hit.state;
+	const state = limited(() => pullRequestState(url));
+	const entry: { at: number; state: typeof state; miss?: boolean } = {
+		at: Date.now(),
+		state,
+	};
+	sharedStates.set(url, entry);
+	void state.then(
+		(status) => {
+			// Timed from the answer, not the ask: a queued lookup can wait a while.
+			if (status === null) Object.assign(entry, { miss: true, at: Date.now() });
+		},
+		() => {},
+	);
 	// A failed lookup is not shared: the next poll asks again.
 	state.catch(() => {
 		if (sharedStates.get(url)?.state === state) sharedStates.delete(url);
@@ -794,18 +912,27 @@ export async function pullRequestWorktrees(
 		return lists.get(dir) as Promise<string>;
 	};
 	const home = mainCheckout(await listOf(checkout)) ?? checkout;
-	const prose = withoutUrls(transcript);
-	const cloneOf = async (repo: string): Promise<string | null> => {
+	// Scanning a long transcript for paths is the slow part: only when the
+	// sibling clone isn't it, once per transcript, and once per repo.
+	let prose: string | undefined;
+	const findClone = async (repo: string): Promise<string | null> => {
 		if (basename(home) === repo) return home;
-		for (const dir of new Set([
-			join(dirname(home), repo),
-			...dirsNamed(prose, repo),
-		])) {
+		const sibling = join(dirname(home), repo);
+		if ((await gitDirExists(sibling)) && (await originIs(sibling, repo)))
+			return sibling;
+		prose ??= withoutUrls(transcript);
+		for (const dir of new Set(dirsNamed(prose, repo))) {
+			if (dir === sibling) continue;
 			if ((await gitDirExists(dir)) && (await originIs(dir, repo))) {
 				return dir;
 			}
 		}
 		return null;
+	};
+	const clones = new Map<string, Promise<string | null>>();
+	const cloneOf = (repo: string) => {
+		if (!clones.has(repo)) clones.set(repo, findClone(repo));
+		return clones.get(repo) as Promise<string | null>;
 	};
 
 	const found = await Promise.all(

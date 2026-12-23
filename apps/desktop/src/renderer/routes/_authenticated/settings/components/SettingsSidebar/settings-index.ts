@@ -43,7 +43,7 @@ export const SCREENS = [
 	{
 		to: "/settings/remote",
 		label: "Remote",
-		hint: "EC2 host, auto-start, iPhone app, Remote Control",
+		hint: "EC2 host, auto-start, phone app, agent to agent, Remote Control",
 		icon: BsCloud,
 	},
 	{
@@ -207,28 +207,14 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 			"install library cli agent reach agent-reach internet web search read youtube subtitles github reddit twitter x bilibili",
 	},
 	{
-		label: "Autopilot",
-		to: "/settings/advanced",
-		section: "Experimental",
-		keywords:
-			"autopilot auto pilot gsd get shit done mode experimental beta auto run",
-	},
-	{
 		label: "Agent conversations",
-		to: "/settings/advanced",
-		section: "Experimental",
-		keywords:
-			"agent to agent teammates sessions talk conversations experimental beta",
-	},
-	{
-		label: "Find teammates working on the same thing",
-		to: "/settings/advanced",
+		to: "/settings/remote",
 		section: "Agent to agent",
-		keywords: "overlap same work teammates match relay encrypted agent",
+		keywords: "agent to agent teammates sessions talk conversations a2a",
 	},
 	{
 		label: "Your team link",
-		to: "/settings/advanced",
+		to: "/settings/remote",
 		section: "Agent to agent",
 		keywords: "team link add teammate invite connect agent to agent relay",
 	},
@@ -366,7 +352,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		label: "Phone access",
 		to: "/settings/remote",
 		section: "Phone",
-		keywords: "iphone ios app pair qr code mobile relay",
+		keywords: "iphone ios android apk app pair qr code mobile relay",
 	},
 	{
 		label: "Remote Control",

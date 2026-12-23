@@ -95,10 +95,29 @@ export function nightInstructions(sort: string, offHours: string): string {
 	return [
 		sort,
 		offHours &&
-			`For the overnight run, which starts these one by one while I'm away:\n${offHours}`,
+			`For the overnight run, which starts these one by one while I'm away:\n${offHours}\nEvery task these say not to run, start or pick up goes in "hide", not "order".`,
 	]
 		.filter(Boolean)
 		.join("\n\n");
+}
+
+/**
+ * The rows a night may start, in order: pins first, then only rows the
+ * ranking put in its order. A row it left out of both its order and its
+ * hide list is not started - at night nobody is there to stop a wrong one.
+ */
+export function nightCandidates<Row extends { key: string }>(
+	pinned: Row[],
+	unpinned: Row[],
+	ranking: Pick<NightRanking, "order" | "hidden">,
+): Row[] {
+	const { order, hidden } = ranking;
+	const ranked = unpinned
+		.filter((row) => order.has(row.key))
+		.toSorted(
+			(a, b) => (order.get(a.key) as number) - (order.get(b.key) as number),
+		);
+	return [...pinned, ...ranked].filter((row) => !hidden.has(row.key));
 }
 
 /**
@@ -220,12 +239,11 @@ export function useNightAgentRunner() {
 					{ night: forNight },
 				);
 			}
-			const { order, hidden } = night.current as NightRanking;
-			const rank = (key: string) => order.get(key) ?? order.size;
-			const rest = [
-				...pinned,
-				...unpinned.toSorted((a, b) => rank(a.key) - rank(b.key)),
-			].filter((row) => !hidden.has(row.key) && !duplicateFor(row));
+			const rest = nightCandidates(
+				pinned,
+				unpinned,
+				night.current as NightRanking,
+			).filter((row) => !duplicateFor(row));
 			return [...picks, ...rest.filter((row) => !picks.includes(row))];
 		};
 
@@ -607,21 +625,14 @@ export function useNightAgentRunner() {
 						`Ranked ${waiting.length} waiting rows; your instructions ruled out ${ruledOut.length}${ruledOut.length ? `: ${ruledOut.join(", ")}` : ""}.`,
 					);
 				}
-				const { order, hidden } = night.current as NightRanking;
+				const ranking = night.current as NightRanking;
 				const { pinned, unpinned } = latest.current;
-				const rank = (key: string) => order.get(key) ?? order.size;
-				const item = [
-					...pinned,
-					...unpinned.toSorted((a, b) => rank(a.key) - rank(b.key)),
-				].find(
-					(row) =>
-						!hidden.has(row.key) &&
-						!tried.current.has(row.key) &&
-						!duplicateFor(row),
+				const item = nightCandidates(pinned, unpinned, ranking).find(
+					(row) => !tried.current.has(row.key) && !duplicateFor(row),
 				);
 				if (!item)
 					return logNight(
-						`Nothing left to start: ${waiting.length} waiting, ${hidden.size} ruled out, ${tried.current.size} already tried, the rest marked duplicates.`,
+						`Nothing left to start: ${waiting.length} waiting, ${ranking.hidden.size} ruled out, ${tried.current.size} already tried, the rest unranked or marked duplicates.`,
 					);
 				tried.current.add(item.key);
 				setOffHoursStarted(offHoursStarted + 1);
