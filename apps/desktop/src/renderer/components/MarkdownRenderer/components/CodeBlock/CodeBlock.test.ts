@@ -50,6 +50,13 @@ test("a drafted message is prose, commands and trees are not", () => {
 	expect(
 		looksLikeProse("לגבי האיטיות - נראה לי שהבעיה בhost\n1. תפתחי Settings"),
 	).toBe(true);
+	// A Slack-bold header on its own line is not a code comment: a release-notes
+	// draft with *Major Updates* still reads as prose.
+	expect(
+		looksLikeProse(
+			"Odin 1.1.13 is out\n\n*Major Updates*\n- Meeting prep: a session checks the facts, drafts what to say, and keeps your standing instructions per meeting for next time\n\n*New Features (Requested)*\n- Phone: Start asks for context and where to run the task, like on your Mac",
+		),
+	).toBe(true);
 });
 
 test("a Slack mention copies as a real mention, markup as formatting", () => {
