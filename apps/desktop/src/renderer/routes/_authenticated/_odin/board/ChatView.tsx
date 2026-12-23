@@ -121,6 +121,7 @@ import {
 	stoppedParts,
 } from "shared/odin-screen-status";
 import { CROW_TAG } from "shared/odin-tags";
+import { quietCheckReader } from "shared/ping-check";
 import { groupNotifyMode } from "shared/session-group";
 import { typedText } from "shared/typed-text";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
@@ -813,6 +814,7 @@ interface LiveState {
 	head: Uint8Array;
 	items: Item[];
 	queued: string[];
+	isQuiet: ReturnType<typeof quietCheckReader>;
 }
 const liveCache = new Map<string, LiveState>();
 
@@ -906,6 +908,7 @@ function useLiveItems(path: string | null, workspaceId: string) {
 		// Mirrors of the state below, so the cleanup keeps rows that match offset.
 		let shown = saved?.items ?? [];
 		let shownQueue = saved?.queued ?? [];
+		let isQuiet = saved?.isQuiet ?? quietCheckReader();
 		setItems(shown);
 		setQueued(shownQueue);
 		setMissing(null);
@@ -954,6 +957,7 @@ function useLiveItems(path: string | null, workspaceId: string) {
 					head = new Uint8Array(0);
 					shown = [];
 					shownQueue = [];
+					isQuiet = quietCheckReader();
 					setItems(shown);
 					setQueued(shownQueue);
 					running = false;
@@ -976,7 +980,10 @@ function useLiveItems(path: string | null, workspaceId: string) {
 					}
 					const lines = parseLines(parts);
 					if (lines.length) {
-						shown = applyLines(shown, lines);
+						shown = applyLines(
+							shown,
+							lines.filter((line) => !isQuiet(line)),
+						);
 						shownQueue = applyQueue(shownQueue, lines);
 						setItems(shown);
 						setQueued(shownQueue);
@@ -1008,7 +1015,11 @@ function useLiveItems(path: string | null, workspaceId: string) {
 				const split = splitEarlier(readBytes(read), head, from === 0);
 				head = split.head;
 				start = from;
-				const rows = applyLines([], parseLines(split.lines));
+				const quietBefore = quietCheckReader();
+				const rows = applyLines(
+					[],
+					parseLines(split.lines).filter((line) => !quietBefore(line)),
+				);
 				shown = [...rows, ...shown];
 				setItems(shown);
 				setEarlierLoads((n) => n + 1);
@@ -1039,6 +1050,7 @@ function useLiveItems(path: string | null, workspaceId: string) {
 				head,
 				items: shown,
 				queued: shownQueue,
+				isQuiet,
 			});
 			if (liveCache.size > 20)
 				liveCache.delete(liveCache.keys().next().value as string);

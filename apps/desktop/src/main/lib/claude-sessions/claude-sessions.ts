@@ -17,6 +17,7 @@ import {
 } from "renderer/routes/_authenticated/_odin/board/shell-output";
 import { toolDescription } from "renderer/routes/_authenticated/_odin/board/tool-description";
 import { PR_RULES_HEADER } from "shared/odin-rules";
+import { quietCheckReader } from "shared/ping-check";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
 import {
 	assetDepth,
@@ -820,12 +821,14 @@ function messagesReader(
 	const prCreates = new Set<string>();
 	// Artifact publishes by tool_use id: the label and summary the brief shows.
 	const publishes = new Map<string, { title: string; description: string }>();
+	const isQuiet = quietCheckReader();
 	return {
 		messages,
 		line(line, parse) {
 			if (!line) return;
 			const entry = parse() as Record<string, unknown> | undefined;
 			if (entry === undefined) return;
+			const quiet = isQuiet(entry);
 			// A message sent while Claude works waits as an attachment, and is
 			// the user's turn all the same.
 			// A background agent's notice queues the same way: only a human's counts.
@@ -938,7 +941,7 @@ function messagesReader(
 			}
 			if (entry.type === "user" && !isTypedByUser(entry, raw)) return;
 			const text = entry.type === "user" ? spokenText(raw) : raw;
-			if (!text) return;
+			if (!text || quiet) return;
 			const images =
 				withImages && entry.type === "user" && Array.isArray(message?.content)
 					? base64Images(message.content)
