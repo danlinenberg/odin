@@ -200,6 +200,11 @@ test("an item with work left after the merge stays live", () => {
 	expect(
 		settledItem(`Review and approve ${PR}`, { [PR]: { state: "MERGED" } }),
 	).toBe("MERGED");
+	expect(
+		settledItem(`Comment \`terrateam apply\` on ${PR}, then merge it`, {
+			[PR]: { state: "MERGED" },
+		}),
+	).toBe("MERGED");
 });
 
 test("downloadPath reads a !download block's host path, quotes dropped", () => {
