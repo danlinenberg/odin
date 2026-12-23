@@ -39,7 +39,7 @@ const sendList = (until = now() + 3600) =>
 	);
 
 /** The runner's `start <key>`, with the tmux launch swapped for its ledger write. */
-function start(key: string, memAvailableKb = 30_000_000) {
+function start(key: string, memAvailableKb = 30_000_000, load = "1.0") {
 	const run = spawnSync(
 		"python3",
 		[
@@ -47,7 +47,7 @@ function start(key: string, memAvailableKb = 30_000_000) {
 			"-c",
 			[
 				"import sys; sys.path.insert(0, sys.argv[1]); import runner as r",
-				`r.read = lambda path: "MemTotal: 32000000 kB\\nMemAvailable: ${memAvailableKb} kB\\n" if path.endswith("meminfo") else "1.0 1.0 1.0 1/1 1\\n"`,
+				`r.read = lambda path: "MemTotal: 32000000 kB\\nMemAvailable: ${memAvailableKb} kB\\n" if path.endswith("meminfo") else "${load} 1.0 1.0 1/1 1\\n"`,
 				"r.launch = lambda task, row: r.record(row)",
 				"sys.exit(r.start_away(sys.argv[2]))",
 			].join("\n"),
@@ -134,6 +134,14 @@ describe("Tasks with the Mac closed: the runner's start", () => {
 		expect(start("task:1", 1_000_000)).toEqual({
 			code: 6,
 			out: "this host has 1.0 GB free",
+		});
+	});
+
+	test("starts on a host whose CPU is busy, as a launch from the laptop does", () => {
+		sendList();
+		expect(start("task:1", 30_000_000, "500.0")).toEqual({
+			code: 0,
+			out: "s1",
 		});
 	});
 });
