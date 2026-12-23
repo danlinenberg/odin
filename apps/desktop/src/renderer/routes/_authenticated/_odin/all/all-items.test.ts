@@ -11,6 +11,7 @@ import {
 	plainText,
 	previewPastTitle,
 	rowFinishedWith,
+	rowOfPane,
 	todoPanesOn,
 	upcomingMeetings,
 	urgencyOf,
@@ -490,9 +491,39 @@ test("one task, many sessions: newest first, and Done waits for the last", () =>
 		"pane-1000-a",
 	]);
 	// Done on one leaves the task open while the other is still going.
-	expect(rowFinishedWith(panes, older.id, task)).toBe(false);
+	expect(rowFinishedWith(panes, older.id, task, [task])).toBe(false);
 	// Done on the last one open finishes it.
-	expect(rowFinishedWith([older, ended, other], older.id, task)).toBe(true);
+	expect(rowFinishedWith([older, ended, other], older.id, task, [task])).toBe(
+		true,
+	);
+});
+
+test("tasks with the same title: Done on a session finishes its own task", () => {
+	const twin = (id: string, paneId: string) => ({
+		id,
+		title: "Test",
+		notes: "",
+		createdAt: 1,
+		paneId,
+		paneIds: [paneId],
+	});
+	const rows = allItems({
+		tasks: [twin("a", "pane-1000-a"), twin("b", "pane-2000-b")],
+		slack: [],
+		jira: [],
+		pulls: [],
+		notion: [],
+	});
+	const paneA = { id: "pane-1000-a", odinTaskTitle: "Test" };
+	const paneB = { id: "pane-2000-b", odinTaskTitle: "Test" };
+	const row = rowOfPane(rows, paneB);
+	if (!row) throw new Error("no row");
+	expect(row.key).toBe("task:b");
+	// The other task's session is still open, and doesn't hold this one up.
+	expect(rowFinishedWith([paneA, paneB], paneB.id, row, rows)).toBe(true);
+	// A second session named the same that no task claims still does.
+	const loose = { id: "pane-3000-c", odinTaskTitle: "Test" };
+	expect(rowFinishedWith([paneB, loose], paneB.id, row, rows)).toBe(false);
 });
 
 test("a task's session to-dos: sessions with to-dos, newest first, finished ones too", () => {

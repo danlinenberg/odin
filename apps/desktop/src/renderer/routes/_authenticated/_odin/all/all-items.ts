@@ -188,15 +188,36 @@ export function todoPanesOn<P extends RowPane>(
 }
 
 /**
+ * The row this session was started on. A task that holds the session's id wins
+ * over one that only shares its title: tasks can have the same title.
+ */
+export function rowOfPane<Row extends AllItem>(
+	rows: Row[],
+	pane: MatchPane,
+): Row | undefined {
+	return (
+		rows.find((row) => paneMatchRule(pane, row) === "paneIds") ??
+		rows.find((row) => paneWorksOn(pane, row))
+	);
+}
+
+/**
  * Done on session `paneId` finishes its row too, unless another session on
- * the same row is still open.
+ * the same row is still open. A session that is another row's by id isn't on
+ * this one, even with the same title.
  */
 export function rowFinishedWith(
 	panes: RowPane[],
 	paneId: string,
 	item: AllItem,
+	rows: AllItem[],
 ): boolean {
-	return !livePanesOn(panes, item).some((pane) => pane.id !== paneId);
+	return !livePanesOn(panes, item).some(
+		(pane) =>
+			pane.id !== paneId &&
+			(paneMatchRule(pane, item) === "paneIds" ||
+				!rows.some((row) => paneMatchRule(pane, row) === "paneIds")),
+	);
 }
 
 /** Priority, in the three levels every source can be read as. */

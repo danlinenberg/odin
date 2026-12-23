@@ -49,7 +49,7 @@ import {
 } from "shared/session-group";
 import stripAnsi from "strip-ansi";
 import { create } from "zustand";
-import { type AllItem, rowFinishedWith } from "../all/all-items";
+import { type AllItem, rowFinishedWith, rowOfPane } from "../all/all-items";
 import {
 	existingProject,
 	MAX_CUSTOM_OPTIONS,
@@ -59,7 +59,6 @@ import {
 	useTaskMeta,
 } from "../all/task-meta";
 import { useAllItems, useSearchableItems } from "../all/use-all-items";
-import { paneWorksOn } from "../all/use-start-item";
 import { useCardFlags } from "../board/card-flags";
 import { useNextInLineQueue } from "../board/NextInLine";
 import { phoneMove, phoneReply, phoneStart } from "../board/phone-resume";
@@ -912,10 +911,14 @@ type CrowDeps = {
  * removed the pane, so the task went back to waiting, as if never started.
  */
 function endSessionAndRow(pane: Pane, deps: CrowDeps) {
-	const row = deps.rows.find((item) => paneWorksOn(pane, item));
+	const row = rowOfPane(deps.rows, pane);
 	// Another session still open on the same task keeps it open.
 	const others = Object.values(useTabsStore.getState().panes);
-	if (row && !deps.isDone(row) && rowFinishedWith(others, pane.id, row))
+	if (
+		row &&
+		!deps.isDone(row) &&
+		rowFinishedWith(others, pane.id, row, deps.rows)
+	)
 		deps.setRowDone(row, true);
 	endSession(pane.id);
 }
