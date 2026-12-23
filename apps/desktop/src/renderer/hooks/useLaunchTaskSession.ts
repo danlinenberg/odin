@@ -199,7 +199,6 @@ export type OdinSource = "slack" | "reactions" | "jira" | "pr" | "notion";
 
 /** A work-ledger row, as much of it as a board card needs. */
 export interface DelegatedWork {
-	title: string;
 	person: string | null;
 	externalId: string;
 	source: string;
@@ -209,10 +208,9 @@ export interface DelegatedWork {
  * What the board shows for a session: what the caller passed, filled in from
  * the work ledger's row for the same conversation.
  *
- * The caller wins everywhere except the title, and there the ledger does. A
- * resume only knows a conversation by what the transcript is called - Claude's
- * own summary of it, e.g. "Ingest and execute Slack thread task" - while the
- * ledger remembers the ask it was started from.
+ * The caller wins everywhere. Its title is the name the card last had (a
+ * rename, or the brief's), while the ledger's is the raw feed row the session
+ * was launched from, e.g. "PR: https://github.com/...".
  */
 export function boardIdentity(
 	passed: {
@@ -231,7 +229,7 @@ export function boardIdentity(
 	key: string | undefined;
 } {
 	return {
-		title: delegated?.title ?? passed.title,
+		title: passed.title,
 		contact: passed.contact ?? delegated?.person ?? null,
 		pageId: passed.pageId ?? delegated?.externalId ?? null,
 		source: passed.source ?? (delegated?.source as OdinSource | undefined),
@@ -767,15 +765,12 @@ export function useLaunchTaskSession() {
 			}
 
 			// Resume rebuilds a pane for a conversation whose original one is gone
-			// - and the board keeps a card's title, person and source on the pane,
-			// so Done'ing the card threw all of it away. Task History then
-			// relaunched it under Claude's own generated title ("Ingest and
-			// execute Slack thread task"), with no person and no feed item: the
-			// ask nowhere on the card. The work ledger outlives the pane and is
-			// keyed by the conversation id, so take the identity back from there.
+			// - and the board keeps a card's person and source on the pane, so
+			// Done'ing the card threw them away. The work ledger outlives the pane
+			// and is keyed by the conversation id, so take them back from there.
 			// Sessions older than the ledger, and terminals you opened yourself,
 			// have no row and resume exactly as before.
-			// Its own try: a card that comes back nameless is a nuisance, a resume
+			// Its own try: a card that comes back with no person is a nuisance, a resume
 			// that refuses to start because the ledger couldn't be read is a
 			// broken button.
 			let delegated: DelegatedWork | undefined;
