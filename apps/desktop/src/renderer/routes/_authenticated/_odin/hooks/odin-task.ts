@@ -64,6 +64,12 @@ export interface OdinTask {
 	 */
 	onHost?: boolean;
 	/**
+	 * Pin the session to a named cluster host instead of letting the cluster
+	 * pick the freest one. Picked under Advanced > Host; a name no cluster
+	 * host still carries falls back to the cluster pick at launch.
+	 */
+	onHostName?: string;
+	/**
 	 * A run that ends with nothing for you stays on the board. Absent = such
 	 * a run is marked Done by itself, so a schedule doesn't pile up cards.
 	 */

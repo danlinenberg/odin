@@ -51,6 +51,7 @@ export function useStartTask() {
 			brief: taskPrompt(task),
 			skill: task.skill,
 			repoPath: task.repo,
+			onHostName: context?.onHostName ?? task.onHostName,
 		});
 		if (!result.ok) return toast.error(result.error);
 		// The task keeps its row and gains a way into the session - starting one

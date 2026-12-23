@@ -231,6 +231,8 @@ export function TaskBox({
 	submitLabel,
 	extraFields,
 	advanced,
+	hostName,
+	onHostNameChange,
 }: {
 	value: string;
 	placeholder?: string;
@@ -273,6 +275,13 @@ export function TaskBox({
 	 * the text and the footer until you need more. The New Task dialog's.
 	 */
 	advanced?: boolean;
+	/**
+	 * Passed with `onHostNameChange`, the box shows a Host field under Advanced
+	 * that pins the launch to a named cluster host. "" or absent: let the
+	 * cluster pick the freest host, the way the Remote switch does on its own.
+	 */
+	hostName?: string;
+	onHostNameChange?: (name: string) => void;
 }) {
 	// What the textbox shows is the text alone; the paths ride along as chips.
 	const { text, paths } = splitAttachments(value);
@@ -578,6 +587,9 @@ export function TaskBox({
 								))}
 							</select>
 						</label>
+					)}
+					{onHostNameChange && (
+						<HostSelect value={hostName ?? ""} onChange={onHostNameChange} />
 					)}
 					{extraFields}
 					{submitLabel && (
@@ -913,6 +925,52 @@ function RepoSelect({
 	);
 }
 
+/**
+ * Which cluster host the session runs on - the New Task dialog's Advanced.
+ *
+ * The list shows the main host first, then every cluster extra; "(auto)" means
+ * let hostFor pick the one with the most free memory, as a Remote launch does
+ * on its own. Nothing shows when no remote host is set up, or when the cluster
+ * has only one host (there is nothing to pick between).
+ */
+function HostSelect({
+	value,
+	onChange,
+}: {
+	value: string;
+	onChange: (name: string) => void;
+}) {
+	const { data } = electronTrpc.remoteHost.get.useQuery();
+	const host = data?.host;
+	if (!host) return null;
+	const hosts = [host, ...(data?.cluster ?? [])].map(
+		({ name, instanceId }) => name || instanceId,
+	);
+	if (hosts.length < 2) return null;
+	return (
+		<label className={FIELD}>
+			<span className={FIELD_LABEL}>Host</span>
+			<select
+				aria-label="Host"
+				title="The cluster host to run on. (auto) picks the host with the most free memory."
+				value={value}
+				onChange={(event) => onChange(event.target.value)}
+				className={cn(
+					FIELD_SELECT,
+					value ? "text-foreground" : "text-muted-foreground",
+				)}
+			>
+				<option value="">(auto)</option>
+				{hosts.map((name) => (
+					<option key={name} value={name}>
+						{name}
+					</option>
+				))}
+			</select>
+		</label>
+	);
+}
+
 /** The checkout a task's session runs in, on its row. */
 export function RepoChip({ repo }: { repo: string }) {
 	return (
@@ -1179,7 +1237,11 @@ export function QuickAddTask({
 	    the box opens, and only fills a repo you haven't picked yet. */
 	defaultRepo?: string;
 }) {
-	const { add, setOnHost: setTaskOnHost } = useMyTasks();
+	const {
+		add,
+		setOnHost: setTaskOnHost,
+		setOnHostName: setTaskOnHostName,
+	} = useMyTasks();
 	const { startTask } = useStartTask();
 	const startNow = useClaudeCommand((state) => state.startNow);
 	const setStartNow = useClaudeCommand((state) => state.setStartNow);
@@ -1202,6 +1264,8 @@ export function QuickAddTask({
 	// This computer or the remote host, for the session Start now opens.
 	// Undefined until picked, so the launch keeps Settings' rule.
 	const [onHost, setOnHost] = useState<boolean>();
+	// Picked under Advanced > Host; "" means let the cluster pick.
+	const [onHostName, setOnHostName] = useState("");
 	const dialog = useRef<HTMLDivElement>(null);
 	const body = useRef<HTMLDivElement>(null);
 	const { keys: submitKeys } = useHotkeyDisplay("SUBMIT");
@@ -1281,13 +1345,20 @@ export function QuickAddTask({
 		if (id) applyNewTaskFields(`task:${id}`, parseTask(draft).title, fields);
 		// Kept on the task: its Start dialog opens on this pick later.
 		if (id && !startNow && onHost !== undefined) setTaskOnHost(id, onHost);
+		if (id && !startNow && onHostName) setTaskOnHostName(id, onHostName);
 		markSent();
 		if (repo) addRecentRepo(repo);
 		onClose();
 		if (!startNow) return void toast.success("Added to My Tasks");
 		// The store puts a new task first, so that's the one just added.
 		const task = useOdinTasks.getState().tasks[0];
-		if (task) void startTask(task, { guidelines: "", images: [], onHost });
+		if (task)
+			void startTask(task, {
+				guidelines: "",
+				images: [],
+				onHost,
+				onHostName: onHostName || undefined,
+			});
 	};
 
 	return (
@@ -1349,6 +1420,13 @@ export function QuickAddTask({
 							<NewTaskFieldsPicker value={fields} onChange={setFields} />
 						}
 						advanced
+						hostName={onHostName}
+						onHostNameChange={(name) => {
+							setOnHostName(name);
+							// A pinned host means Remote: the launch sends it there,
+							// so the footer switch follows along.
+							if (name && onHost !== true) setOnHost(true);
+						}}
 					/>
 				</div>
 				{/* The footer is what a resize can't squeeze: TaskBox's brief takes

@@ -716,6 +716,7 @@ async function launchTask(
 		skill: task.skill,
 		repoPath: task.repo,
 		onHost,
+		onHostName: task.onHostName,
 		guidelines: [lead && ledByLine(lead.title, lead.group), context]
 			.filter(Boolean)
 			.join("\n\n"),

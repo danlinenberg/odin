@@ -8,6 +8,8 @@ export interface SessionContext {
 	images: PromptImage[];
 	/** Picked in the dialog; undefined leaves it to Settings. */
 	onHost?: boolean;
+	/** Pin the session to a named cluster host; undefined lets the cluster pick. */
+	onHostName?: string;
 }
 
 interface Pending {

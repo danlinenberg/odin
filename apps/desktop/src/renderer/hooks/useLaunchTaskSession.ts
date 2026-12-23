@@ -278,6 +278,7 @@ export function useLaunchTaskSession() {
 		guidelines,
 		planOnly,
 		onHost,
+		onHostName,
 		onCreated,
 	}: {
 		workspaceId: string;
@@ -331,6 +332,12 @@ export function useLaunchTaskSession() {
 		 * already runs, or picked in the dialog). false: on this computer.
 		 */
 		onHost?: boolean;
+		/**
+		 * Pin the session to a named cluster host. Implies `onHost: true`:
+		 * launch skips hostFor's freest-host pick and sends it to this name.
+		 * Ignored on a resume whose transcript is kept somewhere else.
+		 */
+		onHostName?: string | null;
 		/**
 		 * Called the moment the session's card is on the board, before the slow
 		 * part (worktree, prompt file, PTY). A dialog closes here rather than
@@ -412,7 +419,8 @@ export function useLaunchTaskSession() {
 				// moment ago must not stamp this session onto the profile you left.
 				planOnly ? undefined : utils.client.connections.profiles.query(),
 				// A plain new session asks where it runs; the rest decide below.
-				!planOnly && onHost === undefined && !resumeSessionId
+				// A pinned host skips the check: the pick names where it goes.
+				!planOnly && onHost === undefined && !onHostName && !resumeSessionId
 					? launchTarget()
 					: undefined,
 			]);
@@ -443,26 +451,33 @@ export function useLaunchTaskSession() {
 			// A profile with no host set up never runs one there, whatever the
 			// phone's Where pick or a launch check from before a profile switch said.
 			// Sent to the remote host: a new session to the cluster host with
-			// the most free memory, a resume to the host that keeps it.
-			const clusterHost = async (sessionId: string | null) =>
-				(await utils.client.remoteHost?.hostFor
-					.query({ sessionId })
-					.catch((error) => {
-						// A cluster host that did not answer may keep the session's
-						// folder: the main host would resume it without its files.
-						if (String(error).includes("did not answer")) throw error;
-						return null;
-					})) ??
-				host?.name ??
-				host?.instanceId ??
-				null;
+			// the most free memory, a resume to the host that keeps it. A new
+			// session with `onHostName` pinned skips the cluster pick and goes
+			// to that host by name; a resume still asks hostFor, since its
+			// conversation may live elsewhere.
+			const clusterHost = async (sessionId: string | null) => {
+				if (!sessionId && onHostName) return onHostName;
+				return (
+					(await utils.client.remoteHost?.hostFor
+						.query({ sessionId })
+						.catch((error) => {
+							// A cluster host that did not answer may keep the session's
+							// folder: the main host would resume it without its files.
+							if (String(error).includes("did not answer")) throw error;
+							return null;
+						})) ??
+					host?.name ??
+					host?.instanceId ??
+					null
+				);
+			};
 			const remote = !host
 				? null
 				: planOnly
 					? host.name || host.instanceId
 					: savedOn === "host"
 						? await clusterHost(resumeSessionId ?? null)
-						: onHost
+						: onHost || (onHostName && onHost !== false)
 							? // A resume goes to the cluster host that keeps the
 								// conversation: the freest one has no transcript of it.
 								await clusterHost(resumeSessionId ?? null)
