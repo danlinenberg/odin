@@ -1,10 +1,12 @@
 import { describe, expect, it } from "bun:test";
+import { useTabsStore } from "renderer/stores/tabs/store";
 import type { AllItem } from "../all/all-items";
 import {
 	guardDone,
 	guardTasksDone,
 	useDoneGuard,
 	withOpenTodos,
+	withWorking,
 } from "./done-guard";
 import { usePaneMeta } from "./usePaneMeta";
 
@@ -37,11 +39,47 @@ describe("guardDone", () => {
 		expect(ran).toBe(0);
 		const pending = useDoneGuard.getState().pending;
 		expect(pending?.sessions).toEqual([a]);
+		expect(pending?.working).toEqual([]);
 		expect(pending?.what).toBe("these sessions");
 		pending?.proceed();
 		expect(ran).toBe(1);
 		useDoneGuard.getState().close();
 		expect(useDoneGuard.getState().pending).toBeNull();
+	});
+
+	it("holds Done for the warning while a session is still working", () => {
+		useTabsStore.setState({
+			tabs: [{ id: "t", workspaceId: "w" }],
+			panes: {
+				pc: {
+					id: "pc",
+					tabId: "t",
+					type: "terminal",
+					name: "pc",
+					status: "working",
+				},
+			},
+		} as never);
+		let ran = 0;
+		guardDone([c], () => ran++);
+		expect(ran).toBe(0);
+		const pending = useDoneGuard.getState().pending;
+		expect(pending?.sessions).toEqual([]);
+		expect(pending?.working).toEqual([c]);
+		pending?.proceed();
+		expect(ran).toBe(1);
+		useDoneGuard.getState().close();
+		useTabsStore.setState({ tabs: [], panes: {} } as never);
+	});
+});
+
+describe("withWorking", () => {
+	it("keeps only sessions whose pane is Working now", () => {
+		const panes = {
+			pa: { status: "working" },
+			pb: { status: "review" },
+		} as never;
+		expect(withWorking([a, b, c], panes)).toEqual([a]);
 	});
 });
 

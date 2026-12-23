@@ -1,4 +1,5 @@
 import { useTabsStore } from "renderer/stores/tabs/store";
+import type { Pane } from "shared/tabs-types";
 import { create } from "zustand";
 import { type AllItem, paneWorksOn } from "../all/all-items";
 import { type BriefTodo, usePaneMeta } from "./usePaneMeta";
@@ -23,6 +24,20 @@ export function withOpenTodos(
 	);
 }
 
+/**
+ * The sessions among `sessions` whose agent is Working now - a turn in flight.
+ * Done cuts them off mid-turn, so the warning lists them so you can wait or
+ * Done anyway.
+ */
+export function withWorking(
+	sessions: GuardedSession[],
+	panes: Record<string, Pane>,
+): GuardedSession[] {
+	return sessions.filter(
+		(session) => panes[session.paneId]?.status === "working",
+	);
+}
+
 /** The open sessions on a task row, titled the way the board titles them. */
 export function sessionsOnRow(item: AllItem): GuardedSession[] {
 	const { titleByPane } = usePaneMeta.getState();
@@ -40,7 +55,10 @@ export function sessionsOnRow(item: AllItem): GuardedSession[] {
 }
 
 interface PendingDone {
+	/** Sessions with unticked to-dos in My notes - the dialog tick-list. */
 	sessions: GuardedSession[];
+	/** Sessions whose agent is still Working - cut off mid-turn by Done. */
+	working: GuardedSession[];
 	/** What is being finished: a session, a few, or a task. */
 	what: string;
 	proceed: () => void;
@@ -55,11 +73,12 @@ export const useDoneGuard = create<{
 }));
 
 /**
- * Done, unless a session it finishes still has unticked to-dos in My notes:
- * then OpenTodosDialog lists them first, and Done anyway (or ticking them all
- * off) goes on with it. Cancel leaves everything as it was. Every Done a person
- * clicks - a card, the drawer, the right-click menu, ticked rows, a task -
- * goes through here, so the warning reads the same wherever you press it.
+ * Done, unless a session it finishes still has unticked to-dos in My notes or
+ * is Working right now: then OpenTodosDialog lists them first, and Done anyway
+ * (or ticking the to-dos all off) goes on with it. Cancel leaves everything as
+ * it was. Every Done a person clicks - a card, the drawer, the right-click
+ * menu, ticked rows, a task - goes through here, so the warning reads the
+ * same wherever you press it.
  */
 export function guardDone(
 	sessions: GuardedSession[],
@@ -67,11 +86,14 @@ export function guardDone(
 	what = sessions.length === 1 ? "this session" : "these sessions",
 ): void {
 	const open = withOpenTodos(sessions, usePaneMeta.getState().todosByPane);
-	if (!open.length) {
+	const working = withWorking(sessions, useTabsStore.getState().panes);
+	if (!open.length && !working.length) {
 		proceed();
 		return;
 	}
-	useDoneGuard.setState({ pending: { sessions: open, what, proceed } });
+	useDoneGuard.setState({
+		pending: { sessions: open, working, what, proceed },
+	});
 }
 
 /** guardDone for a task row: the sessions on it hold its Done up. */

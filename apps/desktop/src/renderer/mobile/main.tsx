@@ -466,11 +466,19 @@ function holdDone(utils: ReturnType<typeof phone.useUtils>, paneId: string) {
 /**
  * Done with Undo, as the desktop's: the card goes at once, a toast offers
  * Undo, and Odin is told only once the toast is gone. Told through the
- * client, not a mutation hook, so leaving the screen doesn't drop it.
+ * client, not a mutation hook, so leaving the screen doesn't drop it. A
+ * session still Working gets a native confirm first - Done cuts its turn off.
  */
 function usePutAway() {
 	const utils = phone.useUtils();
-	return (paneId: string, title?: string) => {
+	return (paneId: string, title?: string, working?: boolean) => {
+		if (
+			working &&
+			!confirm(
+				`${title ? `"${title.slice(0, 60)}" is` : "This session is"} still working. Done anyway?`,
+			)
+		)
+			return;
 		holdDone(utils, paneId);
 		const timer = setTimeout(() => {
 			pendingDone.set(paneId, Date.now());
@@ -897,9 +905,10 @@ function Home() {
 					resuming={
 						resume.isPending ? (resume.variables?.sessionId ?? null) : null
 					}
-					onDone={(paneId) =>
-						putAway(paneId, hits.find((hit) => hit.paneId === paneId)?.title)
-					}
+					onDone={(paneId) => {
+						const hit = hits.find((h) => h.paneId === paneId);
+						putAway(paneId, hit?.title, hit?.status === "working");
+					}}
 					finishing={null}
 				/>
 			)}
@@ -941,7 +950,13 @@ function Home() {
 									onRemind={(day, at) =>
 										remindCard.mutate({ paneId: session.paneId, day, at })
 									}
-									onDone={() => putAway(session.paneId, session.title)}
+									onDone={() =>
+										putAway(
+											session.paneId,
+											session.title,
+											session.column === "working",
+										)
+									}
 									onStop={() => stopCard.mutate({ paneId: session.paneId })}
 								/>
 							))
@@ -1692,7 +1707,7 @@ function Session({ paneId }: { paneId: string }) {
 						<button
 							type="button"
 							onClick={() => {
-								putAway(paneId, session.data?.title);
+								putAway(paneId, session.data?.title, status === "working");
 								location.hash = "";
 							}}
 							className="-mr-1 flex items-center gap-1 px-1 py-1.5 text-[15px] text-muted-foreground"
