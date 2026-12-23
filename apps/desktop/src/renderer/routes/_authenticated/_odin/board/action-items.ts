@@ -863,7 +863,9 @@ export function placeCommands(
 
 const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
 
-const MOVES_PR_ALONG = /^\W*(merge|review|approve|land|ship)\b/i;
+// "Comment `terrateam apply` on PR #12, then merge it" ends in the merge too.
+const MOVES_PR_ALONG =
+	/^\W*(merge|review|approve|land|ship)\b|\bthen merge\b/i;
 
 /** The GitHub PR links an item names, each once. */
 export function itemPullRequests(item: string): string[] {
