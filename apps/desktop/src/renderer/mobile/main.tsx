@@ -39,6 +39,7 @@ import {
 	LuX,
 } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
+import { startAnimationSync } from "renderer/lib/sync-animations";
 import { LIMIT_HIT_RE } from "shared/limit-hit";
 import { odinActivity, odinScreenStatus } from "shared/odin-screen-status";
 import { recentlyEnded } from "shared/recently-ended";
@@ -2487,6 +2488,7 @@ function VoiceSaver({ children }: { children: ReactNode }) {
 }
 
 startEdgeSwipeBack();
+startAnimationSync();
 
 ReactDom.createRoot(document.getElementById("root") as HTMLElement, {
 	onUncaughtError: showCrash,
