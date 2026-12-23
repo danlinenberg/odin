@@ -140,6 +140,22 @@ describe("Done then resume", () => {
 	});
 });
 
+describe("Done keeps the star and priority for a resume", () => {
+	it("under the conversation id, until the resumed card takes them", () => {
+		const s = usePaneMeta.getState();
+		const card = { odinStarred: true, odinPriority: "high" as const };
+		s.forgetPane("starred", "sess-10", card);
+		expect(usePaneMeta.getState().keptBySession["sess-10"].card).toEqual(card);
+		s.adoptSession("new", "sess-10");
+		expect(usePaneMeta.getState().keptBySession["sess-10"]).toBeUndefined();
+	});
+
+	it("keeps nothing for a card with neither", () => {
+		usePaneMeta.getState().forgetPane("plain", "sess-11", {});
+		expect(usePaneMeta.getState().keptBySession["sess-11"]).toBeUndefined();
+	});
+});
+
 describe("reply to-dos", () => {
 	it("saves a reply once, named after its first line", () => {
 		const s = usePaneMeta.getState();

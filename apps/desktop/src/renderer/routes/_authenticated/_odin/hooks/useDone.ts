@@ -52,7 +52,10 @@ export function endSession(paneId: string) {
 			.mutate({ paneId })
 			.catch(() => {});
 	useTabsStore.getState().removePane(paneId);
-	usePaneMeta.getState().forgetPane(paneId, pane?.claudeSessionId);
+	usePaneMeta.getState().forgetPane(paneId, sessionId, {
+		odinStarred: pane?.odinStarred,
+		odinPriority: pane?.odinPriority,
+	});
 	useReminders.getState().clear(`session:${paneId}`);
 	useClaudeCommand.setState((s) => ({
 		remotePanes: s.remotePanes.filter((id) => id !== paneId),

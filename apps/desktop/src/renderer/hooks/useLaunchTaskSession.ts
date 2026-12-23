@@ -794,6 +794,9 @@ export function useLaunchTaskSession() {
 				paneId,
 				queuedReason || noPrompt || resumeSessionId ? "idle" : "working",
 			);
+			const kept = resumeSessionId
+				? usePaneMeta.getState().keptBySession[resumeSessionId]
+				: undefined;
 			// Persist the conversation id on the pane itself (app-state.json), so
 			// Resume finds it from any build - renderer localStorage is per-app and
 			// isn't shared between the dev and packaged apps.
@@ -801,6 +804,8 @@ export function useLaunchTaskSession() {
 				panes: {
 					...state.panes,
 					[paneId]: {
+						// First, so a star you set while it was starting wins.
+						...kept?.card,
 						...state.panes[paneId],
 						// The worktree, now that it exists - the card went up with
 						// the repo it was cut from.
