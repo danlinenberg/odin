@@ -183,6 +183,39 @@ test("the host is read at each request: another profile's host answers after a s
 	expect(await (await fetch("/trpc/board")).text()).toBe("personal");
 });
 
+test("a GET about a session on the host skips the Mac and goes straight there", async () => {
+	const { calls, mac, host } = reachable(0);
+	const fetch = routedFetch(
+		mac,
+		() => host,
+		undefined,
+		(id) => id === "r1",
+	);
+	const input = encodeURIComponent(JSON.stringify({ json: { paneId: "r1" } }));
+	expect(await (await fetch(`/trpc/session?input=${input}`)).text()).toBe(
+		"host",
+	);
+	// A pane the Mac owns still goes to the Mac.
+	const other = encodeURIComponent(JSON.stringify({ json: { paneId: "m1" } }));
+	expect(await (await fetch(`/trpc/session?input=${other}`)).text()).toBe(
+		"mac",
+	);
+	// A reply still goes to the Mac: its chat adds the dismissals and can
+	// resume a session off the board.
+	const body = JSON.stringify({ json: { paneId: "r1", text: "hi" } });
+	expect(
+		await (await fetch("/trpc/reply", { method: "POST", body })).text(),
+	).toBe("mac");
+	// The board, which has no paneId, goes to the Mac.
+	expect(await (await fetch("/trpc/board")).text()).toBe("mac");
+	expect(calls).toEqual([
+		`host /trpc/session?input=${input}`,
+		`mac /trpc/session?input=${other}`,
+		"mac /trpc/reply",
+		"mac /trpc/board",
+	]);
+});
+
 test("a cluster: the board lists every host's sessions, and each session's calls go to its host", async () => {
 	const superjson = (await import("superjson")).default;
 	const { clusterFetch } = await import("./odin-fetch");
