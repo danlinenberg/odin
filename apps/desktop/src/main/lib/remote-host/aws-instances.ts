@@ -511,8 +511,9 @@ export const HIDE_OTHERS_PROCESSES_SCRIPT = [
  * SSM still showed the host online: every pane failed its handshake until a
  * reboot. All users' sessions together (user.slice) now stop at 80% of
  * memory, and sshd and the SSM agent are the last the kernel would kill
- * (OOMScoreAdjust for their next start, oom_score_adj for the running ones;
- * sshd puts its sessions back to the default). Safe to run again.
+ * (OOMScoreAdjust for their next start, oom_score_adj for the running ones).
+ * Logins inherit that shield, so a session drops it as it starts (session.ts
+ * MEMORY_LIMIT_SCRIPT). Safe to run again.
  */
 export const HOST_MEMORY_GUARD_SCRIPT = [
 	"mkdir -p /etc/systemd/system/user.slice.d",

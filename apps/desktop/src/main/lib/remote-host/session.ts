@@ -772,11 +772,16 @@ export const CLAUDE_LOGIN_SCRIPT = [
  * that rejects OOMPolicy on a scope still gets the cap. It needs no
  * setup: the user's systemd manager does it, as on Ubuntu 24.04. Where that
  * fails (no user manager, another distro) the script runs without a cap.
+ * First it makes itself killable: the host's sshd and SSM agent are shielded
+ * from that killer (aws-instances.ts HOST_MEMORY_GUARD_SCRIPT), a login
+ * inherits their -1000, and with every process shielded the killer found
+ * nothing to stop and the session, or the whole host, froze at its cap.
  */
 const SESSION_MEMORY_PERCENT = 50;
 export const MEMORY_LIMIT_SCRIPT = [
 	'if [ -z "$ODIN_MEMORY_SCOPE" ]; then',
 	"  export ODIN_MEMORY_SCOPE=1",
+	"  { echo 0 > /proc/$$/oom_score_adj; } 2>/dev/null",
 	'  [ -n "$XDG_RUNTIME_DIR" ] || XDG_RUNTIME_DIR=/run/user/$(id -u); export XDG_RUNTIME_DIR',
 	'  [ -n "$DBUS_SESSION_BUS_ADDRESS" ] || [ ! -S "$XDG_RUNTIME_DIR/bus" ] || export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"',
 	`  max=$(awk '/^MemTotal:/ { printf "%dK", $2 * ${SESSION_MEMORY_PERCENT} / 100 }' /proc/meminfo 2>/dev/null)`,
