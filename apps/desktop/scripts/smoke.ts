@@ -1926,7 +1926,17 @@ await step(
 				Buffer.from(data as string, "base64"),
 			);
 		}
-		await click("button", "Ask Sam's agent");
+		// Click for as long as the form lets me: it still starts one session.
+		const closed = await page<boolean>(`(async () => {
+			for (let i = 0; i < 600; i++) {
+				const ask = __find("button[type=submit]", "Ask Sam's agent");
+				if (!ask && !__find("button[type=submit]", "Starting")) return true;
+				ask?.click();
+				await new Promise((r) => setTimeout(r, 25));
+			}
+			return false;
+		})()`);
+		if (!closed) throw new Error("the form stayed open after Ask");
 		await waitForText("started a session to ask sam's agent", true, 30_000);
 		await rail("Dev Board");
 		let run: ReturnType<typeof fakeClaudeRuns>[number] | undefined;
@@ -1954,6 +1964,13 @@ await step(
 		}).then((r) => r.text());
 		if (!answer.includes("Sam's agent once"))
 			throw new Error(`the session could not ask: ${answer}`);
+		const sessions = (await fetch(`http://127.0.0.1:${port}/odin`, {
+			method: "POST",
+			body: new URLSearchParams({ action: "sessions" }),
+		}).then((r) => r.json())) as { title: string }[];
+		const asking = sessions.filter((s) => s.title.includes(ask)).length;
+		if (asking !== 1)
+			throw new Error(`${asking} sessions ask the same question, not 1`);
 	},
 );
 
