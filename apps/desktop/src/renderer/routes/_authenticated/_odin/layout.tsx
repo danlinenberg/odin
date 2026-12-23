@@ -521,23 +521,10 @@ function OdinShell() {
 
 	// What Review's Drop list holds, on its rail icon.
 	const { dropCount } = useReviewRows();
-	// What waits for you on the Agent to agent page, a dot on its rail icon.
-	const { needsCount } = useAgentInbox(15_000);
-	// Open sessions talking with a teammate's agent, on Agent to agent's icon:
-	// a conversation outlives its session by days, and a paused one is not active.
-	const talkOn = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
-	const { data: talking } = electronTrpc.agentTalk.talking.useQuery(undefined, {
-		enabled: talkOn,
-		refetchInterval: 15_000,
-	});
-	const talkCount = useTabsStore((s) =>
-		talkOn && talking
-			? Object.entries(talking).filter(
-					([paneId, t]) =>
-						!t.paused && s.panes[paneId] && !s.panes[paneId].completed,
-				).length
-			: 0,
-	);
+	// Agent to agent's rail icon: a dot when something waits for you, and how many
+	// conversations its page lists above Settled.
+	const { rows: talks, needsCount } = useAgentInbox(15_000);
+	const talkCount = talks.filter((r) => r.stage.group !== "settled").length;
 
 	const renderRailItem = ({
 		to,
