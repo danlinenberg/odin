@@ -17,6 +17,8 @@ export abstract class RemoteHost implements HostLogin {
 	declare region?: string | null;
 	declare user: string;
 	declare adminUser?: string | null;
+	declare address?: string | null;
+	declare port?: number | null;
 
 	/** A logged-in SSH connection to the host, as `user`. */
 	abstract connect(): Promise<Client>;
@@ -28,6 +30,28 @@ export abstract class RemoteHost implements HostLogin {
 	/** Whether this user may reboot the host: only then is Reboot offered. */
 	abstract mayReboot(): Promise<boolean>;
 	abstract reboot(): Promise<void>;
+	/**
+	 * Runs a setup script on the host as root (as `user` without root, see
+	 * hasRoot) and returns its stdout. `sleep` is for tests.
+	 */
+	abstract setUp(
+		script: string,
+		sleep?: (ms: number) => Promise<void>,
+	): Promise<string>;
+	/** Whether the host can take a session now; false is a firm no, no answer throws. */
+	abstract up(): Promise<boolean>;
+	/** The command whose output parseHostLoad reads (shared/host-load). */
+	abstract get loadCommand(): string;
+	/** Who fixes what Odin may not do on this host, to end a sentence with. */
+	abstract get adminHelp(): string;
+
+	/**
+	 * Whether Odin has root there. Without it, setup stays inside the user's
+	 * own account and Odin's service runs as that user.
+	 */
+	get hasRoot(): boolean {
+		return true;
+	}
 
 	/** The same host, logged in as its admin login (sudo), for root's work. */
 	asAdmin(): this {

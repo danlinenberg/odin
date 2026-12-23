@@ -249,22 +249,19 @@ describe("remoteLaunchBlocker", () => {
 
 	it("holds a machine reached over SSH by its CPU share, not its load", () => {
 		expect(
-			remoteLaunchBlocker(
-				{ ...reading(20_000, 99), cpuPercent: 13 },
-				"box",
-				0,
-				true,
-			),
+			remoteLaunchBlocker({ ...reading(20_000, 99), cpuPercent: 13 }, "box", 0),
 		).toBeNull();
 		expect(
+			remoteLaunchBlocker({ ...reading(20_000, 1), cpuPercent: 91 }, "box", 0),
+		).toBe("box is busy (CPU 91%)");
+		expect(
 			remoteLaunchBlocker(
-				{ ...reading(20_000, 1), cpuPercent: 91 },
+				{ ...reading(20_000, 1), cpuPercent: 13, diskFreeGb: 9 },
 				"box",
 				0,
-				true,
 			),
-		).toBe("box is busy (CPU 91%)");
-		expect(remoteLaunchBlocker(reading(3174, 1), "box", 0, true)).toBe(
+		).toBe("box has only 9 GB of disk free");
+		expect(remoteLaunchBlocker(reading(3174, 1), "box", 0)).toBe(
 			"box has 3.1 GB free",
 		);
 	});

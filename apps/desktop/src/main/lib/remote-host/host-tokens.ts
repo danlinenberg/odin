@@ -31,6 +31,8 @@ import {
 	hostGithubLoginFile,
 	hostServiceInstallScript,
 	lingerCurrent,
+	ownServiceCurrentScript,
+	ownServiceInstallScript,
 } from "./host-service";
 import { credentialsPayload, WRITE_CREDENTIALS_PY } from "./local-credentials";
 import {
@@ -170,6 +172,12 @@ export function gitIdentityScript(identity: {
 export const SERVICE_CURRENT_SCRIPT = (user: string) =>
 	`[ -f /etc/systemd/system/odin-host-${user}.service ] && cmp -s /usr/local/lib/odin/host-service.py - && [ "$(md5sum < /usr/local/lib/odin/memory-watch.sh 2>/dev/null | cut -c1-32)" = ${createHash("md5").update(HOST_MEMORY_WATCH_SH).digest("hex")} ] && [ "$(md5sum < /usr/local/lib/odin/prune-all.sh 2>/dev/null | cut -c1-32)" = ${createHash("md5").update(HOST_PRUNE_ALL_SH).digest("hex")} ] && ${lingerCurrent(user)} && echo current; true`;
 
+/** SERVICE_CURRENT_SCRIPT, or its like for a service the user runs themselves. */
+export const serviceCurrentScript = (host: Host) =>
+	host.hasRoot
+		? SERVICE_CURRENT_SCRIPT(host.user)
+		: ownServiceCurrentScript(host.user);
+
 /** Sends `body` to the user's own host service at `path`, from stdin: no sudo, and no token on a command line. */
 export const postToServiceScript = (path: string) =>
 	`curl -sf -m 30 --data-binary @- "http://127.0.0.1:${HOST_PORT_SH}${path}" >/dev/null`;
@@ -205,7 +213,7 @@ async function ensureHostService(
 ): Promise<void> {
 	const state = await runOnHost(
 		client,
-		SERVICE_CURRENT_SCRIPT(host.user),
+		serviceCurrentScript(host),
 		HOST_SERVICE_PY,
 	);
 	if (state === "current") return;
@@ -220,8 +228,12 @@ async function ensureHostService(
 	});
 }
 
-/** Installs this Odin's service script for the host user, over the instance's own (administrator) login. */
+/** Installs this Odin's service script for the host user, over the instance's own (administrator) login; as the user where Odin has no root. */
 export async function updateHostService(host: Host): Promise<void> {
+	if (!host.hasRoot) {
+		await host.setUp(ownServiceInstallScript(host.user));
+		return;
+	}
 	const admin = await host.asAdmin().connect();
 	try {
 		await runOnHost(
@@ -234,7 +246,7 @@ export async function updateHostService(host: Host): Promise<void> {
 }
 
 const adminHint = (host: Host) =>
-	`Setting up or updating Odin's service on the host for ${host.user} needs ssm:SendCommand on it. Set it up from Settings > Remote > Connection check. Your AWS role needs the permissions in docs/remote-host.md (Who can use a host); ask an administrator to add them.`;
+	`Setting up or updating Odin's service on the host for ${host.user} failed. Set it up from Settings > Remote > Connection check. If that fails too, ${host.adminHelp}`;
 
 /**
  * Sends the host user's tokens: the connectors' and GitHub's for sessions.

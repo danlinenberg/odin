@@ -614,6 +614,10 @@ export async function ensureNightRunner(
 		NIGHT_RUNNER_PY,
 	);
 	if (installed === "yes") return;
+	if (!host.hasRoot)
+		throw new Error(
+			`Running tasks on ${host.name || host.instanceId} with this computer away needs root there: ${host.adminHelp}`,
+		);
 	try {
 		const admin = await host.asAdmin().connect();
 		await runOnHost(
@@ -622,7 +626,7 @@ export async function ensureNightRunner(
 		).finally(() => admin.end());
 	} catch (error) {
 		throw new Error(
-			`The night runner isn't installed on the host for ${host.user}, and installing it needs ssm:SendCommand on the host. Your AWS role needs the permissions in docs/remote-host.md (Who can use a host); ask an administrator to add them. (${error instanceof Error ? error.message : String(error)})`,
+			`The night runner isn't installed on the host for ${host.user}, and installing it failed: ${host.adminHelp} (${error instanceof Error ? error.message : String(error)})`,
 		);
 	}
 }

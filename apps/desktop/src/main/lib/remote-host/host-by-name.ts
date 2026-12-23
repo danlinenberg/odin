@@ -45,13 +45,18 @@ export function asLastRun<T extends HostLogin>(
 	return hostFrom({ ...host, user: last.user } as T);
 }
 
-/** Another instance in the cluster: where it is, and the login that set it up. */
+/** Another host in the cluster: where it is, and the login that set it up. */
 export interface ClusterHost {
 	instanceId: string;
 	name: string;
 	profile?: string;
 	region?: string;
 	adminUser?: string;
+	/** A machine reached over SSH, added in Settings: its address, its user and its repos folder. */
+	address?: string;
+	port?: number;
+	user?: string;
+	reposRoot?: string;
 }
 
 /**
@@ -80,6 +85,11 @@ export function clusterMember<T extends HostLogin>(
 ): Host<T> {
 	const member: Record<string, unknown> = { ...(main as HostLogin) };
 	for (const key of MAIN_HOST_ONLY) delete member[key];
+	// How the main host is reached says nothing of a host of the other kind.
+	for (const key of extra.address
+		? ["profile", "region", "adminUser", "port"]
+		: ["address", "port"])
+		delete member[key];
 	for (const [key, value] of Object.entries(extra))
 		if (value !== undefined) member[key] = value;
 	return hostFrom(member as T);
@@ -93,14 +103,14 @@ const GONE = new Set(["shutting-down", "terminated"]);
  * host's account and region (each tagged Odin = host) besides the main host.
  * `join` is the ones not in it yet that can be set up now (running, SSM
  * online); `leave` is the ids of hosts in it that are gone or no longer
- * listed.
+ * listed. A machine added over SSH is not AWS's to list: it stays until removed.
  */
 export function autoCluster<
 	I extends { id: string; state: string; ssmOnline: boolean },
 >(
 	mainId: string,
 	instances: I[],
-	current: { instanceId: string }[],
+	current: { instanceId: string; address?: string }[],
 ): { join: I[]; leave: string[] } {
 	const members = instances.filter(
 		(instance) => instance.id !== mainId && !GONE.has(instance.state),
@@ -115,7 +125,7 @@ export function autoCluster<
 				instance.ssmOnline,
 		),
 		leave: current
-			.filter((extra) => !ids.has(extra.instanceId))
+			.filter((extra) => !extra.address && !ids.has(extra.instanceId))
 			.map((extra) => extra.instanceId),
 	};
 }

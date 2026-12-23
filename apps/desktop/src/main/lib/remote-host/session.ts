@@ -43,7 +43,7 @@ export interface RemoteSessionSpec {
 	name?: string | null;
 	profile?: string | null;
 	region?: string | null;
-	/** Set for a host reached over SSH (ssh-login). */
+	/** Set for a host reached over SSH (SshHost). */
 	address?: string | null;
 	port?: number | null;
 	user: string;

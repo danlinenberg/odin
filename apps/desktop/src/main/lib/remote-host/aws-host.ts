@@ -1,5 +1,11 @@
 import type { Duplex } from "node:stream";
 import { EC2Client, RebootInstancesCommand } from "@aws-sdk/client-ec2";
+import {
+	GetCommandInvocationCommand,
+	SendCommandCommand,
+	SSMClient,
+} from "@aws-sdk/client-ssm";
+import { HOST_LOAD_COMMAND } from "shared/host-load";
 import type { Client } from "ssh2";
 import { RemoteHost } from "./host-base";
 import { login, loginKeyPair } from "./ssh";
@@ -44,6 +50,58 @@ export class AwsHost extends RemoteHost {
 		);
 	}
 
+	/** As root through SSM, which must see the host online. */
+	async setUp(script: string, sleep = delay): Promise<string> {
+		const ssm = new SSMClient(awsClientConfig(this));
+		const sent = await ssm.send(
+			new SendCommandCommand({
+				InstanceIds: [this.instanceId],
+				DocumentName: "AWS-RunShellScript",
+				Comment: "Odin: set up for sessions",
+				TimeoutSeconds: 600,
+				Parameters: { commands: [script] },
+			}),
+		);
+		const commandId = sent.Command?.CommandId;
+		if (!commandId) throw new Error("SSM did not accept the setup.");
+		for (let attempt = 0; attempt < 300; attempt++) {
+			await sleep(2_000);
+			const result = await ssm
+				.send(
+					new GetCommandInvocationCommand({
+						CommandId: commandId,
+						InstanceId: this.instanceId,
+					}),
+				)
+				.catch(() => null);
+			if (
+				!result ||
+				["Pending", "InProgress", "Delayed"].includes(result.Status ?? "")
+			)
+				continue;
+			if (result.Status !== "Success")
+				throw new Error(
+					`Setup ended as ${result.Status}: ${(result.StandardErrorContent ?? "").slice(-300)}`,
+				);
+			return result.StandardOutputContent ?? "";
+		}
+		throw new Error("Setup did not finish in 10 minutes.");
+	}
+	async up(): Promise<boolean> {
+		// Loaded here: aws-instances imports the kinds.
+		const { hostUp } = await import("./aws-instances");
+		return hostUp(
+			{ profile: this.profile ?? undefined, region: this.region ?? undefined },
+			this.instanceId,
+		);
+	}
+	get loadCommand() {
+		return HOST_LOAD_COMMAND;
+	}
+	get adminHelp() {
+		return "ask an administrator to give your AWS role the permissions in docs/remote-host.md (Who can use a host), ssm:SendCommand on the host among them.";
+	}
+
 	/** The instance, as SSM's calls take it. */
 	get ssmTarget() {
 		return {
@@ -57,6 +115,9 @@ export class AwsHost extends RemoteHost {
 		return new EC2Client(awsClientConfig(this));
 	}
 }
+
+const delay = (ms: number) =>
+	new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * An SSH connection to the host over SSM, with a one-time key. A host too busy

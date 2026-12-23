@@ -26,7 +26,7 @@ export interface HostLogin {
 	name?: string | null;
 	profile?: string | null;
 	region?: string | null;
-	/** Set for a host reached over SSH instead of through AWS (ssh-login). */
+	/** Set for a host reached over SSH instead of through AWS (SshHost). */
 	address?: string | null;
 	/** That host's SSH port; 22 when unset. */
 	port?: number | null;

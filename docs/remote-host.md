@@ -6,7 +6,8 @@ rest: it gives the instances SSM access, starts them, installs Claude, gh,
 tmux and git, and from then on starts each new session on the one with the
 most free memory. You never pick a host.
 
-So a host needs only two things: an instance, and the tag.
+So a host needs only two things: an instance, and the tag. A machine you can
+SSH into needs neither: see the next section.
 
 You may not even need Connect: while no host is connected and GitHub is, Odin
 looks at start and every 30 minutes for a running host one of your AWS
@@ -15,6 +16,29 @@ on the host** off, so new sessions stay on your computer until you turn on
 **Remote** for one or turn that switch on. It looks in the profile and region
 under Advanced (every profile, and us-east-1, until you pick), and never opens
 an AWS sign-in, starts a stopped host or changes the account's IAM for it.
+
+## A machine over SSH, without AWS
+
+Any Linux machine you can SSH into works: **Add a machine over SSH** in
+Settings > Remote takes its address or its name in `~/.ssh/config`. Odin logs
+in with your ssh-agent or an unprotected key in `~/.ssh`, looks at what you may
+do there, and sets it up. `ProxyJump` and `ProxyCommand` are not followed.
+
+- **With passwordless sudo**, it gets the same setup as an AWS host. That
+  changes the machine for everyone on it: missing packages are installed, all
+  users' sessions together stop at 80% of memory, users see only their own
+  processes (`hidepid=2`), and sshd drops clients that stop answering. Your
+  sessions run as a Linux user of their own, which Odin logs in as with
+  one-time keys. Its sshd must let that user in (`AllowUsers`, `AllowGroups`).
+- **Without sudo**, only your own account changes: Claude, gh and Node 22 in
+  your home, and Odin's service as a process of yours. The tokens Odin keeps
+  there are files your account, and so your sessions, can read. An
+  administrator has to install tmux, git, curl and python3 first; Settings
+  shows the command. Tasks and automations with this computer away need sudo.
+
+The first machine becomes the host. Others join its cluster, next to AWS hosts
+if you have them. **Remove** on a machine's row takes it out again; what setup
+changed on the machine stays.
 
 ## An instance you already have
 

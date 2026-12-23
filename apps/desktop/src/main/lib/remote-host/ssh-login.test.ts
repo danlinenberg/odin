@@ -1,11 +1,5 @@
 import { expect, test } from "bun:test";
-import { isSshHost, parseSshG } from "./ssh-login";
-
-test("a host with an address is an SSH host", () => {
-	expect(isSshHost({ address: "192.168.1.20" })).toBe(true);
-	expect(isSshHost({ address: null })).toBe(false);
-	expect(isSshHost({})).toBe(false);
-});
+import { parseSshG } from "./ssh-login";
 
 test("ssh -G output gives the alias's name, user, port and keys", () => {
 	const output = [

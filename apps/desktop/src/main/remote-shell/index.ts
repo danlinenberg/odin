@@ -12,8 +12,9 @@ import { connect } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Client, type SFTPWrapper } from "ssh2";
-import { hostLoadCommand, parseHostLoad } from "../../shared/host-load";
+import { parseHostLoad } from "../../shared/host-load";
 import { ODIN_HOME_DIR } from "../lib/app-environment";
+import { AwsHost } from "../lib/remote-host/aws-host";
 import { setUpHost } from "../lib/remote-host/aws-instances";
 import type { Host } from "../lib/remote-host/host-base";
 import { hostFrom } from "../lib/remote-host/host-kind";
@@ -29,8 +30,7 @@ import {
 	sh,
 	stashScript,
 } from "../lib/remote-host/session";
-import { connectSsh, loginKeyPair } from "../lib/remote-host/ssh";
-import { isSshHost } from "../lib/remote-host/ssh-login";
+import { loginKeyPair } from "../lib/remote-host/ssh";
 import {
 	AWS_DOWN_MESSAGE,
 	accessDenied,
@@ -371,12 +371,11 @@ function mirrorTranscript(
  */
 function reportLoad(
 	client: Client,
-	instanceId: string,
-	overSsh: boolean,
+	{ instanceId, loadCommand }: Host<RemoteSessionSpec>,
 ): () => void {
 	if (!odinPort()) return () => {};
 	const tick = async () => {
-		const text = await exec(client, hostLoadCommand(overSsh), "");
+		const text = await exec(client, loadCommand, "");
 		if (!parseHostLoad(text)) return;
 		// The raw output, which Odin parses: this helper outlives Odin's
 		// restarts, so a change to the parsing reaches its readings too.
@@ -522,14 +521,11 @@ let userSetUpTried = false;
 
 /**
  * Creates the session's Linux user on a host that lacks it (a host picked
- * before its user was set up there), as root over SSM - the rights the
- * pane's SSM key push already uses. Fails with what to do instead.
+ * before its user was set up there), as root - the rights the pane's one-time
+ * key already uses. Fails with what to do instead.
  */
-async function setUpMissingUser(
-	spec: Host<RemoteSessionSpec>,
-	target: Parameters<typeof openSsmStream>[0],
-): Promise<void> {
-	const fix = `Your AWS role needs the permissions in docs/remote-host.md (Who can use a host); ask an administrator to add them.`;
+async function setUpMissingUser(spec: Host<RemoteSessionSpec>): Promise<void> {
+	const fix = `To fix it, ${spec.adminHelp}`;
 	if (userSetUpTried)
 		throw new Error(
 			`${hostLabel(spec)} has no Linux user ${spec.user}. ${fix}`,
@@ -538,14 +534,7 @@ async function setUpMissingUser(
 	say(
 		`${hostLabel(spec)} has no Linux user ${spec.user} - setting it up, this takes a few minutes...`,
 	);
-	await setUpHost(
-		{
-			profile: target.profile ?? undefined,
-			region: target.region ?? undefined,
-		},
-		spec.instanceId,
-		spec.user,
-	).catch((err: unknown) => {
+	await setUpHost(spec).catch((err: unknown) => {
 		if (accessDenied(err)) throw new NoAccess(spec, err);
 		throw new Error(
 			`${hostLabel(spec)} has no Linux user ${spec.user}, and setting it up failed (${err instanceof Error ? err.message : String(err)}). ${fix}`,
@@ -557,7 +546,7 @@ async function login(
 	spec: Host<RemoteSessionSpec>,
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<Client> {
-	if (isSshHost(spec)) return connectSsh(spec);
+	if (!(spec instanceof AwsHost)) return spec.connect();
 	const key = loginKeyPair();
 	const sock = await openSsmLogin(target, spec.user, key.public, {
 		overSsm: keyOverSsm,
@@ -612,8 +601,6 @@ async function connectOnce(
 	target: Parameters<typeof openSsmStream>[0],
 ): Promise<Client> {
 	return loginWithin(spec, target).catch(async (err: unknown) => {
-		// An SSH host has no AWS to sign in to, no key to push, no user to set up.
-		if (isSshHost(spec)) throw err;
 		if (accessDenied(err)) throw new NoAccess(spec, err);
 		if (awsAnsweredHtml(err)) throw new Error(AWS_DOWN_MESSAGE);
 		if (keyRefused(err) && !keyOverSsm) {
@@ -622,7 +609,7 @@ async function connectOnce(
 			return connectOnce(spec, target);
 		}
 		if (userMissing(err)) {
-			await setUpMissingUser(spec, target);
+			await setUpMissingUser(spec);
 			return loginWithin(spec, target);
 		}
 		if (!ssoExpired(err)) throw err;
@@ -689,7 +676,7 @@ async function attach(
 		filesSent = true;
 	}
 	const stopMirror = mirrorTranscript(client, sftp, spec);
-	const stopLoad = reportLoad(client, spec.instanceId, isSshHost(spec));
+	const stopLoad = reportLoad(client, spec);
 	const { stdin, stdout } = process;
 	return new Promise((resolve, reject) => {
 		const opening = setTimeout(() => {

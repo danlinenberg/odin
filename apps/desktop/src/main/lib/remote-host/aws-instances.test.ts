@@ -239,7 +239,7 @@ describe("aws-instances", () => {
 	test("setup installs what is missing as root, makes the user's own Linux user, and Claude and gh as that user", () => {
 		const script = setUpScript("odin-dan");
 		expect(script).toContain(
-			"for p in tmux git curl python3 ffmpeg; do command -v $p >/dev/null || pkg $p; done",
+			"for p in tmux git curl python3 ffmpeg sudo; do command -v $p >/dev/null || pkg $p; done",
 		);
 		expect(script).toContain(nodeInstallScript());
 		expect(script).not.toContain('do pkg "$p"; done');

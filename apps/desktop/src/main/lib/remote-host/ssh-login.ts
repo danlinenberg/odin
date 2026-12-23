@@ -8,16 +8,12 @@ import { ODIN_HOME_DIR } from "../app-environment";
 import type { HostLogin } from "./ssh";
 
 /**
- * A host reached over SSH (any machine with an SSH server, no AWS):
+ * The login to a host reached over SSH (SshHost), no AWS:
  * the user's own login. The ssh-agent's keys are offered first, then the first
  * of ~/.ssh/id_ed25519, id_ecdsa and id_rsa that needs no passphrase. The
  * host's key is pinned the first time it is seen (a new host's fingerprint is
  * trusted once, like ssh's accept-new) and a changed key is refused.
  */
-
-/** True for a host reached over SSH instead of through AWS. */
-export const isSshHost = (host: { address?: string | null }): boolean =>
-	Boolean(host.address);
 
 const KEY_FILES = ["id_ed25519", "id_ecdsa", "id_rsa"];
 const WINDOWS_AGENT_PIPE = "\\\\.\\pipe\\openssh-ssh-agent";
@@ -43,6 +39,15 @@ export function trustHostKey(id: string, fingerprint: string): boolean {
 		{ mode: 0o600 },
 	);
 	return true;
+}
+
+/** Unpins a host the user removed, so the machine can come back with a new key. */
+export async function forgetHostKey(host: HostLogin): Promise<void> {
+	const { [(await endpoint(host)).id]: _, ...rest } = readKnown();
+	if (fs.existsSync(knownHostsFile()))
+		fs.writeFileSync(knownHostsFile(), JSON.stringify(rest, null, 2), {
+			mode: 0o600,
+		});
 }
 
 /** The first of these private key files that parses without a passphrase, or undefined. */
@@ -97,7 +102,7 @@ export function parseSshG(output: string): SshSettings {
  */
 export async function sshSettings(name: string): Promise<SshSettings | null> {
 	try {
-		const { stdout } = await promisify(execFile)("ssh", ["-G", name], {
+		const { stdout } = await promisify(execFile)("ssh", ["-G", "--", name], {
 			timeout: 5_000,
 			windowsHide: true,
 		});
@@ -114,20 +119,25 @@ function agentSocket(): string | undefined {
 		: undefined;
 }
 
+/** Where the host is: its address and port, a name from ~/.ssh/config resolved. */
+async function endpoint(host: HostLogin) {
+	const alias = host.address ? await sshSettings(host.address) : null;
+	const port = host.port || alias?.port || 22;
+	const address = alias?.hostname || host.address || undefined;
+	return { alias, port, address, id: `${address}:${port}` };
+}
+
 /** What ssh2's `connect` takes to log in to an SSH host. */
 export async function sshConnectConfig(
 	host: HostLogin,
 ): Promise<ConnectConfig> {
-	const alias = host.address ? await sshSettings(host.address) : null;
+	const { alias, port, address, id } = await endpoint(host);
 	if (alias?.proxied)
 		throw new Error(
 			`${host.address} goes through a ProxyJump or ProxyCommand in your ssh config, which Odin does not follow yet.`,
 		);
-	const port = host.port || alias?.port || 22;
-	const address = alias?.hostname || host.address;
-	const id = `${address}:${port}`;
 	return {
-		host: address ?? undefined,
+		host: address,
 		port,
 		username: host.user,
 		agent: agentSocket(),
