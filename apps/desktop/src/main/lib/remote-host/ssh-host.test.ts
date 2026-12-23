@@ -134,6 +134,7 @@ test("a refused login says what to do; a machine that does not answer is down", 
 	await new Promise<void>((resolve) => server.close(() => resolve()));
 	port = closed;
 	expect(await own().up()).toBe(false);
+	await expect(own().connect()).rejects.toThrow("Can't reach box: ");
 });
 
 test("a setup script can't lose its tail to a command that reads stdin", async () => {

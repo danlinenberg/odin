@@ -829,7 +829,7 @@ export function ownServiceInstallScript(user: string): string {
 		`if [ ! -f /etc/systemd/system/odin-host-${user}.service ]; then`,
 		`  mkdir -p "$HOME/${OWN_SERVICE_DIR}/${user}/github" && chmod -R go= "$HOME/${OWN_SERVICE_DIR}"`,
 		`  printf %s '${Buffer.from(HOST_SERVICE_PY).toString("base64")}' | base64 -d > "$HOME/${OWN_SERVICE_PY}"`,
-		'  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"',
+		`  export XDG_RUNTIME_DIR="\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"`,
 		`  pkill -u "$(id -u)" -f "$HOME/${OWN_SERVICE_PY} " 2>/dev/null`,
 		"  if systemctl --user show-environment >/dev/null 2>&1 && loginctl enable-linger >/dev/null 2>&1; then",
 		'    mkdir -p "$HOME/.config/systemd/user"',

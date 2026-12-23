@@ -43,7 +43,7 @@ export const SCREENS = [
 	{
 		to: "/settings/remote",
 		label: "Remote",
-		hint: "EC2 host, auto-start, phone app, agent to agent, Remote Control",
+		hint: "EC2 or SSH host, auto-start, phone app, agent to agent, Remote Control",
 		icon: BsCloud,
 	},
 	{

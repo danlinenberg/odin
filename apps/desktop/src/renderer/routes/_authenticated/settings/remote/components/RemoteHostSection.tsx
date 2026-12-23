@@ -1415,7 +1415,7 @@ function SshMachineRow({
 					Over SSH. You are <span className="font-mono">{machine.user}</span>
 					{machine.hasRoot
 						? "."
-						: ", with no passwordless sudo: Odin set up only that account, and its administrator installs the rest. Once you have sudo there, connect it again."}
+						: ", without sudo: only that account is set up. Got sudo since? Connect it again."}
 				</span>
 			}
 		>

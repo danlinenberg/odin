@@ -118,6 +118,17 @@ export class SshHost extends RemoteHost {
 			return new Error(
 				`${this.label} answered with another host key than the one Odin saw first. If you reinstalled the machine, remove it in Settings > Remote and add it again.`,
 			);
+		// The code stays on it: up() and the pane's retries tell by it.
+		if (unreachable(err))
+			return Object.assign(
+				new Error(
+					`Can't reach ${this.label}: ${(err as Error).message}. Check its address and port, and that this computer is on its network or VPN.`,
+				),
+				{
+					code: (err as { code?: string }).code,
+					level: (err as { level?: string }).level,
+				},
+			);
 		return err;
 	}
 }
