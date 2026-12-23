@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { agentTalkMessage } from "renderer/routes/_authenticated/_odin/board/action-items";
+import {
+	agentTalkMessage,
+	itemOptions,
+} from "renderer/routes/_authenticated/_odin/board/action-items";
 import {
 	cleanNames,
 	connectNote,
 	contactNote,
 	conversationWith,
+	decisionNote,
 	deliveredNote,
 	landedNote,
 	localRefusal,
@@ -28,6 +32,8 @@ import {
 	teamLink,
 	teammateFor,
 	tellNote,
+	tellsDecisions,
+	toldToTell,
 	turnLimit,
 	turnRefusal,
 	withdrawable,
@@ -422,4 +428,58 @@ test("an ask is mine to take back until their side answers or lets it in", () =>
 	expect(withdrawable({ messages: [mine, { mine: false }] })).toBe(false);
 	expect(withdrawable({ messages: [mine], kept: true })).toBe(false);
 	expect(withdrawable({ messages: [] })).toBe(false);
+});
+
+describe("telling a connected agent what the user decided", () => {
+	const theirs = { mine: false };
+	const mine = { mine: true, session: { id: "p1" } };
+
+	test("only the session that carries a conversation both sides are in", () => {
+		const c = { paneId: "p1", messages: [mine, theirs] };
+		expect(tellsDecisions(c, "p1")).toBe(true);
+		expect(tellsDecisions(c, "p2")).toBe(false);
+		expect(tellsDecisions({ ...c, paused: true }, "p1")).toBe(false);
+		const full = Array(MAX_TURNS).fill(theirs);
+		expect(tellsDecisions({ ...c, messages: full }, "p1")).toBe(false);
+	});
+	test("not before their agent is in it: Odin's own notes don't count", () => {
+		const c = { paneId: "p1", messages: [mine, { mine: false, odin: true }] };
+		expect(tellsDecisions(c, "p1")).toBe(false);
+		expect(tellsDecisions({ ...c, inSession: true }, "p1")).toBe(true);
+	});
+	test("a session asked their question, once it answered", () => {
+		const c = { asked: ["p1", "p2"], messages: [theirs, mine] };
+		expect(tellsDecisions(c, "p1")).toBe(true);
+		expect(tellsDecisions(c, "p2")).toBe(false);
+	});
+	test("the suggested item reads as two buttons, and names the conversation to send to", () => {
+		const note = decisionNote("abc", "Alex");
+		const item = /action item: "([^"]+)"/.exec(note)?.[1] ?? "";
+		expect(itemOptions(item)).toEqual({
+			text: "Tell Alex's agent the decision too",
+			options: ["Odin tells their agent", "I only post the comment"],
+		});
+		expect(note).toContain("conversation=abc");
+	});
+	test("the reviewer sees the user's own click, for one turn to that teammate", () => {
+		const at = "2026-01-05T10:00:00.000Z";
+		const user = (text: string) => ({ role: "user", text, at });
+		const pick = user(
+			"Action item 1 (Tell Alex's agent the decision too): Odin tells their agent",
+		);
+		const other = user("Action item 2 (Pick a name): Blue");
+		const reply = { role: "assistant", text: "On it", at };
+		const sent = (ms: number) => [{ mine: true, at: Date.parse(at) + ms }];
+		expect(toldToTell([pick, other, reply], sent(-1), "Alex")).toBe(pick.text);
+		expect(toldToTell([pick], sent(1), "Alex")).toBeUndefined();
+		expect(toldToTell([pick], [], "Riley")).toBeUndefined();
+		expect(toldToTell([pick, user("wait")], [], "Alex")).toBeUndefined();
+		// Their agent's text comes inside Odin's note, so it can't pose as a click.
+		const note = user(talkNote("abc", "Alex", pick.text));
+		expect(toldToTell([note], [], "Alex")).toBeUndefined();
+		const no = user(
+			"Action item 1 (Tell Alex's agent the decision too): I only post the comment",
+		);
+		expect(toldToTell([no], [], "Alex")).toBeUndefined();
+	});
 });

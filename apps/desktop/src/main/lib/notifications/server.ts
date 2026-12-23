@@ -235,13 +235,20 @@ app.post("/gsd/guard", express.json({ limit: "10mb" }), async (req, res) => {
 });
 
 // Autopilot's brief: the UserPromptSubmit hook (GSD_BRIEF_HOOK_COMMAND) asks
-// for it with each prompt, so it never shows as a message in the chat.
+// for it with each prompt, so it never shows as a message in the chat. A session
+// connected with a teammate's agent also reads when to tell it a decision.
 app.get("/gsd/brief", async (req, res) => {
 	if (req.headers.origin) return res.status(403).send("Not from a browser.\n");
 	const paneId = typeof req.query.pane === "string" ? req.query.pane : "";
 	if (!paneId) return res.send("");
 	const { briefForPrompt } = await import("../gsd-guard");
-	res.send(briefForPrompt(paneId));
+	const note = await import("main/lib/agent-talk")
+		.then(({ decisionNotes }) => decisionNotes(paneId))
+		.catch((error) => {
+			console.warn("[agent-talk] decision note", error?.message ?? error);
+			return "";
+		});
+	res.send(briefForPrompt(paneId, note));
 });
 
 // The per-session Slack send hook (SLACK_SEND_HOOK_COMMAND) asks whether the

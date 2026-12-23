@@ -33,15 +33,18 @@ const briefed = new Set<string>();
 /**
  * The UserPromptSubmit hook's answer for one prompt: the brief while the
  * session is in Autopilot, once the news that it went off, else "". With every
- * prompt, so a resumed or compacted session never works without it.
+ * prompt, so a resumed or compacted session never works without it. `note`
+ * is what else Odin says with this prompt.
  */
-export function briefForPrompt(paneId: string): string {
+export function briefForPrompt(paneId: string, note = ""): string {
 	forgetDeclined(paneId);
+	let brief = "";
 	if (gsdPanes.has(paneId) && gsdBrief) {
 		briefed.add(paneId);
-		return gsdHookContext(gsdBrief);
-	}
-	return briefed.delete(paneId) ? gsdHookContext(GSD_OFF_NOTE) : "";
+		brief = gsdBrief;
+	} else if (briefed.delete(paneId)) brief = GSD_OFF_NOTE;
+	const text = [brief, note].filter(Boolean).join("\n\n");
+	return text && gsdHookContext(text);
 }
 
 /** Whether this session is in Autopilot now. */
