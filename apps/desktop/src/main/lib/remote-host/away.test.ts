@@ -74,6 +74,47 @@ describe("Tasks with the Mac closed: the runner's start", () => {
 		]);
 	});
 
+	test("taps on Start at once start one session, each answered with it", async () => {
+		// A task typed on the phone: the template gives each start a new id.
+		writeFileSync(
+			join(night(), "away.json"),
+			JSON.stringify({
+				until: now() + 3600,
+				tasks: [],
+				template: { script: "x", prompt: "y" },
+			}),
+		);
+		writeFileSync(
+			join(night(), "added.jsonl"),
+			`${JSON.stringify({ key: "task:t", title: "Typed", text: "Typed" })}\n`,
+		);
+		const tap = () =>
+			Bun.spawn(
+				[
+					"python3",
+					"-I",
+					"-c",
+					[
+						"import sys, time; sys.path.insert(0, sys.argv[1]); import runner as r",
+						`r.read = lambda path: "MemTotal: 32000000 kB\\nMemAvailable: 30000000 kB\\n" if path.endswith("meminfo") else "1.0 1.0 1.0 1/1 1\\n"`,
+						// A launch slow enough for the taps to overlap.
+						"r.launch = lambda task, row: (time.sleep(0.3), r.record(row))",
+						"sys.exit(r.start_away(sys.argv[2]))",
+					].join("\n"),
+					night(),
+					"task:t",
+				],
+				{ env: { ...env, HOME: dir } },
+			);
+		const taps = [tap(), tap(), tap()];
+		await Promise.all(taps.map((p) => p.exited));
+		const outs = await Promise.all(
+			taps.map(async (p) => (await new Response(p.stdout).text()).trim()),
+		);
+		expect(ledger()).toHaveLength(1);
+		expect(new Set(outs)).toEqual(new Set([ledger()[0].sessionId]));
+	});
+
 	test("a second tap opens the same session and starts nothing more", () => {
 		sendList();
 		start("task:1");
