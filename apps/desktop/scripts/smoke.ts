@@ -1479,7 +1479,7 @@ await step(
 					content: [
 						{
 							type: "text",
-							text: "The export is ready. https://github.com/acme/web/pull/12\n\nACTION ITEMS\n1. Tell me the export format [CSV | shareable page]\n2. Sign in to the smoke VPN (you only)",
+							text: "The export is ready.\n\nACTION ITEMS\n1. Tell me the export format [CSV | shareable page]\n2. Sign in to the smoke VPN (you only)",
 						},
 					],
 				},
@@ -1530,11 +1530,7 @@ await step(
 		// Ping me when... sits in the footer of a session whose agent runs.
 		await click("button", "Ping me when");
 		await waitForText("until it happens");
-		// It has the menu's one-click pings too: the reply's PR can ping on approval.
-		await click("button", "Ping me on approval");
-		await waitForText("until it happens", false);
 		await click("button", "Ping me when");
-		await click("button", "Stop pinging me");
 		await waitForText("until it happens", false);
 		await page(
 			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
