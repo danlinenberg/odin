@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseHostLoad } from "./host-load";
+import { HOST_LOAD_COMMAND, parseHostLoad } from "./host-load";
 
 test("parseHostLoad reads memory, load and cores, and refuses partial output", () => {
 	const out = [
@@ -46,6 +46,20 @@ test("parseHostLoad doesn't count the slice's file cache as used: the kernel dro
 		"8",
 	].join("\n");
 	expect(parseHostLoad(out)?.memAvailableMb).toBe(20818);
+});
+
+test("HOST_LOAD_COMMAND counts reclaimable slab as cache, and shared memory as used", () => {
+	const awk = HOST_LOAD_COMMAND.match(/UserSliceCache: \$\(awk '([^']+)'/)?.[1];
+	const cache = (stat: string) =>
+		Bun.spawnSync(["awk", awk ?? ""], { stdin: Buffer.from(stat) })
+			.stdout.toString()
+			.trim();
+	expect(
+		cache(
+			"anon 22000000000\nfile 4500000000\nshmem 100000000\nslab_reclaimable 2600000000\n",
+		),
+	).toBe("7000000000");
+	expect(cache("")).toBe("");
 });
 
 test("parseHostLoad reads the home volume's free disk, and does without it", () => {
