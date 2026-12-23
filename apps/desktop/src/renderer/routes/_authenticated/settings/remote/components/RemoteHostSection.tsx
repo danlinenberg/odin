@@ -124,20 +124,34 @@ export function RemoteHostSection() {
 	});
 	// A machine over SSH: looked at, set up, then one of the hosts.
 	const [ssh, setSsh] = useState({ address: "", user: "", port: "" });
+	// Asked for only when the machine refuses every key but takes a password;
+	// held here until Connect sends it, then cleared.
+	const [password, setPassword] = useState("");
+	const [passwordFor, setPasswordFor] = useState<string | null>(null);
 	const addSsh = electronTrpc.remoteHost.addSshHost.useMutation({
-		onSuccess: ({ name, restored }) => {
-			toast.success(`${name} is connected.`);
+		onSettled: () => setPassword(""),
+		onSuccess: (result) => {
+			if ("needsPassword" in result && result.needsPassword)
+				return setPasswordFor(result.needsPassword);
+			setPasswordFor(null);
+			toast.success(`${result.name} is connected.`);
 			setSsh({ address: "", user: "", port: "" });
-			if (!restored) giveEverything();
+			if (!result.restored) giveEverything();
 			void utils.remoteHost.health.invalidate();
 			return refresh();
 		},
 	});
+	const editSsh = (change: Partial<typeof ssh>) => {
+		setSsh({ ...ssh, ...change });
+		setPasswordFor(null);
+		setPassword("");
+	};
 	const connectSsh = () =>
 		addSsh.mutate({
 			address: ssh.address.trim(),
 			user: ssh.user.trim() || undefined,
 			port: ssh.port ? Number(ssh.port) : undefined,
+			password: (passwordFor && password) || undefined,
 		});
 	const setOn = electronTrpc.remoteHost.setOn.useMutation({
 		onSuccess: (_data, on) => {
@@ -618,17 +632,25 @@ export function RemoteHostSection() {
 						Any Linux machine you can SSH into, with no AWS: an office server, a
 						workstation, a VM. Type its address, or its name in ~/.ssh/config.
 						Odin logs in with your ssh-agent or a key in ~/.ssh that has no
-						passphrase. If you can run sudo there without a password, Connect
-						sets the machine up like an AWS host: a Linux user of your own, the
-						tools sessions need, sessions held to 80% of its memory, and each
-						user's processes hidden from the others. Without sudo, it sets up
-						only your own account.
+						passphrase; a machine that takes only a password asks for it once to
+						add your key there. If you can run sudo there without a password,
+						Connect sets the machine up like an AWS host: a Linux user of your
+						own, the tools sessions need, sessions held to 80% of its memory,
+						and each user's processes hidden from the others. Without sudo, it
+						sets up only your own account.
 						{addSsh.error && (
 							<span className="mt-1 block text-destructive">
 								{addSsh.error.message}
 							</span>
 						)}
-						{addSsh.data?.advice && (
+						{passwordFor && !addSsh.isPending && !addSsh.error && (
+							<span className="mt-1 block">
+								The machine refused your keys but takes a password. Type{" "}
+								{passwordFor}'s password once: Odin logs in with it, adds your
+								key to ~/.ssh/authorized_keys there, and forgets it.
+							</span>
+						)}
+						{addSsh.data && "advice" in addSsh.data && addSsh.data.advice && (
 							<span className="mt-1 block">
 								{addSsh.data.name} is connected. {addSsh.data.advice}
 							</span>
@@ -648,14 +670,14 @@ export function RemoteHostSection() {
 						aria-label="Address of the machine"
 						placeholder="Address or ssh name"
 						value={ssh.address}
-						onChange={(e) => setSsh({ ...ssh, address: e.target.value })}
+						onChange={(e) => editSsh({ address: e.target.value })}
 					/>
 					<Input
 						className="w-36"
 						aria-label="User on the machine"
 						placeholder="User (optional)"
 						value={ssh.user}
-						onChange={(e) => setSsh({ ...ssh, user: e.target.value })}
+						onChange={(e) => editSsh({ user: e.target.value })}
 					/>
 					<Input
 						className="w-32"
@@ -664,13 +686,27 @@ export function RemoteHostSection() {
 						placeholder="Port (optional)"
 						value={ssh.port}
 						onChange={(e) =>
-							setSsh({ ...ssh, port: e.target.value.replace(/\D/g, "") })
+							editSsh({ port: e.target.value.replace(/\D/g, "") })
 						}
 					/>
+					{passwordFor && (
+						<Input
+							className="w-48"
+							type="password"
+							autoComplete="off"
+							autoFocus
+							aria-label={`Password for ${passwordFor}`}
+							placeholder={`Password for ${passwordFor}`}
+							value={password}
+							onChange={(e) => setPassword(e.target.value)}
+						/>
+					)}
 					<Button
 						type="submit"
 						size="sm"
-						disabled={!ssh.address.trim() || busy}
+						disabled={
+							!ssh.address.trim() || busy || (!!passwordFor && !password)
+						}
 					>
 						{addSsh.isPending
 							? HOST_STEPS[hostStep.data?.step ?? "checking"]

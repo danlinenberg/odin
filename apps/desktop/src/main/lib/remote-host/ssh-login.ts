@@ -3,9 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { type ConnectConfig, utils } from "ssh2";
+import { type ConnectConfig, createAgent, type ParsedKey, utils } from "ssh2";
 import { ODIN_HOME_DIR } from "../app-environment";
 import type { HostLogin } from "./ssh";
+import { loginKeyPair } from "./ssh";
 
 /**
  * The login to a host reached over SSH (SshHost), no AWS:
@@ -17,6 +18,9 @@ import type { HostLogin } from "./ssh";
 
 const KEY_FILES = ["id_ed25519", "id_ecdsa", "id_rsa"];
 const WINDOWS_AGENT_PIPE = "\\\\.\\pipe\\openssh-ssh-agent";
+
+/** The key Odin makes for a user who has none, offered after theirs. */
+const odinKeyFile = () => path.join(ODIN_HOME_DIR, "ssh", "id_ed25519");
 
 const knownHostsFile = () => path.join(ODIN_HOME_DIR, "ssh-known-hosts.json");
 
@@ -144,6 +148,7 @@ export async function sshConnectConfig(
 		privateKey: readableKey([
 			...(alias?.identityFiles ?? []),
 			...KEY_FILES.map((name) => path.join(os.homedir(), ".ssh", name)),
+			odinKeyFile(),
 		]),
 		hostHash: "sha256",
 		hostVerifier: (hash: string) => trustHostKey(id, hash),
@@ -153,3 +158,39 @@ export async function sshConnectConfig(
 /** Said when an SSH host refuses every key Odin could offer. */
 export const SSH_LOGIN_HELP =
 	"Odin offers your ssh-agent's keys and an unprotected ~/.ssh/id_ed25519, id_ecdsa or id_rsa. Add the key to the host's authorized_keys, or load it into your ssh-agent.";
+
+const bareKey = (key: ParsedKey) =>
+	`${key.type} ${key.getPublicSSH().toString("base64")}`;
+
+/**
+ * The public key ("type base64") of the first key this login offers: the
+ * ssh-agent's first, else its key file's. With neither, Odin makes a key of
+ * its own in its folder, which every later login offers too.
+ */
+export async function publicKeyToInstall(
+	config: ConnectConfig,
+): Promise<string> {
+	const { agent } = config;
+	if (typeof agent === "string") {
+		const [first] = await new Promise<unknown[]>((resolve) =>
+			createAgent(agent).getIdentities((err, found) =>
+				resolve(err ? [] : (found ?? [])),
+			),
+		);
+		// The OpenSSH agent gives parsed keys; others may give the raw key.
+		const key =
+			first && typeof first === "object" && "getPublicSSH" in first
+				? (first as ParsedKey)
+				: typeof first === "string" || Buffer.isBuffer(first)
+					? utils.parseKey(first)
+					: undefined;
+		if (key && !(key instanceof Error)) return bareKey(key);
+	}
+	const parsed = config.privateKey && utils.parseKey(config.privateKey);
+	if (parsed && !(parsed instanceof Error)) return bareKey(parsed);
+	const key = loginKeyPair({ comment: "odin" });
+	fs.mkdirSync(path.dirname(odinKeyFile()), { recursive: true, mode: 0o700 });
+	fs.writeFileSync(odinKeyFile(), key.private, { mode: 0o600 });
+	fs.writeFileSync(`${odinKeyFile()}.pub`, key.public, { mode: 0o644 });
+	return key.public.trim().split(/\s+/).slice(0, 2).join(" ");
+}

@@ -24,6 +24,14 @@ Settings > Remote takes its address or its name in `~/.ssh/config`. Odin logs
 in with your ssh-agent or an unprotected key in `~/.ssh`, looks at what you may
 do there, and sets it up. `ProxyJump` and `ProxyCommand` are not followed.
 
+A machine that refuses those keys but takes a password (most shared servers
+at first) gets a password box in the row. Odin logs in with the password once,
+appends your public key to `~/.ssh/authorized_keys` (`~/.ssh` 700, the file
+600, no duplicate line) and goes on by key. The key is the ssh-agent's first,
+else the key file's; with no key at all Odin makes one in its own folder
+(`ssh/id_ed25519`) and offers it to every machine after yours. The password is
+used for that one login and never saved or logged.
+
 - **With passwordless sudo**, it gets the same setup as an AWS host. That
   changes the machine for everyone on it: missing packages are installed, all
   users' sessions together stop at 80% of memory, users see only their own

@@ -185,7 +185,11 @@ import {
 	copyFilesToHost,
 	runOnHost,
 } from "main/lib/remote-host/ssh";
-import { inspectSshHost, SshHost } from "main/lib/remote-host/ssh-host";
+import {
+	inspectSshHost,
+	installKeyByPassword,
+	SshHost,
+} from "main/lib/remote-host/ssh-host";
 import { forgetHostKey, sshSettings } from "main/lib/remote-host/ssh-login";
 import { awsClientConfig } from "main/lib/remote-host/ssm";
 import {
@@ -1528,6 +1532,8 @@ export const createRemoteHostRouter = () =>
 						.regex(/^[A-Za-z_][A-Za-z0-9_.-]*$/, "Not a Linux user name.")
 						.optional(),
 					port: z.number().int().min(1).max(65535).optional(),
+					/** The login's password, for a machine that refuses its keys: used once, kept nowhere. */
+					password: z.string().min(1).max(1024).optional(),
 				}),
 			)
 			.mutation(async ({ input }) => {
@@ -1546,6 +1552,13 @@ export const createRemoteHostRouter = () =>
 						input.user ||
 						(await sshSettings(input.address))?.user ||
 						userInfo().username;
+					if (
+						(await installKeyByPassword(
+							hostFrom({ ...machine, user: login }),
+							input.password,
+						)) === "password"
+					)
+						return { name, needsPassword: login };
 					const { plan, tools } = await setUpSshHost(
 						hostFrom({ ...machine, user: login }),
 					);

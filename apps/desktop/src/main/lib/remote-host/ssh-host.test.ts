@@ -1,13 +1,21 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import type { AddressInfo } from "node:net";
-import { Server } from "ssh2";
+import os from "node:os";
+import path from "node:path";
+import { type AuthenticationType, Server } from "ssh2";
 import { AwsHost } from "./aws-host";
 import { ownSetUpScript } from "./aws-instances";
 import { hostFrom } from "./host-kind";
 import { serviceCurrentScript } from "./host-tokens";
 import { loginKeyPair } from "./ssh";
-import { SshHost, sshHostPlan } from "./ssh-host";
+import {
+	authorizeKeyScript,
+	installKeyByPassword,
+	SshHost,
+	sshHostPlan,
+} from "./ssh-host";
 import * as sshLogin from "./ssh-login";
 
 const bare = (key: string) => key.trim().split(/\s+/).slice(0, 2).join(" ");
@@ -15,6 +23,7 @@ const bare = (key: string) => key.trim().split(/\s+/).slice(0, 2).join(" ");
 /** An sshd that knows riley's key and any key a script on stdin lets in for another user. */
 let ran: { user: string; command: string; stdin: string }[];
 let allowed: Record<string, string[]>;
+let passwords: Record<string, string>;
 let sudo: boolean;
 let server: Server;
 let port: number;
@@ -25,16 +34,25 @@ beforeEach(async () => {
 	ran = [];
 	sudo = true;
 	allowed = { riley: [bare(mine.public)] };
+	passwords = {};
 	server = new Server({ hostKeys: [loginKeyPair().private] }, (client) => {
 		let user = "";
 		client.on("error", () => {});
 		client.on("authentication", (ctx) => {
+			const methods: AuthenticationType[] = passwords[ctx.username]
+				? ["publickey", "password"]
+				: ["publickey"];
+			if (ctx.method === "password") {
+				if (passwords[ctx.username] !== ctx.password)
+					return ctx.reject(methods);
+				user = ctx.username;
+				return ctx.accept();
+			}
 			const key =
 				ctx.method === "publickey"
 					? `${ctx.key.algo} ${ctx.key.data.toString("base64")}`
 					: "";
-			if (!allowed[ctx.username]?.includes(key))
-				return ctx.reject(["publickey"]);
+			if (!allowed[ctx.username]?.includes(key)) return ctx.reject(methods);
 			user = ctx.username;
 			ctx.accept();
 		});
@@ -50,6 +68,9 @@ beforeEach(async () => {
 					const target = /^u=(\S+)$/m.exec(stdin)?.[1];
 					const key = /(ssh-ed25519 \S+) odin-once/.exec(stdin)?.[1];
 					if (sudo && target && key) allowed[target] = [key];
+					const authorized = /echo '(\S+ \S+) odin'/.exec(stdin)?.[1];
+					if (authorized)
+						allowed[user] = [...(allowed[user] ?? []), authorized];
 					stream.exit(sudo ? 0 : 1);
 					stream.end();
 				});
@@ -192,5 +213,57 @@ test("setup without root touches only the user's own account", () => {
 	expect(serviceCurrentScript(own())).toContain(".odin/host/host-service.py");
 	expect(serviceCurrentScript(rooted())).toContain(
 		"/etc/systemd/system/odin-host-odin-riley.service",
+	);
+});
+
+test("a machine that refuses the keys but takes a password asks for it once, then logs in by key", async () => {
+	const key = allowed.riley[0];
+	allowed = {};
+	passwords = { riley: "right" };
+	expect(await installKeyByPassword(own())).toBe("password");
+	await expect(installKeyByPassword(own(), "wrong")).rejects.toThrow(
+		"Wrong password for riley on box.",
+	);
+	expect(allowed.riley).toBeUndefined();
+	expect(await installKeyByPassword(own(), "right")).toBeUndefined();
+	expect(allowed.riley).toEqual([key]);
+	(await own().connect()).end();
+	// Now the key gets in: no password, and nothing run again.
+	const runs = ran.length;
+	expect(await installKeyByPassword(own())).toBeUndefined();
+	expect(ran).toHaveLength(runs);
+});
+
+test("a machine that takes no password is left for setup to explain", async () => {
+	allowed = {};
+	expect(await installKeyByPassword(own(), "anything")).toBeUndefined();
+	expect(ran).toEqual([]);
+});
+
+test("the key goes in authorized_keys once, with the modes sshd wants", () => {
+	const home = fs.mkdtempSync(path.join(os.tmpdir(), "odin-authkeys-"));
+	try {
+		const run = (script: string) =>
+			execFileSync("bash", ["-s"], {
+				input: script,
+				env: { HOME: home, PATH: process.env.PATH },
+			});
+		const key = bare(loginKeyPair().public);
+		run(authorizeKeyScript(key));
+		const file = path.join(home, ".ssh", "authorized_keys");
+		expect(fs.statSync(path.dirname(file)).mode & 0o777).toBe(0o700);
+		expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+		// A last line with no line break, and the key there already.
+		fs.writeFileSync(file, `ssh-rsa AAAAother me@laptop`);
+		run(authorizeKeyScript(key));
+		run(authorizeKeyScript(key));
+		expect(fs.readFileSync(file, "utf8")).toBe(
+			`ssh-rsa AAAAother me@laptop\n${key} odin\n`,
+		);
+	} finally {
+		fs.rmSync(home, { recursive: true, force: true });
+	}
+	expect(() => authorizeKeyScript("ssh-ed25519 AAAA' ; rm -rf ~")).toThrow(
+		"Not a public SSH key.",
 	);
 });

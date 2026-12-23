@@ -1,10 +1,14 @@
 import { connect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { hostLoadCommand } from "shared/host-load";
-import { Client, type ConnectConfig } from "ssh2";
+import { type AuthenticationType, Client, type ConnectConfig } from "ssh2";
 import { type Host, RemoteHost } from "./host-base";
-import { loginKeyPair, runOnHost } from "./ssh";
-import { SSH_LOGIN_HELP, sshConnectConfig } from "./ssh-login";
+import { type HostLogin, loginKeyPair, runOnHost } from "./ssh";
+import {
+	publicKeyToInstall,
+	SSH_LOGIN_HELP,
+	sshConnectConfig,
+} from "./ssh-login";
 import { keyRefused, oneTimeKeyScript } from "./ssm";
 
 /** Runs the script on stdin as root: the login is root, or has passwordless sudo. */
@@ -140,6 +144,12 @@ const unreachable = (err: unknown) =>
 
 async function open(config: ConnectConfig): Promise<Client> {
 	const client = new Client();
+	const { password } = config;
+	// A server that asks for the password as a prompt (PAM) gets it there too.
+	if (password)
+		client.on("keyboard-interactive", (_name, _text, _lang, prompts, finish) =>
+			finish(prompts.map(() => password)),
+		);
 	await new Promise<void>((resolve, reject) => {
 		// Not once: a late second error nobody hears crashes the app.
 		client.once("ready", resolve).on("error", (err) => {
@@ -155,6 +165,88 @@ async function open(config: ConnectConfig): Promise<Client> {
 		});
 	});
 	return client;
+}
+
+/**
+ * Appends `publicKey` ("type base64") to the login's ~/.ssh/authorized_keys
+ * once, with the modes sshd insists on, and a line break first when the
+ * file's last line has none.
+ */
+export function authorizeKeyScript(publicKey: string): string {
+	if (!/^[\w@.-]+ [A-Za-z0-9+/=]+$/.test(publicKey))
+		throw new Error("Not a public SSH key.");
+	return [
+		"mkdir -p ~/.ssh && chmod 700 ~/.ssh",
+		"f=~/.ssh/authorized_keys",
+		'touch "$f" && chmod 600 "$f"',
+		`grep -qF '${publicKey}' "$f" || { [ -s "$f" ] && [ -n "$(tail -c1 "$f")" ] && echo >>"$f"; echo '${publicKey} odin' >>"$f"; }`,
+	].join("\n");
+}
+
+/** Whether the machine would take a password (or a prompt for one) from this login. */
+async function takesPassword(config: ConnectConfig): Promise<boolean> {
+	let methods: string[] = [];
+	await open({
+		...config,
+		agent: undefined,
+		privateKey: undefined,
+		// First call (left null): try "none" to learn what the server takes, then stop.
+		authHandler: (left: AuthenticationType[] | null, _partial, next) => {
+			if (!left) return next("none");
+			methods = left;
+			// ssh2 ends the login on false; its types leave that out.
+			next(false as unknown as AuthenticationType);
+		},
+	}).then(
+		(client) => client.end(),
+		() => {},
+	);
+	return (
+		methods.includes("password") || methods.includes("keyboard-interactive")
+	);
+}
+
+/**
+ * Before setup, for a machine that refuses the user's keys but takes a
+ * password: logs in once with `password` and puts the key Odin offers in
+ * ~/.ssh/authorized_keys, so every later login is by key. The password is
+ * used for that one login and kept nowhere. "password" when one is needed
+ * and not given; any other failure is left for setup to explain.
+ */
+export async function installKeyByPassword(
+	host: HostLogin,
+	password?: string,
+): Promise<"password" | undefined> {
+	const config = await sshConnectConfig(host);
+	try {
+		(await open(config)).end();
+		return;
+	} catch (err) {
+		if (!keyRefused(err) || !(await takesPassword(config))) return;
+	}
+	if (!password) return "password";
+	const client = await open({
+		...config,
+		agent: undefined,
+		privateKey: undefined,
+		password,
+		tryKeyboard: true,
+	}).catch((err) => {
+		throw keyRefused(err)
+			? new Error(
+					`Wrong password for ${host.user} on ${host.name || host.address}.`,
+				)
+			: err;
+	});
+	try {
+		await runOnHost(
+			client,
+			"bash -s",
+			authorizeKeyScript(await publicKeyToInstall(config)),
+		);
+	} finally {
+		client.end();
+	}
 }
 
 /** What `inspectSshHost` finds, as name=value lines. */
