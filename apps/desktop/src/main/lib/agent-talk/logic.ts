@@ -241,6 +241,16 @@ export async function sendTurns<T extends OutgoingTurn>(
 export const turnLimit = (conversation: { members?: unknown[] }) =>
 	MAX_TURNS + 10 * (conversation.members?.length ?? 0);
 
+/**
+ * An ask of mine nobody answered: no turn of theirs, and no note from their
+ * Odin that they let it in or said no. Closing it takes it back from them.
+ */
+export const withdrawable = (c: {
+	kept?: boolean;
+	messages: { mine: boolean }[];
+}): boolean =>
+	!c.kept && c.messages.length > 0 && c.messages.every((t) => t.mine);
+
 /** This session's latest conversation with that teammate, a group one included. */
 export function conversationWith(
 	all: Record<

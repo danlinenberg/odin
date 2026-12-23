@@ -31,6 +31,7 @@ import {
 	tellNote,
 	turnLimit,
 	turnRefusal,
+	withdrawable,
 } from "./logic";
 
 const KEY = "A".repeat(43);
@@ -420,4 +421,12 @@ describe("teammates in Slack", () => {
 		expect(nameFromSlack(peers, people)).toBe(true);
 		expect(peers.k?.slack).toBeUndefined();
 	});
+});
+
+test("an ask is mine to take back until their side answers or lets it in", () => {
+	const mine = { mine: true };
+	expect(withdrawable({ messages: [mine, mine] })).toBe(true);
+	expect(withdrawable({ messages: [mine, { mine: false }] })).toBe(false);
+	expect(withdrawable({ messages: [mine], kept: true })).toBe(false);
+	expect(withdrawable({ messages: [] })).toBe(false);
 });

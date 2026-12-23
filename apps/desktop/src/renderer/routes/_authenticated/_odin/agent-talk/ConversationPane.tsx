@@ -100,11 +100,15 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 									type="button"
 									disabled={done.isPending}
 									onClick={() => done.mutate({ id: c.id, done: true })}
-									title="Move it to Settled. It comes back when an agent writes again."
+									title={
+										c.withdrawable
+											? "Take the question back. If they have not let it in yet, it disappears on their side too."
+											: "Move it to Settled. It comes back when an agent writes again."
+									}
 									className={cn(SMALL, BUTTON.done)}
 								>
 									<LuCheck className="size-3" aria-hidden />
-									Done
+									{c.withdrawable ? "Withdraw" : "Done"}
 								</button>
 							) : (
 								!!c.doneAt && (
