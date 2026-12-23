@@ -105,4 +105,40 @@ describe("activeSessions", () => {
 		expect(session.tags).toEqual(["auto-started", "billing"]);
 		expect(session.launchEmoji).toBe("\u{1F680}");
 	});
+	it("names a child's parent, by paneId and title, from the group's leader", () => {
+		const panes = Object.fromEntries(
+			[
+				pane({
+					id: "lead",
+					odinTaskTitle: "Plan",
+					odinGroup: { name: "ship", color: "blue", leader: true },
+				}),
+				pane({
+					id: "kid",
+					odinTaskTitle: "Backend",
+					odinGroup: { name: "ship", color: "blue" },
+				}),
+				pane({
+					id: "solo",
+					odinTaskTitle: "Solo",
+				}),
+			].map((p) => [p.id, p]),
+		);
+		const sessions = activeSessions(
+			panes,
+			new Set(["lead", "kid", "solo"]),
+			"default",
+		);
+		const by = (id: string) => sessions.find((s) => s.paneId === id);
+		expect(by("lead")?.group).toEqual({
+			name: "ship",
+			color: "blue",
+			leader: true,
+		});
+		expect(by("lead")?.parent).toBeUndefined();
+		expect(by("kid")?.group).toEqual({ name: "ship", color: "blue" });
+		expect(by("kid")?.parent).toEqual({ paneId: "lead", title: "Plan" });
+		expect(by("solo")?.group).toBeUndefined();
+		expect(by("solo")?.parent).toBeUndefined();
+	});
 });
