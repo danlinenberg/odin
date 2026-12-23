@@ -35,6 +35,7 @@ import {
 	GH_WRAPPER,
 	GIT_CREDENTIAL_HELPER,
 	GITHUB_HELPERS_SCRIPT,
+	ghInstallScript,
 	HOST_NOTIFY_HOOK,
 	hostEnvScript,
 	hostFiles,
@@ -1505,6 +1506,23 @@ test("a host whose own node is 22 or newer gets no download, and a session's PAT
 	host.run(nodeInstallScript(join(host.dir, "odin-node")));
 	expect(host.curled()).toBe("");
 	expect(NODE_ON_PATH).toContain('export PATH="/opt/odin-node/bin:$PATH"');
+});
+
+test("a session start upgrades Odin's own gh only when it is older than the pin, and keeps it when the download fails the checksum", () => {
+	for (const [version, downloads] of [
+		["2.60.1", true],
+		["2.108.0", false],
+		["2.200.0", false],
+	] as const) {
+		const host = fakeNodeHost("24.1.0", "not gh");
+		const gh = join(host.dir, ".odin", "bin", "gh");
+		mkdirSync(join(host.dir, ".odin", "bin"), { recursive: true });
+		const old = `#!/bin/sh\necho "gh version ${version} (2024-10-25)"\n`;
+		writeFileSync(gh, old, { mode: 0o755 });
+		host.run(`HOME=${sh(host.dir)}\n${ghInstallScript}`);
+		expect(host.curled().includes("/cli/cli/releases/")).toBe(downloads);
+		expect(readFileSync(gh, "utf8")).toBe(old);
+	}
 });
 
 test("the host note says the CPU may be ARM and what setup installs", () => {

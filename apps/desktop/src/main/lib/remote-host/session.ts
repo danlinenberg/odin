@@ -225,23 +225,26 @@ if json.dumps(s, sort_keys=True) != before:
 
 /**
  * The GitHub CLI, so the agent can open PRs from the host. Downloaded into
- * the user's ~/.odin/bin when the host has no gh of its own, pinned by
- * SHA-256. What a session runs as `gh` is Odin's wrapper at ~/.local/bin/gh
- * (GITHUB_HELPERS_SCRIPT), which signs each call in with the current token.
+ * the user's ~/.odin/bin when the host has no gh of its own, or when the copy
+ * there is older than the pin, checked by SHA-256. What a session runs as `gh`
+ * is Odin's wrapper at ~/.local/bin/gh (GITHUB_HELPERS_SCRIPT), which signs
+ * each call in with the current token.
  */
-const GH_VERSION = "2.60.1";
+const GH_VERSION = "2.108.0";
 const GH_SHA256: Record<string, string> = {
-	amd64: "dfcd9926de38a797e88e604c3111ecf9ddf13c524706712b2b0d2e2fc4a6ed7f",
-	arm64: "a2842ed6d1f9e260043305749383bb1eb77d817bb57e22cf8c01da0a48caff66",
+	amd64: "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e",
+	arm64: "46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02",
 };
 export const ghInstallScript = [
-	'if [ ! -x "$HOME/.odin/bin/gh" ] && ! type -aP gh 2>/dev/null | grep -qvx "$HOME/.local/bin/gh"; then',
+	'if if [ -x "$HOME/.odin/bin/gh" ]; then',
+	`  v=$("$HOME/.odin/bin/gh" --version 2>/dev/null | awk 'NR==1{print $3}'); [ "$(printf '%s\\n' ${GH_VERSION} "$v" | sort -V | head -1)" != ${GH_VERSION} ]`,
+	'else ! type -aP gh 2>/dev/null | grep -qvx "$HOME/.local/bin/gh"; fi; then',
 	'  case "$(uname -m)" in aarch64|arm64) a=arm64;; *) a=amd64;; esac',
 	`  [ "$a" = arm64 ] && sum=${GH_SHA256.arm64} || sum=${GH_SHA256.amd64}`,
 	`  f=gh_${GH_VERSION}_linux_$a; t=$(mktemp -d)`,
-	`  curl -fsSL -o "$t/gh.tgz" "https://github.com/cli/cli/releases/download/v${GH_VERSION}/$f.tar.gz" &&`,
+	`  curl -fsSL --connect-timeout 10 -o "$t/gh.tgz" "https://github.com/cli/cli/releases/download/v${GH_VERSION}/$f.tar.gz" &&`,
 	'  echo "$sum  $t/gh.tgz" | sha256sum -c --quiet &&',
-	'  tar -xzf "$t/gh.tgz" -C "$t" && mkdir -p "$HOME/.odin/bin" && mv "$t/$f/bin/gh" "$HOME/.odin/bin/gh"',
+	'  tar -xzf "$t/gh.tgz" -C "$t" && mkdir -p "$HOME/.odin/bin" && mv "$t/$f/bin/gh" "$HOME/.odin/bin/gh.new" && mv -f "$HOME/.odin/bin/gh.new" "$HOME/.odin/bin/gh"',
 	'  rm -rf "$t"',
 	"fi",
 ].join("\n");
