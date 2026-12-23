@@ -1,5 +1,6 @@
 import { access } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { feedFile } from "main/lib/claude-sessions/lines";
 import { githubAccountTokens } from "main/lib/github-token";
 import { execWithShellEnv } from "../workspaces/utils/shell-env";
 
@@ -883,6 +884,49 @@ export function dirsNamed(prose: string, repo: string): string[] {
 	].map((match) => match[1]);
 }
 
+/** `text` on its own: a regex match is a view that keeps its whole source in memory. */
+const detached = (text: string) => Buffer.from(text).toString();
+
+/** The PRs a transcript links, the one named last first. */
+async function linkedPullRequests(
+	transcriptPath: string,
+): Promise<{ url: string; repo: string; number: number }[]> {
+	const urls = new Set<string>();
+	await feedFile(transcriptPath, [
+		{
+			line(raw) {
+				for (const match of raw.matchAll(PR_URL)) {
+					const url = detached(match[0]);
+					urls.delete(url);
+					urls.add(url);
+				}
+			},
+		},
+	]);
+	return [...urls].reverse().map((url) => {
+		const [, repo, number] = [...url.matchAll(PR_URL)][0];
+		return { url, repo, number: Number(number) };
+	});
+}
+
+/** For each of `repos`, the directories of that name a transcript mentions. */
+async function mentionedDirs(
+	transcriptPath: string,
+	repos: Iterable<string>,
+): Promise<Map<string, Set<string>>> {
+	const dirs = new Map([...repos].map((repo) => [repo, new Set<string>()]));
+	await feedFile(transcriptPath, [
+		{
+			line(raw) {
+				const prose = withoutUrls(raw);
+				for (const [repo, found] of dirs)
+					for (const dir of dirsNamed(prose, repo)) found.add(detached(dir));
+			},
+		},
+	]);
+	return dirs;
+}
+
 /**
  * Where a session's PRs live on disk: for each PR it linked, the checkout that
  * has the PR's branch. The transcript's cwds can't say - Claude Code resets
@@ -891,20 +935,17 @@ export function dirsNamed(prose: string, repo: string): string[] {
  * found through that repo's clone: a sibling of `checkout`'s clone (~/dev/acme/*
  * sit together), else a path the transcript mentions. Newest first; a PR with
  * no checkout (worktree removed, repo not cloned) drops out.
+ *
+ * Takes the transcript's path, not its text: every board card asks at launch,
+ * and holding each whole transcript while `gh` answered ran main out of heap.
  */
 export async function pullRequestWorktrees(
-	transcript: string,
+	transcriptPath: string,
 	checkout: string,
 	exec: GhExec = gh,
 ): Promise<PullRequestCheckout[]> {
-	const seen = new Map<string, { repo: string; number: number }>();
-	for (const match of [...transcript.matchAll(PR_URL)].reverse()) {
-		if (!seen.has(match[0])) {
-			seen.set(match[0], { repo: match[1], number: Number(match[2]) });
-		}
-	}
-	const urls = [...seen].slice(0, 8);
-	if (!urls.length) return [];
+	const linked = (await linkedPullRequests(transcriptPath)).slice(0, 8);
+	if (!linked.length) return [];
 
 	const lists = new Map<string, Promise<string>>();
 	const listOf = (dir: string) => {
@@ -913,15 +954,18 @@ export async function pullRequestWorktrees(
 	};
 	const home = mainCheckout(await listOf(checkout)) ?? checkout;
 	// Scanning a long transcript for paths is the slow part: only when the
-	// sibling clone isn't it, once per transcript, and once per repo.
-	let prose: string | undefined;
+	// sibling clone isn't it, and once per transcript for all its repos.
+	let mentioned: ReturnType<typeof mentionedDirs> | undefined;
 	const findClone = async (repo: string): Promise<string | null> => {
 		if (basename(home) === repo) return home;
 		const sibling = join(dirname(home), repo);
 		if ((await gitDirExists(sibling)) && (await originIs(sibling, repo)))
 			return sibling;
-		prose ??= withoutUrls(transcript);
-		for (const dir of new Set(dirsNamed(prose, repo))) {
+		mentioned ??= mentionedDirs(
+			transcriptPath,
+			linked.map((pr) => pr.repo),
+		);
+		for (const dir of (await mentioned).get(repo) ?? []) {
 			if (dir === sibling) continue;
 			if ((await gitDirExists(dir)) && (await originIs(dir, repo))) {
 				return dir;
@@ -936,7 +980,7 @@ export async function pullRequestWorktrees(
 	};
 
 	const found = await Promise.all(
-		urls.map(async ([url, { repo, number }]) => {
+		linked.map(async ({ url, repo, number }) => {
 			const clone = await cloneOf(repo);
 			if (!clone) return null;
 			const branch =

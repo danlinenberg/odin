@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -361,14 +361,17 @@ describe("pullRequestWorktrees", () => {
 			[pr("nowhere", 4)]: "x", // a repo not cloned here
 		};
 		const exec: GhExec = async (args) => ({ stdout: `${branches[args[2]]}\n` });
-		const transcript = [
+		const transcript = join(root, "session.jsonl");
+		const links = [
 			pr("app", 1),
 			pr("app", 3),
 			pr("nowhere", 4),
 			pr("other", 9),
 			pr("app", 2),
 			pr("app", 1),
-		].join(" ");
+		];
+		// Two links on the first line, the rest on lines of their own.
+		writeFileSync(transcript, links.join("\n").replace("\n", " "));
 
 		// Called from inside a worktree: the clone and its siblings still resolve.
 		expect(
@@ -553,7 +556,11 @@ describe("pullRequestWorktrees picks the PR repo's own clone", () => {
 
 		const url = "https://github.com/o/web/pull/5";
 		const exec: GhExec = async () => ({ stdout: "feat/x\n" });
-		const transcript = `cd ${infraWeb} && ls\ncd ${realWeb}/.worktrees/x\n${url}`;
+		const transcript = join(root, "session.jsonl");
+		writeFileSync(
+			transcript,
+			`cd ${infraWeb} && ls\ncd ${realWeb}/.worktrees/x\n${url}`,
+		);
 
 		expect(
 			await pullRequestWorktrees(transcript, join(root, "infra"), exec),
