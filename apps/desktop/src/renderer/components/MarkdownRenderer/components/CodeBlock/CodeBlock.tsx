@@ -480,6 +480,14 @@ function TuneVoice({
 				dir="auto"
 				value={note}
 				onChange={(event) => setNote(event.target.value)}
+				onPaste={(event) => {
+					// Several lines are my version of the draft, not a one-line rule.
+					const pasted = event.clipboardData.getData("text/plain").trim();
+					if (!pasted.includes("\n")) return;
+					event.preventDefault();
+					setRewrite(pasted);
+					setMode("rewrite");
+				}}
 				onKeyDown={(event) => event.key === "Escape" && close(null)}
 				placeholder="How should drafts sound? e.g. never link a PR unless they approve it"
 				className="h-7 min-w-0 flex-1 rounded border border-border bg-background px-2 text-xs"
