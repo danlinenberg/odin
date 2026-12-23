@@ -30,8 +30,12 @@ function isPlainWord(word: string): boolean {
 	return PLAIN_WORD.test(word) && !MIXED_WORD.test(word);
 }
 
-/** A code comment, or a line that ends like code: a long English one is still code. */
-const CODE_LINE = /^\s*(?:#|\/\/|--|\/\*|\*)|[{};]\s*$/;
+/**
+ * A code comment, or a line that ends like code: a long English one is still code.
+ * A leading `*` counts only with a space after it (JSDoc continuation), so a
+ * Slack-bold header like `*Major Updates*` is not read as code.
+ */
+const CODE_LINE = /^\s*(?:#|\/\/|--|\/\*|\* )|[{};]\s*$/;
 
 /**
  * A long line that ends a sentence, or one that is mostly plain words: drafts
