@@ -129,6 +129,14 @@ writeFileSync(
 					{ mine: true, pending: true, at: now - 2, text: "Smoke closed ask" },
 				],
 			},
+			// Settled: listed on the page, not counted on the rail.
+			dddddddddddddddddddddddd: {
+				peer: "teammate-sam",
+				name: "Sam",
+				at: now - 4,
+				doneAt: now - 4,
+				messages: [{ mine: false, at: now - 4, text: "Smoke settled topic" }],
+			},
 			bbbbbbbbbbbbbbbbbbbbbbbb: {
 				peer: "teammate-riley",
 				name: "Riley",
@@ -534,12 +542,12 @@ await step(
 	"Agent to agent: a teammate's question waits for Let it in, a row opens its turns and Connect",
 	async () => {
 		await rail("Agent to agent");
-		// Riley's conversation is in an open session; Alex's question is in none.
+		// Alex's question and Riley's conversation; Sam's settled one is left out.
 		const count = await page<string | undefined>(
 			`document.querySelector('button[aria-label="Agent to agent"]')?.textContent`,
 		);
-		if (count !== "1")
-			throw new Error(`the rail counts "${count}" active sessions, not 1`);
+		if (count !== "2")
+			throw new Error(`the rail counts "${count}" active conversations, not 2`);
 		await waitForText("needs you");
 		await waitForText("smoke migration question");
 		await waitForText("smoke digest");
