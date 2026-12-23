@@ -23,18 +23,17 @@ describe("attachmentsOnDisk", () => {
 
 describe("boardIdentity", () => {
 	const ledger = {
-		title: "Hi good morning :sunny:",
 		person: "Ron Oren",
 		externalId: "C0BA028MF7W:1789357218.234749",
 		source: "reactions",
 	};
 
-	it("gives a resumed session back the ask, the person and the feed item", () => {
-		// What Task History knows: Claude's title for the transcript, nothing else.
+	it("keeps a resumed session's title, and gives back the person and the feed item", () => {
+		// The name its card had, not the feed row's text it was launched under.
 		expect(
-			boardIdentity({ title: "Ingest and execute Slack thread task" }, ledger),
+			boardIdentity({ title: "Weekly report export fix" }, ledger),
 		).toEqual({
-			title: "Hi good morning :sunny:",
+			title: "Weekly report export fix",
 			contact: "Ron Oren",
 			pageId: "C0BA028MF7W:1789357218.234749",
 			source: "reactions",
