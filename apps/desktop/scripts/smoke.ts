@@ -119,6 +119,16 @@ writeFileSync(
 					},
 				],
 			},
+			// Asked by a session closed since, and nobody answered: taken back.
+			cccccccccccccccccccccccc: {
+				peer: "teammate-sam",
+				name: "Sam",
+				paneId: "pane-smoke-closed",
+				at: now - 2,
+				messages: [
+					{ mine: true, pending: true, at: now - 2, text: "Smoke closed ask" },
+				],
+			},
 			bbbbbbbbbbbbbbbbbbbbbbbb: {
 				peer: "teammate-riley",
 				name: "Riley",
@@ -1926,7 +1936,17 @@ await step(
 				Buffer.from(data as string, "base64"),
 			);
 		}
-		await click("button", "Ask Sam's agent");
+		// Click for as long as the form lets me: it still starts one session.
+		const closed = await page<boolean>(`(async () => {
+			for (let i = 0; i < 600; i++) {
+				const ask = __find("button[type=submit]", "Ask Sam's agent");
+				if (!ask && !__find("button[type=submit]", "Starting")) return true;
+				ask?.click();
+				await new Promise((r) => setTimeout(r, 25));
+			}
+			return false;
+		})()`);
+		if (!closed) throw new Error("the form stayed open after Ask");
 		await waitForText("started a session to ask sam's agent", true, 30_000);
 		await rail("Dev Board");
 		let run: ReturnType<typeof fakeClaudeRuns>[number] | undefined;
@@ -1954,6 +1974,38 @@ await step(
 		}).then((r) => r.text());
 		if (!answer.includes("Sam's agent once"))
 			throw new Error(`the session could not ask: ${answer}`);
+		const sessions = (await fetch(`http://127.0.0.1:${port}/odin`, {
+			method: "POST",
+			body: new URLSearchParams({ action: "sessions" }),
+		}).then((r) => r.json())) as { title: string }[];
+		const asking = sessions.filter((s) => s.title.includes(ask)).length;
+		if (asking !== 1)
+			throw new Error(`${asking} sessions ask the same question, not 1`);
+	},
+);
+
+await step(
+	"Agent to agent: closing the session or Withdraw takes back an unanswered ask",
+	async () => {
+		const saved = () =>
+			JSON.parse(readFileSync(join(home, ".odin", "agent-talk.json"), "utf8"));
+		const closed = "cccccccccccccccccccccccc";
+		if (saved().conversations[closed] || !saved().withdrawn[closed])
+			throw new Error("the closed session's ask was not taken back");
+		await rail("Agent to agent");
+		await click("button", "Smoke ask: which env");
+		if (SHOTS) {
+			const { data } = await send("Page.captureScreenshot");
+			await Bun.write(
+				join(SHOTS, "withdraw.png"),
+				Buffer.from(data as string, "base64"),
+			);
+		}
+		await click("button", "Take the question back");
+		await waitForText("smoke ask: which env", false);
+		const left = JSON.stringify(saved().conversations);
+		if (left.includes("Smoke ask: which env"))
+			throw new Error("Withdraw kept the ask");
 	},
 );
 

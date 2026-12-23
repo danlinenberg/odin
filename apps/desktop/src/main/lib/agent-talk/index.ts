@@ -29,6 +29,7 @@ import {
 	tellNote,
 	turnLimit,
 	turnRefusal,
+	withdrawable,
 } from "./logic";
 import { displayName } from "./overlap-logic";
 import {
@@ -122,6 +123,8 @@ export type Conversation = {
 	digest?: Digest;
 	/** When I marked it done on the page: a newer turn brings it back. */
 	doneAt?: number;
+	/** I took it back, but they had already let it in: it stays. */
+	kept?: boolean;
 	at: number;
 };
 
@@ -132,12 +135,15 @@ type Contacts = { since: number; told: Record<string, number> };
 
 let memory: Record<string, Conversation> | null = null;
 let contacts: Contacts | null = null;
+/** Asks I took back, until every Odin they may have reached has dropped them. */
+let withdrawn: Record<string, Conversation> = {};
 function conversations(): Record<string, Conversation> {
 	if (memory) return memory;
 	try {
 		const file = JSON.parse(readFileSync(statePath(), "utf8"));
 		memory = file.conversations ?? {};
 		contacts = file.contacts ?? null;
+		withdrawn = file.withdrawn ?? {};
 	} catch {
 		memory = {};
 	}
@@ -152,15 +158,18 @@ function contactsState(): Contacts {
 
 function save() {
 	const all = conversations();
-	for (const [id, c] of Object.entries(all))
-		if (c.at < Date.now() - KEEP_MS) delete all[id];
+	for (const list of [all, withdrawn])
+		for (const [id, c] of Object.entries(list))
+			if (c.at < Date.now() - KEEP_MS) delete list[id];
 	if (contacts)
 		for (const [pane, at] of Object.entries(contacts.told))
 			if (at < Date.now() - KEEP_MS) delete contacts.told[pane];
 	mkdirSync(ODIN_HOME_DIR, { recursive: true });
-	writeFileSync(statePath(), JSON.stringify({ conversations: all, contacts }), {
-		mode: 0o600,
-	});
+	writeFileSync(
+		statePath(),
+		JSON.stringify({ conversations: all, contacts, withdrawn }),
+		{ mode: 0o600 },
+	);
 }
 
 export async function deliver(paneId: string, text: string) {
@@ -420,6 +429,8 @@ handle("/talk", async (key, body) => {
 	const text = typeof body.text === "string" ? body.text.slice(0, 8000) : "";
 	if (!ID.test(id) || !text.trim()) throw new Error("bad turn");
 	const all = conversations();
+	// They answered before my withdrawal reached them: it is a conversation again.
+	if (withdrawn[id] && everyone(withdrawn[id]).includes(key)) restore(id);
 	let c = all[id];
 	if (c && !everyone(c).includes(key)) throw new Error("not theirs");
 	if (c?.paused) return { paused: true };
@@ -804,12 +815,65 @@ export async function askOthers(id: string) {
 	await answerQuestion(id, true);
 }
 
-/** Off my list on the Agent to agent page, until somebody writes in it again. */
+/** They take back a question I have not let in: gone, as if never asked. */
+handle("/withdraw", async (key, body) => {
+	const id = String(body.conversation ?? "");
+	const c = conversations()[id];
+	if (!c) return {};
+	if (c.peer !== key) throw new Error("not theirs");
+	if (c.question !== "waiting") return { kept: true };
+	delete conversations()[id];
+	save();
+	return {};
+});
+
+function restore(id: string) {
+	const c = withdrawn[id];
+	if (!c) return;
+	delete withdrawn[id];
+	// What had not gone out when I took it back stays unsent.
+	c.messages = c.messages.map((t) => ({
+		...t,
+		pending: false,
+		waiting: false,
+	}));
+	conversations()[id] = c;
+}
+
+/** Takes back an ask nobody answered: off my page now, off theirs once their Odin is open. */
+async function withdraw(id: string): Promise<void> {
+	const c = conversations()[id];
+	if (!c || !withdrawable(c)) return;
+	withdrawn[id] = c;
+	delete conversations()[id];
+	save();
+	await sendWithdrawal(id);
+}
+
+/** Throws while an Odin it may have reached is closed: the tick tries again. */
+const sendWithdrawal = (id: string) =>
+	inTurn(id, async () => {
+		const c = withdrawn[id];
+		if (!c) return;
+		// Also to one it seems not to have reached: only the answer may have been lost.
+		const answers = await Promise.all(
+			everyone(c).map((key) => ask(key, "/withdraw", { conversation: id })),
+		);
+		if (withdrawn[id] !== c) return;
+		if (answers.some((a) => a.kept === true)) {
+			c.kept = true;
+			restore(id);
+		} else delete withdrawn[id];
+		save();
+	});
+
+/** Off my list on the Agent to agent page, until somebody writes in it again. An ask nobody answered is taken back. */
 export function markDone(id: string, done: boolean) {
 	const c = conversations()[id];
 	if (!c) return;
 	c.doneAt = done ? Date.now() : undefined;
 	save();
+	if (done) void withdraw(id).catch(() => {});
 }
 
 /** My own words about a conversation, typed into my session that is in it. */
@@ -876,6 +940,7 @@ export async function allConversations() {
 					: await paneTitle(c.paneId),
 			sessionGone: await sessionGone(c),
 			outOfTurns: c.messages.length >= turnLimit(c),
+			withdrawable: withdrawable(c),
 			digest: c.digest,
 			doneAt: c.doneAt,
 			question: c.question,
@@ -966,7 +1031,15 @@ export async function setPaused(id: string, paused: boolean) {
 async function tick(): Promise<void> {
 	await keepLine();
 	if (!talkOn()) return;
+	conversations();
+	for (const id of Object.keys(withdrawn))
+		await sendWithdrawal(id).catch(() => {});
 	for (const [id, c] of Object.entries(conversations())) {
+		// Its session was closed before anyone answered: nobody waits for it.
+		if (withdrawable(c) && (await sessionGone(c))) {
+			await withdraw(id).catch(() => {});
+			continue;
+		}
 		if (!c.paused && c.messages.some((t) => t.pending))
 			await flush(id).catch(() => {});
 		// On its own: Claude may answer it from the overview, and that takes a while.

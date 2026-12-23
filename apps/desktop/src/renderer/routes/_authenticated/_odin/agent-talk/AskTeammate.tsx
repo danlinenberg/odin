@@ -36,7 +36,8 @@ export function AskTeammate() {
 	const [about, setAbout] = useState("");
 	const { teammates, connect } = useTalkWithTeammate();
 	const { ensureWorkspace } = useOdinWorkspace();
-	const { launch, isLaunching } = useLaunchTaskSession();
+	const { launch } = useLaunchTaskSession();
+	const [starting, setStarting] = useState(false);
 	const newAskPrompt = electronTrpc.agentTalk.newAskPrompt.useMutation();
 	const letAsk = electronTrpc.agentTalk.letAsk.useMutation();
 	const { activeId } = useOdinProfile();
@@ -53,33 +54,45 @@ export function AskTeammate() {
 	const who = teammates.find((t) => t.key === key) ?? teammates[0];
 	const from = sessions.find((s) => s.id === pane);
 	const question = about.trim();
-	const busy = connect.isPending || newAskPrompt.isPending || isLaunching;
+	const busy = connect.isPending || starting;
 	const asked = () => {
 		// A question typed while this one was starting stays.
 		setAbout((now) => (now === about ? "" : now));
 		setOpen(false);
 	};
 	const askFromNew = async () => {
+		setStarting(true);
+		// A launch that fails after the form closed gives the question back.
+		const failed = (message: string) => {
+			setStarting(false);
+			setAbout((now) => now || about);
+			toast.error(message);
+		};
 		try {
 			const description = await newAskPrompt.mutateAsync({
 				key: who.key,
 				about: question,
 			});
 			const ensured = await ensureWorkspace();
-			if (!ensured.ok) return void toast.error(ensured.error);
+			if (!ensured.ok) return failed(ensured.error);
 			const result = await launch({
 				workspaceId: ensured.workspace.id,
 				title: `Ask ${who.name}'s agent: ${question.replace(/\s+/g, " ").slice(0, 80)}`,
 				description,
 				brief: question,
-				// Before Claude starts, so its first turn is let through.
-				onCreated: ({ paneId }) => letAsk.mutate({ paneId }),
+				onCreated: ({ paneId }) => {
+					// Before Claude starts, so its first turn is let through.
+					letAsk.mutate({ paneId });
+					// The rest of the launch takes seconds: a form still open then
+					// looked dead, and each extra click asked again.
+					asked();
+					setStarting(false);
+				},
 			});
-			if (!result.ok) return void toast.error(result.error);
-			asked();
+			if (!result.ok) return failed(result.error);
 			toast.success(`Started a session to ask ${who.name}'s agent`);
 		} catch (error) {
-			toast.error(launchErrorMessage(error));
+			failed(launchErrorMessage(error));
 		}
 	};
 	return (
@@ -171,7 +184,7 @@ export function AskTeammate() {
 							BUTTON.primary,
 						)}
 					>
-						Ask {who.name}'s agent
+						{starting ? "Starting…" : `Ask ${who.name}'s agent`}
 					</button>
 				</form>
 			</PopoverContent>
