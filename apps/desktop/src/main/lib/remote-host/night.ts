@@ -157,11 +157,19 @@ def kb(meminfo, field):
     return None
 
 
-def hold_reason(meminfo, loadavg, cores):
-    """Why this host can't take a session now, or None. Numbers that can't be read don't hold it."""
+def memory_hold(meminfo):
+    """Why this host is too short of memory for one more session, or None: the laptop's own launch gate."""
     total, free = kb(meminfo, "MemTotal"), kb(meminfo, "MemAvailable")
     if total and free is not None and free < total * MIN_FREE_SHARE:
         return "has %.1f GB free" % (free / 1048576)
+    return None
+
+
+def hold_reason(meminfo, loadavg, cores):
+    """Why this host can't take a session now, or None. Numbers that can't be read don't hold it."""
+    reason = memory_hold(meminfo)
+    if reason:
+        return reason
     try:
         load1 = float(loadavg.split()[0])
     except (IndexError, ValueError):
@@ -543,7 +551,9 @@ def start_away(key, now=None):
         if ran:
             print(ran["sessionId"])
             return 0
-        reason = hold_reason(read("/proc/meminfo"), read("/proc/loadavg"), os.cpu_count())
+        # A Start a person tapped waits only for memory, as the laptop's launch does:
+        # a host busy for hours would refuse every tap on its CPU load.
+        reason = memory_hold(read("/proc/meminfo"))
         if reason:
             print("this host " + reason)
             return 6
