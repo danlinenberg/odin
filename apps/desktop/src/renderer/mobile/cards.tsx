@@ -8,12 +8,14 @@ import {
 	LuCheck,
 	LuChevronDown,
 	LuChevronRight,
+	LuCornerDownRight,
 	LuFileText,
 	LuFolderGit2,
 	LuGitPullRequest,
 	LuHash,
 	LuLaptop,
 	LuMoon,
+	LuNetwork,
 	LuSquare,
 	LuStar,
 	LuTag,
@@ -22,6 +24,7 @@ import {
 } from "react-icons/lu";
 import type { ActiveSession } from "shared/active-sessions";
 import { hoursLeft } from "shared/hours-left";
+import { GROUP_HEX, type SessionGroup } from "shared/session-group";
 import type { PaneStatus } from "shared/tabs-types";
 import { SwipeAction, SwipeRow } from "./swipe-row";
 
@@ -43,6 +46,55 @@ export function NightPill() {
 			<LuMoon className="size-3" />
 			Night Agent
 		</span>
+	);
+}
+
+/**
+ * A session's group as a coloured chip, as the desktop card wears one; the
+ * leader's chip carries a tree icon and "Parent".
+ */
+export function GroupChip({ group }: { group: SessionGroup }) {
+	const hex = GROUP_HEX[group.color];
+	return (
+		<span
+			data-group={group.name}
+			className="flex max-w-[12rem] shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold tracking-[.2px]"
+			style={{
+				color: hex,
+				background: `color-mix(in oklab, ${hex} 18%, transparent)`,
+			}}
+		>
+			{group.leader && <LuNetwork className="size-3 shrink-0" />}
+			<span className="truncate">
+				{group.leader ? `Parent · ${group.name}` : group.name}
+			</span>
+		</span>
+	);
+}
+
+/** A child session's link to its parent, under the title: opens the parent. */
+export function ParentLink({
+	paneId,
+	title,
+}: {
+	paneId: string;
+	title: string;
+}) {
+	// A button, not an anchor: the card itself already is an anchor, and one
+	// anchor cannot sit inside another.
+	return (
+		<button
+			type="button"
+			onClick={(event) => {
+				event.preventDefault();
+				event.stopPropagation();
+				window.location.hash = `#/s/${paneId}`;
+			}}
+			className="mt-1 flex min-w-0 items-center gap-1 pl-4 text-left text-[11px] font-medium text-muted-foreground active:text-foreground"
+		>
+			<LuCornerDownRight className="size-3 shrink-0" />
+			<span className="truncate">Child of {title}</span>
+		</button>
 	);
 }
 
@@ -607,16 +659,23 @@ export function SessionCard({
 						)}
 						<span className="line-clamp-2">{session.title}</span>
 					</div>
-					<div className="mt-1 flex items-center gap-2 pl-4 text-xs text-muted-foreground">
+					<div className="mt-1 flex flex-wrap items-center gap-2 pl-4 text-xs text-muted-foreground">
 						{justDone && (
 							<span className="shrink-0 rounded-full bg-success/20 px-2 py-0.5 text-[11px] font-semibold text-success-ink">
 								Just done
 							</span>
 						)}
 						{session.night && <NightPill />}
+						{session.group && <GroupChip group={session.group} />}
 						<Chips details={session} cloud />
 						{at !== null && <span className="ml-auto shrink-0">{ago(at)}</span>}
 					</div>
+					{session.parent && (
+						<ParentLink
+							paneId={session.parent.paneId}
+							title={session.parent.title}
+						/>
+					)}
 					{session.dropped && (
 						<div className="mt-1 pl-4 text-xs font-medium text-danger-ink">
 							{session.dropped}

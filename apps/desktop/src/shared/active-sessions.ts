@@ -2,6 +2,7 @@ import { boardColumn } from "./board-column";
 import { type BoardSection, boardSection } from "./board-section";
 import { profileOf } from "./odin-profile";
 import { boardTags, QUEUE_STARTED_TAG } from "./odin-tags";
+import { memberNoteTarget, type SessionGroup } from "./session-group";
 import type { Pane, PaneStatus } from "./tabs-types";
 
 /**
@@ -37,6 +38,10 @@ export interface ActiveSession {
 	night?: boolean;
 	/** The emoji the Auto-started pill wears: your launch reaction. Set only on an auto-started session. */
 	launchEmoji?: string;
+	/** The session group it is in, when it's in one: a coloured chip on the card, "Parent" on the leader. */
+	group?: SessionGroup;
+	/** A child's parent: the leader of its group, when the group has one. */
+	parent?: { paneId: string; title: string };
 }
 
 /** Needs-you first - the whole point of looking. */
@@ -71,35 +76,46 @@ export function activeSessions(
 				(profileId === null || profileOf(pane.odinProfile) === profileId) &&
 				(alive.has(pane.id) || (withEnded && !pane.completed)),
 		)
-		.map((pane) => ({
-			paneId: pane.id,
-			title: pane.odinTaskTitle ?? "",
-			source: boardSection(pane),
-			// An ended session can't be working: boardColumn says Idle, or Needs you if it asked you something.
-			column: boardColumn(
-				pane.status ?? "idle",
-				alive.has(pane.id),
-				pane.odinParked ?? false,
-			),
-			contact: pane.odinContact ?? null,
-			tags: boardTags(pane.odinTags, board.customTags),
-			remote: pane.odinRemote ?? null,
-			connected: alive.has(pane.id),
-			// initialCwd too: a session whose terminal was never opened has no
-			// confirmed cwd, same fallback the board's cards use.
-			repo:
-				(pane.cwd ?? pane.initialCwd)?.split("/").filter(Boolean).pop() ?? null,
-			starred: !!pane.odinStarred,
-			statusAt: pane.odinStatusAt ?? null,
-			night: !!pane.odinTags?.includes("off-hours"),
-			...(pane.odinTags?.includes("auto-started")
-				? {
-						launchEmoji: pane.odinTags.includes(QUEUE_STARTED_TAG)
-							? board.queueEmoji
-							: board.launchEmoji,
-					}
-				: {}),
-		}))
+		.map((pane) => {
+			const leaderId = memberNoteTarget(panes, pane.id);
+			const parentTitle =
+				leaderId && panes[leaderId]?.odinTaskTitle
+					? panes[leaderId].odinTaskTitle
+					: undefined;
+			return {
+				paneId: pane.id,
+				title: pane.odinTaskTitle ?? "",
+				source: boardSection(pane),
+				// An ended session can't be working: boardColumn says Idle, or Needs you if it asked you something.
+				column: boardColumn(
+					pane.status ?? "idle",
+					alive.has(pane.id),
+					pane.odinParked ?? false,
+				),
+				contact: pane.odinContact ?? null,
+				tags: boardTags(pane.odinTags, board.customTags),
+				remote: pane.odinRemote ?? null,
+				connected: alive.has(pane.id),
+				// initialCwd too: a session whose terminal was never opened has no
+				// confirmed cwd, same fallback the board's cards use.
+				repo:
+					(pane.cwd ?? pane.initialCwd)?.split("/").filter(Boolean).pop() ??
+					null,
+				starred: !!pane.odinStarred,
+				statusAt: pane.odinStatusAt ?? null,
+				night: !!pane.odinTags?.includes("off-hours"),
+				...(pane.odinTags?.includes("auto-started")
+					? {
+							launchEmoji: pane.odinTags.includes(QUEUE_STARTED_TAG)
+								? board.queueEmoji
+								: board.launchEmoji,
+						}
+					: {}),
+				...(pane.odinGroup && { group: pane.odinGroup }),
+				...(leaderId &&
+					parentTitle && { parent: { paneId: leaderId, title: parentTitle } }),
+			};
+		})
 		.sort(
 			(a, b) =>
 				COLUMN_ORDER.indexOf(a.column) - COLUMN_ORDER.indexOf(b.column) ||
