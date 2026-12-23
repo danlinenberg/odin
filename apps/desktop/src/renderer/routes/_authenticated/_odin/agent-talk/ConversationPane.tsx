@@ -47,7 +47,9 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 			? `your session "${c.session}"`
 			: c.asked?.length
 				? `asked ${c.asked.map((t) => `"${t}"`).join(", ")}`
-				: null;
+				: c.myself
+					? "you asked"
+					: null;
 	const newer = c.digest ? c.messages.length - c.digest.turns : 0;
 	return (
 		<article className="flex h-full min-w-0 flex-col">
@@ -186,8 +188,8 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 				)}
 			</header>
 			<ConversationTurns c={c} className="min-h-0 flex-1 px-6 py-4" />
-			{live && inSession && !c.paused && !c.outOfTurns && (
-				<TellBox key={c.id} id={c.id} name={c.name} />
+			{live && (inSession || c.myself) && !c.paused && !c.outOfTurns && (
+				<TellBox key={c.id} id={c.id} name={c.name} myself={c.myself} />
 			)}
 		</article>
 	);
@@ -210,13 +212,24 @@ function Callout({ text, children }: { text: string; children?: ReactNode }) {
 	);
 }
 
-/** My own words to my session in this conversation: it passes on what they need to know. */
-function TellBox({ id, name }: { id: string; name: string }) {
+/** My own words to my session in this conversation, which passes on what they need to know; to their agent when I asked it myself. */
+function TellBox({
+	id,
+	name,
+	myself,
+}: {
+	id: string;
+	name: string;
+	myself: boolean;
+}) {
 	const [text, setText] = useState("");
+	const utils = electronTrpc.useUtils();
+	const to = myself ? `${name}'s agent` : "your session";
 	const tell = electronTrpc.agentTalk.tell.useMutation({
 		onSuccess: () => {
 			setText("");
-			toast.success("Sent to your session");
+			if (myself) void utils.agentTalk.invalidate();
+			else toast.success("Sent to your session");
 		},
 		onError: (error) => toast.error(error.message),
 	});
@@ -235,7 +248,7 @@ function TellBox({ id, name }: { id: string; name: string }) {
 				rows={2}
 				maxLength={4000}
 				value={text}
-				aria-label="Write to your session"
+				aria-label={`Write to ${to}`}
 				onChange={(e) => setText(e.target.value)}
 				onKeyDown={(e) => {
 					if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
@@ -243,7 +256,11 @@ function TellBox({ id, name }: { id: string; name: string }) {
 					e.preventDefault();
 					send();
 				}}
-				placeholder={`Write to your session. It tells ${name}'s agent what they need to know.`}
+				placeholder={
+					myself
+						? `Write to ${to}`
+						: `Write to your session. It tells ${name}'s agent what they need to know.`
+				}
 				className="min-w-0 flex-1 resize-none rounded-lg border border-border bg-background px-3 py-2 text-[13px] text-foreground outline-none focus:border-primary/60"
 			/>
 			<button

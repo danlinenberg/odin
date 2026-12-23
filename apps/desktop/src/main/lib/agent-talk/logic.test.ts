@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { agentTalkMessage } from "renderer/routes/_authenticated/_odin/board/action-items";
 import {
-	askPrompt,
 	cleanNames,
 	connectNote,
 	contactNote,
@@ -346,12 +345,6 @@ describe("what I write on the Agent to agent page", () => {
 	test("my question goes into the note that starts the conversation", () => {
 		expect(connectNote("Alex", "Which env?")).toContain("Which env?");
 		expect(connectNote("Alex")).not.toContain("What the user wants");
-	});
-
-	test("a session started only to ask gets the question and how to send it", () => {
-		const prompt = askPrompt("Alex", "Which env?");
-		expect(prompt).toContain("Which env?");
-		expect(prompt).toContain('"invite=Alex"');
 	});
 
 	test("my words to my session carry how to pass them on", () => {

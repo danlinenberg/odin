@@ -10,7 +10,6 @@ import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
 import { LuMessageSquarePlus } from "react-icons/lu";
-import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { profileOf } from "shared/odin-profile";
@@ -18,28 +17,25 @@ import { useTalkWithTeammate } from "../board/AgentTalkPanel";
 import { BUTTON } from "../components/pill";
 import { Face } from "../components/TeammateFaces";
 import { useOdinProfile } from "../hooks/useOdinProfile";
-import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
-import { launchErrorMessage } from "../hooks/useStartTask";
 
 const FIELD =
 	"w-full rounded-md border border-border bg-background px-2 py-1.5 text-[12px] text-foreground outline-none focus:border-primary/60";
 
 /**
  * Ask a teammate's agent something from the page: who, what, and who asks and
- * gets the answer - a new session started only for this, or one of my open
- * ones, which knows the work.
+ * gets the answer - me, on this page with no session or task, or one of my
+ * open sessions, which knows the work.
  */
-export function AskTeammate() {
+export function AskTeammate({ onAsked }: { onAsked: (id: string) => void }) {
 	const [open, setOpen] = useState(false);
 	const [key, setKey] = useState("");
 	const [pane, setPane] = useState("");
 	const [about, setAbout] = useState("");
 	const { teammates, connect } = useTalkWithTeammate();
-	const { ensureWorkspace } = useOdinWorkspace();
-	const { launch } = useLaunchTaskSession();
-	const [starting, setStarting] = useState(false);
-	const newAskPrompt = electronTrpc.agentTalk.newAskPrompt.useMutation();
-	const letAsk = electronTrpc.agentTalk.letAsk.useMutation();
+	const utils = electronTrpc.useUtils();
+	const askMyself = electronTrpc.agentTalk.askMyself.useMutation({
+		onError: (error) => toast.error(error.message),
+	});
 	const { activeId } = useOdinProfile();
 	const panes = useTabsStore((s) => s.panes);
 	if (!teammates.length) return null;
@@ -54,46 +50,11 @@ export function AskTeammate() {
 	const who = teammates.find((t) => t.key === key) ?? teammates[0];
 	const from = sessions.find((s) => s.id === pane);
 	const question = about.trim();
-	const busy = connect.isPending || starting;
+	const busy = connect.isPending || askMyself.isPending;
 	const asked = () => {
-		// A question typed while this one was starting stays.
+		// A question typed while this one was sent stays.
 		setAbout((now) => (now === about ? "" : now));
 		setOpen(false);
-	};
-	const askFromNew = async () => {
-		setStarting(true);
-		// A launch that fails after the form closed gives the question back.
-		const failed = (message: string) => {
-			setStarting(false);
-			setAbout((now) => now || about);
-			toast.error(message);
-		};
-		try {
-			const description = await newAskPrompt.mutateAsync({
-				key: who.key,
-				about: question,
-			});
-			const ensured = await ensureWorkspace();
-			if (!ensured.ok) return failed(ensured.error);
-			const result = await launch({
-				workspaceId: ensured.workspace.id,
-				title: `Ask ${who.name}'s agent: ${question.replace(/\s+/g, " ").slice(0, 80)}`,
-				description,
-				brief: question,
-				onCreated: ({ paneId }) => {
-					// Before Claude starts, so its first turn is let through.
-					letAsk.mutate({ paneId });
-					// The rest of the launch takes seconds: a form still open then
-					// looked dead, and each extra click asked again.
-					asked();
-					setStarting(false);
-				},
-			});
-			if (!result.ok) return failed(result.error);
-			toast.success(`Started a session to ask ${who.name}'s agent`);
-		} catch (error) {
-			failed(launchErrorMessage(error));
-		}
 	};
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -114,7 +75,20 @@ export function AskTeammate() {
 					className="space-y-3 text-[12px] text-muted-foreground"
 					onSubmit={(e) => {
 						e.preventDefault();
-						if (!from) return void askFromNew();
+						if (busy) return;
+						if (!from) {
+							askMyself.mutate(
+								{ key: who.key, about: question },
+								{
+									onSuccess: (id) => {
+										asked();
+										onAsked(id);
+										void utils.agentTalk.invalidate();
+									},
+								},
+							);
+							return;
+						}
 						connect.mutate(
 							{ paneId: from.id, key: who.key, about: question },
 							{ onSuccess: asked },
@@ -156,7 +130,7 @@ export function AskTeammate() {
 							onChange={(e) => setPane(e.target.value)}
 							className={FIELD}
 						>
-							<option value="">A new session, just for this</option>
+							<option value="">Me, on this page</option>
 							{sessions.map((s) => (
 								<option key={s.id} value={s.id}>
 									{s.userTitle ?? s.odinTaskTitle}
@@ -184,7 +158,7 @@ export function AskTeammate() {
 							BUTTON.primary,
 						)}
 					>
-						{starting ? "Starting…" : `Ask ${who.name}'s agent`}
+						{`Ask ${who.name}'s agent`}
 					</button>
 				</form>
 			</PopoverContent>

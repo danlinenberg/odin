@@ -53,8 +53,18 @@ describe("stageOf", () => {
 	});
 
 	test("nobody took it: it is on my task list", () => {
-		expect(label({ paneId: undefined })).toBe("On your task list");
-		expect(group({ paneId: undefined, asked: ["A session"] })).toBe("open");
+		const theirs = { ...ends("Which env?"), paneId: undefined };
+		expect(label(theirs)).toBe("On your task list");
+		expect(group({ ...theirs, asked: ["A session"] })).toBe("open");
+	});
+
+	test("I asked it myself: the answer waits for me until Done, DONE or not", () => {
+		const mine = { paneId: undefined, myself: true };
+		expect(label(mine)).toBe("Answered");
+		expect(label({ ...mine, ...ends("Staging.\nDONE") })).toBe("Answered");
+		expect(group({ ...mine, doneAt: 2 })).toBe("settled");
+		const asked = { ...mine, messages: [turn(true, "Which env?")] };
+		expect(label(asked)).toBe("Waits for their agent");
 	});
 
 	test("answered from the overview of my work: mine only while a part is on my list", () => {

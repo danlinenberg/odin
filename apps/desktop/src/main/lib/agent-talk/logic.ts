@@ -468,17 +468,6 @@ export function connectNote(name: string, about?: string): string {
 	].join("\n");
 }
 
-/** The whole task of a session started only to ask a teammate's agent something: Ask a teammate's agent, with A new session. */
-export function askPrompt(name: string, about: string): string {
-	return [
-		`The user wants to know this from ${name}, and ${name}'s agent can answer for them (Agent to agent):`,
-		about,
-		"This session was started only to ask that: don't look into it yourself or change anything first. Ask now, with what the user wrote and nothing you made up:",
-		`curl -sf http://127.0.0.1:$ODIN_PORT/odin --data-urlencode action=talk --data-urlencode paneId=$ODIN_PANE_ID --data-urlencode "invite=${name}" --data-urlencode "text=<first line: the topic in a few words; then the question>"`,
-		"Then end your turn: Odin types their reply into this session, now or once they are back. When it comes, tell the user the answer. Don't send anything private.",
-	].join("\n");
-}
-
 /** Typed into my session when I write to it about its conversation, on the Agent to agent page. */
 export function tellNote(
 	conversation: string,
