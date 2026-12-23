@@ -128,6 +128,7 @@ export function RemoteHostSection() {
 	// held here until Connect sends it, then cleared.
 	const [password, setPassword] = useState("");
 	const [passwordFor, setPasswordFor] = useState<string | null>(null);
+	const [sshOpenChosen, setSshOpen] = useState(false);
 	const addSsh = electronTrpc.remoteHost.addSshHost.useMutation({
 		onSettled: () => setPassword(""),
 		onSuccess: (result) => {
@@ -618,102 +619,16 @@ export function RemoteHostSection() {
 		(a, b) => rank(b) - rank(a),
 	)[0];
 
+	// Held open while a connect is running, failed or waits for a password.
+	const sshOpen =
+		sshOpenChosen || addSsh.isPending || !!addSsh.error || !!passwordFor;
+
 	return (
 		<SettingsSection
 			title="Remote host"
 			description="Run new sessions on another machine, so they keep going with this computer shut: an EC2 instance in your AWS account, reached with your AWS sign-in over Systems Manager (no open port or SSH key), or a Linux machine you can SSH into."
 			info={<SetUpYourOwnHost />}
 		>
-			<SettingRow
-				label="Add a machine over SSH"
-				stacked
-				description={
-					<span className="select-text cursor-text">
-						Any Linux machine you can SSH into, with no AWS: an office server, a
-						workstation, a VM. Type its address, or its name in ~/.ssh/config.
-						Odin logs in with your ssh-agent or a key in ~/.ssh that has no
-						passphrase; a machine that takes only a password asks for it once to
-						add your key there. If you can run sudo there without a password,
-						Connect sets the machine up like an AWS host: a Linux user of your
-						own, the tools sessions need, sessions held to 80% of its memory,
-						and each user's processes hidden from the others. Without sudo, it
-						sets up only your own account.
-						{addSsh.error && (
-							<span className="mt-1 block text-destructive">
-								{addSsh.error.message}
-							</span>
-						)}
-						{passwordFor && !addSsh.isPending && !addSsh.error && (
-							<span className="mt-1 block">
-								The machine refused your keys but takes a password. Type{" "}
-								{passwordFor}'s password once: Odin logs in with it, adds your
-								key to ~/.ssh/authorized_keys there, and forgets it.
-							</span>
-						)}
-						{addSsh.data && "advice" in addSsh.data && addSsh.data.advice && (
-							<span className="mt-1 block">
-								{addSsh.data.name} is connected. {addSsh.data.advice}
-							</span>
-						)}
-					</span>
-				}
-			>
-				<form
-					className="flex flex-wrap items-center gap-2"
-					onSubmit={(event) => {
-						event.preventDefault();
-						connectSsh();
-					}}
-				>
-					<Input
-						className="w-56"
-						aria-label="Address of the machine"
-						placeholder="Address or ssh name"
-						value={ssh.address}
-						onChange={(e) => editSsh({ address: e.target.value })}
-					/>
-					<Input
-						className="w-36"
-						aria-label="User on the machine"
-						placeholder="User (optional)"
-						value={ssh.user}
-						onChange={(e) => editSsh({ user: e.target.value })}
-					/>
-					<Input
-						className="w-32"
-						aria-label="SSH port"
-						inputMode="numeric"
-						placeholder="Port (optional)"
-						value={ssh.port}
-						onChange={(e) =>
-							editSsh({ port: e.target.value.replace(/\D/g, "") })
-						}
-					/>
-					{passwordFor && (
-						<Input
-							className="w-48"
-							type="password"
-							autoComplete="off"
-							autoFocus
-							aria-label={`Password for ${passwordFor}`}
-							placeholder={`Password for ${passwordFor}`}
-							value={password}
-							onChange={(e) => setPassword(e.target.value)}
-						/>
-					)}
-					<Button
-						type="submit"
-						size="sm"
-						disabled={
-							!ssh.address.trim() || busy || (!!passwordFor && !password)
-						}
-					>
-						{addSsh.isPending
-							? HOST_STEPS[hostStep.data?.step ?? "checking"]
-							: "Connect"}
-					</Button>
-				</form>
-			</SettingRow>
 			{current?.sshHosts.map((machine) => (
 				<SshMachineRow
 					key={machine.instanceId}
@@ -1418,6 +1333,115 @@ export function RemoteHostSection() {
 							onChange={(event) => setHostPackages(event.target.value)}
 							onBlur={() => saveHostSetup("hostPackages", hostPackages)}
 						/>
+					</SettingRow>
+				</CollapsibleContent>
+			</Collapsible>
+			{/* Most hosts are EC2 instances: adding a machine over SSH stays folded until asked for. */}
+			<Collapsible open={sshOpen} onOpenChange={setSshOpen}>
+				<CollapsibleTrigger asChild>
+					<button
+						type="button"
+						className="flex w-full items-center gap-1.5 px-4 py-3 text-left text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+					>
+						<LuChevronDown
+							className={`size-3.5 transition-transform ${sshOpen ? "" : "-rotate-90"}`}
+						/>
+						Add a machine over SSH
+					</button>
+				</CollapsibleTrigger>
+				<CollapsibleContent className="border-t border-border">
+					<SettingRow
+						label="Add a machine over SSH"
+						stacked
+						description={
+							<span className="select-text cursor-text">
+								Any Linux machine you can SSH into, with no AWS: an office
+								server, a workstation, a VM. Type its address, or its name in
+								~/.ssh/config. Odin logs in with your ssh-agent or a key in
+								~/.ssh that has no passphrase; a machine that takes only a
+								password asks for it once to add your key there. If you can run
+								sudo there without a password, Connect sets the machine up like
+								an AWS host: a Linux user of your own, the tools sessions need,
+								sessions held to 80% of its memory, and each user's processes
+								hidden from the others. Without sudo, it sets up only your own
+								account.
+								{addSsh.error && (
+									<span className="mt-1 block text-destructive">
+										{addSsh.error.message}
+									</span>
+								)}
+								{passwordFor && !addSsh.isPending && !addSsh.error && (
+									<span className="mt-1 block">
+										The machine refused your keys but takes a password. Type{" "}
+										{passwordFor}'s password once: Odin logs in with it, adds
+										your key to ~/.ssh/authorized_keys there, and forgets it.
+									</span>
+								)}
+								{addSsh.data &&
+									"advice" in addSsh.data &&
+									addSsh.data.advice && (
+										<span className="mt-1 block">
+											{addSsh.data.name} is connected. {addSsh.data.advice}
+										</span>
+									)}
+							</span>
+						}
+					>
+						<form
+							className="flex flex-wrap items-center gap-2"
+							onSubmit={(event) => {
+								event.preventDefault();
+								connectSsh();
+							}}
+						>
+							<Input
+								className="w-56"
+								aria-label="Address of the machine"
+								placeholder="Address or ssh name"
+								value={ssh.address}
+								onChange={(e) => editSsh({ address: e.target.value })}
+							/>
+							<Input
+								className="w-36"
+								aria-label="User on the machine"
+								placeholder="User (optional)"
+								value={ssh.user}
+								onChange={(e) => editSsh({ user: e.target.value })}
+							/>
+							<Input
+								className="w-32"
+								aria-label="SSH port"
+								inputMode="numeric"
+								placeholder="Port (optional)"
+								value={ssh.port}
+								onChange={(e) =>
+									editSsh({ port: e.target.value.replace(/\D/g, "") })
+								}
+							/>
+							{passwordFor && (
+								<Input
+									className="w-48"
+									type="password"
+									autoComplete="off"
+									autoFocus
+									aria-label={`Password for ${passwordFor}`}
+									placeholder={`Password for ${passwordFor}`}
+									value={password}
+									onChange={(e) => setPassword(e.target.value)}
+								/>
+							)}
+							<Button
+								type="submit"
+								size="sm"
+								disabled={
+									!ssh.address.trim() || busy || (!!passwordFor && !password)
+								}
+							>
+								{addSsh.isPending
+									? HOST_STEPS[hostStep.data?.step ?? "checking"]
+									: "Connect"}
+							</Button>
+						</form>
 					</SettingRow>
 				</CollapsibleContent>
 			</Collapsible>
