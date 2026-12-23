@@ -123,6 +123,7 @@ export const useOdinTasks = create<{
 	setPaused: (id: string, paused: boolean) => void;
 	setHere: (id: string, here: boolean) => void;
 	setOnHost: (id: string, onHost: boolean | undefined) => void;
+	setOnHostName: (id: string, onHostName: string | undefined) => void;
 	setKeep: (id: string, keep: boolean) => void;
 	/** The board tags an automation watches; empty clears them. */
 	setTags: (id: string, tags: string[]) => void;
@@ -236,6 +237,12 @@ export const useOdinTasks = create<{
 			setOnHost: (id, onHost) =>
 				set((s) => ({
 					tasks: s.tasks.map((t) => (t.id === id ? { ...t, onHost } : t)),
+				})),
+			setOnHostName: (id, onHostName) =>
+				set((s) => ({
+					tasks: s.tasks.map((t) =>
+						t.id === id ? { ...t, onHostName: onHostName || undefined } : t,
+					),
 				})),
 			setKeep: (id, keep) =>
 				set((s) => ({
