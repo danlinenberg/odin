@@ -139,7 +139,10 @@ describe("Tasks with the Mac closed: the runner's start", () => {
 
 	test("starts on a host whose CPU is busy, as a launch from the laptop does", () => {
 		sendList();
-		expect(start("task:1", 30_000_000, "500.0")).toEqual({ code: 0, out: "s1" });
+		expect(start("task:1", 30_000_000, "500.0")).toEqual({
+			code: 0,
+			out: "s1",
+		});
 	});
 });
 
