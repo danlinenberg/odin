@@ -1,9 +1,14 @@
 import { cn } from "@odin/ui/utils";
 import { memo, useRef } from "react";
-import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import ReactMarkdown, {
+	type Components,
+	defaultUrlTransform,
+} from "react-markdown";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
+import { rehypeEmoji } from "renderer/lib/emoji";
+import { SlackEmoji } from "renderer/lib/SlackEmoji";
 import { useMarkdownStyle } from "renderer/stores";
 import { fileHref, isPathCode, pathsInText } from "shared/file-paths";
 import type { PluggableList } from "unified";
@@ -154,6 +159,16 @@ export const rehypeAutoDir = () => (tree: HastNode) => {
 	walk(tree);
 };
 
+/** Draws the names `rehypeEmoji` left: a custom Slack emoji as its picture. */
+const EmojiSpan: Components["span"] = ({ node, ...props }) => {
+	const name = node?.properties.dataSlackEmoji;
+	return typeof name === "string" ? (
+		<SlackEmoji name={name} />
+	) : (
+		<span {...props} />
+	);
+};
+
 const styleConfigs = {
 	default: defaultConfig,
 	tufte: tufteConfig,
@@ -202,15 +217,21 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 						remarkPlugins={tagsAsText ? typedRemarkPlugins : remarkPlugins}
 						rehypePlugins={
 							allowHtml
-								? [rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeAutoDir]
+								? [
+										rehypeRaw,
+										[rehypeSanitize, sanitizeSchema],
+										rehypeAutoDir,
+										rehypeEmoji,
+									]
 								: [
 										[rehypeSanitize, sanitizeSchema],
 										rehypeAutoDir,
 										...(linkPaths ? [rehypeFilePaths] : []),
+										rehypeEmoji,
 									]
 						}
 						urlTransform={keepAttachmentUrls}
-						components={config.components}
+						components={{ ...config.components, span: EmojiSpan }}
 					>
 						{content}
 					</ReactMarkdown>
