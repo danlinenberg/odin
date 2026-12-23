@@ -373,11 +373,16 @@ const MAC_GRACE_MS = 2_500;
  *
  * `host` is read at each request: with the Mac away the phone can switch to
  * another profile's host.
+ *
+ * `onHost(paneId)` says a session lives on the remote host, so a GET about
+ * it skips the Mac and goes straight to the host: the Mac's answer would be
+ * read over its ssh to that host anyway, a round trip the host saves.
  */
 export function routedFetch(
 	mac: ChannelFetch,
 	hostNow: () => OdinFetch | null,
 	onHostRefused?: () => void,
+	onHostPane?: (paneId: string) => boolean,
 ): OdinFetch {
 	const viaHost = async (
 		to: OdinFetch,
@@ -422,6 +427,16 @@ export function routedFetch(
 		);
 		const to = hostNow();
 		const hostCan = !!to && onHost(url.pathname);
+		// A GET about a session on the host goes straight there, with no
+		// wait for the Mac: its answer is read over its ssh to the host.
+		if (
+			hostCan &&
+			onHostPane &&
+			(init?.method ?? "GET").toUpperCase() === "GET"
+		) {
+			const paneId = await paneOf(url, init);
+			if (paneId && onHostPane(paneId)) return viaHost(to, input, init);
+		}
 		if (hostCan && away) {
 			if (mac.reach && Date.now() >= lookAgainAt) void look(true);
 			else if (!mac.reach && Date.now() >= lookAgainAt) away = false;

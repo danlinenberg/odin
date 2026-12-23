@@ -250,12 +250,20 @@ const demoFetch: OdinFetch = async (input, init) => {
 
 const pairing = devToken || demo ? null : savedPairing();
 const hostPairing = devToken || demo ? null : savedHostPairing();
+/** Paneids the board says live on the host: a GET about one skips the Mac. */
+const panesOnHost = new Set<string>();
+const isPaneOnHost = (paneId: string) => panesOnHost.has(paneId);
 /**
  * Odin's API: through the channel (the Mac's, with the remote host's for its
  * sessions while the Mac is away), the demo's samples, or fake-odin in dev.
  */
 const odinFetch: OdinFetch = pairing
-	? routedFetch(channelFetch(pairing), awayHost, forgetHostPairing)
+	? routedFetch(
+			channelFetch(pairing),
+			awayHost,
+			forgetHostPairing,
+			isPaneOnHost,
+		)
 	: hostPairing
 		? hostOnlyFetch(channelFetch(hostPairing))
 		: demo
@@ -785,6 +793,15 @@ function Home() {
 		return !awayProfile || !profile || profile === awayProfile;
 	});
 	if (board.data && !away) lastMacSessions = board.data.sessions;
+	// Which sessions live on the host: routedFetch sends a GET about one
+	// straight there, so the Mac's ssh to the host is one round trip saved.
+	useEffect(() => {
+		if (!board.data) return;
+		panesOnHost.clear();
+		for (const row of board.data.sessions)
+			if ((row as { remote?: string | null }).remote)
+				panesOnHost.add(row.paneId);
+	}, [board.data]);
 	// The Mac's last board is its own profile's: not another one picked here.
 	const onMacOnly =
 		away && awayProfileId(localStorage) === knownProfiles(localStorage).activeId
