@@ -7,6 +7,7 @@ import {
 	pickedHost,
 } from "./host-by-name";
 import { hostFrom } from "./host-kind";
+import { SshHost } from "./ssh-host";
 
 const prod = { name: "odin-prod", instanceId: "i-prod" };
 const dev = { name: "odin-remote", instanceId: "i-dev" };
@@ -60,6 +61,31 @@ test("a cluster host takes the main host's settings, not its own sign-ins", () =
 	});
 });
 
+test("a cluster can mix AWS and SSH hosts, each reached its own way", () => {
+	const aws = hostFrom({
+		...prod,
+		user: "odin-me",
+		adminUser: "ubuntu",
+		profile: "work",
+		region: "us-east-1",
+		connectors: ["slack"],
+	});
+	const box = {
+		instanceId: "ssh-box",
+		name: "box",
+		address: "box",
+		user: "riley",
+	};
+	const member = clusterMember(aws, box);
+	expect(member).toBeInstanceOf(SshHost);
+	expect({ ...member } as unknown).toEqual({ ...box, connectors: ["slack"] });
+	// No sudo on box: the AWS host's admin login must not stand in for one.
+	expect(member.hasRoot).toBe(false);
+	const back = clusterMember(hostFrom({ ...box, port: 2222 }), dev);
+	expect(back).not.toBeInstanceOf(SshHost);
+	expect(Object.keys(back)).not.toContain("port");
+});
+
 test("every listed host joins the cluster, and one that is gone leaves", () => {
 	const at = (id: string, state = "running", ssmOnline = true) => ({
 		id,
@@ -79,11 +105,12 @@ test("every listed host joins the cluster, and one that is gone leaves", () => {
 			{ instanceId: "i-three" },
 			{ instanceId: "i-gone" },
 			{ instanceId: "i-old" },
+			{ instanceId: "ssh-box", address: "box" },
 		],
 	);
 	// A stopped member stays; one SSM can't reach joins once it can.
 	expect(plan.join.map((instance) => instance.id)).toEqual(["i-two"]);
-	// Gone or no longer listed leaves.
+	// Gone or no longer listed leaves; a machine over SSH is not AWS's to list.
 	expect(plan.leave).toEqual(["i-gone", "i-old"]);
 });
 

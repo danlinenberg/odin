@@ -122,6 +122,37 @@ export function RemoteHostSection() {
 		},
 		onError,
 	});
+	// A machine over SSH: looked at, set up, then one of the hosts.
+	const [ssh, setSsh] = useState({ address: "", user: "", port: "" });
+	// Asked for only when the machine refuses every key but takes a password;
+	// held here until Connect sends it, then cleared.
+	const [password, setPassword] = useState("");
+	const [passwordFor, setPasswordFor] = useState<string | null>(null);
+	const addSsh = electronTrpc.remoteHost.addSshHost.useMutation({
+		onSettled: () => setPassword(""),
+		onSuccess: (result) => {
+			if ("needsPassword" in result && result.needsPassword)
+				return setPasswordFor(result.needsPassword);
+			setPasswordFor(null);
+			toast.success(`${result.name} is connected.`);
+			setSsh({ address: "", user: "", port: "" });
+			if (!result.restored) giveEverything();
+			void utils.remoteHost.health.invalidate();
+			return refresh();
+		},
+	});
+	const editSsh = (change: Partial<typeof ssh>) => {
+		setSsh({ ...ssh, ...change });
+		setPasswordFor(null);
+		setPassword("");
+	};
+	const connectSsh = () =>
+		addSsh.mutate({
+			address: ssh.address.trim(),
+			user: ssh.user.trim() || undefined,
+			port: ssh.port ? Number(ssh.port) : undefined,
+			password: (passwordFor && password) || undefined,
+		});
 	const setOn = electronTrpc.remoteHost.setOn.useMutation({
 		onSuccess: (_data, on) => {
 			// A host Odin connected to by itself has never been given its connectors.
@@ -402,7 +433,9 @@ export function RemoteHostSection() {
 		(use.isPending && !current?.hasClaudeToken);
 	// The first session on a host that is off signs in to Claude from outside this page.
 	const awaitingClaude =
-		signingIn || (!!current?.host && !current.hasClaudeToken);
+		signingIn ||
+		addSsh.isPending ||
+		(!!current?.host && !current.hasClaudeToken);
 	// On Windows Claude waits for the code from its sign-in page: Odin opens
 	// the page, and this shows its link and takes the code.
 	const claudeSignIn = electronTrpc.remoteHost.claudeSignIn.useQuery(
@@ -537,10 +570,11 @@ export function RemoteHostSection() {
 	const hostStep = electronTrpc.remoteHost.awsHostStep.useQuery(undefined, {
 		enabled: loaded,
 		refetchInterval: (query) =>
-			bringUp.isPending || query.state.data ? 1000 : false,
+			bringUp.isPending || addSsh.isPending || query.state.data ? 1000 : false,
 	});
 	/** A host under way, from here or a page opened before: every Use waits for it. */
-	const busy = bringUp.isPending || use.isPending || !!hostStep.data;
+	const busy =
+		bringUp.isPending || addSsh.isPending || use.isPending || !!hostStep.data;
 	/** The step Use is on for this instance, to read on its button; null when it is not under way. */
 	const stepOf = (id: string) =>
 		hostStep.data?.action === "use" && hostStep.data.id === id
@@ -550,6 +584,11 @@ export function RemoteHostSection() {
 				: null;
 
 	const error = instances.error;
+	// AWS's hosts are offered until one is in use, so also beside machines
+	// over SSH; there, only when the account has some.
+	const offersAws =
+		!current?.host ||
+		(!!current.host.address && !!instances.data?.instances.length);
 	const [advancedOpen, setAdvancedOpen] = useState(false);
 	// Only the profiles that can use the hosts can be picked. None found (no
 	// host yet, or signed out everywhere) leaves them all open. The saved
@@ -582,9 +621,106 @@ export function RemoteHostSection() {
 	return (
 		<SettingsSection
 			title="Remote host"
-			description="Run new sessions on an EC2 instance in your AWS account, so they keep going with this computer shut. Odin connects with your AWS sign-in over Systems Manager: no open port or SSH key."
+			description="Run new sessions on another machine, so they keep going with this computer shut: an EC2 instance in your AWS account, reached with your AWS sign-in over Systems Manager (no open port or SSH key), or a Linux machine you can SSH into."
 			info={<SetUpYourOwnHost />}
 		>
+			<SettingRow
+				label="Add a machine over SSH"
+				stacked
+				description={
+					<span className="select-text cursor-text">
+						Any Linux machine you can SSH into, with no AWS: an office server, a
+						workstation, a VM. Type its address, or its name in ~/.ssh/config.
+						Odin logs in with your ssh-agent or a key in ~/.ssh that has no
+						passphrase; a machine that takes only a password asks for it once to
+						add your key there. If you can run sudo there without a password,
+						Connect sets the machine up like an AWS host: a Linux user of your
+						own, the tools sessions need, sessions held to 80% of its memory,
+						and each user's processes hidden from the others. Without sudo, it
+						sets up only your own account.
+						{addSsh.error && (
+							<span className="mt-1 block text-destructive">
+								{addSsh.error.message}
+							</span>
+						)}
+						{passwordFor && !addSsh.isPending && !addSsh.error && (
+							<span className="mt-1 block">
+								The machine refused your keys but takes a password. Type{" "}
+								{passwordFor}'s password once: Odin logs in with it, adds your
+								key to ~/.ssh/authorized_keys there, and forgets it.
+							</span>
+						)}
+						{addSsh.data && "advice" in addSsh.data && addSsh.data.advice && (
+							<span className="mt-1 block">
+								{addSsh.data.name} is connected. {addSsh.data.advice}
+							</span>
+						)}
+					</span>
+				}
+			>
+				<form
+					className="flex flex-wrap items-center gap-2"
+					onSubmit={(event) => {
+						event.preventDefault();
+						connectSsh();
+					}}
+				>
+					<Input
+						className="w-56"
+						aria-label="Address of the machine"
+						placeholder="Address or ssh name"
+						value={ssh.address}
+						onChange={(e) => editSsh({ address: e.target.value })}
+					/>
+					<Input
+						className="w-36"
+						aria-label="User on the machine"
+						placeholder="User (optional)"
+						value={ssh.user}
+						onChange={(e) => editSsh({ user: e.target.value })}
+					/>
+					<Input
+						className="w-32"
+						aria-label="SSH port"
+						inputMode="numeric"
+						placeholder="Port (optional)"
+						value={ssh.port}
+						onChange={(e) =>
+							editSsh({ port: e.target.value.replace(/\D/g, "") })
+						}
+					/>
+					{passwordFor && (
+						<Input
+							className="w-48"
+							type="password"
+							autoComplete="off"
+							autoFocus
+							aria-label={`Password for ${passwordFor}`}
+							placeholder={`Password for ${passwordFor}`}
+							value={password}
+							onChange={(e) => setPassword(e.target.value)}
+						/>
+					)}
+					<Button
+						type="submit"
+						size="sm"
+						disabled={
+							!ssh.address.trim() || busy || (!!passwordFor && !password)
+						}
+					>
+						{addSsh.isPending
+							? HOST_STEPS[hostStep.data?.step ?? "checking"]
+							: "Connect"}
+					</Button>
+				</form>
+			</SettingRow>
+			{current?.sshHosts.map((machine) => (
+				<SshMachineRow
+					key={machine.instanceId}
+					machine={machine}
+					onChanged={refresh}
+				/>
+			))}
 			{signInPrompt && (
 				<SettingRow
 					label="Sign in to Claude for the host"
@@ -887,7 +1023,7 @@ export function RemoteHostSection() {
 					/>
 				</>
 			)}
-			{!current?.host && (
+			{offersAws && (
 				<>
 					{error && awsSignInNeeded(error.message) ? (
 						<SettingRow
@@ -1286,6 +1422,68 @@ export function RemoteHostSection() {
 				</CollapsibleContent>
 			</Collapsible>
 		</SettingsSection>
+	);
+}
+
+/** A machine over SSH among the hosts: who you are there, its repos folder, Remove. */
+function SshMachineRow({
+	machine,
+	onChanged,
+}: {
+	machine: ElectronRouterOutputs["remoteHost"]["get"]["sshHosts"][number];
+	onChanged: () => void;
+}) {
+	const [folder, setFolder] = useState(machine.reposRoot);
+	const onError = (error: { message: string }) => toast.error(error.message);
+	const save = electronTrpc.remoteHost.setReposRoot.useMutation({
+		onSuccess: onChanged,
+		onError,
+	});
+	const remove = electronTrpc.remoteHost.removeSshHost.useMutation({
+		onSuccess: onChanged,
+		onError,
+	});
+	return (
+		<SettingRow
+			label={machine.name}
+			description={
+				<span className="select-text cursor-text">
+					Over SSH. You are <span className="font-mono">{machine.user}</span>
+					{machine.hasRoot
+						? "."
+						: ", without sudo: only that account is set up. Got sudo since? Connect it again."}
+				</span>
+			}
+		>
+			<span className="flex flex-wrap items-center gap-2">
+				<Input
+					className="w-44"
+					aria-label={`Repos folder on ${machine.name}`}
+					value={folder}
+					onChange={(e) => setFolder(e.target.value)}
+				/>
+				<Button
+					size="sm"
+					variant="outline"
+					disabled={
+						!folder.trim() || folder === machine.reposRoot || save.isPending
+					}
+					onClick={() =>
+						save.mutate({ instanceId: machine.instanceId, reposRoot: folder })
+					}
+				>
+					Save repos folder
+				</Button>
+				<Button
+					size="sm"
+					variant="outline"
+					disabled={remove.isPending}
+					onClick={() => remove.mutate(machine.instanceId)}
+				>
+					{remove.isPending ? "Removing..." : "Remove"}
+				</Button>
+			</span>
+		</SettingRow>
 	);
 }
 

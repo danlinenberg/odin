@@ -18,7 +18,6 @@ import {
 } from "@aws-sdk/client-iam";
 import {
 	DescribeInstanceInformationCommand,
-	GetCommandInvocationCommand,
 	SendCommandCommand,
 	SSMClient,
 } from "@aws-sdk/client-ssm";
@@ -29,7 +28,12 @@ import {
 } from "shared/host-setup";
 import { type OssTool, toolInstallScript } from "shared/oss-tools";
 import { HOST_TOOL_PLACE, installedOssTools } from "../oss-tools";
-import { hostServiceInstallScript } from "./host-service";
+import type { Host } from "./host-base";
+import { hostFrom } from "./host-kind";
+import {
+	hostServiceInstallScript,
+	ownServiceInstallScript,
+} from "./host-service";
 import { hostOwners, ownerCheckScript } from "./owner";
 import {
 	GITHUB_HELPERS_SCRIPT,
@@ -544,8 +548,51 @@ export const HOST_SSH_KEEPALIVE_SCRIPT = [
 ].join("\n");
 
 /**
- * What a host needs for Odin's sessions, installed when missing - run by SSM
- * as root, so it needs no sudo: tmux, git, curl, python3 and ffmpeg from the
+ * What a host user's own account needs, run as that user: Claude Code, the
+ * GitHub CLI and the open-source tools in ~/.local, git's and gh's helpers.
+ * Ends with what it found.
+ */
+const userToolsScript = (tools: OssTool[]): string =>
+	[
+		'cd "$HOME"',
+		'export PATH="$HOME/.local/bin:$PATH"',
+		"command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash >/dev/null 2>&1",
+		ghInstallScript,
+		GITHUB_HELPERS_SCRIPT,
+		...tools.map(
+			(tool) =>
+				`(\n${toolInstallScript(tool, HOST_TOOL_PLACE)}\n) >/dev/null 2>&1 || true`,
+		),
+		'for t in claude gh tmux git; do echo "$t=$(command -v $t || echo missing)"; done',
+	].join("\n");
+
+/** Node 22 for a user with no root to put it in /opt: in their home, first on their PATH. */
+const OWN_NODE_DIR = "$HOME/.odin/node";
+
+/**
+ * Setup on a machine where Odin has no root, run as the user: their own
+ * account only. The machine's tmux, git, curl and python3 have to be there
+ * already (ssh-host.ts sshHostPlan checks).
+ */
+export function ownSetUpScript(
+	user: string,
+	owners: string[] = hostOwners(),
+	tools: OssTool[] = installedOssTools(),
+): string {
+	return [
+		`(\n${ownerCheckScript(owners)}\n) || exit 1`,
+		'mkdir -p "$HOME/.local/bin" "$HOME/.odin"',
+		'export PATH="$HOME/.local/bin:$PATH"',
+		nodeInstallScript(OWN_NODE_DIR),
+		`for b in node npm npx; do [ -x "${OWN_NODE_DIR}/bin/$b" ] && ln -sfn "${OWN_NODE_DIR}/bin/$b" "$HOME/.local/bin/$b"; done`,
+		ownServiceInstallScript(user),
+		userToolsScript(tools),
+	].join("\n");
+}
+
+/**
+ * What a host needs for Odin's sessions, installed when missing - run as
+ * root (RemoteHost.setUp), so it needs no sudo: tmux, git, curl, python3 and ffmpeg from the
  * system's package manager, Node 22 when the host's node is older
  * (nodeInstallScript), then the packages from Settings (`packages`,
  * space-separated, see shared/host-setup - one install each, so one the
@@ -565,22 +612,10 @@ export function setUpScript(
 	tools: OssTool[] = installedOssTools(),
 ): string {
 	const extra = packageNames(packages);
-	const asUser = [
-		'cd "$HOME"',
-		'export PATH="$HOME/.local/bin:$PATH"',
-		"command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash >/dev/null 2>&1",
-		ghInstallScript,
-		GITHUB_HELPERS_SCRIPT,
-		...tools.map(
-			(tool) =>
-				`(\n${toolInstallScript(tool, HOST_TOOL_PLACE)}\n) >/dev/null 2>&1 || true`,
-		),
-		'for t in claude gh tmux git; do echo "$t=$(command -v $t || echo missing)"; done',
-	].join("\n");
 	return [
 		"export DEBIAN_FRONTEND=noninteractive",
 		'pkg() { if command -v apt-get >/dev/null; then apt-get install -y -q "$@" || { apt-get update -q && apt-get install -y -q "$@"; }; elif command -v dnf >/dev/null; then dnf install -y -q "$@"; elif command -v yum >/dev/null; then yum install -y -q "$@"; fi; } >/dev/null 2>&1',
-		"for p in tmux git curl python3 ffmpeg; do command -v $p >/dev/null || pkg $p; done",
+		"for p in tmux git curl python3 ffmpeg sudo; do command -v $p >/dev/null || pkg $p; done",
 		nodeInstallScript(),
 		...(extra.length
 			? [`for p in ${extra.map(sh).join(" ")}; do pkg "$p"; done`]
@@ -594,7 +629,7 @@ export function setUpScript(
 		hostServiceInstallScript(user),
 		// Not sudo -i: it escapes each newline into a line continuation, which
 		// glued the script's lines together (fifor ...).
-		`sudo -u ${sh(user)} -H bash -lc ${sh(asUser)}`,
+		`sudo -u ${sh(user)} -H bash -lc ${sh(userToolsScript(tools))}`,
 	].join("\n");
 }
 
@@ -622,48 +657,23 @@ export function parseTools(output: string): HostTools {
 	};
 }
 
-/** Sets the instance up for Odin's sessions (see setUpScript). Needs SSM online. */
+/**
+ * Sets the host up for its user's sessions: setUpScript as root, or
+ * ownSetUpScript where Odin has no root.
+ */
 export async function setUpHost(
-	target: AwsTarget,
-	id: string,
-	user: string,
+	host: Host,
 	packages = "",
-	sleep = delay,
+	sleep?: (ms: number) => Promise<void>,
 ): Promise<HostTools> {
-	const ssm = new SSMClient(awsClientConfig(target));
-	const sent = await ssm.send(
-		new SendCommandCommand({
-			InstanceIds: [id],
-			DocumentName: "AWS-RunShellScript",
-			Comment: "Odin: set up for sessions",
-			TimeoutSeconds: 600,
-			Parameters: { commands: [setUpScript(user, packages)] },
-		}),
+	return parseTools(
+		await host.setUp(
+			host.hasRoot
+				? setUpScript(host.user, packages)
+				: ownSetUpScript(host.user),
+			sleep,
+		),
 	);
-	const commandId = sent.Command?.CommandId;
-	if (!commandId) throw new Error("SSM did not accept the setup.");
-	for (let attempt = 0; attempt < 300; attempt++) {
-		await sleep(2_000);
-		const result = await ssm
-			.send(
-				new GetCommandInvocationCommand({
-					CommandId: commandId,
-					InstanceId: id,
-				}),
-			)
-			.catch(() => null);
-		if (
-			!result ||
-			["Pending", "InProgress", "Delayed"].includes(result.Status ?? "")
-		)
-			continue;
-		if (result.Status !== "Success")
-			throw new Error(
-				`Setup ended as ${result.Status}: ${(result.StandardErrorContent ?? "").slice(-300)}`,
-			);
-		return parseTools(result.StandardOutputContent ?? "");
-	}
-	throw new Error("Setup did not finish in 10 minutes.");
 }
 
 const SSM_POLICY = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore";
@@ -849,9 +859,7 @@ export async function bringUpHost(
 	}
 	step("setting-up");
 	const tools = await setUpHost(
-		target,
-		id,
-		user,
+		hostFrom({ ...target, instanceId: id, user }),
 		setup.hostPackages,
 		options.sleep,
 	);

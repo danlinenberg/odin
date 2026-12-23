@@ -815,6 +815,40 @@ export function hostServiceInstallScript(user: string): string {
 	].join("\n");
 }
 
+/**
+ * Odin's service on a machine where it has no root: the same script, run as
+ * the user, with the tokens in their home (0700). Under their own systemd
+ * when it may outlive their logins (linger), else as a process in the
+ * background, which the next token send starts again after a reboot. Skipped
+ * where an administrator's service for this user already holds its port.
+ */
+export function ownServiceInstallScript(user: string): string {
+	const port = HOST_PORT_SH;
+	const run = `$(command -v python3) $HOME/${OWN_SERVICE_PY} ${user} $HOME/${OWN_SERVICE_DIR}/${user}/tokens.json ${port}`;
+	return [
+		`if [ ! -f /etc/systemd/system/odin-host-${user}.service ]; then`,
+		`  mkdir -p "$HOME/${OWN_SERVICE_DIR}/${user}/github" && chmod -R go= "$HOME/${OWN_SERVICE_DIR}"`,
+		`  printf %s '${Buffer.from(HOST_SERVICE_PY).toString("base64")}' | base64 -d > "$HOME/${OWN_SERVICE_PY}"`,
+		`  export XDG_RUNTIME_DIR="\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"`,
+		`  pkill -u "$(id -u)" -f "$HOME/${OWN_SERVICE_PY} " 2>/dev/null`,
+		"  if systemctl --user show-environment >/dev/null 2>&1 && loginctl enable-linger >/dev/null 2>&1; then",
+		'    mkdir -p "$HOME/.config/systemd/user"',
+		`    printf '%s\\n' '[Unit]' 'Description=Odin host service' '[Service]' "ExecStart=${run}" 'Restart=always' 'RestartSec=2' '[Install]' 'WantedBy=default.target' > "$HOME/.config/systemd/user/odin-host.service"`,
+		"    systemctl --user daemon-reload && systemctl --user enable odin-host >/dev/null 2>&1 && systemctl --user restart odin-host",
+		"  else",
+		`    setsid nohup ${run} >/dev/null 2>&1 </dev/null &`,
+		"  fi",
+		`  for i in $(seq 40); do curl -sf -m 1 "http://127.0.0.1:${port}/health" >/dev/null && break; sleep 0.25; done`,
+		"fi",
+	].join("\n");
+}
+const OWN_SERVICE_DIR = ".odin/host";
+const OWN_SERVICE_PY = `${OWN_SERVICE_DIR}/host-service.py`;
+
+/** Prints "current" when the user's own service (ownServiceInstallScript) runs the script on stdin. */
+export const ownServiceCurrentScript = (user: string) =>
+	`{ [ -f /etc/systemd/system/odin-host-${user}.service ] || cmp -s "$HOME/${OWN_SERVICE_PY}" -; } && curl -sf -m 5 "http://127.0.0.1:${HOST_PORT_SH}/health" >/dev/null && echo current; true`;
+
 /** The connectors a user can keep on the host. Gmail never goes there. */
 export const HOST_CONNECTORS = [
 	"slack",

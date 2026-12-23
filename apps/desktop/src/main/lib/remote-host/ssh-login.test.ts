@@ -1,0 +1,25 @@
+import { expect, test } from "bun:test";
+import { parseSshG } from "./ssh-login";
+
+test("ssh -G output gives the alias's name, user, port and keys", () => {
+	const output = [
+		"host build-box",
+		"user riley",
+		"hostname 192.168.1.20",
+		"port 2222",
+		"identityfile /keys/one",
+		"identityfile /keys/two",
+		"proxyjump none",
+	].join("\n");
+	expect(parseSshG(output)).toEqual({
+		hostname: "192.168.1.20",
+		user: "riley",
+		port: 2222,
+		identityFiles: ["/keys/one", "/keys/two"],
+		proxied: false,
+	});
+});
+
+test("a ProxyJump is flagged", () => {
+	expect(parseSshG("proxyjump bastion\n").proxied).toBe(true);
+});

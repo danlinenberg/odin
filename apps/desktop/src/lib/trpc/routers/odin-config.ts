@@ -43,9 +43,13 @@ export interface RemoteHostConfig {
 	name: string;
 	profile?: string;
 	region?: string;
+	/** Set for a machine reached over SSH, no AWS (main/lib/remote-host/ssh-host). */
+	address?: string;
+	/** That machine's SSH port; 22, or its ssh config's, when unset. */
+	port?: number;
 	/** The Linux user sessions run as: this Odin user's own (linuxUserName). */
 	user: string;
-	/** The instance's own login with sudo (ubuntu), for root's work. Unset: from when users shared `user`. */
+	/** The host's own login with sudo (ubuntu), for root's work. Unset: from when users shared `user`, or no sudo on a machine over SSH. */
 	adminUser?: string;
 	/** Where the host keeps its clones, e.g. ~/repos. */
 	reposRoot: string;
@@ -125,8 +129,8 @@ export interface OdinFileConfig {
 	 */
 	pastRemoteHosts?: RemoteHostConfig[];
 	/**
-	 * More instances new sessions may start on beside `remoteHost`, its
-	 * cluster: a launch picks the one with the most free memory. Each runs
+	 * More hosts new sessions may start on beside `remoteHost`, its
+	 * cluster (AWS's by their tag, machines over SSH as added in Settings): a launch picks the one with the most free memory. Each runs
 	 * with the main host's settings (main/lib/remote-host/host-by-name).
 	 */
 	clusterHosts?: {
@@ -135,6 +139,10 @@ export interface OdinFileConfig {
 		profile?: string;
 		region?: string;
 		adminUser?: string;
+		address?: string;
+		port?: number;
+		user?: string;
+		reposRoot?: string;
 	}[];
 	/**
 	 * What each host last got of the Claude setup: a fingerprint of the chosen
@@ -142,7 +150,7 @@ export interface OdinFileConfig {
 	 * A session start copies them again only when this differs.
 	 */
 	claudeSetupSent?: Record<string, string>;
-	/** The EC2 host new sessions run on, reached through SSM, while `on` is true. */
+	/** The host new sessions run on while `on` is true: an EC2 instance, or a machine over SSH. */
 	remoteHost?: RemoteHostConfig;
 	/**
 	 * The secret a remote host's service sends with every request through the

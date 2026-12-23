@@ -6,12 +6,13 @@ import {
 	type HealthProbe,
 	parseHealthOutput,
 } from "./host-health";
+import { hostFrom } from "./host-kind";
 
-const host = {
+const host = hostFrom({
 	instanceId: "i-0abc",
 	profile: "dev",
 	user: "odin-dan",
-};
+});
 
 const GOOD_OUTPUT = [
 	"claude=/home/odin-dan/.local/bin/claude",
@@ -205,4 +206,33 @@ test("an out-of-date service is updated during the check, and warns only when th
 		}),
 	);
 	expect(states(denied).service).toBe("warn");
+});
+
+test("a machine over SSH is checked like an AWS host, less AWS and SSM", async () => {
+	const machine = hostFrom({
+		instanceId: "ssh-box",
+		name: "box",
+		address: "box",
+		user: "riley",
+	});
+	const { awsSignedIn, ssmStatus, ...overSsh } = probe();
+	const health = await checkHostHealth(machine, true, overSsh);
+	expect(states(health)).toEqual({
+		claude: "ok",
+		user: "ok",
+		login: "ok",
+		tools: "ok",
+		service: "ok",
+		room: "ok",
+	});
+	// No sudo there: what is missing is for its administrator.
+	const broken = await checkHostHealth(machine, false, {
+		...probe({}, GOOD_OUTPUT.replace("tmux=/usr/bin/tmux", "tmux=missing")),
+		awsSignedIn: undefined,
+		ssmStatus: undefined,
+	});
+	expect(states(broken)).toMatchObject({ claude: "fail", tools: "fail" });
+	expect(broken.checks.find((c) => c.id === "tools")?.detail).toContain(
+		"ask the administrator of box: riley has no passwordless sudo there.",
+	);
 });

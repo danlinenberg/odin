@@ -26,6 +26,10 @@ export interface HostLogin {
 	name?: string | null;
 	profile?: string | null;
 	region?: string | null;
+	/** Set for a host reached over SSH instead of through AWS (SshHost). */
+	address?: string | null;
+	/** That host's SSH port; 22 when unset. */
+	port?: number | null;
 	/** The Linux user sessions run as: this Odin user's own on the host. */
 	user: string;
 	/** The instance's own login, with sudo (ubuntu), for root's work. Unset: `user`, from when users shared one login. */

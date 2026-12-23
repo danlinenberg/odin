@@ -1,8 +1,4 @@
-import {
-	HOST_LOAD_COMMAND,
-	type HostLoadReading,
-	parseHostLoad,
-} from "shared/host-load";
+import { type HostLoadReading, parseHostLoad } from "shared/host-load";
 import { HOST_LOAD_FRESH_MS } from "shared/launch-gate";
 import type { Host } from "./host-base";
 import { runOnHost } from "./ssh";
@@ -46,7 +42,7 @@ function probe(host: Host): Promise<HostLoadReading | null> {
 	const next = (async () => {
 		const client = await host.connect();
 		try {
-			const load = parseHostLoad(await runOnHost(client, HOST_LOAD_COMMAND));
+			const load = parseHostLoad(await runOnHost(client, host.loadCommand));
 			if (!load) throw new Error("unreadable /proc output");
 			const reading = { ...load, instanceId, at: Date.now() };
 			recordHostLoad(reading);

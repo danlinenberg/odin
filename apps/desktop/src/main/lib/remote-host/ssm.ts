@@ -322,29 +322,35 @@ const KEY_LIFETIME_MS = 3 * 60_000;
  * A root script that puts `publicKey` in `osUser`'s authorized_keys until
  * `expires`, marked `odin-once`, and drops odin-once lines already expired -
  * so keys never pile up, and none outlives its handshake by more than a few
- * minutes (sshd's expiry-time).
+ * minutes (sshd's expiry-time). No `expires`: 5 minutes by the host's own
+ * clock and time zone, which an sshd older than 9.1 needs (it refuses a key
+ * whose expiry-time ends in Z). `osUser` itself can run it too.
  */
 export function oneTimeKeyScript(
 	osUser: string,
 	publicKey: string,
-	expires: Date,
+	expires?: Date,
 ): string {
-	if (!/^[a-z_][a-z0-9_-]*$/.test(osUser))
+	if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(osUser))
 		throw new Error(`Not a login name: ${osUser}`);
 	const key = publicKey.trim().split(/\s+/).slice(0, 2).join(" ");
 	if (!/^ssh-[a-z0-9-]+ [A-Za-z0-9+/=]+$/.test(key))
 		throw new Error("Not an SSH public key.");
-	const stamp = expires.toISOString().replace(/[-:T]/g, "").slice(0, 12);
+	const line = expires
+		? `echo 'expiry-time="${expires.toISOString().replace(/[-:T]/g, "").slice(0, 12)}Z" ${key} odin-once'`
+		: `echo "expiry-time=\\"$(date -d '+5 minutes' +%Y%m%d%H%M)\\" ${key} odin-once"`;
 	return [
 		"set -e",
 		`u=${osUser}`,
 		'h=$(getent passwd "$u" | cut -d: -f6)',
 		'f="$h/.ssh/authorized_keys"',
 		'install -d -m 700 -o "$u" -g "$(id -gn "$u")" "$h/.ssh"',
+		// Two logins at once each rewrite the file: without the lock one's key is lost.
+		'exec 9<"$h/.ssh"; if command -v flock >/dev/null; then flock -w 20 9; fi',
 		'touch "$f"',
-		"now=$(date -u +%Y%m%d%H%M)",
+		`now=$(date ${expires ? "-u " : ""}+%Y%m%d%H%M)`,
 		`awk -v now="$now" '!/ odin-once$/ || (match($0, /expiry-time="[0-9]+/) && substr($0, RSTART + 13, 12) > now)' "$f" > "$f.odin"`,
-		`echo 'expiry-time="${stamp}Z" ${key} odin-once' >> "$f.odin"`,
+		`${line} >> "$f.odin"`,
 		'chown "$u":"$(id -gn "$u")" "$f.odin"',
 		'chmod 600 "$f.odin"',
 		'mv "$f.odin" "$f"',

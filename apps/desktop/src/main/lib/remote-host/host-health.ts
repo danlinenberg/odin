@@ -1,12 +1,13 @@
 import { SSMClient } from "@aws-sdk/client-ssm";
 import { awsSignInNeeded } from "shared/host-setup";
 import type { Client } from "ssh2";
+import { AwsHost } from "./aws-host";
 import { SSM_UNSEEN, ssmPing } from "./aws-instances";
 import { awsProfileFor } from "./aws-profile";
 import type { Host } from "./host-base";
 import { HOST_SERVICE_PY } from "./host-service";
-import { SERVICE_CURRENT_SCRIPT, updateHostService } from "./host-tokens";
-import { type HostLogin, runOnHost } from "./ssh";
+import { serviceCurrentScript, updateHostService } from "./host-tokens";
+import { runOnHost } from "./ssh";
 import { awsClientConfig, hostLabel, keyRefused, userMissing } from "./ssm";
 
 /** ok: done. fail: sessions can't start until it's fixed. warn: they start, but something is off. skipped: an earlier step failed. */
@@ -42,10 +43,11 @@ export interface HostHealth {
 
 /** What the checks reach the host through - real AWS and SSH, or fakes in tests. */
 export interface HealthProbe {
-	awsSignedIn(): Promise<boolean>;
+	/** Unset for a host reached without AWS, as is ssmStatus. */
+	awsSignedIn?(): Promise<boolean>;
 	/** SSM's ping status for the instance, or null when SSM has never seen it. */
-	ssmStatus(): Promise<string | null>;
-	/** Whether this AWS role may reboot the host: only then is Reboot offered. */
+	ssmStatus?(): Promise<string | null>;
+	/** Whether this user may reboot the host: only then is Reboot offered. */
 	canReboot(): Promise<boolean>;
 	/** Brings the user's service up to date (an administrator's AWS role only); throws when it can't. */
 	updateService(): Promise<void>;
@@ -87,8 +89,6 @@ export function parseHealthOutput(output: string): Map<string, string> {
 	return found;
 }
 
-const ADMIN_FIX =
-	"Click Set up to fix it. If that fails, ask an administrator to give your AWS role ssm:SendCommand on the host.";
 const firstLine = (err: unknown) =>
 	(err instanceof Error ? err.message : String(err))
 		.split("\n")[0]
@@ -101,7 +101,7 @@ const firstLine = (err: unknown) =>
  * is reported, not renewed.
  */
 export async function checkHostHealth(
-	host: HostLogin & { profile?: string | null },
+	host: Host,
 	hasClaudeToken: boolean,
 	probe: HealthProbe,
 ): Promise<HostHealth> {
@@ -116,7 +116,9 @@ export async function checkHostHealth(
 		fix?: HealthFix,
 	) => checks.set(id, { state, detail, ...(fix && { fix }) });
 	const done = (): HostHealth => {
-		const list = ORDER.map((id) => ({
+		const list = ORDER.filter(
+			(id) => probe.ssmStatus || (id !== "aws" && id !== "ssm"),
+		).map((id) => ({
 			id,
 			label: LABELS[id],
 			...(checks.get(id) ?? { state: "skipped" as const, detail: "" }),
@@ -128,6 +130,7 @@ export async function checkHostHealth(
 		};
 	};
 
+	const setUpFix = `Click Set up to fix it. If that fails, ${host.adminHelp}`;
 	set(
 		"claude",
 		hasClaudeToken ? "ok" : "fail",
@@ -138,37 +141,38 @@ export async function checkHostHealth(
 	);
 
 	const profile = awsProfileFor(host.profile) ?? "default";
-	if (!(await probe.awsSignedIn().catch(() => false))) {
-		set(
-			"aws",
-			"fail",
-			`The AWS sign-in for the ${profile} profile is missing or expired. Sign in and approve it in your browser.`,
-			"aws",
-		);
-		return done();
+	if (probe.awsSignedIn && probe.ssmStatus) {
+		if (!(await probe.awsSignedIn().catch(() => false))) {
+			set(
+				"aws",
+				"fail",
+				`The AWS sign-in for the ${profile} profile is missing or expired. Sign in and approve it in your browser.`,
+				"aws",
+			);
+			return done();
+		}
+		set("aws", "ok", `Signed in with the ${profile} profile.`);
+		const ping = await probe.ssmStatus().catch(() => "error");
+		if (ping !== "Online") {
+			set(
+				"ssm",
+				"fail",
+				ping === "error"
+					? "Could not ask SSM about the host. Your AWS role may not allow ssm:DescribeInstanceInformation."
+					: ping
+						? `SSM reports ${hostLabel(host)} as ${ping}: it is stopped, rebooting or cut off. Start it.`
+						: `SSM does not list ${hostLabel(host)}: it was never set up for SSM, it is gone, or your AWS role can't see it. ${SSM_UNSEEN}`,
+				ping && ping !== "error" ? "start" : undefined,
+			);
+			return done();
+		}
+		set("ssm", "ok", `${hostLabel(host)} is online.`);
 	}
-	set("aws", "ok", `Signed in with the ${profile} profile.`);
 	// Asked only when a check wants a reboot: most checks never do.
 	const reboot = async () =>
 		(await probe.canReboot().catch(() => false))
 			? { how: "reboot it", fix: "reboot" as const }
 			: { how: "ask an administrator to reboot it", fix: undefined };
-
-	const ping = await probe.ssmStatus().catch(() => "error");
-	if (ping !== "Online") {
-		set(
-			"ssm",
-			"fail",
-			ping === "error"
-				? "Could not ask SSM about the host. Your AWS role may not allow ssm:DescribeInstanceInformation."
-				: ping
-					? `SSM reports ${hostLabel(host)} as ${ping}: it is stopped, rebooting or cut off. Start it.`
-					: `SSM does not list ${hostLabel(host)}: it was never set up for SSM, it is gone, or your AWS role can't see it. ${SSM_UNSEEN}`,
-			ping && ping !== "error" ? "start" : undefined,
-		);
-		return done();
-	}
-	set("ssm", "ok", `${hostLabel(host)} is online.`);
 
 	let session: Awaited<ReturnType<HealthProbe["login"]>>;
 	try {
@@ -178,7 +182,7 @@ export async function checkHostHealth(
 			set(
 				"user",
 				"fail",
-				`${hostLabel(host)} has no Linux user ${host.user}, so Odin can't log in as you. ${ADMIN_FIX}`,
+				`${hostLabel(host)} has no Linux user ${host.user}, so Odin can't log in as you. ${setUpFix}`,
 				"setup",
 			);
 		} else if (awsSignInNeeded(err)) {
@@ -209,7 +213,13 @@ export async function checkHostHealth(
 		return done();
 	}
 	set("user", "ok", `${host.user} exists.`);
-	set("login", "ok", "Logged in over SSM with a one-time key.");
+	set(
+		"login",
+		"ok",
+		probe.ssmStatus
+			? "Logged in over SSM with a one-time key."
+			: "Logged in over SSH.",
+	);
 
 	try {
 		const found = parseHealthOutput(await session.run(HEALTH_SCRIPT));
@@ -221,7 +231,7 @@ export async function checkHostHealth(
 			set(
 				"tools",
 				"fail",
-				`Missing for ${host.user}: ${missing.join(", ")}. ${ADMIN_FIX}`,
+				`Missing for ${host.user}: ${missing.join(", ")}. ${setUpFix}`,
 				"setup",
 			);
 		else if (noGh)
@@ -234,7 +244,7 @@ export async function checkHostHealth(
 
 		const isCurrent = () =>
 			session
-				.run(SERVICE_CURRENT_SCRIPT(host.user), HOST_SERVICE_PY)
+				.run(serviceCurrentScript(host), HOST_SERVICE_PY)
 				.then((out) => out === "current")
 				.catch(() => false);
 		// Out of date: update it here, so the warning only stays when that fails.
@@ -245,19 +255,20 @@ export async function checkHostHealth(
 				() => false,
 			)) &&
 				(await isCurrent()));
-		const up = found.get("service") === "up";
+		// A service the user runs themselves is current only when it answers.
+		const up = found.get("service") === "up" || (current && !host.hasRoot);
 		if (!up)
 			set(
 				"service",
 				"warn",
-				`Not answering, so connectors and GitHub tokens don't reach sessions there and they can't reach Odin here. ${ADMIN_FIX}`,
+				`Not answering, so connectors and GitHub tokens don't reach sessions there and they can't reach Odin here. ${setUpFix}`,
 				"setup",
 			);
 		else if (!current)
 			set(
 				"service",
 				"warn",
-				"Out of date, and Odin could not update it: your AWS role needs ssm:SendCommand on the host. It updates on its own the next time an administrator's Odin syncs tokens to the host, or ask an administrator to add that permission.",
+				`Out of date, and Odin could not update it. ${setUpFix}`,
 				"setup",
 			);
 		else set("service", "ok", "Running, and up to date.");
@@ -307,8 +318,8 @@ function within<T>(ms: number, what: string, work: Promise<T>): Promise<T> {
 	});
 }
 
-/** The real probe: the host's AWS profile, SSM and an SSH login as the host user. */
-export function hostProbe(host: Host): HealthProbe {
+/** The AWS half of the real probe. */
+function awsProbe(host: AwsHost) {
 	const config = awsClientConfig(host);
 	return {
 		awsSignedIn: () =>
@@ -316,12 +327,19 @@ export function hostProbe(host: Host): HealthProbe {
 				() => true,
 				() => false,
 			),
-		canReboot: () => host.mayReboot(),
-		updateService: () => within(120_000, "The update", updateHostService(host)),
 		ssmStatus: async () =>
 			(await ssmPing(new SSMClient(config), [host.instanceId])).get(
 				host.instanceId,
 			) ?? null,
+	};
+}
+
+/** The real probe: the host's AWS profile and SSM when it is AWS's, and an SSH login as the host user. */
+export function hostProbe(host: Host): HealthProbe {
+	return {
+		...(host instanceof AwsHost && awsProbe(host)),
+		canReboot: () => host.mayReboot(),
+		updateService: () => within(120_000, "The update", updateHostService(host)),
 		login: async () => {
 			const client: Client = await within(120_000, "The login", host.connect());
 			return {
@@ -348,7 +366,7 @@ export async function clusterServiceProblem(
 			return (
 				(await runOnHost(
 					client,
-					SERVICE_CURRENT_SCRIPT(host.user),
+					serviceCurrentScript(host),
 					HOST_SERVICE_PY,
 				)) === "current"
 			);

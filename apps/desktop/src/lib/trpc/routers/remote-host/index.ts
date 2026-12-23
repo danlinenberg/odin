@@ -47,10 +47,10 @@ import {
 	pushAwayTasks,
 	pushSchedules,
 } from "main/lib/remote-host/away";
+import { AwsHost } from "main/lib/remote-host/aws-host";
 import {
 	bringUpHost,
 	findReadyHost,
-	hostUp,
 	launchHost,
 	listAwsProfiles,
 	listInstances,
@@ -185,6 +185,12 @@ import {
 	copyFilesToHost,
 	runOnHost,
 } from "main/lib/remote-host/ssh";
+import {
+	inspectSshHost,
+	installKeyByPassword,
+	SshHost,
+} from "main/lib/remote-host/ssh-host";
+import { forgetHostKey, sshSettings } from "main/lib/remote-host/ssh-login";
 import { awsClientConfig } from "main/lib/remote-host/ssm";
 import {
 	closeForwards,
@@ -865,7 +871,7 @@ type ClusterEntry = NonNullable<
 >[number];
 
 /**
- * Adds an instance to the main host's cluster: new sessions may start there
+ * Adds a host to the main host's cluster: new sessions may start there
  * too. It gets the main host's tokens and Claude setup straight away.
  */
 async function addClusterMember(extra: ClusterEntry): Promise<void> {
@@ -891,7 +897,7 @@ async function addClusterMember(extra: ClusterEntry): Promise<void> {
 }
 
 /**
- * Takes an instance out of the cluster: no new sessions start there. Its
+ * Takes a host out of the cluster: no new sessions start there. Its
  * sessions keep running and still find it (pastRemoteHosts).
  */
 async function removeClusterMember(instanceId: string): Promise<void> {
@@ -956,9 +962,7 @@ async function autoConnectHost(): Promise<void> {
 	hostStep = { step: "setting-up", id: instance.id, action: "use" };
 	try {
 		const tools = await setUpHost(
-			target,
-			instance.id,
-			user,
+			hostFrom({ ...target, instanceId: instance.id, user }),
 			picked?.hostPackages,
 		);
 		if (!tools.claude)
@@ -984,6 +988,43 @@ async function autoConnectHost(): Promise<void> {
 	}
 }
 
+/**
+ * Looks at a machine over SSH through `host`'s login (its admin one when it
+ * has one) and sets it up: who sessions run as and what gets installed depend
+ * on sudo there (sshHostPlan). Ends with a login as that user, so a machine
+ * that would refuse sessions is refused here.
+ */
+async function setUpSshHost(host: Host) {
+	const login = hostFrom({ ...host.asAdmin(), adminUser: undefined });
+	const plan = await inspectSshHost(
+		login,
+		host.adminUser ? host.user : hostUser(),
+	);
+	if (hostStep) hostStep = { ...hostStep, step: "setting-up" };
+	const ready = hostFrom({
+		...login,
+		user: plan.user,
+		adminUser: plan.adminUser,
+	});
+	const tools = await setUpHost(
+		ready,
+		readOdinConfig().awsInstances?.hostPackages,
+	);
+	(await ready.connect()).end();
+	return { plan, tools };
+}
+
+/** A machine over SSH as the cluster keeps it. */
+const sshEntry = (host: ConfigHost): ClusterEntry => ({
+	instanceId: host.instanceId,
+	name: host.name,
+	address: host.address,
+	port: host.port,
+	user: host.user,
+	adminUser: host.adminUser,
+	reposRoot: host.reposRoot,
+});
+
 let clusterSyncing: Promise<void> | null = null;
 /**
  * Every other instance Odin lists for the main host's account and region
@@ -998,7 +1039,8 @@ function syncAutoCluster(): Promise<void> {
 	clusterSyncing = (async () => {
 		if (!readOdinConfig().remoteHost) await autoConnectHost();
 		const host = readOdinConfig().remoteHost;
-		if (!host) return;
+		// Only an AWS host has a cluster kept by tag; machines over SSH are added in Settings.
+		if (!(host instanceof AwsHost)) return;
 		const target = {
 			...(host.profile ? { profile: host.profile } : {}),
 			...(host.region ? { region: host.region } : {}),
@@ -1012,9 +1054,7 @@ function syncAutoCluster(): Promise<void> {
 		for (const id of leave) await removeClusterMember(id);
 		for (const instance of join) {
 			const tools = await setUpHost(
-				target,
-				instance.id,
-				hostUser(),
+				hostFrom({ ...target, instanceId: instance.id, user: hostUser() }),
 				readOdinConfig().awsInstances?.hostPackages,
 			);
 			if (!tools.claude) {
@@ -1110,6 +1150,8 @@ export const createRemoteHostRouter = () =>
 		awsSignedIn: publicProcedure.query(async () => {
 			const host = readOdinConfig().remoteHost;
 			if (!host) return false;
+			// A machine over SSH needs no AWS sign-in.
+			if (!(host instanceof AwsHost)) return true;
 			return awsClientConfig(host)
 				.credentials()
 				.then(
@@ -1197,9 +1239,7 @@ export const createRemoteHostRouter = () =>
 					await waitForHost(input, id);
 					hostStep = { step: "setting-up", id, action: "new" };
 					const tools = await setUpHost(
-						input,
-						id,
-						hostUser(),
+						hostFrom({ ...input, instanceId: id, user: hostUser() }),
 						readOdinConfig().awsInstances?.hostPackages,
 					);
 					return { id, tools };
@@ -1211,24 +1251,36 @@ export const createRemoteHostRouter = () =>
 		awsHostStep: publicProcedure.query(() => hostStep),
 		/**
 		 * Sets this user up on the current host: their Linux user, their
-		 * service and their tools (setUpScript, as root over SSM) - the
-		 * connection check's Set up. Needs ssm:SendCommand on the host.
+		 * service and their tools (setUpHost) - the connection check's Set up.
+		 * On AWS it needs ssm:SendCommand on the host. A machine over SSH is
+		 * looked at again: its login may have got sudo, or lost it.
 		 */
 		setUpUser: publicProcedure
 			.input(
 				z
 					.string()
 					.trim()
-					.regex(/^[a-z_][a-z0-9_-]{0,31}$/, "Not a Linux user name."),
+					.regex(/^[A-Za-z_][A-Za-z0-9_.-]*$/, "Not a Linux user name."),
 			)
 			.mutation(async ({ input }) => {
 				const host = readOdinConfig().remoteHost;
 				if (!host) throw new Error("No remote host is set up.");
+				if (host instanceof SshHost) {
+					const { plan, tools } = await setUpSshHost(host);
+					const { remoteHost } = readOdinConfig();
+					if (remoteHost?.instanceId === host.instanceId)
+						updateOdinConfig({
+							remoteHost: {
+								...remoteHost,
+								user: plan.user,
+								adminUser: plan.adminUser,
+							},
+						});
+					return { user: plan.user, tools };
+				}
 				const tools = await withAwsSignIn(host, () =>
 					setUpHost(
-						host,
-						host.instanceId,
-						input,
+						hostFrom({ ...host, user: input }),
 						readOdinConfig().awsInstances?.hostPackages,
 					),
 				).catch((error: unknown) => {
@@ -1256,6 +1308,7 @@ export const createRemoteHostRouter = () =>
 				Promise.all(
 					clusterExtras().map(async (extra) => ({
 						name: extra.name,
+						help: extra.adminHelp,
 						problem: await clusterServiceProblem(extra),
 					})),
 				),
@@ -1268,7 +1321,7 @@ export const createRemoteHostRouter = () =>
 				else {
 					if (service.state === "ok") service.state = "warn";
 					service.fix ??= "setup";
-					service.detail += ` Out of date on ${stale.map((other) => `${other.name} (${other.problem})`).join(", ")}: your AWS role needs ssm:SendCommand there.`;
+					service.detail += ` Out of date on ${stale.map((other) => `${other.name} (${other.problem}): ${other.help}`).join(" ")}`;
 				}
 			return health;
 		}),
@@ -1291,7 +1344,7 @@ export const createRemoteHostRouter = () =>
 		 * it restarts. A minute later its panes all try again (markHostUp),
 		 * stopped ones included, instead of each waiting out its own timer.
 		 */
-		/** Whether your AWS role may reboot the host: the board offers Reboot only then. */
+		/** Whether you may reboot the host (your AWS role, or sudo there): the board offers Reboot only then. */
 		canRebootHost: publicProcedure
 			.input(z.object({ host: z.string().optional() }).optional())
 			.query(async ({ input }) => {
@@ -1321,8 +1374,18 @@ export const createRemoteHostRouter = () =>
 					instanceId,
 					name,
 				})),
+				/** The machines over SSH among the hosts, each with what Settings edits. */
+				sshHosts: clusterHostsNow()
+					.filter((each) => each instanceof SshHost)
+					.map(({ instanceId, name, user, reposRoot, hasRoot }) => ({
+						instanceId,
+						name,
+						user,
+						reposRoot,
+						hasRoot,
+					})),
 				/** The Linux user this computer's sessions run as on a host. */
-				hostUser: hostUser(),
+				hostUser: host instanceof SshHost ? host.user : hostUser(),
 				hasClaudeToken: Boolean(claudeToken()),
 				/** Whether sessions there move to the API key at the plan limit. */
 				apiKeyFallback: apiKeyFallbackOn(
@@ -1400,7 +1463,7 @@ export const createRemoteHostRouter = () =>
 					on: z.boolean(),
 					instanceId: z.string().min(1),
 					name: z.string(),
-					user: z.string().min(1),
+					user: z.string(),
 					reposRoot: z.string().min(1),
 				}),
 			)
@@ -1418,16 +1481,27 @@ export const createRemoteHostRouter = () =>
 					{ ...input, user: hostUser(), adminUser: input.user },
 					[previous, ...pastRemoteHosts],
 				);
+				// A machine over SSH stays one of the hosts; another instance is left behind.
+				const sshStays =
+					previous instanceof SshHost &&
+					previous.instanceId !== input.instanceId
+						? [sshEntry(previous)]
+						: [];
 				const { clusterHosts = [] } = readOdinConfig();
 				updateOdinConfig({
 					remoteHost: host,
 					// The new main host is no longer one of its own cluster.
-					clusterHosts: clusterHosts.filter(
-						(extra) => extra.instanceId !== input.instanceId,
-					),
+					clusterHosts: [
+						...clusterHosts.filter(
+							(extra) => extra.instanceId !== input.instanceId,
+						),
+						...sshStays,
+					],
 					// The host left behind keeps its sessions, so they can still find it.
 					pastRemoteHosts:
-						previous && previous.instanceId !== input.instanceId
+						previous &&
+						previous.instanceId !== input.instanceId &&
+						!sshStays.length
 							? [previous, ...kept].slice(0, 5)
 							: kept,
 				});
@@ -1436,6 +1510,148 @@ export const createRemoteHostRouter = () =>
 				void syncAutoCluster();
 				/** Picked before: Settings leaves its connectors and setup as they were. */
 				return { restored };
+			}),
+		/**
+		 * Adds a machine reached over SSH: looked at and set up (setUpSshHost),
+		 * then the main host when there is none, else one more in the cluster.
+		 * Adding one Odin has already sets it up again. `advice` is what its
+		 * administrator should install.
+		 */
+		addSshHost: publicProcedure
+			.input(
+				z.object({
+					/** A name or address, or a Host from ~/.ssh/config. */
+					address: z
+						.string()
+						.trim()
+						.regex(/^[^\s@-][^\s@]*$/, "Not an address: type a name or IP."),
+					/** Unset: the ssh config's User for it, else this computer's login name. */
+					user: z
+						.string()
+						.trim()
+						.regex(/^[A-Za-z_][A-Za-z0-9_.-]*$/, "Not a Linux user name.")
+						.optional(),
+					port: z.number().int().min(1).max(65535).optional(),
+					/** The login's password, for a machine that refuses its keys: used once, kept nowhere. */
+					password: z.string().min(1).max(1024).optional(),
+				}),
+			)
+			.mutation(async ({ input }) => {
+				if (hostStep) throw new Error("A host is already on its way.");
+				const profileId = activeProfileId();
+				const name = `${input.address}${input.port ? `:${input.port}` : ""}`;
+				const machine = {
+					instanceId: `ssh-${name}`,
+					name,
+					address: input.address,
+					...(input.port && { port: input.port }),
+				};
+				hostStep = { step: "checking", id: machine.instanceId, action: "use" };
+				try {
+					const login =
+						input.user ||
+						(await sshSettings(input.address))?.user ||
+						userInfo().username;
+					if (
+						(await installKeyByPassword(
+							hostFrom({ ...machine, user: login }),
+							input.password,
+						)) === "password"
+					)
+						return { name, needsPassword: login };
+					const { plan, tools } = await setUpSshHost(
+						hostFrom({ ...machine, user: login }),
+					);
+					if (!tools.claude)
+						throw new Error(`Setup could not install Claude on ${name}.`);
+					// Setup takes minutes: a profile switched to meanwhile is not this one's.
+					if (activeProfileId() !== profileId)
+						throw new Error("You switched profiles while it was set up.");
+					const { user, adminUser, advice } = plan;
+					const { remoteHost: main, pastRemoteHosts = [] } = readOdinConfig();
+					if (main && main.instanceId !== machine.instanceId) {
+						const saved = readOdinConfig().clusterHosts?.find(
+							(extra) => extra.instanceId === machine.instanceId,
+						);
+						await addClusterMember({
+							...machine,
+							user,
+							adminUser,
+							reposRoot: saved?.reposRoot ?? "~/repos",
+						});
+						return { name, advice, restored: true };
+					}
+					await ensureClaudeToken();
+					const { host, restored } = pickedHost(
+						{ ...machine, user, adminUser, on: true },
+						[main, ...pastRemoteHosts],
+					);
+					updateOdinConfig({
+						remoteHost: { ...host, reposRoot: host.reposRoot ?? "~/repos" },
+						pastRemoteHosts: pastRemoteHosts.filter(
+							(past) => past.instanceId !== machine.instanceId,
+						),
+					});
+					void refreshHostTokens();
+					return { name, advice, restored };
+				} finally {
+					hostStep = null;
+				}
+			}),
+		/** Where a machine reached over SSH keeps its clones. */
+		setReposRoot: publicProcedure
+			.input(
+				z.object({
+					instanceId: z.string(),
+					reposRoot: z.string().trim().min(1),
+				}),
+			)
+			.mutation(({ input: { instanceId, reposRoot } }) => {
+				const { remoteHost: main, clusterHosts = [] } = readOdinConfig();
+				if (main?.instanceId === instanceId)
+					updateOdinConfig({ remoteHost: { ...main, reposRoot } });
+				else
+					updateOdinConfig({
+						clusterHosts: clusterHosts.map((extra) =>
+							extra.instanceId === instanceId ? { ...extra, reposRoot } : extra,
+						),
+					});
+			}),
+		/**
+		 * Takes a machine reached over SSH out of the hosts. It stays a past
+		 * host: its running sessions still find it by name, and adding it again
+		 * brings its settings back. When it was the main host, the next one
+		 * takes its place, with its settings.
+		 */
+		removeSshHost: publicProcedure
+			.input(z.string())
+			.mutation(async ({ input: instanceId }) => {
+				const host = clusterHostsNow().find(
+					(each) => each.instanceId === instanceId,
+				);
+				if (!(host instanceof SshHost)) return;
+				const { remoteHost: main, pastRemoteHosts = [] } = readOdinConfig();
+				if (main?.instanceId !== instanceId)
+					await removeClusterMember(instanceId);
+				else {
+					const [next] = clusterExtras();
+					updateOdinConfig({
+						remoteHost: next,
+						clusterHosts: readOdinConfig().clusterHosts?.filter(
+							(extra) => extra.instanceId !== next?.instanceId,
+						),
+						pastRemoteHosts: [
+							{ ...main, on: false },
+							...pastRemoteHosts.filter(
+								(past) => past.instanceId !== instanceId,
+							),
+						].slice(0, 5),
+					});
+					// No connector tokens stay behind on it.
+					if (main.connectors?.length)
+						await pushHostTokens(main, []).catch(() => {});
+				}
+				await forgetHostKey(host);
 			}),
 		setOn: publicProcedure.input(z.boolean()).mutation(async ({ input }) => {
 			const host = readOdinConfig().remoteHost;
@@ -2306,13 +2522,7 @@ export const createRemoteHostRouter = () =>
 				const host = hostNamed(input.host);
 				if (!host || (host.name || host.instanceId) !== input.host)
 					return false;
-				return hostUp(
-					{
-						profile: host.profile ?? undefined,
-						region: host.region ?? undefined,
-					},
-					host.instanceId,
-				).catch((error) => {
+				return host.up().catch((error) => {
 					console.warn("[remote-host] host up:", error);
 					return null;
 				});
@@ -2336,10 +2546,6 @@ export const createRemoteHostRouter = () =>
 				}),
 			)
 			.query(async ({ input }) => {
-				const target = (host: ConfigHost) => ({
-					profile: host.profile ?? undefined,
-					region: host.region ?? undefined,
-				});
 				try {
 					const found = hostNamed(input.host);
 					const own =
@@ -2354,12 +2560,7 @@ export const createRemoteHostRouter = () =>
 							host.instanceId !== own?.instanceId,
 					);
 					if (!others.length) return null;
-					if (
-						own &&
-						!input.stuck &&
-						(await hostUp(target(own), own.instanceId))
-					)
-						return null;
+					if (own && !input.stuck && (await own.up())) return null;
 					const readings = await Promise.all(
 						others.map((host) => hostLoad(host, 3_000).catch(() => null)),
 					);
@@ -2370,8 +2571,7 @@ export const createRemoteHostRouter = () =>
 						}))
 						.sort((a, b) => b.free - a.free);
 					for (const { host } of ranked)
-						if (await hostUp(target(host), host.instanceId))
-							return host.name || host.instanceId;
+						if (await host.up()) return host.name || host.instanceId;
 					return null;
 				} catch (error) {
 					console.warn("[remote-host] fallback host:", error);
@@ -2408,15 +2608,7 @@ export const createRemoteHostRouter = () =>
 						"VS Code isn't installed - get it from code.visualstudio.com",
 					);
 				// VS Code's own connections can't sign in to AWS: sign in here first.
-				const up = await withAwsSignIn(host, () =>
-					hostUp(
-						{
-							profile: host.profile ?? undefined,
-							region: host.region ?? undefined,
-						},
-						host.instanceId,
-					),
-				);
+				const up = await withAwsSignIn(host, () => host.up());
 				if (!up)
 					throw new Error(`${host.name || host.instanceId} is not running.`);
 				const mirror = input.sessionId

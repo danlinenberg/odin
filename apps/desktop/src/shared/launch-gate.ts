@@ -1,5 +1,6 @@
 import { HOST_FROZEN_FREE_MB, type HostLoadReading } from "./host-load";
 import {
+	BUSY_HOST_CPU_PERCENT,
 	type LaunchLimits,
 	type MachineLoadInput,
 	machineLoad,
@@ -146,7 +147,10 @@ export const MIN_HOST_FREE_DISK_GB = 30;
  * Is it safe to start another session on the remote host `name`, and if not,
  * why not. Sessions there share one machine: too many ran it out of memory,
  * every session died with it, and SSM stopped answering. A missing or stale
- * reading lets the launch through, as a failed read of this Mac does.
+ * reading lets the launch through, as a failed read of this Mac does. A
+ * machine reached over SSH is shared with other work, and its load average
+ * counts tasks waiting on disk: its reading has a measured CPU share, and
+ * that holds it, as it does this Mac, not load against cores.
  */
 export function remoteLaunchBlocker(
 	reading: HostLoadReading | null | undefined,
@@ -156,7 +160,10 @@ export function remoteLaunchBlocker(
 	if (!reading || now - reading.at > HOST_LOAD_FRESH_MS) return null;
 	if (reading.memAvailableMb < reading.memTotalMb * MIN_HOST_FREE_MEMORY_SHARE)
 		return `${name} has ${(reading.memAvailableMb / 1024).toFixed(1)} GB free`;
-	if (reading.load1 > reading.cores)
+	if (reading.cpuPercent != null) {
+		if (reading.cpuPercent >= BUSY_HOST_CPU_PERCENT)
+			return `${name} is busy (CPU ${reading.cpuPercent}%)`;
+	} else if (reading.load1 > reading.cores)
 		return `${name} is busy (load ${reading.load1.toFixed(1)} on ${reading.cores} cores)`;
 	if (reading.diskFreeGb != null && reading.diskFreeGb < MIN_HOST_FREE_DISK_GB)
 		return `${name} has only ${Math.floor(reading.diskFreeGb)} GB of disk free`;
