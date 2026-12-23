@@ -368,6 +368,18 @@ async function click(selector: string, label: string) {
 	await sleep(400);
 }
 /**
+ * Done on a session still Working pops an AlertDialog asking first: click its
+ * "Done anyway" button if it's up. Nothing to do when it isn't - the session
+ * had every to-do ticked and wasn't Working.
+ */
+async function confirmDoneAnyway() {
+	await page<boolean>(
+		`(() => { const e = __find("button", "Done anyway"); e?.click(); return !!e; })()`,
+	);
+	await sleep(200);
+}
+
+/**
  * A real mouse click on `selector`, for focus-driven UI: `.click()` and
  * `.focus()` from a script don't move focus the way a pointer does.
  */
@@ -1566,6 +1578,8 @@ await step(
 		return !!done;
 	})()`);
 		if (!found) throw new Error("no Done button on the session's card");
+		// A session still Working asks "Done anyway"; click through if it does.
+		await confirmDoneAnyway();
 		await waitForText(SESSION, false);
 		if (!sessionPid) throw new Error("the session's claude never started");
 		for (
@@ -1735,6 +1749,7 @@ await step("right-click → Done takes the session off the board", async () => {
 	if (!onScreen) throw new Error("the card menu runs off the window");
 	// The menu's own Done - the card's ✓ Done would pass this step too.
 	await click("[data-session-menu] button", "✓Done");
+	await confirmDoneAnyway();
 	await waitForText(SESSION, false);
 });
 
