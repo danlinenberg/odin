@@ -109,7 +109,8 @@ export function PingWhenForm({
 				className="w-full resize-none rounded-[5px] border border-input bg-card px-1.5 py-1 text-[12px] text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
 			/>
 			<span className="text-[11px] leading-snug text-muted-foreground">
-				The agent checks it with its own tools until it happens.
+				The agent checks it with its own tools until it happens. For replies it
+				pings on each new one, until you stop it.
 			</span>
 			<button
 				type="submit"

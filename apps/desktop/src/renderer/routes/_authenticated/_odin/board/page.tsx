@@ -7650,7 +7650,7 @@ function DevBoardPage() {
 			before,
 			now,
 		);
-		for (const { paneId, condition } of restarted)
+		for (const { paneId, condition, id } of restarted)
 			void (async () => {
 				for (let waited = 0; waited < 120_000; waited += 2_000) {
 					await new Promise((resolve) => setTimeout(resolve, 2_000));
@@ -7666,7 +7666,7 @@ function DevBoardPage() {
 					await typeIntoClaude(
 						(input) => electronTrpcClient.terminal.write.mutate(input),
 						paneId,
-						resumeWatchPrompt(condition),
+						resumeWatchPrompt(condition, id),
 					);
 					return;
 				}
@@ -8372,11 +8372,13 @@ function DevBoardPage() {
 	};
 	const pingWhen = (card: BoardCard, condition: string) => {
 		const paneId = card.pane.id;
-		useReplyWatch.getState().watchFor(condition, cardTitle(card), paneId);
+		const id = useReplyWatch
+			.getState()
+			.watchFor(condition, cardTitle(card), paneId);
 		void typeIntoClaude(
 			terminalWrite.mutateAsync,
 			paneId,
-			conditionPrompt(condition),
+			conditionPrompt(condition, id),
 		).then(() => toast.success("Odin pings you when it happens"));
 	};
 	/** The ping choices the session menu and the drawer's Ping me when... share. */
@@ -8507,7 +8509,16 @@ function DevBoardPage() {
 						{drawerLink.label} ↗
 					</button>
 				)}
-				<WatchPill paneId={drawerCard.pane.id} />
+				<WatchPill
+					paneId={drawerCard.pane.id}
+					onStop={() =>
+						pingOptions(
+							drawerCard.pane.id,
+							drawerCard,
+							drawerWatchKeys,
+						).onStopWatchFor?.()
+					}
+				/>
 				{sessionCwd(drawerCard.pane) && (
 					<span
 						title={sessionCwd(drawerCard.pane)}

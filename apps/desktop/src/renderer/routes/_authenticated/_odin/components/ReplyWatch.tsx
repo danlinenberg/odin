@@ -25,15 +25,16 @@ export interface Watch {
 	url?: string;
 	/** "Ping me when...": what the session's Claude watches for. */
 	condition?: string;
-	/** When the condition watch started (ms): older lines don't count. */
+	/** Where the condition watch reads from (ms): its start, then its last ping. */
 	since?: number;
-	/** What a fired condition watch says happened. */
+	/** What a condition watch's last ping says happened. */
 	event?: ConditionEvent;
 	/** The session's profile: the bar shows a ping only on that board. */
 	profile?: string;
 }
 
-export type ConditionEvent = "Happened" | "Gave up";
+/** "New": it can happen again (a reply), so the watch goes on. */
+export type ConditionEvent = "Happened" | "New" | "Gave up";
 
 /** The profile a session was started under (unset = the default one). */
 function profileOfPane(paneId: string): string | undefined {
@@ -42,6 +43,8 @@ function profileOfPane(paneId: string): string | undefined {
 
 /** Watch keys for "Ping me when...": `when:<paneId>:<since>`. */
 export const WHEN = "when:";
+/** What tells a session's condition watches apart in Claude's ping line. */
+const watchId = (key: string) => key.slice(key.lastIndexOf(":") + 1);
 /** The stamp of a condition watch that fired: it is not checked again. */
 const FIRED = "fired";
 
@@ -68,15 +71,15 @@ export const useReplyWatch = create<{
 		replies?: Record<string, string>,
 		urls?: Record<string, string | null>,
 	) => void;
-	/** "Ping me when...": the session's Claude watches for `condition`. */
-	watchFor: (condition: string, title: string, paneId: string) => void;
+	/** "Ping me when...": the session's Claude watches for `condition`. Returns the watch's id. */
+	watchFor: (condition: string, title: string, paneId: string) => string;
 	/**
 	 * Stop watching: drop the session's "Ping me when..." watches, running or
 	 * fired, so its "Happened" ping clears too. Its thread and PR watches stay.
 	 */
 	stopWatchFor: (paneId: string) => void;
-	/** Claude said the condition happened, or gave up on it. */
-	fire: (key: string, event: ConditionEvent) => void;
+	/** Claude said the condition happened, happened again, or gave up on it. */
+	fire: (key: string, outcome: ConditionOutcome) => void;
 	/** You wrote in the session: its reply is answered. */
 	seen: (paneId: string) => void;
 	/** The ✕ on one ping: only that ping is read. */
@@ -155,22 +158,23 @@ export const useReplyWatch = create<{
 						]),
 					),
 				})),
-			watchFor: (condition, title, paneId) =>
-				set((s) => {
-					const since = Date.now();
-					return {
-						watches: {
-							...s.watches,
-							[`${WHEN}${paneId}:${since}`]: {
-								title,
-								paneId,
-								condition,
-								since,
-								profile: profileOfPane(paneId),
-							},
+			watchFor: (condition, title, paneId) => {
+				const since = Date.now();
+				const key = `${WHEN}${paneId}:${since}`;
+				set((s) => ({
+					watches: {
+						...s.watches,
+						[key]: {
+							title,
+							paneId,
+							condition,
+							since,
+							profile: profileOfPane(paneId),
 						},
-					};
-				}),
+					},
+				}));
+				return watchId(key);
+			},
 			stopWatchFor: (paneId) =>
 				set((s) => ({
 					watches: Object.fromEntries(
@@ -179,19 +183,27 @@ export const useReplyWatch = create<{
 						),
 					),
 				})),
-			fire: (key, event) =>
+			fire: (key, { event, detail, at }) =>
 				set((s) => {
 					const watch = s.watches[key];
 					if (!watch) return s;
 					return {
 						watches: {
 							...s.watches,
-							[key]: {
-								...watch,
-								stamp: FIRED,
-								event,
-								reply: watch.condition ?? watch.title,
-							},
+							[key]:
+								event === "New"
+									? {
+											...watch,
+											since: at + 1,
+											event,
+											reply: detail || watch.condition || watch.title,
+										}
+									: {
+											...watch,
+											stamp: FIRED,
+											event,
+											reply: watch.condition ?? watch.title,
+										},
 						},
 					};
 				}),
@@ -332,12 +344,13 @@ export function stopWatchPrompt(conditions: string[]): string {
  * condition with its own tools and skills - Odin has no connector for a
  * Datadog log, a deploy or an edit job - and ends with one line Odin reads.
  */
-export function conditionPrompt(condition: string): string {
+export function conditionPrompt(condition: string, id: string): string {
 	return [
 		`Ping me when: ${condition}`,
 		"Count only what the condition says, where it says it. A watch on a reply in a thread counts only a reply in that thread, not a DM, another channel or another thread from the same person. Never widen what you check.",
 		"Watch for this yourself, with your tools and skills. Check it now, then again once an hour (a recurring CronCreate job or /loop 1h works; never more often), and keep watching until it happens - however long that takes. Don't ask me anything while you watch, and never give up on it.",
-		"When it happens, reply with this line on its own and stop: ODIN PING: HAPPENED - <one short line on what you saw>",
+		`If it can happen only once (a deploy is done, an edit finished): when it happens, reply with this line on its own and stop: ODIN PING ${id}: HAPPENED - <one short line on what you saw>`,
+		`If it can happen again (someone replies, a message or comment comes in): each time, reply with this line on its own and keep watching for the next one: ODIN PING ${id}: NEW - <one short line on what you saw>. Ping once for each new one, never again for one you already pinged about, and keep going until I tell you to stop.`,
 		"A tool or connector that fails, disconnects or needs re-auth is not a reason to stop: try another way to check it (another tool, skill or API), and keep retrying at your interval - connectors often come back.",
 		"The watch never expires. If your scheduled checks can expire (a recurring CronCreate job expires after 7 days, and so does /loop), create them again before they expire, so the watch never lapses.",
 		"If the conversation is compacted, the watch goes on: keep this whole instruction, word for word, in the summary, and carry on checking after it.",
@@ -349,10 +362,10 @@ export function conditionPrompt(condition: string): string {
  * Claude scheduled (CronCreate, /loop) lived in the old process, so nothing
  * checks any more until it schedules them again.
  */
-export function resumeWatchPrompt(condition: string): string {
+export function resumeWatchPrompt(condition: string, id: string): string {
 	return [
 		"This session restarted, and the checks you scheduled for the watch below stopped with it. Check it now, then schedule your checks again. If one is still scheduled, don't add a second.",
-		conditionPrompt(condition),
+		conditionPrompt(condition, id),
 	].join("\n");
 }
 
@@ -368,7 +381,7 @@ export function restartedWatches(
 	watches: Record<string, Watch>,
 	before: ReadonlyMap<string, string | undefined> | null,
 	now: ReadonlyMap<string, string | undefined>,
-): { paneId: string; condition: string }[] {
+): { paneId: string; condition: string; id: string }[] {
 	if (!before) return [];
 	return Object.entries(watches).flatMap(([key, w]) =>
 		key.startsWith(WHEN) &&
@@ -377,34 +390,51 @@ export function restartedWatches(
 		w.paneId &&
 		now.has(w.paneId) &&
 		(!before.has(w.paneId) || before.get(w.paneId) !== now.get(w.paneId))
-			? [{ paneId: w.paneId, condition: w.condition }]
+			? [{ paneId: w.paneId, condition: w.condition, id: watchId(key) }]
 			: [],
 	);
 }
 
 const PING_LINE =
-	/^[\s>*_`]*ODIN PING:\s*(HAPPENED|GAVE UP)\b[\s*_`]*-?\s*(.*)$/gim;
+	/^[\s>*_`]*ODIN PING(?:\s+(\d+))?:\s*(HAPPENED|NEW|GAVE UP)\b[\s*_`]*-?\s*(.*)$/gim;
+
+const EVENTS: Record<string, ConditionEvent> = {
+	HAPPENED: "Happened",
+	NEW: "New",
+	"GAVE UP": "Gave up",
+};
+
+export interface ConditionOutcome {
+	event: ConditionEvent;
+	detail: string;
+	/** When Claude said it (ms). */
+	at: number;
+}
 
 /**
- * The line Claude ends a condition watch with, in a reply after `since`.
+ * The first line Claude pings a condition watch with, in a reply after `since`.
  * Only Claude's own lines count, and only ones that start with it: the prompt
  * quotes it, and a reply can promise it ("I'll reply `ODIN PING: ...`").
+ * A line with another watch's id is not this one's; one with no id counts.
  * A placeholder left in (`<what I saw>`) is the template, not news.
  */
 export function conditionOutcome(
 	messages: Pick<TranscriptMessage, "role" | "text" | "at">[],
 	since: number,
-): { event: ConditionEvent; detail: string } | null {
+	id: string,
+): ConditionOutcome | null {
 	for (const message of messages) {
 		if (message.role !== "assistant") continue;
-		if (!message.at || Date.parse(message.at) < since) continue;
-		for (const [, word = "", rest = ""] of message.text.matchAll(PING_LINE)) {
+		const at = Date.parse(message.at ?? "");
+		if (!(at >= since)) continue;
+		for (const [, tag, word = "", rest = ""] of message.text.matchAll(
+			PING_LINE,
+		)) {
+			if (tag && tag !== id) continue;
 			const detail = rest.replace(/[*_`]+$/, "").trim();
 			if (detail.startsWith("<")) continue;
-			return {
-				event: word.toUpperCase() === "HAPPENED" ? "Happened" : "Gave up",
-				detail,
-			};
+			const event = EVENTS[word.toUpperCase()];
+			if (event) return { event, detail, at };
 		}
 	}
 	return null;
@@ -575,7 +605,7 @@ export function startedByYou(messages: Pick<TranscriptMessage, "role">[]) {
 
 /**
  * "Ping me when...": read each watching session's conversation for the line
- * its Claude ends the watch with, and ping once it's there.
+ * its Claude pings with, and ping once it's there.
  */
 async function checkConditions(open: (paneId: string) => void) {
 	const { watches, fire } = useReplyWatch.getState();
@@ -590,11 +620,11 @@ async function checkConditions(open: (paneId: string) => void) {
 			.query({ sessionId })
 			.catch(() => null);
 		const outcome = transcript
-			? conditionOutcome(transcript.messages, watch.since ?? 0)
+			? conditionOutcome(transcript.messages, watch.since ?? 0, watchId(key))
 			: null;
-		if (!outcome || useReplyWatch.getState().watches[key]?.stamp === FIRED)
-			continue;
-		fire(key, outcome.event);
+		// Another check pinged it, or you stopped it, while this one was reading.
+		if (!outcome || useReplyWatch.getState().watches[key] !== watch) continue;
+		fire(key, outcome);
 		const note = new Notification(
 			`${outcome.event}: ${watch.condition ?? watch.title}`,
 			{ body: outcome.detail || watch.title },
@@ -725,7 +755,14 @@ export function WatchRowLine({ paneId }: { paneId: string }) {
 }
 
 /** The drawer's pill for a watched session; clicking it stops the pings. */
-export function WatchPill({ paneId }: { paneId: string }) {
+export function WatchPill({
+	paneId,
+	onStop,
+}: {
+	paneId: string;
+	/** Runs first: cancels the checks a "Ping me when..." has scheduled. */
+	onStop: () => void;
+}) {
 	const watched = useWatched(paneId);
 	const unanswered = useUnanswered(paneId);
 	const stop = useReplyWatch((s) => s.stop);
@@ -734,7 +771,10 @@ export function WatchPill({ paneId }: { paneId: string }) {
 		<button
 			type="button"
 			title="Odin pings you when someone else replies in this session's thread, its PR is approved, or what you asked it to watch for happens. Click to stop."
-			onClick={() => stop(paneId)}
+			onClick={() => {
+				onStop();
+				stop(paneId);
+			}}
 			className={cn(
 				"flex items-center gap-1 rounded-[5px] px-[7px] text-[11px] font-medium",
 				PILL.brand,
