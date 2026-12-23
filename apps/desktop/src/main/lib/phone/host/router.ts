@@ -299,7 +299,7 @@ const noAwayList = (todo: string) =>
 		code: "PRECONDITION_FAILED",
 		message: awayLeft()
 			? `Your Mac is away and hasn't sent its tasks here for ${AWAY_DAYS} days. Open Odin on your Mac to ${todo}.`
-			: `Your Mac is away and Tasks with the Mac closed is off. Open Odin on your Mac to ${todo}.`,
+			: `Your Mac is away and Tasks with the Mac closed is off. Open Odin on your Mac to ${todo}, and turn it on there (Settings > Remote > Phone) to add and start tasks from here next time.`,
 	});
 
 /** The runner's start of a task here, as the phone's answer. */
@@ -590,19 +590,22 @@ export const hostPhoneRouter = t.router({
 		}),
 
 	/**
-	 * Done on a session here with the Mac away: the session ends, and the Mac
-	 * marks its task done when it wakes (inbox.ts).
+	 * Done on a session here with the Mac away: the session ends, and with
+	 * Tasks with the Mac closed on, the Mac marks its task done when it wakes
+	 * (inbox.ts). Ending it needs nothing from the Mac, so the switch being
+	 * off doesn't stop it.
 	 */
 	done: t.procedure.input(paneInput).mutation(async ({ input }) => {
-		if (!readAway()) throw noAwayList("mark it done");
 		const session = await sessionOrThrow(input.paneId);
 		const ran = ranRows().find((row) => row.sessionId === session.sessionId);
-		markDone({
-			key: ran?.key ?? null,
-			sessionId: session.sessionId,
-			title: await namedText(await titleOf(session), slackName),
-			at: Date.now(),
-		});
+		// The Mac reads the inbox only with the switch on, so only then is it kept.
+		if (readAway())
+			markDone({
+				key: ran?.key ?? null,
+				sessionId: session.sessionId,
+				title: await namedText(await titleOf(session), slackName),
+				at: Date.now(),
+			});
 		await tmux.run(["kill-session", "-t", session.tmux]).catch(() => "");
 		return { via: { host: hostName() } };
 	}),

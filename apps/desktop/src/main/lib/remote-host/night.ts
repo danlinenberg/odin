@@ -534,15 +534,20 @@ def start_away(key, now=None):
     task = next((t for t in away.get("tasks", []) if t.get("key") == key), None) or board_task(away, key)
     if not task:
         return 4
-    ran = next((r for r in ledger() if r.get("key") == key), None)
-    if ran:
-        print(ran["sessionId"])
-        return 0
-    reason = hold_reason(read("/proc/meminfo"), read("/proc/loadavg"), os.cpu_count())
-    if reason:
-        print("this host " + reason)
-        return 6
-    launch(task, {"key": key, "title": task["title"], "sessionId": task["sessionId"], "at": now, "away": True})
+    import fcntl
+    os.makedirs(HOME, exist_ok=True)
+    # Two taps on Start at once: the second waits here and finds the first's start.
+    with open(LEDGER + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        ran = next((r for r in ledger() if r.get("key") == key), None)
+        if ran:
+            print(ran["sessionId"])
+            return 0
+        reason = hold_reason(read("/proc/meminfo"), read("/proc/loadavg"), os.cpu_count())
+        if reason:
+            print("this host " + reason)
+            return 6
+        launch(task, {"key": key, "title": task["title"], "sessionId": task["sessionId"], "at": now, "away": True})
     print(task["sessionId"])
     return 0
 

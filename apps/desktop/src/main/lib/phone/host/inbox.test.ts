@@ -91,7 +91,7 @@ describe("the phone with the Mac away: New task", () => {
 		expect(addedTasks()).toEqual([]);
 		rmSync(join(night(), "away.json"));
 		await expect(caller().add({ text: "x" })).rejects.toThrow(
-			/Tasks with the Mac closed is off/,
+			/Tasks with the Mac closed is off.*Settings > Remote > Phone/,
 		);
 		expect(addedTasks()).toEqual([]);
 	});
@@ -213,6 +213,14 @@ describe("the phone with the Mac away: Done", () => {
 		// And the backlog leaves it out.
 		const board = await caller().board();
 		expect(board.backlog.map((row) => row.id)).not.toContain("jira:A-1");
+	});
+
+	test("ends the session with Tasks with the Mac closed off too", async () => {
+		rmSync(join(night(), "away.json"));
+		await caller().done({ paneId: SESSION });
+		expect(killed).toEqual([["kill-session", "-t", `odin-${SESSION}`]]);
+		// The Mac reads no inbox with the switch off: nothing is kept for it.
+		expect(doneMarks()).toEqual([]);
 	});
 });
 
