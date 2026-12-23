@@ -93,7 +93,7 @@ export function stageOf(c: StageInput, me: string): Stage {
 			return {
 				group: "open",
 				label: "Their Odin is closed",
-				why: "Your agent's turn waits here and goes once their Odin is open.",
+				why: "The last turn waits here and goes once their Odin is open.",
 			};
 		if (c.quietSince)
 			return {
