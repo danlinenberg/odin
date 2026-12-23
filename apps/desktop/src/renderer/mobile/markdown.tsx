@@ -164,6 +164,14 @@ function Draft({ text }: { text: string }) {
 							dir="auto"
 							value={typed}
 							onChange={(event) => setTyped(event.target.value)}
+							onPaste={(event) => {
+								// Several lines are my version of the draft, not a one-line rule.
+								const pasted = event.clipboardData.getData("text/plain").trim();
+								if (!pasted.includes("\n")) return;
+								event.preventDefault();
+								open("rewrite");
+								setTyped(pasted);
+							}}
 							placeholder="How should drafts sound? e.g. shorter"
 						/>
 					) : (
