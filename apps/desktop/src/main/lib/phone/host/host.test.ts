@@ -349,8 +349,8 @@ test("status: the screen's dialog or spinner wins; at the prompt the laptop's la
 });
 
 test("status: a turn that ended after the Mac's last board is filed by its own action items", () => {
-	const asks = { asks: true };
-	const none = { asks: false };
+	const asks = { asks: true, at: 1 };
+	const none = { asks: false, at: 1 };
 	// At the prompt, a newer turn outranks the Mac's stale word.
 	expect(hostStatus("? for shortcuts", true, "review", asks)).toBe(
 		"permission",
@@ -374,15 +374,17 @@ test("endedTurn: only a reply written after the board was sent counts", () => {
 		{ role: "assistant", text, at },
 	];
 	const open = "Done.\n\nACTION ITEMS\n1. Merge the PR";
+	const at = Date.parse("2026-01-01T11:00:00Z");
 	expect(endedTurn(reply(open, "2026-01-01T11:00:00Z"), sentAt)).toEqual({
 		asks: true,
+		at,
 	});
 	expect(
 		endedTurn(
 			reply("Shipped.\n\nACTION ITEMS: none", "2026-01-01T11:00:00Z"),
 			sentAt,
 		),
-	).toEqual({ asks: false });
+	).toEqual({ asks: false, at });
 	expect(endedTurn(reply(open, "2026-01-01T09:00:00Z"), sentAt)).toBeNull();
 	// Mid-turn: the last message is yours, nothing ended yet.
 	expect(

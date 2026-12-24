@@ -115,15 +115,13 @@ export function createTrust(files: TrustFiles) {
 		}
 	}
 
-	/** The keys in `shared`; none when there is no such file. */
-	function sharedKeys(): string[] {
+	/** The phones in `shared`; none when there is no such file. */
+	function sharedDevices(): Device[] {
 		if (!files.shared) return [];
 		try {
 			const list = JSON.parse(readFileSync(files.shared, "utf8"));
 			return Array.isArray(list)
-				? list
-						.map((d: { key?: unknown }) => d?.key)
-						.filter((key): key is string => typeof key === "string")
+				? list.filter((d) => typeof d?.key === "string")
 				: [];
 		} catch {
 			return [];
@@ -155,7 +153,7 @@ export function createTrust(files: TrustFiles) {
 	function accept(phone: Uint8Array, hello: Hello, now = Date.now()): boolean {
 		const key = b64(phone);
 		if (devices().some((d) => d.key === key)) return true;
-		if (sharedKeys().includes(key)) return true;
+		if (sharedDevices().some((d) => d.key === key)) return true;
 		const code = readCode();
 		if (!hello.code || !code || code.expires <= now) return false;
 		if (!sameCode(hello.code, code.value)) return false;
@@ -174,6 +172,8 @@ export function createTrust(files: TrustFiles) {
 		identity,
 		hostKey: () => b64(identity().publicKey),
 		devices,
+		/** Every phone let in: this list's and the shared one's. */
+		phones: () => [...devices(), ...sharedDevices()],
 		removeDevice: (key: string) =>
 			saveDevices(devices().filter((d) => d.key !== key)),
 		/** A paired phone's push target; null forgets it. Unknown phones are ignored. */

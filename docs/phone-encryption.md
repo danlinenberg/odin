@@ -87,7 +87,11 @@ App Store app's APNs key and hands it to Apple (`packages/odin-relay/src/push.ts
 It stores nothing, and its topic is fixed to the Odin app. So Odin's relay and
 Apple see those times and the token. The phone sends Odin that token over the
 channel (`POST /push-token`), and Odin keeps it on the phone's entry in
-`phone-devices.json`, so removing the phone forgets it too. Pushes always go
+`phone-devices.json`, so removing the phone forgets it too. With a remote host,
+Odin also copies it there with the list of paired phones
+(`laptop-devices.json`, mode 0600): while the Mac is asleep, closed or offline,
+the host sends the same push for the sessions on it
+(`main/lib/phone/host/push.ts`). Pushes always go
 through Odin's relay, also for someone who runs their own relay: only it holds
 the app's key.
 

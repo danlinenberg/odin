@@ -61,12 +61,8 @@ export function phoneHostScript(config: {
 	/** This Odin's ids (owner.ts): another Odin user's Linux user never gets its board or phones. */
 	owners: string[];
 }): string {
-	// Keys and names only: a phone's push token stays on this computer.
-	const phones = config.phones.map(({ key, name, added }) => ({
-		key,
-		name,
-		added,
-	}));
+	// With their push tokens: the host notifies them with this computer away.
+	const { phones } = config;
 	return [
 		"umask 077",
 		ownerCheckScript(config.owners),

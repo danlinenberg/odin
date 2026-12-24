@@ -279,10 +279,10 @@ export async function findSession(paneId: string): Promise<HostSession | null> {
 
 /**
  * The turn that ended here since the laptop last sent its board: whether its
- * reply left you open ACTION ITEMS. Null when no turn ended since, so the
+ * reply left you open ACTION ITEMS, and when it ended. Null when no turn ended since, so the
  * laptop's last word still stands.
  */
-export type EndedTurn = { asks: boolean } | null;
+export type EndedTurn = { asks: boolean; at: number } | null;
 
 /**
  * Where the board files it, from its screen: a dialog or a spinner says so

@@ -130,7 +130,11 @@ test("a phone's push token is kept on its own entry, and nothing else is", async
 		});
 	expect((await send({ token: "not hex", topic: "a.b" })).status).toBe(400);
 	const token = "ab".repeat(32);
+	const syncsBefore = hostSyncs;
 	expect((await send({ token, topic: "com.example.odin" })).status).toBe(204);
+	// The remote host hears a new token, and the same one again is no news.
+	expect((await send({ token, topic: "com.example.odin" })).status).toBe(204);
+	expect(hostSyncs).toBe(syncsBefore + 1);
 	const mine = Buffer.from(me.publicKey).toString("base64url");
 	const list = JSON.parse(readFileSync(trustFiles.devices, "utf8"));
 	expect(list.find((d: { key: string }) => d.key === mine)?.push).toEqual({

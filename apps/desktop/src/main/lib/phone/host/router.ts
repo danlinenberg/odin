@@ -30,6 +30,8 @@ import { imageLines } from "renderer/routes/_authenticated/_odin/board/launch-re
 import { parseScreenMenu } from "renderer/routes/_authenticated/_odin/board/screen-menu";
 import { AWAY_DAYS } from "shared/away-tasks";
 import { getImageMimeType } from "shared/file-types";
+import { recentlyEnded } from "shared/recently-ended";
+import type { PaneStatus } from "shared/tabs-types";
 import superjson from "superjson";
 import { z } from "zod";
 import {
@@ -182,9 +184,35 @@ export function endedTurn(
 ): EndedTurn {
 	const last = messages.at(-1);
 	if (last?.role !== "assistant" || !last.at) return null;
-	if (Date.parse(last.at) / 1000 <= sentAt) return null;
+	const at = Date.parse(last.at);
+	if (at / 1000 <= sentAt) return null;
 	const { actions } = splitActionItems(last.text);
-	return { asks: !!actions && !noActionItems(actions) };
+	return { asks: !!actions && !noActionItems(actions), at };
+}
+
+/**
+ * When each session here was first seen asking something (a dialog on its
+ * screen, which ends no turn); null for one seen not asking.
+ */
+export const askedSince = new Map<string, number | null>();
+
+/** When its turn ended or its question came up: here, or as the laptop last said. */
+function statusAtOf(
+	{ sessionId, card }: HostSession,
+	status: PaneStatus,
+	ended: EndedTurn,
+	now = Date.now(),
+): number | null {
+	const seen = askedSince.get(sessionId);
+	if (status !== "permission") askedSince.set(sessionId, null);
+	else if (seen == null)
+		askedSince.set(
+			sessionId,
+			seen === undefined && card?.column === "permission"
+				? (card.statusAt ?? now)
+				: now,
+		);
+	return ended?.at ?? askedSince.get(sessionId) ?? card?.statusAt ?? null;
 }
 
 async function statusOf(session: HostSession) {
@@ -192,15 +220,25 @@ async function statusOf(session: HostSession) {
 		readScreen(session.tmux),
 		tail(session.sessionId),
 	]);
-	return {
+	const ended = endedTurn(messages, snapshotSentAt());
+	const status = hostStatus(
 		screen,
-		status: hostStatus(
-			screen,
-			session.claude,
-			session.card?.column,
-			endedTurn(messages, snapshotSentAt()),
-		),
-	};
+		session.claude,
+		session.card?.column,
+		ended,
+	);
+	return { screen, status, statusAt: statusAtOf(session, status, ended) };
+}
+
+/** The end times the phone's lock screen counts, for the sessions here (push.ts). */
+export async function endedTimes(now = Date.now()): Promise<number[]> {
+	const rows = await Promise.all(
+		(await hostSessions()).map(async (session) => {
+			const { status, statusAt } = await statusOf(session);
+			return { column: status, statusAt };
+		}),
+	);
+	return recentlyEnded(rows, now).map((row) => row.statusAt);
 }
 
 async function sessionOrThrow(paneId: string) {
@@ -337,7 +375,7 @@ export const hostPhoneRouter = t.router({
 		const stars = starMarks();
 		const sessions = await Promise.all(
 			(await hostSessions()).map(async (session) => {
-				const { status } = await statusOf(session);
+				const { status, statusAt } = await statusOf(session);
 				const card = session.card;
 				return {
 					paneId: session.paneId,
@@ -350,7 +388,7 @@ export const hostPhoneRouter = t.router({
 					connected: true,
 					repo: card?.repo ?? null,
 					starred: stars.get(session.paneId) ?? card?.starred ?? false,
-					statusAt: card?.statusAt ?? null,
+					statusAt,
 					night: card?.night,
 					// The laptop's profile it belongs to; null for one started
 					// here since, which every profile lists.
