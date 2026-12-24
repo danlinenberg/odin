@@ -11,8 +11,20 @@ git --version
 winget show Git.Git --accept-source-agreements | Select-Object -First 5
 Invoke-WebRequest https://github.com/danlinenberg/odin/releases/latest/download/Odin-Setup-x64.exe -OutFile $tmp\Odin-Setup.exe
 "signature: $((Get-AuthenticodeSignature $tmp\Odin-Setup.exe).Status)"
-Start-Process $tmp\Odin-Setup.exe -ArgumentList '/S' -Wait
-$exe = Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter Odin.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+"download: $((Get-Item $tmp\Odin-Setup.exe).Length) bytes, release has 517139257"
+"free: $([math]::Round((Get-PSDrive C).Free/1GB)) GB on C"
+foreach ($try in 1..3) {
+  $t0 = Get-Date
+  $p = Start-Process $tmp\Odin-Setup.exe -ArgumentList '/S' -Wait -PassThru
+  "install try ${try}: exit $($p.ExitCode) after $([int]((Get-Date)-$t0).TotalSeconds)s"
+  foreach ($w in 1..20) {
+    $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter Odin.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($exe) { break }; Start-Sleep 3
+  }
+  if ($exe) { "app found after $([int]((Get-Date)-$t0).TotalSeconds)s"; break }
+  Get-ChildItem "$env:LOCALAPPDATA\Programs" -ErrorAction SilentlyContinue | Select-Object Name
+}
+Start-Sleep 10
 "installed: $($exe.FullName) $($exe.VersionInfo.ProductVersion)"
 $env:ODIN_EXE = $exe.FullName
 Invoke-WebRequest https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz -OutFile $tmp\u.tar.gz
