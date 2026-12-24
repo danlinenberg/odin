@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import nodePath from "node:path";
+import { fileURLToPath } from "node:url";
 import {
 	EXTERNAL_APPS,
 	NON_EDITOR_APPS,
@@ -9,6 +10,7 @@ import {
 import { TRPCError } from "@trpc/server";
 import { eq } from "drizzle-orm";
 import { app, clipboard, session, shell } from "electron";
+import { openLocalFile } from "lib/electron-app/factories/windows/create";
 import { localDb } from "main/lib/local-db";
 import { externalUrlLogLabel, isSafeExternalUrl } from "main/lib/safe-url";
 import { IN_APP_BROWSER_PARTITION } from "shared/constants";
@@ -159,6 +161,14 @@ export const createExternalRouter = () => {
 				});
 			}
 		}),
+
+		/**
+		 * A file:/// link. Not window.open: Chromium blocks file:/// from a page
+		 * served over http, which the renderer is when Odin runs from source.
+		 */
+		openFile: publicProcedure
+			.input(z.string().startsWith("file:///"))
+			.mutation(({ input }) => openLocalFile(fileURLToPath(input))),
 
 		openInFinder: publicProcedure
 			.input(z.string())

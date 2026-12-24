@@ -13,7 +13,10 @@ export function createWindow({ id, ...settings }: WindowProps) {
 			shell.openExternal(url);
 			return { action: "deny" };
 		}
-		if (url.startsWith("file:///")) openLocalFile(fileURLToPath(url));
+		if (url.startsWith("file:///"))
+			openLocalFile(fileURLToPath(url)).catch((error) =>
+				console.error("[window] Failed to open a file link:", error),
+			);
 		return { action: "deny" };
 	});
 
@@ -56,7 +59,12 @@ const RUNNABLE = new Set([
 ]);
 
 /** A file link in a chat (a report an agent saved): open it like a double-click in Finder. */
-export function openLocalFile(path: string) {
-	if (RUNNABLE.has(extname(path).toLowerCase())) shell.showItemInFolder(path);
-	else void shell.openPath(path);
+export async function openLocalFile(path: string): Promise<void> {
+	if (RUNNABLE.has(extname(path).toLowerCase())) {
+		shell.showItemInFolder(path);
+		return;
+	}
+	// openPath resolves to the reason when it fails; it never rejects.
+	const error = await shell.openPath(path);
+	if (error) throw new Error(error);
 }
