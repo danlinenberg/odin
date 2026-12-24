@@ -29,6 +29,7 @@ test("sign-ins and sessions-run-by-themselves stay out, or ask first", () => {
 		"Delete and overwrite",
 		"Touch credentials and permissions",
 		"Let sessions send Slack messages",
+		"Auto-eyes @-mentions in Slack",
 		"Work the backlog overnight",
 	]);
 });
