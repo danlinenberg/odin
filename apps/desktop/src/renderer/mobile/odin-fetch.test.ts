@@ -264,3 +264,49 @@ test("a cluster: the board lists every host's sessions, and each session's calls
 	expect(await (await fetch("/trpc/add")).text()).toBe("main");
 	expect(calls.every((call) => !call.includes("board"))).toBe(true);
 });
+
+test("a cluster: a host that doesn't answer has its sessions named as unavailable, one that answers doesn't", async () => {
+	const superjson = (await import("superjson")).default;
+	const { clusterFetch } = await import("./odin-fetch");
+	const host = (name: string, board: object) => async () =>
+		new Response(
+			JSON.stringify({
+				result: {
+					data: superjson.serialize({ ...board, via: { host: name } }),
+				},
+			}),
+			{ status: 200 },
+		);
+	const down = async () => {
+		throw new Unreachable("down");
+	};
+	const far = (paneId: string, remote: string) => ({ paneId, remote });
+	const main = host("one", {
+		sessions: [{ paneId: "p1" }],
+		// p4 was marked Done on host two since: two answers, without it.
+		elsewhere: [far("p2", "two"), far("p3", "three"), far("p4", "two")],
+	});
+	const read = async (others: (typeof main)[]) => {
+		const answer = await (
+			await clusterFetch(main, others)("/trpc/board")
+		).json();
+		return superjson.deserialize<{
+			sessions: { paneId: string }[];
+			elsewhere: { paneId: string }[];
+			via: { host: string };
+		}>(answer.result.data);
+	};
+	const some = await read([
+		host("two", { sessions: [{ paneId: "p2" }] }),
+		down,
+	]);
+	expect(some.sessions.map((s) => s.paneId)).toEqual(["p1", "p2"]);
+	expect(some.elsewhere.map((s) => s.paneId)).toEqual(["p3"]);
+	expect(some.via.host).toBe("one, two");
+	// A host with no sessions left answers too: nothing of it is unavailable.
+	const empty = await read([host("two", { sessions: [] })]);
+	expect(empty.elsewhere.map((s) => s.paneId)).toEqual(["p3"]);
+	const none = await read([down]);
+	expect(none.elsewhere.map((s) => s.paneId)).toEqual(["p2", "p3", "p4"]);
+	expect(none.via.host).toBe("one");
+});

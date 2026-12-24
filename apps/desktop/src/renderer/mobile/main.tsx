@@ -729,6 +729,32 @@ let lastMacSessions: {
 	remote?: string | null;
 }[] = [];
 
+/** Sessions the phone knows by name only: what they run on can't be reached now. */
+function Unavailable({
+	where,
+	rows,
+}: {
+	where: string;
+	rows: { paneId: string; title: string }[];
+}) {
+	if (!rows.length) return null;
+	return (
+		<section>
+			<h2 className="px-4 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wide text-faint-foreground">
+				On {where}, unavailable · {rows.length}
+			</h2>
+			{rows.map((row) => (
+				<div
+					key={row.paneId}
+					className="mx-3 my-1.5 truncate rounded-[10px] border border-dashed border-border px-3 py-2.5 text-[15px] text-muted-foreground"
+				>
+					{row.title}
+				</div>
+			))}
+		</section>
+	);
+}
+
 /** Where the board was scrolled when a session opened, for the way back. */
 let boardScrollY = 0;
 
@@ -843,6 +869,27 @@ function Home() {
 						!row.remote && !sessions.some((s) => s.paneId === row.paneId),
 				)
 			: [];
+	// The sessions on remote hosts that didn't answer, under each host's name.
+	const unreachable = new Map<string, { paneId: string; title: string }[]>();
+	const elsewhere =
+		(
+			board.data as
+				| {
+						elsewhere?: {
+							paneId: string;
+							title: string;
+							remote: string;
+							profile?: string;
+						}[];
+				  }
+				| undefined
+		)?.elsewhere ?? [];
+	for (const row of elsewhere)
+		if (!row.profile || row.profile === awayProfile)
+			unreachable.set(row.remote, [
+				...(unreachable.get(row.remote) ?? []),
+				row,
+			]);
 	// Every session's conversation, searched on the Mac as the desktop's ⌘F does.
 	const [query, setQuery] = useState("");
 	const [folded, fold] = useFolded();
@@ -908,8 +955,8 @@ function Home() {
 			<ErrorLine error={board.error ?? start.error} />
 			{away && (
 				<div className="mx-3 mt-3 rounded-[10px] border border-border bg-secondary px-3 py-2 text-sm text-muted-foreground">
-					Your Mac is away. These are the sessions on {away.host}, answered by
-					the host itself.
+					Your Mac is away. These are the sessions on {away.host}, answered
+					without it.
 				</div>
 			)}
 			{board.isLoading && (
@@ -1006,21 +1053,12 @@ function Home() {
 					</section>
 				),
 			)}
-			{onMacOnly.length > 0 && !searching && (
-				<section>
-					<h2 className="px-4 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wide text-faint-foreground">
-						On your Mac, unavailable · {onMacOnly.length}
-					</h2>
-					{onMacOnly.map((row) => (
-						<div
-							key={row.paneId}
-							className="mx-3 my-1.5 truncate rounded-[10px] border border-dashed border-border px-3 py-2.5 text-[15px] text-muted-foreground"
-						>
-							{row.title}
-						</div>
-					))}
-				</section>
-			)}
+			{!searching &&
+				[...unreachable, ["your Mac", onMacOnly] as const].map(
+					([where, rows]) => (
+						<Unavailable key={where} where={where} rows={rows} />
+					),
+				)}
 			{!!board.data?.backlog.length && !searching && (
 				<a
 					href="#/tasks"

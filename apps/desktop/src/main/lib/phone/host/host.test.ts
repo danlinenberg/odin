@@ -451,6 +451,41 @@ test("a card whose tmux is gone is listed stopped when its conversation is here"
 	}
 });
 
+test("the board names the Mac's cards on other hosts, for a phone that can't reach those", async () => {
+	const board = join(hostPaths.dir, "board.json");
+	const card = (paneId: string, remote: string, sessionId: string) => ({
+		paneId,
+		sessionId,
+		remote,
+		title: `Task ${paneId}`,
+		profile: "work",
+	});
+	writeFileSync(
+		board,
+		JSON.stringify({
+			host: "dev-box",
+			sessions: [
+				card("pane-abc", "dev-box", SESSION),
+				card("pane-lost", "dev-box", "no-conversation-here"),
+				card("pane-far", "other-box", "far-session"),
+			],
+		}),
+	);
+	try {
+		const { elsewhere } = await hostPhoneRouter.createCaller({}).board();
+		expect(elsewhere).toEqual([
+			{
+				paneId: "pane-far",
+				title: "Task pane-far",
+				remote: "other-box",
+				profile: "work",
+			},
+		]);
+	} finally {
+		rmSync(board);
+	}
+});
+
 test("a card the phone marked Done here is not listed again from the Mac's last board", async () => {
 	const before = listed;
 	const board = join(hostPaths.dir, "board.json");

@@ -118,6 +118,14 @@ test.skipIf(!hasSetsid)(
 		expect(statSync(dir).mode & 0o777).toBe(0o700);
 		expect(statSync(join(dir, "config.json")).mode & 0o777).toBe(0o600);
 		expect(starts()).toBe(1);
+		// Its unit is enabled, for the host's next boot; sessions it starts outlive it.
+		const units = join(home, ".config", "systemd", "user");
+		const unit = readFileSync(
+			join(units, "default.target.wants", "odin-phone-host.service"),
+			"utf8",
+		);
+		expect(unit).toContain("phone-host.js serve");
+		expect(unit).toContain("KillMode=process");
 
 		// Same build, new board: the running server reads it, no restart.
 		const board = { host: "dev-box", sessions: [{ sessionId: "s" }] };
