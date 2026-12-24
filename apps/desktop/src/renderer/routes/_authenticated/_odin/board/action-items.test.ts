@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
+	connectedNote,
+	connectNote,
+	contactNote,
+} from "main/lib/agent-talk/logic";
+import { askNote, revealNote } from "main/lib/agent-talk/overlap-logic";
+import { CONNECT_NOTE_START } from "shared/session-group";
+import {
+	agentConnectMessage,
 	agentTalkMessage,
 	autoRunCommands,
 	bangCommandNotes,
@@ -546,6 +554,49 @@ describe("agentTalkMessage", () => {
 	test("a message you typed is not one", () => {
 		expect(agentTalkMessage("Alex's agent says hi")).toBeNull();
 		expect(agentTalkMessage(note.split("\nReply with:")[0])).toBeNull();
+	});
+});
+
+// Built with the notes Odin really types, so rewording one there shows here.
+describe("agentConnectMessage", () => {
+	test("both said yes: who and what, without Claude's instructions", () => {
+		for (const [starter, group] of [
+			[true, undefined],
+			[true, "4eafcd04"],
+			[false, undefined],
+		] as const)
+			expect(
+				agentConnectMessage(
+					revealNote("Alex", "Fix login\nfor the user", starter, group),
+				),
+			).toBe(
+				"You and Alex both said yes. Alex's session works on:\nFix login\nfor the user",
+			);
+	});
+
+	test("speaks to you, and drops commands and conversation ids", () => {
+		expect(agentConnectMessage(connectNote("Alex", "which env?"))).toBe(
+			"You asked this session to talk with Alex's agent.\nWhat you want to know from them: which env?",
+		);
+		expect(agentConnectMessage(connectedNote("4eafcd04", "Alex"))).toBe(
+			"Alex connected their session with this one: from now on their agent's turns come only here, and this session carries the conversation.",
+		);
+		expect(agentConnectMessage(contactNote("Alex"))).toBe(
+			"This task came from Alex, who is on your team in Odin, and their agent can answer for them.",
+		);
+		expect(agentConnectMessage(askNote())).toEndWith(
+			"then your agents can talk.",
+		);
+		expect(
+			agentConnectMessage(
+				`${CONNECT_NOTE_START}the user cancelled their yes to connecting.`,
+			),
+		).toBe("You cancelled your yes to connecting.");
+	});
+
+	test("a message you typed is not one", () => {
+		expect(agentConnectMessage("connecting agents: do it")).toBeNull();
+		expect(agentConnectMessage("Odin: this task is done")).toBeNull();
 	});
 });
 
