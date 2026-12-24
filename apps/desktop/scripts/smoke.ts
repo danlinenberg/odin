@@ -446,7 +446,7 @@ async function rail(label: string) {
 		await click("button", "Tasks");
 		await waitForText("waiting on you");
 		const found = await page<boolean>(`(() => {
-			const strip = __find("button", "Slack").parentElement;
+			const strip = document.querySelector('[aria-label="Task sources"]');
 			const e = __find("button", "Done", strip);
 			e?.click();
 			return !!e;
@@ -630,23 +630,10 @@ await step("the Today view opens from the top bar and back", async () => {
 await step("Tasks: every feed tab opens", async () => {
 	await rail("Tasks");
 	await waitForText("waiting on you");
-	// The strip is the parent of its Slack tab; "Tasks" is also a rail label.
-	for (const tab of [
-		"All",
-		"Tasks",
-		"Docs",
-		"Done",
-		"Slack",
-		"Jira",
-		"GitHub",
-		"Notion",
-		"Email",
-		"ClickUp",
-		"Calendar",
-		"Drive",
-	]) {
+	// Scoped to the strip: "Tasks" is also a rail label.
+	for (const tab of ["All", "Tasks", "Docs", "Done"]) {
 		const found = await page<boolean>(`(() => {
-			const strip = __find("button", "Slack").parentElement;
+			const strip = document.querySelector('[aria-label="Task sources"]');
 			const e = __find("button", ${JSON.stringify(tab)}, strip);
 			e?.click();
 			return !!e;
@@ -655,6 +642,30 @@ await step("Tasks: every feed tab opens", async () => {
 		await sleep(400);
 		await expectHealthy();
 	}
+	// Nothing is connected here, so a source has no tab until its key opens it.
+	const strip = () =>
+		page<string>(
+			`[...document.querySelectorAll('[aria-label="Task sources"] button')].map(__label).join("|")`,
+		);
+	for (const [key, tab] of [
+		["s", "Slack"],
+		["j", "Jira"],
+		["p", "GitHub"],
+		["n", "Notion"],
+	]) {
+		if ((await strip()).includes(tab))
+			throw new Error(`"${tab}" has a tab before it is connected`);
+		await page(
+			`document.dispatchEvent(new KeyboardEvent("keydown", { key: "${key}", code: "Key${key.toUpperCase()}", bubbles: true }))`,
+		);
+		await sleep(400);
+		await expectHealthy();
+		if (!(await strip()).includes(tab))
+			throw new Error(`"${tab}" is open but has no tab`);
+	}
+	await click('[aria-label="Task sources"] button', "Connect a source");
+	await waitForText("the accounts odin reads your work from");
+	await click("a", "Back");
 });
 
 for (const [label, line] of [
@@ -735,7 +746,7 @@ await step("a task written down lands in Tasks", async () => {
 await step("the My Tasks composer adds a task with its button", async () => {
 	const typed = `Button task ${Date.now()}`;
 	await page(`(() => {
-		const strip = __find("button", "Slack").parentElement;
+		const strip = document.querySelector('[aria-label="Task sources"]');
 		__find("button", "Tasks", strip).click();
 	})()`);
 	await fill('textarea[placeholder="What needs doing?"]', typed);
@@ -792,7 +803,7 @@ await step(
 		await waitForText(TASK);
 		const all = await taskColumns();
 		await page(`(() => {
-		const strip = __find("button", "Slack").parentElement;
+		const strip = document.querySelector('[aria-label="Task sources"]');
 		__find("button", "Tasks", strip).click();
 	})()`);
 		await waitForText("my own list");
@@ -873,7 +884,7 @@ await step("Read later moves a task to Docs and back", async () => {
 		throw new Error("no Read later button on the task's row");
 	await waitForText(TASK, false);
 	const docs = await page<boolean>(`(() => {
-		const e = __find("button", "Docs", __find("button", "Slack").parentElement);
+		const e = __find("button", "Docs", document.querySelector('[aria-label="Task sources"]'));
 		e?.click();
 		return !!e;
 	})()`);
@@ -1573,7 +1584,7 @@ await step(
 	async () => {
 		const found = await page<boolean>(`(() => {
 		const done = [...document.querySelectorAll('button[title="Done - remove from the board"]')]
-			.find((b) => b.parentElement.textContent.includes(${JSON.stringify(SESSION)}));
+			.find((b) => b.closest('[role="button"]').textContent.includes(${JSON.stringify(SESSION)}));
 		done?.click();
 		return !!done;
 	})()`);
@@ -1622,7 +1633,7 @@ await step(
 		await waitForText(SESSION, false);
 		await rail("Tasks");
 		const docs = await page<boolean>(`(() => {
-		const e = __find("button", "Docs", __find("button", "Slack").parentElement);
+		const e = __find("button", "Docs", document.querySelector('[aria-label="Task sources"]'));
 		e?.click();
 		return !!e;
 	})()`);

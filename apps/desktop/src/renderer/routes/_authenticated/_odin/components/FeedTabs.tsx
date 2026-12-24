@@ -1,6 +1,7 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
 import { useMatchRoute, useNavigate } from "@tanstack/react-router";
+import { LuPlus } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { upcomingMeetings } from "../all/all-items";
 import { useDone } from "../hooks/useDone";
@@ -114,11 +115,6 @@ export function FeedTabs() {
 		"/determ": { connected: workConfig?.hasDeterm, failed: determ.isError },
 		"/drive": { connected: workConfig?.hasDrive, failed: drive.isError },
 	});
-	const connected: Partial<Record<string, boolean | undefined>> = {
-		"/airtable": workConfig?.hasAirtable,
-		"/determ": workConfig?.hasDeterm,
-	};
-
 	const active = FEED_TABS.find((tab) => !!matchRoute({ to: tab.to }))?.to;
 
 	const renderTab = ({ to, label, Icon }: (typeof FEED_TABS)[number]) => {
@@ -183,17 +179,34 @@ export function FeedTabs() {
 	};
 
 	// Two groups: Odin's own lists (All, Tasks, Docs), then the connected
-	// accounts - so "mine" and "from a connection" read apart at a glance.
+	// accounts - so "mine" and "from a connection" read apart at a glance. An
+	// account you never connected has no tab; the plus is where to add one.
 	// The hairline is shorter than FeedDivider, which ends the whole strip.
 	return (
-		<div className="flex items-center gap-0.5">
+		<nav aria-label="Task sources" className="flex items-center gap-0.5">
 			{FEED_TABS.filter((tab) => !("provider" in tab)).map(renderTab)}
 			<span aria-hidden className="mx-1 h-3.5 w-px shrink-0 bg-accent" />
 			{FEED_TABS.filter(
 				(tab) =>
 					"provider" in tab &&
-					(!("onlyConnected" in tab) || connected[tab.to] === true),
+					// The open one stays: its hotkey still opens it, to connect it there.
+					(issues[tab.to] !== "off" || tab.to === active),
 			).map(renderTab)}
-		</div>
+			{Object.values(issues).includes("off") && (
+				<Tooltip delayDuration={300}>
+					<TooltipTrigger asChild>
+						<button
+							type="button"
+							aria-label="Connect a source"
+							onClick={() => navigate({ to: "/settings/connections" })}
+							className="flex items-center rounded-[7px] px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground"
+						>
+							<LuPlus className="size-[15px]" />
+						</button>
+					</TooltipTrigger>
+					<TooltipContent side="bottom">Connect a source</TooltipContent>
+				</Tooltip>
+			)}
+		</nav>
 	);
 }

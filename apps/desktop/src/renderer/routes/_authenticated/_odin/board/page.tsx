@@ -3220,6 +3220,40 @@ const BoardCardTile = memo(
 		shellAlive,
 		hasDaemon,
 	}: BoardCardTileProps) {
+		const starButton = (
+			<button
+				type="button"
+				title={card.pane.odinStarred ? "Unstar" : "Star - pin to the top"}
+				aria-pressed={!!card.pane.odinStarred}
+				onClick={(event) => {
+					event.stopPropagation();
+					actions.toggleStar(card.pane.id);
+				}}
+				className="shrink-0 rounded-[5px] px-1 text-[12px] text-attention hover:bg-attention/15"
+			>
+				{card.pane.odinStarred ? "★" : "☆"}
+			</button>
+		);
+		const doneButton = (
+			<button
+				type="button"
+				title="Done - remove from the board"
+				onClick={(event) => {
+					event.stopPropagation();
+					actions.markDone(card);
+				}}
+				className={cn(
+					"shrink-0 whitespace-nowrap",
+					// Final review is where a card waits for you to close it,
+					// so Done is the always-visible green pill there.
+					card.status === "review"
+						? `rounded-[7px] px-2.5 py-1 text-xs font-semibold transition-colors ${BUTTON.done}`
+						: "rounded-[5px] px-1.5 text-[11px] text-muted-foreground hover:bg-success/15 hover:text-success",
+				)}
+			>
+				✓ Done
+			</button>
+		);
 		return (
 			<HoverCard openDelay={1350}>
 				<HoverCardTrigger asChild>
@@ -3309,45 +3343,22 @@ const BoardCardTile = memo(
 								)}
 								<LedBy paneId={card.pane.id} actions={actions} />
 							</div>
-							<button
-								type="button"
-								title={
-									card.pane.odinStarred ? "Unstar" : "Star - pin to the top"
-								}
-								aria-pressed={!!card.pane.odinStarred}
-								onClick={(event) => {
-									event.stopPropagation();
-									actions.toggleStar(card.pane.id);
-								}}
-								className={cn(
-									"shrink-0 rounded-[5px] px-1 text-[12px] text-attention hover:bg-attention/15",
-									!card.pane.odinStarred && "opacity-0 group-hover:opacity-100",
-								)}
-							>
-								{card.pane.odinStarred ? "★" : "☆"}
-							</button>
-							<button
-								type="button"
-								title="Done - remove from the board"
-								onClick={(event) => {
-									event.stopPropagation();
-									actions.markDone(card);
-								}}
-								className={cn(
-									"shrink-0 whitespace-nowrap",
-									// Final review is where a card waits for you to close it,
-									// so Done is the always-visible green pill there.
-									card.status === "review"
-										? `rounded-[7px] px-2.5 py-1 text-xs font-semibold transition-colors ${BUTTON.done}`
-										: "rounded-[5px] px-1.5 text-[11px] text-muted-foreground opacity-0 hover:bg-success/15 hover:text-success group-hover:opacity-100",
-								)}
-							>
-								✓ Done
-							</button>
-							<RemindButton
-								onPick={(day, at) => actions.remindMe(card, day, at)}
-								className="rounded-[5px] px-1.5 text-[11px] text-muted-foreground opacity-0 hover:bg-attention/15 hover:text-attention group-hover:opacity-100"
-							/>
+							{/* The hover buttons float over the title's end: in the row
+							    they held their width while hidden, and every title
+							    wrapped at half the card. A set star, and Done in Final
+							    Review, are always on show, so those keep their place. */}
+							<div className="relative flex shrink-0 items-start gap-2">
+								<div className="absolute right-full top-0 flex items-center gap-1 rounded-[5px] bg-secondary opacity-0 focus-within:opacity-100 group-hover:opacity-100 has-[[aria-expanded=true]]:opacity-100">
+									{!card.pane.odinStarred && starButton}
+									{card.status !== "review" && doneButton}
+									<RemindButton
+										onPick={(day, at) => actions.remindMe(card, day, at)}
+										className="rounded-[5px] px-1.5 text-[11px] text-muted-foreground hover:bg-attention/15 hover:text-attention"
+									/>
+								</div>
+								{card.pane.odinStarred && starButton}
+								{card.status === "review" && doneButton}
+							</div>
 						</div>
 						<WatchReply paneId={card.pane.id} />
 						{/* Facts are one grey text line; chips are left only for flags that ask
@@ -3417,7 +3428,7 @@ const BoardCardTile = memo(
 						</div>
 						<DropPill card={card} actions={actions} />
 						<DuplicateHint other={duplicate} titleOf={actions.cardTitle} />
-						<div className="mt-1 flex flex-wrap items-center gap-1.5">
+						<div className="mt-1 flex flex-wrap items-center gap-1.5 empty:hidden">
 							<ReviewPill card={card} />
 							<MergeOnlyPill card={card} />
 							{(card.status === "review" || card.status === "permission") && (
@@ -3484,7 +3495,11 @@ const BoardCardTile = memo(
 							)}
 							{/* Last, and blank until you set one: a deadline is yours, not
 	    something the session reports about itself. */}
-							<DueChip itemKey={`session:${card.pane.id}`} title={title} />
+							<DueChip
+								itemKey={`session:${card.pane.id}`}
+								title={title}
+								hideUnset
+							/>
 						</div>
 						{card.status === "working" && (
 							<div className="mt-1.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
@@ -9992,7 +10007,7 @@ function DevBoardPage() {
 									BUTTON.secondary,
 								)}
 							/>
-							{/* Done, Remind, Ping and Minimize sit right; RemindButton wraps its button
+							{/* Done, Remind and Ping sit right; RemindButton wraps its button
 							    in a span, so the gap is a spacer rather than ml-auto. */}
 							<div className="flex-1" />
 							<button
@@ -10032,16 +10047,6 @@ function DevBoardPage() {
 									)}
 								/>
 							)}
-							<button
-								type="button"
-								onClick={() => setDrawerCard(null)}
-								className={cn(
-									"rounded-[7px] px-3 py-1.5 text-xs font-semibold",
-									BUTTON.secondary,
-								)}
-							>
-								Minimize
-							</button>
 							<button
 								type="button"
 								aria-label="More session actions"
