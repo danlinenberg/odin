@@ -75,8 +75,10 @@ import {
 	type Details,
 	DoneShelf,
 	Dot,
+	GroupHeading,
 	LaunchNotes,
 	SessionCard,
+	sectionItems,
 	statusLine,
 } from "./cards";
 import { useConnectStep } from "./connect-step";
@@ -275,6 +277,8 @@ const odinFetch: OdinFetch = pairing
 					});
 /** The board sections you folded, kept on this phone. */
 const FOLDED_KEY = "odin.folded-sections";
+/** The session groups you folded on the board, kept on this phone. */
+const FOLDED_GROUPS_KEY = "odin.folded-groups";
 
 function useFolded(): [string[], (key: string) => void] {
 	const [folded, setFolded] = useState<string[]>(() => {
@@ -291,6 +295,27 @@ function useFolded(): [string[], (key: string) => void] {
 				: [...now, key];
 			try {
 				localStorage.setItem(FOLDED_KEY, JSON.stringify(next));
+			} catch {}
+			return next;
+		});
+	return [folded, fold];
+}
+
+function useFoldedGroups(): [string[], (name: string) => void] {
+	const [folded, setFolded] = useState<string[]>(() => {
+		try {
+			return JSON.parse(localStorage.getItem(FOLDED_GROUPS_KEY) ?? "[]");
+		} catch {
+			return [];
+		}
+	});
+	const fold = (name: string) =>
+		setFolded((now) => {
+			const next = now.includes(name)
+				? now.filter((k) => k !== name)
+				: [...now, name];
+			try {
+				localStorage.setItem(FOLDED_GROUPS_KEY, JSON.stringify(next));
 			} catch {}
 			return next;
 		});
@@ -821,6 +846,7 @@ function Home() {
 	// Every session's conversation, searched on the Mac as the desktop's ⌘F does.
 	const [query, setQuery] = useState("");
 	const [folded, fold] = useFolded();
+	const [foldedGroups, foldGroup] = useFoldedGroups();
 	const typed = query.trim();
 	const settled = useSettled(typed);
 	const searching = typed.length >= 2;
@@ -940,26 +966,42 @@ function Home() {
 								{section.empty}
 							</div>
 						) : (
-							section.rows.map((session) => (
-								<SessionCard
-									key={session.paneId}
-									session={session}
-									onStar={(starred) =>
-										star.mutate({ paneId: session.paneId, starred })
-									}
-									onRemind={(day, at) =>
-										remindCard.mutate({ paneId: session.paneId, day, at })
-									}
-									onDone={() =>
-										putAway(
-											session.paneId,
-											session.title,
-											session.column === "working",
-										)
-									}
-									onStop={() => stopCard.mutate({ paneId: session.paneId })}
-								/>
-							))
+							sectionItems(section.rows, foldedGroups).map((item) =>
+								item.kind === "heading" ? (
+									<GroupHeading
+										key={`group:${section.key}:${item.group.name}`}
+										group={item.group}
+										count={item.count}
+										folded={item.folded}
+										onToggle={() => foldGroup(item.group.name)}
+									/>
+								) : (
+									<SessionCard
+										key={item.session.paneId}
+										session={item.session}
+										onStar={(starred) =>
+											star.mutate({ paneId: item.session.paneId, starred })
+										}
+										onRemind={(day, at) =>
+											remindCard.mutate({
+												paneId: item.session.paneId,
+												day,
+												at,
+											})
+										}
+										onDone={() =>
+											putAway(
+												item.session.paneId,
+												item.session.title,
+												item.session.column === "working",
+											)
+										}
+										onStop={() =>
+											stopCard.mutate({ paneId: item.session.paneId })
+										}
+									/>
+								),
+							)
 						)}
 					</section>
 				),
