@@ -28,7 +28,7 @@ async function launch(name) {
 	while (Date.now() - t0 < 75000) {
 		await sleep(3000);
 		const at = Math.round((Date.now() - t0) / 1000);
-		try { await attach(); await send("Runtime.evaluate", { expression: "1" }, 4000); ok++; console.log(at, "answers"); } catch (e) { ok = 0; console.log(at, e.message); }
+		try { await attach(); await send("Runtime.evaluate", { expression: "1" }, 4000); ok++; console.log(at, "answers"); } catch (e) { ok = 0; console.log(at, e.message); if (/Runtime/.test(e.message)) { desk(`box-${at}`); pwsh(`${import.meta.dirname}/esc.ps1`); } }
 		if (ok >= 6) break;
 	}
 	desk(name);
@@ -96,7 +96,7 @@ try {
 	await shot("5-after-setup");
 	console.log("END:", end);
 	if (end !== "claude-code-box") failed = true;
-} catch (e) { console.log("FAIL", e.message); await shot("fail").catch(() => {}); failed = true; }
+} catch (e) { console.log("FAIL", e.message); desk("fail"); await shot("fail").catch(() => {}); failed = true; }
 console.log("APP LOG:\n", log.slice(-5000));
 app.kill();
 process.exit(failed ? 1 : 0);
