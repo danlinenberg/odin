@@ -733,18 +733,20 @@ ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
  * whose session filled the cap. This one, run by root, watches the shared
  * cap: when all sessions together wait on memory 40% of the time or more,
  * it kills the biggest process any host user runs and writes why to the
- * journal (tag odin-memory). As it starts, it also lets the kernel's killer
- * stop what already runs in user.slice: sessions from before they dropped
- * sshd's -1000 themselves (session.ts MEMORY_LIMIT_SCRIPT). sshd and tmux
- * keep it. ODIN_CGROUP and ODIN_PROC point it at other folders (tests).
+ * journal (tag odin-memory). On every pass it also lets the kernel's killer
+ * stop what runs in user.slice: a session an older Odin starts does not drop
+ * sshd's -1000 itself (session.ts MEMORY_LIMIT_SCRIPT), and one that fills
+ * its cap then spins the kernel until a reboot. sshd and tmux keep it.
+ * ODIN_CGROUP and ODIN_PROC point it at other folders (tests).
  */
 export const HOST_MEMORY_WATCH_SH = `#!/bin/bash
 cg=\${ODIN_CGROUP:-/sys/fs/cgroup/user.slice}
-for p in "\${ODIN_PROC:-/proc}"/[0-9]*; do
-  [ "$(cat "$p/oom_score_adj")" = -1000 ] && grep -q /user.slice/ "$p/cgroup" || continue
-  case "$(cat "$p/comm")" in sshd*|tmux*) ;; *) echo 0 > "$p/oom_score_adj" ;; esac
-done 2>/dev/null
 while sleep 5; do
+  for f in $(grep -lx -- -1000 "\${ODIN_PROC:-/proc}"/[0-9]*/oom_score_adj); do
+    p=\${f%/*}
+    grep -q /user.slice/ "$p/cgroup" || continue
+    case "$(cat "$p/comm")" in sshd*|tmux*) ;; *) echo 0 > "$f" ;; esac
+  done 2>/dev/null
   f=$(awk '/^full/ { split($2, a, "="); print int(a[2]) }' "$cg/memory.pressure" 2>/dev/null)
   [ "\${f:-0}" -ge 40 ] || continue
   set -- $(ps -eo pid=,rss=,uid=,user:32=,comm= --sort=-rss | awk '$3 >= 1000 && $3 < 65534 { print; exit }')
