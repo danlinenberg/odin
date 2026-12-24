@@ -1,6 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import type { Pane } from "renderer/stores/tabs/types";
-import { boardCountsByProfile, profileLabel } from "./useBoardCountsByProfile";
+import {
+	boardCountsByProfile,
+	openNightSessions,
+	profileLabel,
+} from "./useBoardCountsByProfile";
 
 const pane = (p: Partial<Pane> & { id: string }): Pane =>
 	({
@@ -48,5 +52,21 @@ describe("profileLabel", () => {
 			"Work · 2 working",
 		);
 		expect(profileLabel("Work")).toBe("Work");
+	});
+});
+
+describe("openNightSessions", () => {
+	it("counts one profile's Night Agent sessions that aren't Done, whatever their state", () => {
+		const night = { odinTags: ["off-hours"], odinProfile: "work" };
+		const panes = Object.fromEntries(
+			[
+				pane({ id: "a", status: "working", ...night }),
+				pane({ id: "b", status: "review", ...night }),
+				pane({ id: "c", ...night, completed: true }),
+				pane({ id: "d", ...night, odinProfile: "private" }),
+				pane({ id: "e", status: "working", odinProfile: "work" }),
+			].map((p) => [p.id, p]),
+		);
+		expect(openNightSessions(panes, "work")).toBe(2);
 	});
 });
