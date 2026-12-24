@@ -6814,15 +6814,16 @@ function DevBoardPage() {
 		let held: HeldMessage[] = [];
 		let sentFrom: string | null = null;
 		try {
-			const { cwd } = await utils.client.remoteHost.bringHome.mutate({
-				sessionId,
-				cwd: wanted,
-				host: card.pane.odinRemote,
-			});
+			const { cwd, offline, stayed } =
+				await utils.client.remoteHost.bringHome.mutate({
+					sessionId,
+					cwd: wanted,
+					host: card.pane.odinRemote,
+				});
 			const { note, warning } = await utils.client.remoteHost.sendToHost.mutate(
-				{ sessionId, cwd },
+				{ sessionId, cwd, stayed },
 			);
-			sentFrom = cwd;
+			if (stayed === null) sentFrom = cwd;
 			const pane = {
 				...card.pane,
 				odinRemote: to,
@@ -6843,7 +6844,11 @@ function DevBoardPage() {
 				shown,
 			);
 			for (const message of held) message.sent();
-			toast.success(`Moved to ${to}`);
+			if (offline)
+				toast.warning(
+					`${card.pane.odinRemote} did not answer, so the conversation moved to ${to} without its code. The session may still run on ${card.pane.odinRemote}.`,
+				);
+			else toast.success(`Moved to ${to}`);
 			if (warning) toast.warning(warning);
 		} catch (error) {
 			if (sentFrom)

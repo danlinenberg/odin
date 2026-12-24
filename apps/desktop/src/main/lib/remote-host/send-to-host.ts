@@ -55,6 +55,10 @@ export async function pushWork(
 			})
 		).stdout.trim();
 	const dirty = (await git(["status", "--porcelain"]).catch(() => "")) !== "";
+	// Nowhere to push: building the copy first read a whole folder of projects
+	// (a git repo with no origin) for minutes, only to fail at the push.
+	if (!(await git(["remote", "get-url", "origin"]).catch(() => "")))
+		return { branch: null, committed: false, left: dirty, snapshot: null };
 	const branch = await git(["symbolic-ref", "--short", "-q", "HEAD"]).catch(
 		() => "",
 	);
