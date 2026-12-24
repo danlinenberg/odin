@@ -35,7 +35,7 @@ export function AgentToAgentSection() {
 			<SettingRow
 				label="Agent conversations"
 				htmlFor="agent-talk"
-				description="Let my sessions talk with my teammates' sessions, end to end encrypted. Each turn goes on its own; watch and pause a conversation in the session's drawer. It also finds teammates working on the same thing: a few lines about each open session go to their Odins, encrypted, and on a match you're both asked first, with the teammate's name and what their session has done so far."
+				description="Let my sessions talk with my teammates' sessions, end to end encrypted. Each turn goes on its own; watch and pause a conversation in the session's drawer. It also finds teammates working on the same thing: a few lines about each open session go to their Odins, encrypted, and on a match you're both asked first, with what the other's session is about and its latest line. Names stay hidden until you both say yes."
 			>
 				<Switch
 					id="agent-talk"

@@ -15,6 +15,7 @@ import {
 } from "renderer/stores/crow-chats";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import type { Pane } from "renderer/stores/tabs/types";
+import { ConnectMeans } from "../board/AgentTalkPanel";
 import { ChatView, interruptClaude } from "../board/ChatView";
 import { targetOwnsEsc } from "../board/drawer-esc";
 import { endSession } from "../hooks/useDone";
@@ -143,7 +144,22 @@ function useTeammateMatches() {
 					description: "mt-1 border-t border-violet-400/30 pt-2",
 					actionButton: "ml-2!",
 				}),
-				description: `${theirs ? `Their session: ${theirs}. ` : ""}${m.progress ? `So far: ${m.progress} ` : ""}Say No and they’re never told.${more > 0 ? ` ${more} more ${more === 1 ? "match" : "matches"} waiting.` : ""}`,
+				description: (
+					<div className="space-y-2">
+						{(theirs || m.progress) && (
+							<p>
+								{theirs && `Their session: ${theirs}. `}
+								{m.progress && `So far: ${m.progress}`}
+							</p>
+						)}
+						<ConnectMeans />
+						<p>
+							Say No and they’re never told.
+							{more > 0 &&
+								` ${more} more ${more === 1 ? "match" : "matches"} waiting.`}
+						</p>
+					</div>
+				),
 				duration: Number.POSITIVE_INFINITY,
 				dismissible: false,
 				action: { label: "Connect", onClick: () => reply(true) },
