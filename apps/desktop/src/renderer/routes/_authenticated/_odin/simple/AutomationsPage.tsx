@@ -5,7 +5,7 @@ import { useState } from "react";
 import { describeCron, nextRun } from "shared/cron";
 import { useMyTasks } from "../hooks/useOdinTasks";
 import { scheduleFromWords } from "./schedule-words";
-import { Btn, Card, Empty, FIELD, Page, SWITCH } from "./ui";
+import { Btn, Card, Empty, FIELD, Page } from "./ui";
 
 const at = (time: number | Date) =>
 	new Date(time).toLocaleString([], {
@@ -111,7 +111,6 @@ export function AutomationsPage() {
 							aria-label={`Run "${task.title}"`}
 							checked={!task.paused}
 							onCheckedChange={(on) => setPaused(task.id, !on)}
-							className={SWITCH}
 						/>
 					</Card>
 				);

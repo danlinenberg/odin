@@ -6,8 +6,8 @@ import { Btn, Card, Empty, Page, Segments } from "./ui";
 
 type InsightsView = "overview" | "finished" | "time" | "requests";
 
-const ODIN = "#4f9bea";
-const YOU = "#c9c9c9";
+const ODIN = "var(--primary)";
+const YOU = "var(--working)";
 
 const day = (ms: number) =>
 	new Date(ms).toLocaleDateString([], { month: "short", day: "numeric" });

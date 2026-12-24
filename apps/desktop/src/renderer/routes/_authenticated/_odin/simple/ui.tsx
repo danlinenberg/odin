@@ -1,23 +1,21 @@
 import { cn } from "@odin/ui/utils";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { BUTTON } from "../components/pill";
 import type { SimpleStatus } from "./simple-rows";
 
 /** The colour of each status, on its dot, its bar and its label. */
 export const STATUS_COLOR: Record<SimpleStatus | "done" | "archived", string> =
 	{
-		needs: "#ffc25c",
-		review: "#5fdcc8",
-		progress: "#74b6ff",
-		todo: "#d2d2d2",
-		done: "#5fdca4",
-		archived: "#a5a5a5",
+		needs: "var(--attention)",
+		review: "var(--success)",
+		progress: "var(--working)",
+		todo: "var(--muted-foreground)",
+		done: "var(--success)",
+		archived: "var(--faint-foreground)",
 	};
 
 export const CONTROL =
 	"inline-flex h-[38px] shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
-
-/** A switch that is on is green, with a light knob. */
-export const SWITCH = "data-[state=checked]:bg-[#3f9d74] [&>span]:bg-white!";
 
 export const FIELD =
 	"w-full rounded-[9px] border border-input bg-card px-3 text-[15px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring";
@@ -32,9 +30,7 @@ export function Btn({
 			type="button"
 			className={cn(
 				CONTROL,
-				primary
-					? "bg-primary text-primary-foreground hover:bg-white"
-					: "bg-secondary text-foreground hover:bg-accent",
+				primary ? BUTTON.primary : BUTTON.secondary,
 				className,
 			)}
 			{...props}
@@ -68,7 +64,7 @@ export function Segments<T extends string>({
 					className={cn(
 						"flex h-[30px] items-center gap-1 rounded-[7px] px-2 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
 						value === option.id
-							? "bg-[#444] text-foreground"
+							? BUTTON.selected
 							: "text-muted-foreground hover:text-foreground",
 					)}
 				>

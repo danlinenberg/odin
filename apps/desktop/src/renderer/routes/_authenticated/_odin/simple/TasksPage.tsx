@@ -17,18 +17,16 @@ import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useNextInLinePrompt } from "renderer/stores/next-in-line-prompt";
-import { useSimpleMode } from "renderer/stores/simple-mode";
-import { allItems } from "../all/all-items";
 import { useMetaOptions } from "../all/MetaOptionSelect";
 import type { TaskRows } from "../all/TaskTable";
 import { useTaskMeta } from "../all/task-meta";
 import { dueLabel, dueTone } from "../components/Reminders";
 import { useReview } from "../hooks/useBacklogReview";
 import { useDone } from "../hooks/useDone";
-import { useMyTasks, useOdinTasks } from "../hooks/useOdinTasks";
 import { groupsOf, type SimpleView } from "./simple-rows";
 import { TaskPane } from "./TaskPane";
 import { Btn, Empty, FIELD, Segments, STATUS_COLOR } from "./ui";
+import { type NewWhen, useCreateTask } from "./use-create-task";
 import type { RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
 
@@ -48,6 +46,9 @@ const NOTHING: Record<SimpleView, string> = {
 	done: "Nothing done yet.",
 	archive: "The archive is empty.",
 };
+
+/** Up to this many tasks, all for today, show with no search and no tabs. */
+const FEW = 4;
 
 /** The most finished tasks one list draws. Search reaches the rest. */
 const MAX_CLOSED = 100;
@@ -123,6 +124,10 @@ export function TasksPage({
 		act(tickedRows);
 		setTicked(new Set());
 	};
+	// A short list needs no search and no other lists to look in.
+	const roomy =
+		rows.length > FEW ||
+		VIEWS.some(({ id }) => id !== "today" && (id === view || count(id) > 0));
 	const sources = [...new Set(rows.map((row) => row.source))].sort();
 
 	return (
@@ -141,58 +146,65 @@ export function TasksPage({
 							New task
 						</Btn>
 					</header>
-					<input
-						type="search"
-						aria-label="Search tasks"
-						placeholder="Search"
-						value={find}
-						onChange={(e) => setFind(e.target.value)}
-						className={cn(FIELD, "h-[38px]")}
-					/>
-					<div className="flex items-start justify-between gap-2">
-						<Segments
-							label="What the list shows"
-							value={view}
-							onChange={(next) => {
-								setView(next);
-								setTicked(new Set());
-							}}
-							options={VIEWS.map(({ id, label, Icon }) => ({
-								id,
-								count: count(id),
-								label: (
-									<>
-										<Icon className="size-3.5" aria-hidden />
-										{label}
-									</>
-								),
-							}))}
-						/>
-						<Btn
-							aria-label="Filter"
-							title="Filter"
-							aria-expanded={filtering}
-							onClick={() => setFiltering(!filtering)}
-							className={cn((source || project) && "text-link")}
-						>
-							<LuListFilter className="size-4" aria-hidden />
-						</Btn>
-					</div>
-					{filtering && (
-						<div className="flex gap-2">
-							<FilterSelect
-								label="From"
-								value={source}
-								onChange={setSource}
-								options={sources.map((id) => ({ id, label: sourceName(id) }))}
+					{roomy && (
+						<>
+							<input
+								type="search"
+								aria-label="Search tasks"
+								placeholder="Search"
+								value={find}
+								onChange={(e) => setFind(e.target.value)}
+								className={cn(FIELD, "h-[38px]")}
 							/>
-							<FilterSelect
-								label="Project"
-								value={project}
-								onChange={setProject}
-								options={projects}
-							/>
-						</div>
+							<div className="flex items-start justify-between gap-2">
+								<Segments
+									label="What the list shows"
+									value={view}
+									onChange={(next) => {
+										setView(next);
+										setTicked(new Set());
+									}}
+									options={VIEWS.map(({ id, label, Icon }) => ({
+										id,
+										count: count(id),
+										label: (
+											<>
+												<Icon className="size-3.5" aria-hidden />
+												{label}
+											</>
+										),
+									}))}
+								/>
+								<Btn
+									aria-label="Filter"
+									title="Filter"
+									aria-expanded={filtering}
+									onClick={() => setFiltering(!filtering)}
+									className={cn((source || project) && "text-link")}
+								>
+									<LuListFilter className="size-4" aria-hidden />
+								</Btn>
+							</div>
+							{filtering && (
+								<div className="flex gap-2">
+									<FilterSelect
+										label="From"
+										value={source}
+										onChange={setSource}
+										options={sources.map((id) => ({
+											id,
+											label: sourceName(id),
+										}))}
+									/>
+									<FilterSelect
+										label="Project"
+										value={project}
+										onChange={setProject}
+										options={projects}
+									/>
+								</div>
+							)}
+						</>
 					)}
 				</div>
 
@@ -381,7 +393,7 @@ function TaskRow({
 		<li
 			className={cn(
 				"group relative flex items-center gap-3 border-b border-border border-l-4 bg-card pr-3 pl-3 last:border-b-0 [contain-intrinsic-size:auto_58px] [content-visibility:auto] hover:bg-secondary",
-				selected && "bg-[#444] hover:bg-[#444]",
+				selected && "bg-accent hover:bg-accent",
 			)}
 			style={{ borderLeftColor: STATUS_COLOR[row.status] }}
 		>
@@ -475,16 +487,6 @@ function QuickAction({
 	);
 }
 
-const NO_FEEDS: Parameters<typeof allItems>[0] = {
-	tasks: [],
-	slack: [],
-	jira: [],
-	pulls: [],
-	notion: [],
-};
-
-type NewWhen = "now" | "tonight" | "later";
-
 const NEW_WHEN: Record<NewWhen, { label: string; button: string }> = {
 	now: { label: "Start now", button: "Start task" },
 	tonight: { label: "Tonight", button: "Add to Tonight" },
@@ -500,26 +502,16 @@ function NewTask({
 	actions: RowActions;
 	onClose: (key?: string) => void;
 }) {
-	const { add } = useMyTasks();
+	const createTask = useCreateTask(tasks, actions);
 	const nightStart = useNextInLinePrompt((s) => s.offHours.start);
 	const [text, setText] = useState("");
 	const [when, setWhen] = useState<NewWhen>("now");
 	const [starting, setStarting] = useState(false);
 	const create = async () => {
-		const id = add(text);
-		if (!id) return;
-		const key = `task:${id}`;
-		if (when === "tonight") actions.setTonight({ key, tonight: false }, true);
-		if (when === "later") useSimpleMode.getState().setWhen(key, "later");
-		if (when === "now") {
-			const task = useOdinTasks.getState().tasks.find((t) => t.id === id);
-			const item = task && allItems({ ...NO_FEEDS, tasks: [task] })[0];
-			if (item) {
-				setStarting(true);
-				await tasks.start(item, undefined, { guidelines: "", images: [] });
-			}
-		}
-		onClose(key);
+		setStarting(when === "now");
+		const key = await createTask(text, when);
+		setStarting(false);
+		if (key) onClose(key);
 	};
 	return (
 		<div className="mx-auto flex max-w-[676px] flex-col gap-5 px-6 py-7">

@@ -1,5 +1,5 @@
 import { cn } from "@odin/ui/utils";
-import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
 	LuChartColumn,
 	LuClipboardCheck,
@@ -8,11 +8,13 @@ import {
 	LuSettings,
 	LuZap,
 } from "react-icons/lu";
-import odinMark from "renderer/assets/odin-mark/odin-mark-dark.png";
+import odinMarkDark from "renderer/assets/odin-mark/odin-mark-dark.png";
+import odinMarkLight from "renderer/assets/odin-mark/odin-mark-light.png";
 import { QUEUE_POLL } from "renderer/hooks/useTaskQueue";
 import { useZoomFactor } from "renderer/hooks/useZoomFactor";
 import { parseBinding, useBinding, useHotkey } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useDoneStore } from "renderer/stores/done";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { useTaskRows } from "../all/TaskTable";
 import { GsdBackground } from "../board/GsdBackground";
@@ -20,6 +22,7 @@ import { ClaudeSignInBanner } from "../components/ClaudeSignInBanner";
 import { CrowButton } from "../components/CrowButton";
 import { InAppBrowser } from "../components/InAppBrowser";
 import { OpenTodosDialog } from "../components/OpenTodosDialog";
+import { BUTTON } from "../components/pill";
 import { SessionContextDialog } from "../components/SessionContextDialog";
 import { StatusAnnouncer } from "../components/StatusAnnouncer";
 import { UpdateBanner } from "../components/UpdateBanner";
@@ -32,12 +35,13 @@ import { NewProjectDialog } from "../projects/NewProjectDialog";
 import { AutomationsPage } from "./AutomationsPage";
 import { InsightsPage } from "./InsightsPage";
 import { ProjectsPage } from "./ProjectsPage";
-import "./simple.css";
 import { SimpleSettings } from "./SimpleSettings";
 import { needsYouCount } from "./simple-rows";
 import { type OpenTask, TasksPage } from "./TasksPage";
+import { useCreateTask } from "./use-create-task";
 import { useRowActions } from "./use-row-actions";
 import { useSimpleRows } from "./use-simple-rows";
+import { Welcome } from "./Welcome";
 
 type SimplePage =
 	| "tasks"
@@ -73,13 +77,6 @@ export function SimpleShell({
 		isSwitching,
 	} = useOdinProfile();
 
-	// On <body>, so menus and dialogs drawn there get the look too.
-	useLayoutEffect(() => {
-		const { classList } = document.body;
-		classList.add("odin-simple", "dark");
-		return () => classList.remove("odin-simple", "dark");
-	}, []);
-
 	// The task queue starts held tasks on these readings, and the shell on
 	// screen is the one that keeps them coming.
 	electronTrpc.resourceMetrics.getSnapshot.useQuery(undefined, QUEUE_POLL);
@@ -89,6 +86,19 @@ export function SimpleShell({
 	const actions = useRowActions(tasks);
 	const { automations } = useMyTasks();
 	const needsYou = needsYouCount(rows);
+
+	const createTask = useCreateTask(tasks, actions);
+	const feeds = useOdinFeeds();
+	const everDone = useDoneStore((s) => Object.keys(s.done).length > 0);
+	// Wait for the feeds: a list still loading is not an Odin with nothing in it.
+	const isNew =
+		rows.length === 0 &&
+		automations.length === 0 &&
+		!everDone &&
+		!isProfileLoading &&
+		![feeds.reactions, feeds.jira, feeds.pulls, feeds.notion].some(
+			(feed) => feed.isLoading,
+		);
 
 	const openTask = (next: OpenTask) => {
 		setPage("tasks");
@@ -109,45 +119,50 @@ export function SimpleShell({
 	useHotkey("OPEN_SETTINGS", () => setPage("settings"));
 
 	return (
-		<div className="flex h-full w-full flex-col bg-background text-[15px] text-foreground">
+		<div
+			data-simple-mode
+			className="flex h-full w-full flex-col bg-background bg-[radial-gradient(1200px_420px_at_18%_-160px,color-mix(in_oklab,var(--primary)_13%,transparent),transparent_70%)] text-[15px] text-foreground"
+		>
 			{renderRunners({ id: activeId, isLoading: isProfileLoading })}
 			<TopBar>
-				<nav
-					aria-label="Main"
-					className="flex shrink-0 items-center gap-0.5 rounded-[9px] bg-background p-1"
-				>
-					{NAV.map(({ id, label, Icon }) => (
-						<button
-							key={id}
-							type="button"
-							aria-label={label}
-							aria-current={page === id ? "page" : undefined}
-							onClick={() => setPage(id)}
-							className={cn(
-								"flex h-[34px] items-center gap-2 rounded-[7px] px-3 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-								page === id
-									? "bg-[#444] text-foreground"
-									: "text-muted-foreground hover:text-foreground",
-							)}
-						>
-							<Icon className="size-4" aria-hidden />
-							<span className="max-lg:hidden">{label}</span>
-							{id === "tasks" && needsYou > 0 && (
-								<span
-									title={`${needsYou} need you`}
-									className="min-w-5 rounded-full bg-attention px-1.5 text-center text-[13px] font-bold leading-5 text-[#1c1c1c] tabular-nums"
-								>
-									{needsYou}
-								</span>
-							)}
-							{id === "automations" && automations.length > 0 && (
-								<span className="text-[14px] tabular-nums">
-									{automations.length}
-								</span>
-							)}
-						</button>
-					))}
-				</nav>
+				{!isNew && (
+					<nav
+						aria-label="Main"
+						className="flex shrink-0 items-center gap-0.5 rounded-[9px] bg-background p-1"
+					>
+						{NAV.map(({ id, label, Icon }) => (
+							<button
+								key={id}
+								type="button"
+								aria-label={label}
+								aria-current={page === id ? "page" : undefined}
+								onClick={() => setPage(id)}
+								className={cn(
+									"flex h-[34px] items-center gap-2 rounded-[7px] px-3 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+									page === id
+										? BUTTON.selected
+										: "text-muted-foreground hover:text-foreground",
+								)}
+							>
+								<Icon className="size-4" aria-hidden />
+								<span className="max-lg:hidden">{label}</span>
+								{id === "tasks" && needsYou > 0 && (
+									<span
+										title={`${needsYou} need you`}
+										className="min-w-5 rounded-full bg-attention px-1.5 text-center text-[13px] font-bold leading-5 text-background tabular-nums"
+									>
+										{needsYou}
+									</span>
+								)}
+								{id === "automations" && automations.length > 0 && (
+									<span className="text-[14px] tabular-nums">
+										{automations.length}
+									</span>
+								)}
+							</button>
+						))}
+					</nav>
+				)}
 				<div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />
 				{profiles.length > 1 && (
 					<select
@@ -164,7 +179,7 @@ export function SimpleShell({
 						))}
 					</select>
 				)}
-				<SyncButton />
+				{!isNew && <SyncButton />}
 				<Raven />
 				<button
 					type="button"
@@ -175,7 +190,7 @@ export function SimpleShell({
 					className={cn(
 						"flex size-[34px] shrink-0 items-center justify-center rounded-[9px] outline-none focus-visible:ring-2 focus-visible:ring-ring",
 						page === "settings"
-							? "bg-[#444] text-foreground"
+							? BUTTON.selected
 							: "text-muted-foreground hover:text-foreground",
 					)}
 				>
@@ -186,7 +201,10 @@ export function SimpleShell({
 			<ClaudeSignInBanner />
 
 			<div className="relative min-h-0 flex-1 overflow-hidden">
-				{page === "tasks" && (
+				{page === "tasks" && isNew && (
+					<Welcome create={createTask} onCreated={(key) => openTask({ key })} />
+				)}
+				{page === "tasks" && !isNew && (
 					<TasksPage
 						rows={rows}
 						tasks={tasks}
@@ -220,15 +238,24 @@ function TopBar({ children }: { children: ReactNode }) {
 	const { data: platform } = electronTrpc.window.getPlatform.useQuery();
 	const isMac = platform === undefined || platform === "darwin";
 	return (
-		<header className="flex h-[54px] shrink-0 items-center gap-3 border-b border-border bg-tertiary pr-4">
+		<header className="flex h-[54px] shrink-0 items-center gap-3 border-b border-border pr-4">
 			<div
 				className="h-full shrink-0 [-webkit-app-region:drag]"
 				style={{ width: isMac ? `${84 / zoomFactor}px` : "16px" }}
 			/>
 			<span className="flex shrink-0 items-center gap-2 pr-2">
-				<img src={odinMark} alt="" className="size-6 object-contain" />
-				<span className="font-['Caesar_Dressing'] text-[24px] leading-none">
-					ODIN
+				<img
+					src={odinMarkLight}
+					alt=""
+					className="size-6 object-contain dark:hidden"
+				/>
+				<img
+					src={odinMarkDark}
+					alt=""
+					className="hidden size-6 object-contain dark:block"
+				/>
+				<span className="bg-gradient-to-r from-primary-ink to-primary bg-clip-text text-[17px] font-bold text-transparent">
+					Odin
 				</span>
 			</span>
 			{children}

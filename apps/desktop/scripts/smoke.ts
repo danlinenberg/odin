@@ -1283,7 +1283,7 @@ await step("Settings: exactly its ten screens, and each opens", async () => {
 
 await step("Simple mode: off by default, on and back off", async () => {
 	const simple = () =>
-		page<boolean>(`document.body.classList.contains("odin-simple")`);
+		page<boolean>(`!!document.querySelector("[data-simple-mode]")`);
 	if (await simple()) throw new Error("Simple mode is on in a fresh home");
 	await rail("Settings");
 	await click("a", "Appearance");

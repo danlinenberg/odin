@@ -11,7 +11,7 @@ import {
 import { useSimpleMode } from "renderer/stores/simple-mode";
 import { useNightAgentIntro } from "../board/NightAgentIntro";
 import { useReminders } from "../components/Reminders";
-import { Btn, Page, SWITCH } from "./ui";
+import { Btn, Page } from "./ui";
 
 /** The full Settings screens, under the names this page uses for them. */
 const SCREENS = [
@@ -207,7 +207,6 @@ function Toggle({
 			checked={on}
 			disabled={disabled}
 			onCheckedChange={onChange}
-			className={SWITCH}
 		/>
 	);
 }

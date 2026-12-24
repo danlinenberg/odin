@@ -22,7 +22,7 @@ import { dueLabel, dueTone, useReminders } from "../components/Reminders";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { SessionChat } from "./SessionChat";
 import { STATUS_LABEL } from "./simple-rows";
-import { Btn, CONTROL, FIELD, STATUS_COLOR, SWITCH } from "./ui";
+import { Btn, CONTROL, FIELD, STATUS_COLOR } from "./ui";
 import { canRunTonight, type RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
 
@@ -91,10 +91,7 @@ export function TaskPane({
 					<button
 						type="button"
 						onClick={() => row.url && openUrl(row.url)}
-						className={cn(
-							CONTROL,
-							"bg-[#2b4058] text-link hover:brightness-125",
-						)}
+						className={cn(CONTROL, "bg-link/15 text-link hover:bg-link/25")}
 					>
 						{row.source}
 						<LuExternalLink className="size-3.5" aria-hidden />
@@ -133,7 +130,6 @@ export function TaskPane({
 							id="simple-tonight"
 							checked={row.tonight}
 							onCheckedChange={(on) => actions.setTonight(row, on)}
-							className={SWITCH}
 						/>
 					</label>
 				)}
@@ -275,7 +271,6 @@ function AutopilotSwitch({ paneId }: { paneId: string }) {
 				id="simple-autopilot"
 				checked={on}
 				onCheckedChange={(next) => toggle(paneId, next)}
-				className={SWITCH}
 			/>
 		</label>
 	);
