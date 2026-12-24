@@ -228,8 +228,11 @@ export function savePushToken(phone: Uint8Array, body: Uint8Array): number {
 		return 400;
 	const key = Buffer.from(phone).toString("base64url");
 	const before = devices().find((d) => d.key === key)?.push;
-	if (before?.token !== token || before.topic !== topic)
+	if (before?.token !== token || before.topic !== topic) {
 		setPush(key, { token, topic });
+		// The remote host notifies the phone with this computer away.
+		syncHostSoon();
+	}
 	pushSoon();
 	return 204;
 }

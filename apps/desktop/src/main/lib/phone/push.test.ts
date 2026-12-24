@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { startRelay } from "@odin/relay";
-import { pushRelay, sendPush } from "./push";
+import { pushRelay, sendPush } from "./push-send";
 
 // Odin's relay with a test APNs key, and Apple played by the test.
 const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });

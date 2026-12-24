@@ -9,6 +9,7 @@ import {
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { dialRelay, type Handler, serveChannel } from "../channel-host";
 import { createTrust } from "../trust";
+import { startHostPush } from "./push";
 import { hostPhoneRouter } from "./router";
 import { hostPaths } from "./sessions";
 
@@ -172,12 +173,14 @@ export function startHostServer(
 	const trust = createTrust(files);
 	const stop = () => {
 		serving = false;
+		stopPush();
 		stopRelay();
 		if (runningServer(files.pid) === null)
 			try {
 				unlinkSync(files.pid);
 			} catch {}
 	};
+	const stopPush = startHostPush(trust);
 	const stopRelay = dialRelay(
 		config.relay,
 		relayId(trust.identity().publicKey),

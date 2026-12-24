@@ -110,10 +110,10 @@ test.skipIf(!hasSetsid)(
 		expect(JSON.parse(readFileSync(join(dir, "board.json"), "utf8")).host).toBe(
 			"dev-box",
 		);
-		// The laptop's phones, without their push tokens.
+		// The laptop's phones, with the push tokens the host notifies them by.
 		expect(
 			JSON.parse(readFileSync(join(dir, "laptop-devices.json"), "utf8")),
-		).toEqual([{ key: "phone-key", name: "iPhone", added: "2026-11-02" }]);
+		).toEqual(config.phones);
 		expect(statSync(join(dir, "laptop-devices.json")).mode & 0o777).toBe(0o600);
 		expect(statSync(dir).mode & 0o777).toBe(0o700);
 		expect(statSync(join(dir, "config.json")).mode & 0o777).toBe(0o600);
