@@ -28,9 +28,11 @@ every release, as Play requires.
 | (b) Closed testing | Yes | People on an email list or Google Group | (a), plus the store listing and App content below |
 | (c) Production | Yes | Everyone | (b); a personal developer account made after November 13, 2023 must first run a closed test with at least 12 testers opted in for 14 days in a row |
 
-Recommendation: (a) now, and start (b) with 12 or more testers at the same
-time, so the 14 days run while the listing is reviewed. An organization
-developer account skips the 12-tester rule, but needs a D-U-N-S number.
+Google writes the 12-tester rule only for personal accounts made after
+November 13, 2023. With an older account, do (a), then go to (c). The app's
+Dashboard says whether production access has to be applied for: if it does,
+start (b) with 12 or more testers right away, so the 14 days run while the
+listing is reviewed.
 
 ## Signing
 
@@ -39,12 +41,21 @@ already signs `Odin.apk` with, so an Odin installed from GitHub updates from
 Play and the other way round. If Play makes its own key instead, the two
 can't replace each other: a user has to uninstall one to install the other.
 
-In Play Console > the app > Test and release > Setup > App signing (asked on
-the first upload): choose "Use a different key" > "Export and upload a key
-from Java keystore", and follow its PEPK steps with the same PKCS12 file that
-is in `ODIN_ANDROID_KEYSTORE`, alias `odin`. Then the same key is both the app
-signing key and the upload key, so `Odin.aab` from `release.yml` uploads as it
-is. This choice can't be undone after the first release.
+A new app starts with a key Google makes, so this has to be changed by hand,
+before the first build goes to testers: someone who installed a build signed
+with Google's key has to uninstall it after the change. In Play Console > the
+app, open the Play app signing page > Change key > provide a copy of your app
+signing key, and follow the steps there with the same PKCS12 file that is in
+`ODIN_ANDROID_KEYSTORE`, alias `odin` (RSA 4096; Play asks for 2048 or more).
+Then the same key is both the app signing key and the upload key, so
+`Odin.aab` from `release.yml` uploads as it is. The key can't be changed once
+a release is in open testing or production.
+
+GitHub never shows a secret again, so this needs the original file. To check
+that a file is the right key, its certificate's SHA-256 must be the one
+`Odin.apk` is signed with:
+
+`21:0E:4A:44:0D:B1:BF:B7:9C:47:82:85:A9:7C:F2:31:F8:D6:BC:11:01:DE:EF:D3:66:77:22:28:03:32:FD:81`
 
 It also covers Android's developer verification: certified Android devices
 will only install apps registered by a verified developer, sideloaded ones
@@ -83,7 +94,7 @@ itself, so `Odin.apk` from GitHub keeps installing too.
 > Write a task, choose the repository and priority, and save it to the backlog or start it at once.
 >
 > End to end encrypted
-> The phone and Odin talk over a Noise protocol channel (the framework WireGuard is built on). On your Wi-Fi the phone connects to your Mac directly. Away from it, the connection goes through a relay that forwards encrypted bytes it cannot read. Pairing happens once, by scanning a QR code on your Mac. The app has no account, no analytics and no ads.
+> The phone and Odin talk over a Noise protocol channel (the framework WireGuard is built on). On your Wi-Fi the phone connects to your Mac directly. Away from it, the connection goes through a relay that forwards encrypted bytes it cannot read. Pairing happens once, by scanning a QR code on your Mac. The app has no account and no ads.
 >
 > Requirements
 > Odin on a Mac. Odin is free and source-available: https://github.com/danlinenberg/odin
@@ -131,21 +142,35 @@ only when tablet screenshots are added.
 
 ### Data safety
 
-Answer: the app **collects no data and shares no data**.
+Google counts what an SDK in the app sends as collected by the app. The Google
+code scanner sends Google diagnostics about itself, so the answer is **not**
+"no data collected".
 
 | Question | Answer |
 |---|---|
-| Does your app collect or share any of the required user data types? | No |
-| Is all of the user data collected by your app encrypted in transit? | Yes (asked only when something is collected; the channel is end to end encrypted either way) |
-| Do you provide a way for users to request that their data is deleted? | Not applicable: no data is collected |
+| Does your app collect or share any of the required user data types? | Yes |
+| Is all of the user data collected by your app encrypted in transit? | Yes |
+| Do you provide a way for users to request that their data is deleted? | No |
+| Data types | App info and performance > Diagnostics; Device or other IDs |
+| For both: collected or shared | Collected, not shared |
+| For both: processed ephemerally | No |
+| For both: required or optional | Required (there is no switch for it) |
+| For both: purpose | Analytics |
 
-Why that is true:
+Google's [ML Kit disclosure](https://developers.google.com/ml-kit/android-data-disclosure)
+lists what `play-services-code-scanner` sends: device model and OS version,
+the app's package name and version, a per-installation identifier, and
+performance and error data, over HTTPS and not passed to third parties. It
+doesn't name Play's data types; the two above are our reading of that list.
 
-- The app contains no analytics, advertising or crash-reporting SDK. Its
+Why there is nothing else:
+
+- Odin adds no analytics, advertising or crash-reporting SDK. Its
   native dependencies are Capacitor, AndroidX and the Google code scanner
   (`play-services-code-scanner`), which reads the QR code on the phone and
   gives the app only its text. The app holds no camera permission.
-- Its only permission is `INTERNET` (`AndroidManifest.xml`).
+- It asks for `INTERNET` (`AndroidManifest.xml`); the scanner's libraries add
+  `ACCESS_NETWORK_STATE`. Neither shows the user a prompt.
 - Everything the app sends (replies, photos, tasks, the board) goes end to
   end encrypted to the user's own Odin. The developer receives none of it.
 - Away from the Wi-Fi, traffic passes through the Odin relay, which forwards
@@ -184,15 +209,17 @@ use Play Console > Test and release > the track > Promote release.
 
 ## What Dan does in Play Console, in order
 
-1. Make a Google Play developer account (play.google.com/console, one-time
-   US$25) and finish its identity checks.
+1. Have a Google Play developer account (play.google.com/console, one-time
+   US$25) with every check on its Home page done: identity, then the contact
+   phone number. Until then nothing can be published.
 2. Create app: the name above, English (United States), App, Free, accept the
    declarations.
-3. Test and release > Testing > Internal testing > Create new release: upload
-   `Odin.aab` from the latest GitHub release. On the signing question, upload
-   the existing key (see Signing). Add testers' emails, roll out.
+3. Change the app signing key to Odin's own (see Signing). Then Test and
+   release > Testing > Internal testing > Create new release: upload
+   `Odin.aab` from the latest GitHub release, add testers' emails, roll out.
 4. Fill the store listing, graphics and App content from this page.
-5. Closed testing: create a track, add at least 12 testers, promote the same
-   build, and send the opt-in link. After 14 days with 12 opted in, apply for
-   production from the Dashboard.
+5. Promote the build to production. If the Dashboard asks for a closed test
+   first: create a closed track, add at least 12 testers, promote the same
+   build there, send the opt-in link, and apply for production after 14 days
+   with 12 opted in.
 6. Set up automatic uploads (above).
