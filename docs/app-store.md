@@ -174,16 +174,19 @@ and phone, filled in App Store Connect.
 
 ## The build
 
-- Version 1.0, build 1: `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`,
+- Version 1.1, build 2 (1.0 is on the App Store, so App Store Connect takes no
+  more uploads for it): `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`,
   set once at the project level of the Xcode project, so the app and its
-  share extension always carry the same numbers (App Store Connect refuses
+  extensions always carry the same numbers (App Store Connect refuses
   an upload where they differ). Raise the build number for every upload
   there, in the project's Build Settings under Versioning, not in a target's
   General tab, which writes a number for that one target only.
-- Two targets go into the archive: App and OdinShareExtension
-  (`com.danlinenberg.odin.share`, Odin in the share sheet). Both need the
+- Three targets go into the archive: App, OdinShareExtension
+  (`com.danlinenberg.odin.share`, Odin in the share sheet) and
+  OdinWidgetExtension (`com.danlinenberg.odin.widget`, the lock screen
+  widget). All need the
   team set under Signing & Capabilities; with automatic signing Xcode
-  registers the extension's App ID itself. The extension has no privacy
+  registers the extensions' App IDs itself. The share extension has no privacy
   manifest of its own because it calls none of the APIs that need a reason:
   it only writes to a named pasteboard.
 - iPhone only (`TARGETED_DEVICE_FAMILY = 1`), so no iPad screenshots are
@@ -235,7 +238,7 @@ file.png` shows the state.
    English (U.S.), the bundle ID, SKU `odin-ios`, full access.
 4. Fill App Information, Pricing (Free) and App Privacy from this page.
 5. In Xcode (`bun run ios` in `apps/mobile`): set the team on the App and
-   OdinShareExtension targets, select "Any iOS Device", then Product >
+   OdinShareExtension and OdinWidgetExtension targets, select "Any iOS Device", then Product >
    Archive, then Distribute App > App Store Connect > Upload.
 6. Answer the encryption question for the build (see above).
 7. TestFlight > Internal Testing: create a group, add colleagues (they must
