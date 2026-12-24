@@ -72,6 +72,44 @@ export function GroupChip({ group }: { group: SessionGroup }) {
 	);
 }
 
+/**
+ * A heading above a group's members in a board column, as the desktop board's
+ * group heading does: tap it to fold the group's cards to this line.
+ */
+export function GroupHeading({
+	group,
+	count,
+	folded,
+	onToggle,
+}: {
+	group: SessionGroup;
+	count: number;
+	folded: boolean;
+	onToggle: () => void;
+}) {
+	const hex = GROUP_HEX[group.color];
+	const Chevron = folded ? LuChevronRight : LuChevronDown;
+	return (
+		<button
+			type="button"
+			aria-expanded={!folded}
+			onClick={onToggle}
+			className="mx-3 my-1 flex w-[calc(100%-1.5rem)] items-center gap-1.5 rounded-[8px] px-2 py-1 text-left text-[11px] font-bold tracking-[.2px]"
+			style={{
+				color: hex,
+				background: `color-mix(in oklab, ${hex} 18%, transparent)`,
+			}}
+		>
+			<Chevron className="size-3.5 shrink-0" aria-hidden />
+			{group.leader && <LuNetwork className="size-3 shrink-0" aria-hidden />}
+			<span className="truncate">
+				{group.leader ? `Parent · ${group.name}` : group.name}
+			</span>
+			<span className="opacity-70">· {count}</span>
+		</button>
+	);
+}
+
 /** A child session's link to its parent, under the title: opens the parent. */
 export function ParentLink({
 	paneId,
@@ -154,6 +192,56 @@ export function boardSections(sessions: Session[]) {
 			empty: "",
 		});
 	return sections;
+}
+
+/** A row the board renders inside a section: a session's card, or a group's heading. */
+export type SectionItem =
+	| { kind: "card"; session: Session }
+	| { kind: "heading"; group: SessionGroup; count: number; folded: boolean };
+
+/**
+ * A section's rows ready to render: members of the same group cluster at the
+ * first one's spot, with a heading above a cluster of two or more that folds
+ * them to that line. The heading uses the leader's chip when the group has a
+ * leader on the board.
+ */
+export function sectionItems(
+	rows: Session[],
+	foldedGroups: string[],
+): SectionItem[] {
+	const members = new Map<string, Session[]>();
+	for (const session of rows) {
+		const name = session.group?.name;
+		if (!name) continue;
+		members.set(name, [...(members.get(name) ?? []), session]);
+	}
+	const items: SectionItem[] = [];
+	const seen = new Set<string>();
+	for (const session of rows) {
+		const group = session.group;
+		if (!group) {
+			items.push({ kind: "card", session });
+			continue;
+		}
+		if (seen.has(group.name)) continue;
+		seen.add(group.name);
+		const groupRows = members.get(group.name) ?? [];
+		if (groupRows.length < 2) {
+			items.push({ kind: "card", session });
+			continue;
+		}
+		const folded = foldedGroups.includes(group.name);
+		const leader = groupRows.find((row) => row.group?.leader)?.group;
+		items.push({
+			kind: "heading",
+			group: leader ?? group,
+			count: groupRows.length,
+			folded,
+		});
+		if (!folded)
+			for (const row of groupRows) items.push({ kind: "card", session: row });
+	}
+	return items;
 }
 
 type DoneRow = {

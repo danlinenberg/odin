@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { boardSections, launchNotes, remoteCloud, statusLine } from "./cards";
+import {
+	boardSections,
+	launchNotes,
+	remoteCloud,
+	sectionItems,
+	statusLine,
+} from "./cards";
 
 test("a column lists starred first, then by last activity", () => {
 	const row = (paneId: string, statusAt: number | null, starred = false) =>
@@ -56,6 +62,44 @@ test("a session blocked on an expired AWS sign-in says so first", () => {
 	const notes = launchNotes({ remote: "i-0abc", awsSignIn: true, queued: "x" });
 	expect(notes[0]).toContain("your AWS sign-in expired");
 	expect(notes[1]).toBe("Waiting to start: x");
+});
+
+test("a section's group of two or more members gets a heading that folds them away", () => {
+	const row = (paneId: string, group?: string, leader?: true) =>
+		({
+			paneId,
+			title: paneId,
+			column: "working",
+			statusAt: 0,
+			...(group && {
+				group: { name: group, color: "blue", ...(leader && { leader: true }) },
+			}),
+		}) as never;
+	const rows = [
+		row("lone", "x"),
+		row("solo"),
+		row("a", "team"),
+		row("b", "team", true),
+	];
+	const open = sectionItems(rows, []);
+	expect(
+		open.map((item) =>
+			item.kind === "card" ? item.session.paneId : `H:${item.group.name}`,
+		),
+	).toEqual(["lone", "solo", "H:team", "a", "b"]);
+	// The heading borrows the leader's chip, so it says "Parent · team".
+	const heading = open.find((item) => item.kind === "heading");
+	expect(heading?.kind === "heading" && heading.group.leader).toBe(true);
+	expect(heading?.kind === "heading" && heading.count).toBe(2);
+	// Fold hides the group's cards but keeps the heading as the handle.
+	const folded = sectionItems(rows, ["team"]);
+	expect(
+		folded.map((item) =>
+			item.kind === "card" ? item.session.paneId : `H:${item.group.name}`,
+		),
+	).toEqual(["lone", "solo", "H:team"]);
+	const folHeading = folded.find((item) => item.kind === "heading");
+	expect(folHeading?.kind === "heading" && folHeading.folded).toBe(true);
 });
 
 test("a session screen the Mac stopped answering doesn't read as live", () => {
