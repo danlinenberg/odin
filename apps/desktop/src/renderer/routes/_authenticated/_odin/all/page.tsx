@@ -960,7 +960,10 @@ function AllFeedPage() {
 											type="button"
 											aria-expanded={aloneHidden.size === 0}
 											onClick={() => setAllAlone(aloneHidden.size > 0)}
-											className={cn(ROW_LINK_BUTTON, "mt-1 ml-[74px] self-start justify-self-start")}
+											className={cn(
+												ROW_LINK_BUTTON,
+												"mt-1 ml-[74px] self-start justify-self-start",
+											)}
 										>
 											{aloneHidden.size > 0
 												? `${aloneHidden.size} more`
