@@ -29,6 +29,7 @@ import {
 	FeedHeader,
 	FeedSearch,
 	FeedSelect,
+	ROW_LINK_BUTTON,
 	ROW_START_BUTTON,
 	SECTION_HINT,
 	SECTION_LABEL,
@@ -52,7 +53,7 @@ import { useBulkTicks } from "./BulkBar";
 import { ComposeTask } from "./ComposeTask";
 import { ruleLabel, useDropRules } from "./drop-rules";
 import { droppedWhy, putAwayWhy } from "./graveyard";
-import { useJudgeHandsOff } from "./hands-off";
+import { HANDS_OFF_AT_ONCE, mostUrgent, useJudgeHandsOff } from "./hands-off";
 import { useMetaOptions } from "./MetaOptionSelect";
 import { revealRow, rowPlace } from "./reveal-row";
 import { TaskBoard, TaskViewSwitch } from "./TaskBoard";
@@ -440,11 +441,33 @@ function AllFeedPage() {
 		allRows.filter((item) => !readingKeys.has(item.key) && !livePaneFor(item)),
 		myNotes,
 	);
-	const alone = items.filter(
-		(item) =>
-			handsOff.notes[item.key]?.alone &&
-			!inProgressKeys.has(item.key) &&
-			!readingKeys.has(item.key),
+	const bandFor = (item: AllItem) =>
+		bandOf(
+			item,
+			isDue(effectiveDue(item.key, reminders, item.dueDate), now),
+			now,
+			readingKeys.has(item.key),
+		);
+	const alone = mostUrgent(
+		items.filter(
+			(item) =>
+				handsOff.notes[item.key]?.alone &&
+				!inProgressKeys.has(item.key) &&
+				!readingKeys.has(item.key),
+		),
+		bandFor,
+	);
+	// A few at a time, so a long group doesn't push Now off the screen. A row
+	// that is open in the panel is never the hidden one.
+	const [allAlone, setAllAlone] = useState(false);
+	const aloneFirst = alone.slice(0, HANDS_OFF_AT_ONCE);
+	const aloneShown =
+		allAlone ||
+		alone.slice(HANDS_OFF_AT_ONCE).some((item) => item.key === openKey)
+			? alone
+			: aloneFirst;
+	const aloneHidden = new Set(
+		alone.slice(aloneShown.length).map((item) => item.key),
 	);
 	const aloneKeys = alone.map((item) => item.key).join("\n");
 	const bands = useMemo(() => {
@@ -501,7 +524,7 @@ function AllFeedPage() {
 					? []
 					: [
 							...(isFolded("up-next") ? [] : backlogQueued),
-							...(isFolded("hands-off") ? [] : alone),
+							...(isFolded("hands-off") ? [] : aloneShown),
 							...(isFolded("parked") ? [] : backlogParked),
 							...BANDS.flatMap(({ id }) => (isFolded(id) ? [] : bands[id])),
 						]),
@@ -539,7 +562,11 @@ function AllFeedPage() {
 
 	// Ticked rows, for acting on many at once - the bar over the list and a
 	// ticked row's right-click.
-	const ticks = useBulkTicks(items, rows, { merge: true });
+	const ticks = useBulkTicks(
+		items.filter((item) => !aloneHidden.has(item.key)),
+		rows,
+		{ merge: true },
+	);
 
 	// From every row, not the filtered ones: narrowing the list shouldn't shut
 	// the panel you're reading. Marking it done does. Search all can open a row
@@ -915,15 +942,33 @@ function AllFeedPage() {
 									type="button"
 									title={HAND_OVER_TIP}
 									disabled={rows.isLaunching}
-									onClick={() => void rows.startMany(alone, true)}
+									onClick={() => void rows.startMany(aloneFirst, true)}
 									className={cn(ROW_START_BUTTON, "mt-2 mr-3.5")}
 								>
 									{alone.length === 1
 										? "Let Odin do it"
-										: `Let Odin do all ${alone.length}`}
+										: alone.length > aloneFirst.length
+											? `Let Odin do the first ${aloneFirst.length}`
+											: `Let Odin do all ${alone.length}`}
 								</button>
 							</div>
-							{!isFolded("hands-off") && alone.map((item) => renderRow(item))}
+							{!isFolded("hands-off") && (
+								<>
+									{aloneShown.map((item) => renderRow(item))}
+									{alone.length > aloneFirst.length && (
+										<button
+											type="button"
+											aria-expanded={aloneHidden.size === 0}
+											onClick={() => setAllAlone(aloneHidden.size > 0)}
+											className={cn(ROW_LINK_BUTTON, "mt-1 ml-[74px] self-start justify-self-start")}
+										>
+											{aloneHidden.size > 0
+												? `${aloneHidden.size} more`
+												: "Show fewer"}
+										</button>
+									)}
+								</>
+							)}
 						</>
 					)}
 					{!showDone && !backlogFolded && backlogParked.length > 0 && (

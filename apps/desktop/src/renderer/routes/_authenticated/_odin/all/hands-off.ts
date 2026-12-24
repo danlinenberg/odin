@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { AllItem } from "./all-items";
+import type { AllItem, Band } from "./all-items";
 
 export interface HandsOffNote {
 	alone: boolean;
@@ -16,6 +16,8 @@ const MAX_KEPT = 400;
 /** The tasks looked at, from the top of the list. */
 const MAX_JUDGED = 200;
 const BATCH = 40;
+/** Rows shown, and sessions one click starts: each runs on this computer. */
+export const HANDS_OFF_AT_ONCE = 5;
 
 /**
  * Whether Odin can finish a task alone, per task key, with the line that says
@@ -51,6 +53,17 @@ const useJudging = create<{ busy: boolean; error: string | null }>(() => ({
 
 const textOf = (item: AllItem, note = "") =>
 	[item.body ?? "", note && `My notes: ${note}`].filter(Boolean).join("\n");
+
+/** What is due or asked now first, then today, then the rest, else as listed. */
+export function mostUrgent(
+	items: AllItem[],
+	bandFor: (item: AllItem) => Band,
+): AllItem[] {
+	const bands = items.map(bandFor);
+	return (["now", "today", "later"] as const).flatMap((band) =>
+		items.filter((_, i) => bands[i] === band),
+	);
+}
 
 /** A short stamp of the task's words. */
 export function stampOf(item: AllItem, note?: string): string {
