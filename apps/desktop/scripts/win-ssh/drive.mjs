@@ -1,34 +1,43 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 const SHOTS = process.env.SMOKE_SHOTS_DIR;
 mkdirSync(SHOTS, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const app = spawn(process.env.ODIN_EXE, ["--remote-debugging-port=9333"], { stdio: ["ignore", "pipe", "pipe"] });
-let log = "";
-for (const s of [app.stdout, app.stderr]) s.on("data", (d) => { log += d; });
-app.on("exit", (c) => console.log("app exited", c));
-async function target() {
-	for (let i = 0; i < 90; i++) {
-		try {
-			const list = await (await fetch("http://127.0.0.1:9333/json")).json();
-			if (i % 15 === 0) console.log(list.map((x) => `${x.type} ${x.url}`).join("\n"));
-			const t = list.find((x) => x.type === "page" && x.url.includes("index.html"));
-			if (t) return t;
-		} catch {}
-		await sleep(1000);
-	}
-	throw new Error("no window");
-}
-setTimeout(() => { console.log("WATCHDOG", log.slice(-5000)); process.exit(2); }, 14 * 60000);
-const found = await target();
-console.log("window:", found.url);
-const ws = new WebSocket(found.webSocketDebuggerUrl);
-await new Promise((r, no) => { ws.addEventListener("open", r); ws.addEventListener("error", () => no(new Error("ws refused"))); });
-console.log("attached");
-let id = 0;
+let log = "", app, ws, id = 0;
 const waiting = new Map();
-ws.addEventListener("message", (m) => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); });
-const send = (method, params = {}) => new Promise((r, no) => { setTimeout(() => no(new Error(`no answer: ${method}`)), 20000); waiting.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+const pwsh = (...a) => { const r = spawnSync("pwsh", ["-NoProfile", "-File", ...a], { encoding: "utf8", timeout: 40000 }); return (r.stdout ?? "") + (r.stderr ?? ""); };
+const desk = (name) => console.log(name, "\n" + pwsh(`${import.meta.dirname}/desk.ps1`, `${SHOTS}/desk-${name}.png`));
+setTimeout(() => { console.log("WATCHDOG", log.slice(-5000)); process.exit(2); }, 20 * 60000);
+const send = (method, params = {}, ms = 20000) => new Promise((r, no) => { setTimeout(() => no(new Error(`no answer: ${method}`)), ms); waiting.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+async function attach() {
+	const list = await (await fetch("http://127.0.0.1:9333/json")).json();
+	const t = list.find((x) => x.type === "page" && x.url.includes("index.html"));
+	if (!t) throw new Error(`no window in ${list.length}`);
+	ws?.close();
+	ws = new WebSocket(t.webSocketDebuggerUrl);
+	await new Promise((r, no) => { ws.addEventListener("open", r); ws.addEventListener("error", () => no(new Error("ws refused"))); });
+	ws.addEventListener("message", (m) => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); });
+}
+async function launch(name) {
+	console.log(`=== ${name}`);
+	log = "";
+	if (name === "smoke-mode") process.env.ODIN_SMOKE = "1";
+	app = spawn(process.env.ODIN_EXE, ["--remote-debugging-port=9333"], { stdio: ["ignore", "pipe", "pipe"] });
+	for (const s of [app.stdout, app.stderr]) s.on("data", (d) => { log += d; });
+	const t0 = Date.now(); let ok = 0;
+	while (Date.now() - t0 < 75000) {
+		await sleep(3000);
+		const at = Math.round((Date.now() - t0) / 1000);
+		try { await attach(); await send("Runtime.evaluate", { expression: "1" }, 4000); ok++; console.log(at, "answers"); } catch (e) { ok = 0; console.log(at, e.message); }
+		if (ok >= 6) break;
+	}
+	desk(name);
+	if (ok >= 6) return true;
+	console.log(log.slice(-1500));
+	spawnSync("taskkill", ["/F", "/T", "/PID", String(app.pid)]);
+	await sleep(3000);
+	return false;
+}
 const page = async (code) => {
 	const r = await send("Runtime.evaluate", { expression: code, awaitPromise: true, returnByValue: true });
 	if (r.result?.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails).slice(0, 500));
@@ -54,7 +63,7 @@ const until = async (what, ms, test) => {
 };
 let failed = false;
 try {
-	await sleep(15000);
+	if (!(await launch("first")) && !(await launch("second")) && !(await launch("smoke-mode"))) throw new Error("no launch answered");
 	await shot("1-first-run");
 	console.log("FIRST RUN:\n", (await text()).slice(0, 1500));
 	await page("location.hash='#/settings/remote'");
