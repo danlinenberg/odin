@@ -61,16 +61,23 @@ const until = async (what, ms, test) => {
 	console.log((await text()).slice(-3000));
 	throw new Error(`timed out: ${what}`);
 };
+const click = async (label) => {
+	const found = await page(`(()=>{const l=(e)=>(e.getAttribute('aria-label')||e.getAttribute('title')||e.textContent||'').trim();const e=[...document.querySelectorAll('button,a')].find((e)=>l(e).startsWith(${JSON.stringify(label)}));e?.click();return !!e})()`);
+	if (!found) throw new Error(`nothing labelled ${label}`);
+	await sleep(1500);
+};
 let failed = false;
 try {
 	if (!(await launch("first")) && !(await launch("second")) && !(await launch("smoke-mode"))) throw new Error("no launch answered");
 	await shot("1-first-run");
 	console.log("FIRST RUN:\n", (await text()).slice(0, 1500));
-	await page("location.hash='#/settings/remote'");
-	await sleep(4000);
+	await click("Settings");
+	await click("Remote");
+	console.log("route:", await page("location.hash"));
+	await sleep(3000);
 	await shot("2-settings-remote");
 	console.log("REMOTE:\n", (await text()).slice(0, 3500));
-	await page("[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='Add a machine over SSH').click()");
+	await click("Add a machine over SSH");
 	await sleep(1000);
 	await fill('input[aria-label="Address of the machine"]', "127.0.0.1");
 	await fill('input[aria-label="User on the machine"]', "tester");
