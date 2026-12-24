@@ -5317,7 +5317,7 @@ export function ChatView({
 						} else if (session && onOpenSession) {
 							event.preventDefault();
 							onOpenSession(decodeURIComponent(session));
-						} else if (anchor?.href.startsWith("http")) {
+						} else if (anchor && /^(http|file:\/\/\/)/.test(anchor.href)) {
 							event.preventDefault();
 							openUrl(anchor.href);
 						}
@@ -5993,8 +5993,7 @@ async function openChatFile(paneId: string, path: string): Promise<void> {
 		toast.error("That file isn't on this computer", { description: path });
 		return;
 	}
-	// Main opens file:/// links (openLocalFile in windows/create.ts).
-	window.open(fileUrl(found.resolvedPath));
+	openUrl(fileUrl(found.resolvedPath));
 }
 
 /**

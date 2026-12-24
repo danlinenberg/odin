@@ -1,3 +1,4 @@
+import { toast } from "@odin/ui/sonner";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import {
 	isClaudeArtifact,
@@ -114,9 +115,8 @@ export function addressToUrl(text: string): string | null {
 let opens = 0;
 
 export function openUrl(url: string): void {
-	// The window's open handler opens a local file like a double-click in Finder.
 	if (url.startsWith("file:///")) {
-		window.open(url);
+		openFile(url);
 		return;
 	}
 	const open = ++opens;
@@ -144,6 +144,13 @@ export function openUrl(url: string): void {
 		return;
 	}
 	openExternally(url);
+}
+
+/** Opens a local file like a double-click in Finder, and says so when it can't. */
+function openFile(url: string): void {
+	electronTrpcClient.external.openFile.mutate(url).catch((error: Error) => {
+		toast.error("Couldn't open that file", { description: error.message });
+	});
 }
 
 function openExternally(url: string): void {
