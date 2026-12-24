@@ -29,6 +29,7 @@ import {
 	FeedHeader,
 	FeedSearch,
 	FeedSelect,
+	ROW_START_BUTTON,
 	SECTION_HINT,
 	SECTION_LABEL,
 	SyncButton,
@@ -51,6 +52,7 @@ import { useBulkTicks } from "./BulkBar";
 import { ComposeTask } from "./ComposeTask";
 import { ruleLabel, useDropRules } from "./drop-rules";
 import { droppedWhy, putAwayWhy } from "./graveyard";
+import { useJudgeHandsOff } from "./hands-off";
 import { useMetaOptions } from "./MetaOptionSelect";
 import { revealRow, rowPlace } from "./reveal-row";
 import { TaskBoard, TaskViewSwitch } from "./TaskBoard";
@@ -67,6 +69,7 @@ import { groupTasks, type TaskSection, useTaskView } from "./task-board";
 import { type TaskStatus, type TaskType, useTaskMeta } from "./task-meta";
 import { useTitleOverrides } from "./title-overrides";
 import { useAllItems, useSearchableItems } from "./use-all-items";
+import { HAND_OVER_TIP } from "./use-start-item";
 
 /** `open`: a row key whose details to open - how Search all lands on a row. */
 type AllSearch = { open?: string };
@@ -174,6 +177,7 @@ function AllFeedPage() {
 	const needle = search.trim().toLowerCase();
 	const reminders = useReminders((s) => s.reminders);
 	const rows = useTaskRows(() => void reactions.refetch());
+	const myNotes = useTaskMeta((s) => s.notes);
 	const { livePaneFor } = rows;
 	const goToPane = (paneId: string) => {
 		usePendingFocus.getState().focus(paneId);
@@ -431,10 +435,23 @@ function AllFeedPage() {
 	// shows under In progress, so its fold only counts while that one is there.
 	const isFolded = (id: TaskSection) => folded.includes(id);
 	const backlogFolded = inProgress.length > 0 && isFolded("backlog");
+	// What no session works on yet, read by Claude: can Odin finish it alone?
+	const handsOff = useJudgeHandsOff(
+		allRows.filter((item) => !readingKeys.has(item.key) && !livePaneFor(item)),
+		myNotes,
+	);
+	const alone = items.filter(
+		(item) =>
+			handsOff.notes[item.key]?.alone &&
+			!inProgressKeys.has(item.key) &&
+			!readingKeys.has(item.key),
+	);
+	const aloneKeys = alone.map((item) => item.key).join("\n");
 	const bands = useMemo(() => {
 		const out: Record<Band, AllItem[]> = { now: [], today: [], later: [] };
+		const taken = new Set(aloneKeys.split("\n"));
 		for (const item of items) {
-			if (inProgressKeys.has(item.key)) continue;
+			if (inProgressKeys.has(item.key) || taken.has(item.key)) continue;
 			out[
 				bandOf(
 					item,
@@ -445,7 +462,7 @@ function AllFeedPage() {
 			].push(item);
 		}
 		return out;
-	}, [items, reminders, readingKeys, now, inProgressKeys]);
+	}, [items, reminders, readingKeys, now, inProgressKeys, aloneKeys]);
 
 	// Odin's own status, so a Read later row keeps the column its status says.
 	const boardColumns = useMemo(
@@ -473,6 +490,52 @@ function AllFeedPage() {
 		}
 	};
 	const board = view === "board" && !showDone;
+
+	// The rows as the list shows them, top to bottom, folded groups left out:
+	// what the arrow keys step through while a task is open beside the list.
+	const steps = showDone
+		? []
+		: [
+				...(isFolded("in-progress") ? [] : inProgress),
+				...(backlogFolded
+					? []
+					: [
+							...(isFolded("up-next") ? [] : backlogQueued),
+							...(isFolded("hands-off") ? [] : alone),
+							...(isFolded("parked") ? [] : backlogParked),
+							...BANDS.flatMap(({ id }) => (isFolded(id) ? [] : bands[id])),
+						]),
+			].map((item) => item.key);
+	const stepFrom = (key: string, by: 1 | -1) => {
+		const at = steps.indexOf(key);
+		return at === -1 ? undefined : steps[at + by];
+	};
+	const goTo = (key: string) => {
+		setOpenKey(key);
+		document
+			.querySelector(`[data-task-row="${CSS.escape(key)}"]`)
+			?.scrollIntoView({ block: "nearest" });
+	};
+	useEffect(() => {
+		if (!openKey || board) return;
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+			if (event.defaultPrevented || event.metaKey || event.ctrlKey) return;
+			if (event.altKey || event.shiftKey) return;
+			const target = event.target as HTMLElement | null;
+			if (
+				target?.closest(
+					"input:not([type=checkbox]), textarea, select, [contenteditable], [role=menu], [role=dialog]",
+				)
+			)
+				return;
+			const next = stepFrom(openKey, event.key === "ArrowDown" ? 1 : -1);
+			event.preventDefault();
+			if (next) goTo(next);
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	});
 
 	// Ticked rows, for acting on many at once - the bar over the list and a
 	// ticked row's right-click.
@@ -571,6 +634,8 @@ function AllFeedPage() {
 			rows={rows}
 			now={now}
 			created={sortBy === "created"}
+			brief
+			handsOff={handsOff.notes[item.key]}
 			drag={drag}
 			{...ticks.rowProps(item)}
 			open={item.key === openKey}
@@ -759,6 +824,7 @@ function AllFeedPage() {
 				<div className={cn(TABLE_LIST, board && "hidden")}>
 					{!showDone && items.length + queued.length + parked.length > 0 && (
 						<TaskTableHeader
+							brief
 							date={sortBy === "created" ? "Created" : "Updated"}
 						/>
 					)}
@@ -778,6 +844,7 @@ function AllFeedPage() {
 								label="Backlog"
 								count={
 									backlogQueued.length +
+									alone.length +
 									backlogParked.length +
 									bands.now.length +
 									bands.today.length +
@@ -815,6 +882,48 @@ function AllFeedPage() {
 									</SortableContext>
 								</DndContext>
 							)}
+						</>
+					)}
+					{!showDone && handsOff.error && (
+						<div className="flex items-center gap-2 px-1 pt-2 text-[12px] text-muted-foreground">
+							<span className="min-w-0 cursor-text select-text truncate">
+								Couldn't check what Odin can do alone: {handsOff.error}
+							</span>
+							<button
+								type="button"
+								onClick={handsOff.retry}
+								className="shrink-0 font-semibold text-soft-foreground hover:text-foreground"
+							>
+								Retry
+							</button>
+						</div>
+					)}
+					{!showDone && !backlogFolded && alone.length > 0 && (
+						<>
+							<div className="flex items-center justify-between gap-3">
+								<SectionHeading
+									id="hands-off"
+									label="Odin can do these alone"
+									count={alone.length}
+									hint={
+										handsOff.checking > 0
+											? `reading ${handsOff.checking} more`
+											: "you get the result to look over"
+									}
+								/>
+								<button
+									type="button"
+									title={HAND_OVER_TIP}
+									disabled={rows.isLaunching}
+									onClick={() => void rows.startMany(alone, true)}
+									className={cn(ROW_START_BUTTON, "mt-2 mr-3.5")}
+								>
+									{alone.length === 1
+										? "Let Odin do it"
+										: `Let Odin do all ${alone.length}`}
+								</button>
+							</div>
+							{!isFolded("hands-off") && alone.map((item) => renderRow(item))}
 						</>
 					)}
 					{!showDone && !backlogFolded && backlogParked.length > 0 && (
@@ -881,6 +990,11 @@ function AllFeedPage() {
 						item={openItem}
 						onGoTo={goToPane}
 						onClose={() => setOpenKey(null)}
+						onFinished={() => {
+							const next = stepFrom(openItem.key, 1);
+							if (next && !board) goTo(next);
+							else setOpenKey(null);
+						}}
 						onOpenFeed={() => navigate({ to: openItem.to })}
 						onSlackStarted={() => void reactions.refetch()}
 						notice={

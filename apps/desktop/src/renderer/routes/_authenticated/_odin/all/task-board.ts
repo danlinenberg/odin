@@ -71,6 +71,7 @@ export type TaskSection =
 	| "in-progress"
 	| "backlog"
 	| "up-next"
+	| "hands-off"
 	| "parked"
 	| "now"
 	| "today"

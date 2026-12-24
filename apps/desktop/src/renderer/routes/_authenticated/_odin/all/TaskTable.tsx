@@ -25,6 +25,7 @@ import {
 	FEED_LIST,
 	IconTip,
 	ROW_ICON_BUTTON,
+	ROW_LINK_BUTTON,
 	ROW_LIVE_BUTTON,
 	ROW_META,
 	ROW_START_BUTTON,
@@ -46,6 +47,7 @@ import { useDone } from "../hooks/useDone";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { PANE_STATUS } from "../pane-status";
 import { type AllItem, bandOf, plainText, previewPastTitle } from "./all-items";
+import type { HandsOffNote } from "./hands-off";
 import { useRowPreview } from "./row-preview";
 import { type BulkActions, TaskRowMenu } from "./TaskRowMenu";
 import {
@@ -56,6 +58,7 @@ import {
 	type Waiting,
 } from "./task-meta";
 import {
+	HAND_OVER_TIP,
 	START_ANOTHER_TIP,
 	START_SESSION_TIP,
 	useStartAllItem,
@@ -178,7 +181,7 @@ function SessionChip({
 
 /** A row: a line with a divider, not a card - cards spent a third of the height on chrome. */
 const TABLE_ROW =
-	"group border-b border-border/70 px-3.5 py-1 transition-colors hover:bg-secondary/60";
+	"group scroll-mt-12 border-b border-border/70 px-3.5 py-1 transition-colors hover:bg-secondary/60";
 
 /**
  * The scroller a table sits in: rows touch, and the columns answer to its width.
@@ -188,7 +191,14 @@ const TABLE_ROW =
 export const TABLE_LIST = cn(FEED_LIST, "@container gap-0 pt-0");
 
 /** The column names, over the rows. */
-export function TaskTableHeader({ date = "Updated" }: { date?: string }) {
+export function TaskTableHeader({
+	date = "Updated",
+	brief = false,
+}: {
+	date?: string;
+	/** All's shorter row: see TaskRow. */
+	brief?: boolean;
+}) {
 	return (
 		<div
 			className={cn(
@@ -198,12 +208,16 @@ export function TaskTableHeader({ date = "Updated" }: { date?: string }) {
 		>
 			<span className={COL.lead} />
 			<span className={COL.task}>Task</span>
-			<span className={COL.drop}>Sweep</span>
+			{!brief && <span className={COL.drop}>Sweep</span>}
 			<span className="flex shrink-0 items-center gap-3">
-				<span className={COL.priority}>Priority</span>
-				<span className={COL.status}>Status</span>
+				{!brief && (
+					<>
+						<span className={COL.priority}>Priority</span>
+						<span className={COL.status}>Status</span>
+					</>
+				)}
 				<span className={COL.person}>From</span>
-				<span className={COL.place}>Where</span>
+				{!brief && <span className={COL.place}>Where</span>}
 				<span className={COL.date}>{date}</span>
 			</span>
 			<span className={COL.acts} />
@@ -353,6 +367,8 @@ export function TaskRow({
 	onOpen,
 	done = false,
 	bulk,
+	brief = false,
+	handsOff,
 }: {
 	item: AllItem;
 	rows: TaskRows;
@@ -371,6 +387,14 @@ export function TaskRow({
 	done?: boolean;
 	/** Ticked with others: its right-click acts on every ticked row. */
 	bulk?: BulkActions;
+	/**
+	 * All's shorter row: the title and what happens next get the width. High
+	 * and a sweep's Drop show beside the title, the rest is in the side panel,
+	 * and the quiet icons show on the row you point at.
+	 */
+	brief?: boolean;
+	/** Can Odin finish it alone, and the line that says why. */
+	handsOff?: HandsOffNote;
 }) {
 	const togglePreview = useRowPreview((s) => s.toggle);
 	const previewing = useRowPreview((s) => s.item?.key === item.key);
@@ -475,6 +499,16 @@ export function TaskRow({
 									</span>
 								)}
 							</button>
+							{brief && item.priority && /^high/i.test(item.priority) && (
+								<span className="shrink-0 text-[11px] font-semibold text-danger">
+									{item.priority}
+								</span>
+							)}
+							{brief && (
+								<span className="relative z-[1] shrink-0">
+									<SweepDrop itemKey={item.key} url={item.url} />
+								</span>
+							)}
 							{activePaneId && (
 								<>
 									<SessionChip
@@ -499,7 +533,22 @@ export function TaskRow({
 								<AlsoIn key={copy.key} copy={copy} />
 							))}
 						</div>
-						{preview && preview !== item.title.trim() && (
+						{handsOff?.line && !wait && !activePaneId ? (
+							<div
+								dir="auto"
+								title={preview || undefined}
+								className="truncate text-[12px] text-muted-foreground"
+							>
+								<span
+									className={
+										handsOff.alone ? "text-primary-ink" : "text-attention-ink"
+									}
+								>
+									{handsOff.alone ? "Odin" : "You"}
+								</span>{" "}
+								· {emojify(handsOff.line)}
+							</div>
+						) : preview && preview !== item.title.trim() ? (
 							<div
 								dir="auto"
 								title={preview}
@@ -507,13 +556,15 @@ export function TaskRow({
 							>
 								{emojify(preview.slice(0, 300))}
 							</div>
-						)}
+						) : null}
 					</div>
-					<span className={COL.drop}>
-						<SweepDrop itemKey={item.key} url={item.url} />
-					</span>
+					{!brief && (
+						<span className={COL.drop}>
+							<SweepDrop itemKey={item.key} url={item.url} />
+						</span>
+					)}
 					<div className="flex shrink-0 items-center gap-3 text-[11px]">
-						<span className={COL.priority}>
+						<span className={brief ? "hidden" : COL.priority}>
 							{item.priority && (
 								<span
 									className={cn(
@@ -525,7 +576,7 @@ export function TaskRow({
 								</span>
 							)}
 						</span>
-						<span className={COL.status}>
+						<span className={brief ? "hidden" : COL.status}>
 							<RowStatus
 								odin={
 									isReading
@@ -544,7 +595,9 @@ export function TaskRow({
 							)}
 						</span>
 						<span
-							className={cn(COL.place, "text-muted-foreground")}
+							className={
+								brief ? "hidden" : cn(COL.place, "text-muted-foreground")
+							}
 							title={item.context ?? undefined}
 						>
 							{item.context}
@@ -570,8 +623,16 @@ export function TaskRow({
 						</span>
 					</div>
 					{/* The quiet actions, always there as icons with an instant name:
-				    hiding them until hover made the row's own data vanish. */}
-					<span className={COL.acts}>
+				    hiding them until hover made the row's own data vanish. A brief row
+				    has nothing in their place to lose. */}
+					<span
+						className={cn(
+							COL.acts,
+							brief &&
+								!isOpen &&
+								"opacity-0 focus-within:opacity-100 group-hover:opacity-100",
+						)}
+					>
 						{url ? (
 							<IconTip label={`Open in ${item.source}`}>
 								<button
@@ -665,6 +726,19 @@ export function TaskRow({
 							>
 								Open on board
 							</button>
+						) : handsOff?.alone ? (
+							<button
+								type="button"
+								aria-label="Let Odin do it"
+								title={HAND_OVER_TIP}
+								disabled={rows.isLaunching}
+								onClick={() => void rows.startMany([item], true)}
+								className={cn(ROW_START_BUTTON, "whitespace-nowrap px-2")}
+							>
+								{rows.launchingKey === item.launch.key
+									? "Starting…"
+									: "Let Odin do it"}
+							</button>
 						) : (
 							<button
 								type="button"
@@ -672,7 +746,12 @@ export function TaskRow({
 								title={START_SESSION_TIP}
 								disabled={rows.isLaunching}
 								onClick={() => void rows.start(item)}
-								className={cn(ROW_START_BUTTON, "px-2.5")}
+								className={
+									// It needs you first, so it isn't the button to go for.
+									handsOff?.line
+										? ROW_LINK_BUTTON
+										: cn(ROW_START_BUTTON, "px-2.5")
+								}
 							>
 								{rows.launchingKey === item.launch.key ? "Starting…" : "Start"}
 							</button>

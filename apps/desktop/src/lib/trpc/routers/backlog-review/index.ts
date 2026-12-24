@@ -340,6 +340,27 @@ export const createBacklogReviewRouter = () => {
 				});
 			}),
 
+		/** Which of these tasks Odin can finish alone, and what each needs. */
+		handsOff: publicProcedure
+			.input(
+				z.object({
+					items: z
+						.array(
+							z.object({
+								key: z.string(),
+								title: z.string(),
+								source: z.string(),
+								text: z.string().max(2000),
+							}),
+						)
+						.max(50),
+				}),
+			)
+			.mutation(async ({ input }) => {
+				const { judgeHandsOff } = await import("main/lib/hands-off");
+				return judgeHandsOff(input.items);
+			}),
+
 		/**
 		 * A project page's Suggested, by meaning: the keys of the open tasks a
 		 * small model says are part of the project's work, surest first.

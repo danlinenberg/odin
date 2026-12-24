@@ -2,6 +2,7 @@ import { toast } from "@odin/ui/sonner";
 import { useNavigate } from "@tanstack/react-router";
 import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useDangerMode } from "renderer/stores/danger-mode";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import {
 	askSessionContext,
@@ -28,6 +29,10 @@ export const START_ANOTHER_TIP =
 	"Start another session on this task - it stays linked too, and Open on board opens the newest";
 
 export { paneWorksOn } from "./all-items";
+
+/** Hover text on Let Odin do it. */
+export const HAND_OVER_TIP =
+	"Start a session on Autopilot: Odin makes the ordinary choices and comes back with the result. It never merges, sends or deletes by itself unless you allowed that in Settings.";
 
 /** What starting a row came to: the session, or why there is none. */
 export type StartResult =
@@ -210,9 +215,13 @@ export function useStartAllItem(
 	 * host - for the lot, then a session per row. Rows that already have a
 	 * live session are skipped. Launches run one after another; the launch
 	 * gates hold the extras in Idle until the Mac or host has room. False
-	 * when the ask was cancelled.
+	 * when the ask was cancelled. With `autopilot` each session works on
+	 * without waiting for you.
 	 */
-	const startMany = async (items: AllItem[]): Promise<boolean> => {
+	const startMany = async (
+		items: AllItem[],
+		autopilot = false,
+	): Promise<boolean> => {
 		const todo = items.filter((item) => !livePaneFor(item));
 		if (todo.length === 0) {
 			toast.info("Each of these already has a session");
@@ -229,6 +238,7 @@ export function useStartAllItem(
 		for (const item of todo) {
 			const result = await start(item, undefined, context);
 			if (!result.ok) continue;
+			if (autopilot) useDangerMode.getState().toggle(result.paneId, true);
 			ok += 1;
 			first ??= result.paneId;
 		}
@@ -236,7 +246,7 @@ export function useStartAllItem(
 		const failed = todo.length - ok;
 		toast.success(
 			[
-				`Started ${ok} ${ok === 1 ? "session" : "sessions"}`,
+				`Started ${ok} ${ok === 1 ? "session" : "sessions"}${autopilot ? " on Autopilot" : ""}`,
 				skipped ? `${skipped} already running` : "",
 				failed ? `${failed} failed` : "",
 			]

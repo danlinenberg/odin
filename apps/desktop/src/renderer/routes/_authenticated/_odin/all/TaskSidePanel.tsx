@@ -59,11 +59,14 @@ export function TaskSidePanel({
 	onBoard,
 	notice,
 	top,
+	onFinished = onClose,
 }: {
 	item: AllItem;
 	/** Opens one of the task's sessions. */
 	onGoTo: (paneId: string) => void;
 	onClose: () => void;
+	/** After Done or Drop: Tasks goes to the next one. Default: close. */
+	onFinished?: () => void;
 	/** Opens the row's own feed; its feed tab when left out. */
 	onOpenFeed?: () => void;
 	/** After Start on a Slack row, so the page can re-read its reactions. */
@@ -103,7 +106,7 @@ export function TaskSidePanel({
 		guardTaskDone(item, () => {
 			markDone(item);
 			dequeue(item.key);
-			onClose();
+			onFinished();
 		});
 	return (
 		<DetailsPanel
@@ -194,7 +197,7 @@ export function TaskSidePanel({
 				onDone={finish}
 				onDrop={() => {
 					rows.drop(item);
-					onClose();
+					onFinished();
 				}}
 			/>
 		</DetailsPanel>

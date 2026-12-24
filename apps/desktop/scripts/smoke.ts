@@ -217,7 +217,7 @@ writeFileSync(
 	// refuses an id Claude never saved. Git Bash's $$ isn't the Windows pid,
 	// and its exec starts a new process, so there it names the file by the
 	// Windows pid and stays alive itself.
-	`#!/bin/sh\np=$$; [ -r /proc/$$/winpid ] && p=$(cat /proc/$$/winpid)\nfor a; do [ "$prev" = --session-id ] && mkdir -p "$HOME/.claude/projects/smoke" && : > "$HOME/.claude/projects/smoke/$a.jsonl"; prev=$a; done\nprintf '%s %s' "$ODIN_PORT" "$ODIN_PANE_ID" > "$HOME/pane-$p"\nprintf '%s\\n' "$@" > "$HOME/.claude-$p"\nmv "$HOME/.claude-$p" "$HOME/claude-$p.args"\necho "fake claude is working"\ni=0; while [ $i -lt 600 ]; do [ -e "$HOME/idle-$p" ] && { rm "$HOME/idle-$p"; printf '%s\\n' "────────────────────" "❯ " "────────────────────" "  ? for shortcuts"; }; sleep 1; i=$((i+1)); done\n`,
+	`#!/bin/sh\np=$$; [ -r /proc/$$/winpid ] && p=$(cat /proc/$$/winpid)\nfor a; do [ "$prev" = --session-id ] && mkdir -p "$HOME/.claude/projects/smoke" && : > "$HOME/.claude/projects/smoke/$a.jsonl"; prev=$a; done\ncase "$*" in *"--- TASKS ---"*) echo '{"tasks": [[1, "me", "Say which smoke to test"]]}'; exit;; esac\nprintf '%s %s' "$ODIN_PORT" "$ODIN_PANE_ID" > "$HOME/pane-$p"\nprintf '%s\\n' "$@" > "$HOME/.claude-$p"\nmv "$HOME/.claude-$p" "$HOME/claude-$p.args"\necho "fake claude is working"\ni=0; while [ $i -lt 600 ]; do [ -e "$HOME/idle-$p" ] && { rm "$HOME/idle-$p"; printf '%s\\n' "────────────────────" "❯ " "────────────────────" "  ? for shortcuts"; }; sleep 1; i=$((i+1)); done\n`,
 	{ mode: 0o755 },
 );
 // A Mac without the Command Line Tools: /usr/bin/git is Apple's stub, which
@@ -813,6 +813,29 @@ await step(
 			throw new Error(`the Task header isn't over the titles: ${all} / ${own}`);
 		if (JSON.stringify(all) !== JSON.stringify(own))
 			throw new Error(`columns moved between All ${all} and Tasks ${own}`);
+	},
+);
+
+await step(
+	"All says what a task needs from you, and the arrow keys step through",
+	async () => {
+		await rail("Tasks");
+		await waitForText("Say which smoke to test");
+		const opened = await page<string[]>(`(async () => {
+			const titles = () => [...document.querySelectorAll('[data-task-row] button[title="Show details"]')];
+			const open = () => document.querySelector('[data-task-row][data-open]')?.dataset.taskRow;
+			const press = async (key) => {
+				document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+				await new Promise((r) => setTimeout(r, 300));
+				return open();
+			};
+			titles()[0].click();
+			await new Promise((r) => setTimeout(r, 300));
+			return [open(), await press("ArrowDown"), await press("ArrowUp")];
+		})()`);
+		if (!opened[1] || opened[0] === opened[1] || opened[0] !== opened[2])
+			throw new Error(`the arrow keys opened ${opened.join(", ")}`);
+		await click("button", "Close details");
 	},
 );
 
