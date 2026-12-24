@@ -11,25 +11,30 @@ async function target() {
 	for (let i = 0; i < 90; i++) {
 		try {
 			const list = await (await fetch("http://127.0.0.1:9333/json")).json();
-			const t = list.find((x) => x.type === "page" && !x.url.startsWith("devtools"));
+			if (i % 15 === 0) console.log(list.map((x) => `${x.type} ${x.url}`).join("\n"));
+			const t = list.find((x) => x.type === "page" && x.url.includes("index.html"));
 			if (t) return t;
 		} catch {}
 		await sleep(1000);
 	}
 	throw new Error("no window");
 }
-const ws = new WebSocket((await target()).webSocketDebuggerUrl);
-await new Promise((r) => ws.addEventListener("open", r));
+setTimeout(() => { console.log("WATCHDOG", log.slice(-5000)); process.exit(2); }, 14 * 60000);
+const found = await target();
+console.log("window:", found.url);
+const ws = new WebSocket(found.webSocketDebuggerUrl);
+await new Promise((r, no) => { ws.addEventListener("open", r); ws.addEventListener("error", () => no(new Error("ws refused"))); });
+console.log("attached");
 let id = 0;
 const waiting = new Map();
 ws.addEventListener("message", (m) => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); });
-const send = (method, params = {}) => new Promise((r) => { waiting.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+const send = (method, params = {}) => new Promise((r, no) => { setTimeout(() => no(new Error(`no answer: ${method}`)), 20000); waiting.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
 const page = async (code) => {
 	const r = await send("Runtime.evaluate", { expression: code, awaitPromise: true, returnByValue: true });
 	if (r.result?.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails).slice(0, 500));
 	return r.result?.result?.value;
 };
-const shot = async (name) => { const r = await send("Page.captureScreenshot", { format: "png" }); if (r.result?.data) writeFileSync(`${SHOTS}/${name}.png`, Buffer.from(r.result.data, "base64")); };
+const shot = async (name) => { try { const r = await send("Page.captureScreenshot", { format: "png" }); if (r.result?.data) writeFileSync(`${SHOTS}/${name}.png`, Buffer.from(r.result.data, "base64")); } catch (e) { console.log("no shot", name, e.message); } };
 const text = () => page("document.body.innerText");
 const fill = (sel, v) => page(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)return false;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(v)});e.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
 const form = "document.querySelector('input[aria-label=\"Address of the machine\"]')?.closest('form')";
@@ -73,7 +78,7 @@ try {
 	await fill('input[type="password"][aria-label^="Password for"]', "right-pass-1");
 	await connect();
 	await sleep(3000);
-	const end = await until("setup", 15 * 60000, async (s) => {
+	const end = await until("setup", 10 * 60000, async (s) => {
 		if (await page("!!document.querySelector('input[aria-label=\"Paste the code from the Claude page\"]')")) return "claude-code-box";
 		if (s?.button === "Connect") return `stopped: ${s.row}`;
 		return null;

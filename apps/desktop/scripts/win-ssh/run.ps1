@@ -26,4 +26,6 @@ Start-Sleep 5
 $code = $LASTEXITCODE
 "--- on the machine"
 wsl -d tz -u tester bash -lc 'ls -la ~ ~/.ssh ~/.local/bin 2>&1; wc -l ~/.ssh/authorized_keys; ~/.local/bin/claude --version; ~/.local/bin/gh --version; pgrep -c -f odin'
+wsl --terminate tz
+Get-Process | Where-Object { $_.Name -like "odin*" } | Stop-Process -Force
 exit $code
