@@ -45,6 +45,20 @@ const writeIfChanged = (path: string, data: string) =>
 	`printf %s ${sh(Buffer.from(data).toString("base64"))} | base64 -d > ${path}.new && if cmp -s ${path}.new ${path}; then rm -f ${path}.new; else mv -f ${path}.new ${path}; changed=1; fi`;
 
 /**
+ * Starts the server at the host's next boot: after a reboot nothing else does
+ * until this computer connects, and with it asleep the phone lost the host.
+ * The user's own systemd runs it (it is up from boot: host-service
+ * lingerScript). Enabled by its link alone, so nothing starts now. The server
+ * can start tmux, whose sessions must outlive it: KillMode=process.
+ */
+const bootUnitScript = [
+	'u="$HOME/.config/systemd/user"',
+	'mkdir -p "$u/default.target.wants"',
+	`printf '%s\\n' '[Unit]' 'Description=Odin phone server' '[Service]' "ExecStart=/bin/bash -lc 'exec %h/.odin/bin/bun %h/.odin/phone-host/phone-host.js serve'" 'KillMode=process' '[Install]' 'WantedBy=default.target' > "$u/odin-phone-host.service"`,
+	'ln -sf ../odin-phone-host.service "$u/default.target.wants/odin-phone-host.service"',
+].join("\n");
+
+/**
  * Run as the host user, with the server's JavaScript on stdin: installs bun
  * and the script, writes the relay, the laptop's board and its paired phones,
  * and starts the server, or restarts it when the script or the relay changed.
@@ -76,6 +90,7 @@ export function phoneHostScript(config: {
 		),
 		`printf %s ${sh(Buffer.from(JSON.stringify(config.board)).toString("base64"))} | base64 -d > ${DIR}/board.json.new && mv -f ${DIR}/board.json.new ${DIR}/board.json${config.starsTaken ? ` && rm -f ${DIR}/stars.jsonl.taken` : ""}`,
 		`printf %s ${sh(Buffer.from(JSON.stringify(phones)).toString("base64"))} | base64 -d > ${DIR}/laptop-devices.json.new && mv -f ${DIR}/laptop-devices.json.new ${DIR}/laptop-devices.json`,
+		bootUnitScript,
 		// Every server of this user, not only the pid file's: two pushes that
 		// overlap can each start one, and the two then take the relay from each
 		// other every second or two for as long as they live.

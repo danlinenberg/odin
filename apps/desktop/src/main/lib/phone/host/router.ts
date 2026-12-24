@@ -396,8 +396,21 @@ export const hostPhoneRouter = t.router({
 				};
 			}),
 		);
+		// The Mac's cards on its other hosts: the phone asks those itself, and
+		// names these as unavailable when one doesn't answer.
+		const elsewhere = await Promise.all(
+			(readSnapshot().sessions ?? [])
+				.filter((card) => card.remote && card.remote !== hostName())
+				.map(async ({ paneId, title, remote, profile }) => ({
+					paneId,
+					title: await namedText(title, slackName),
+					remote,
+					profile,
+				})),
+		);
 		return {
 			sessions,
+			elsewhere,
 			backlog: awayBacklog(
 				Date.now(),
 				await hostRows(),

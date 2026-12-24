@@ -509,7 +509,12 @@ async function paneOf(url: URL, init?: RequestInit): Promise<string | null> {
 	}
 }
 
-type HostBoard = { sessions: { paneId: string }[] };
+type HostBoard = {
+	sessions: { paneId: string }[];
+	/** The Mac's cards on other hosts; absent from a host's older server. */
+	elsewhere?: { paneId: string; remote: string }[];
+	via?: { host: string };
+};
 
 /** How long the hosts' last boards say where sessions run, before an unknown one asks again. */
 const LEARN_MS = 10_000;
@@ -519,13 +524,14 @@ const LEARN_MS = 10_000;
  * knows only the sessions on it. The board asks every host and lists all
  * their sessions; a call about one session, or an upload for it, goes to the
  * host it runs on. The rest (the backlog, a new task) is the main host's. A
- * cluster host that doesn't answer leaves its sessions off the board.
+ * cluster host that doesn't answer has its sessions left in `elsewhere`, by
+ * name, for the board to show as unavailable. `via` names the hosts that did.
  */
 export function clusterFetch(main: OdinFetch, others: OdinFetch[]): OdinFetch {
 	if (!others.length) return main;
 	const owner = new Map<string, OdinFetch>();
 	let learnedAt = 0;
-	const othersSessions = async () => {
+	const othersBoards = async () => {
 		const boards = await Promise.allSettled(
 			others.map(async (to) => {
 				const answer = await to("/trpc/board");
@@ -538,14 +544,12 @@ export function clusterFetch(main: OdinFetch, others: OdinFetch[]): OdinFetch {
 			}),
 		);
 		learnedAt = Date.now();
-		return boards.flatMap((each) =>
-			each.status === "fulfilled"
-				? each.value.board.sessions.map((session) => {
-						owner.set(session.paneId, each.value.to);
-						return session;
-					})
-				: [],
-		);
+		return boards.flatMap((each) => {
+			if (each.status === "rejected") return [];
+			const { to, board } = each.value;
+			for (const session of board.sessions) owner.set(session.paneId, to);
+			return [board];
+		});
 	};
 	return async (input, init) => {
 		const url = new URL(
@@ -556,7 +560,7 @@ export function clusterFetch(main: OdinFetch, others: OdinFetch[]): OdinFetch {
 		if (boardAt >= 0) {
 			const [answer, extra] = await Promise.all([
 				main(input, init),
-				othersSessions(),
+				othersBoards(),
 			]);
 			if (!answer.ok || !extra.length) return answer;
 			const body = await answer.json();
@@ -565,7 +569,18 @@ export function clusterFetch(main: OdinFetch, others: OdinFetch[]): OdinFetch {
 				const board = superjson.deserialize<HostBoard>(entry.result.data);
 				for (const session of board.sessions) owner.set(session.paneId, main);
 				const seen = new Set(board.sessions.map((session) => session.paneId));
-				board.sessions.push(...extra.filter((s) => !seen.has(s.paneId)));
+				board.sessions.push(
+					...extra
+						.flatMap((each) => each.sessions)
+						.filter((s) => !seen.has(s.paneId)),
+				);
+				const answered = [board, ...extra].flatMap(
+					(each) => each.via?.host ?? [],
+				);
+				board.elsewhere = board.elsewhere?.filter(
+					(card) => !answered.includes(card.remote),
+				);
+				if (board.via) board.via = { host: answered.join(", ") };
 				entry.result.data = superjson.serialize(board);
 			}
 			return new Response(JSON.stringify(body), {
@@ -576,7 +591,7 @@ export function clusterFetch(main: OdinFetch, others: OdinFetch[]): OdinFetch {
 		const paneId = await paneOf(url, init);
 		if (!paneId) return main(input, init);
 		if (!owner.has(paneId) && Date.now() - learnedAt > LEARN_MS)
-			await othersSessions();
+			await othersBoards();
 		const to = owner.get(paneId) ?? main;
 		const answer = await to(input, init);
 		// Not the main host refusing: its link stays.
