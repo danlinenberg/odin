@@ -737,7 +737,12 @@ test.skipIf(process.platform !== "linux")(
 test("setup runs the host's memory watch, which leaves processes alone while all sessions have room", () => {
 	const script = hostServiceInstallScript("odin-dan");
 	expect(script).toContain(
-		`printf %s '${Buffer.from(HOST_MEMORY_WATCH_SH).toString("base64")}' | base64 -d > /usr/local/lib/odin/memory-watch.sh`,
+		`printf %s '${Buffer.from(HOST_MEMORY_WATCH_SH).toString("base64")}' | base64 -d > /usr/local/lib/odin/memory-watch-v2.sh`,
+	);
+	// An older Odin rewrites memory-watch.sh and the unit: neither may be what runs.
+	expect(script).not.toContain("/memory-watch.sh");
+	expect(script).toContain(
+		"'ExecStart=' 'ExecStart=/bin/bash /usr/local/lib/odin/memory-watch-v2.sh' > /etc/systemd/system/odin-memory-watch.service.d/odin-v2.conf",
 	);
 	expect(script).toContain("systemctl restart odin-memory-watch");
 	const dir = mkdtempSync(join(tmpdir(), "odin-watch-"));

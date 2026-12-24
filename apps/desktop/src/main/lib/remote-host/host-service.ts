@@ -725,6 +725,14 @@ ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
 `;
 
 /**
+ * Where the watch runs from. Every Odin up to 1.1.13 writes its own copy to
+ * memory-watch.sh and its own unit when the host's differs, so one teammate
+ * who hasn't updated put the old watch back for everyone. A drop-in they
+ * don't know points the unit at this file instead, whatever they write.
+ */
+export const HOST_MEMORY_WATCH_FILE = "/usr/local/lib/odin/memory-watch-v2.sh";
+
+/**
  * All users' sessions on a host share one memory cap (user.slice, see
  * aws-instances.ts HOST_MEMORY_GUARD_SCRIPT). When their total reaches it,
  * every session thrashes at once - the kernel keeps reclaiming cached files
@@ -812,8 +820,10 @@ export function hostServiceInstallScript(user: string): string {
 		// Every user's service runs the one script: all of them restart onto a new one,
 		// or theirs would keep the old one - which, for one, sent no tunnel secret.
 		`  systemctl daemon-reload && systemctl enable ${unit} >/dev/null 2>&1 && systemctl restart ${unit} 'odin-host-*.service'`,
-		`  printf %s '${Buffer.from(HOST_MEMORY_WATCH_SH).toString("base64")}' | base64 -d > /usr/local/lib/odin/memory-watch.sh`,
-		"  printf '%s\\n' '[Unit]' 'Description=Odin: stops the biggest session process when all sessions run out of memory' '[Service]' 'ExecStart=/bin/bash /usr/local/lib/odin/memory-watch.sh' 'Restart=always' 'RestartSec=5' '[Install]' 'WantedBy=multi-user.target' > /etc/systemd/system/odin-memory-watch.service",
+		`  printf %s '${Buffer.from(HOST_MEMORY_WATCH_SH).toString("base64")}' | base64 -d > ${HOST_MEMORY_WATCH_FILE}`,
+		`  printf '%s\\n' '[Unit]' 'Description=Odin: stops the biggest session process when all sessions run out of memory' '[Service]' 'ExecStart=/bin/bash ${HOST_MEMORY_WATCH_FILE}' 'Restart=always' 'RestartSec=5' '[Install]' 'WantedBy=multi-user.target' > /etc/systemd/system/odin-memory-watch.service`,
+		"  mkdir -p /etc/systemd/system/odin-memory-watch.service.d",
+		`  printf '%s\\n' '[Service]' 'ExecStart=' 'ExecStart=/bin/bash ${HOST_MEMORY_WATCH_FILE}' > /etc/systemd/system/odin-memory-watch.service.d/odin-v2.conf`,
 		"  systemctl daemon-reload && systemctl enable odin-memory-watch >/dev/null 2>&1 && systemctl restart odin-memory-watch",
 		`  printf %s '${Buffer.from(HOST_PRUNE_ALL_SH).toString("base64")}' | base64 -d > /usr/local/lib/odin/prune-all.sh`,
 		"  printf '%s\\n' '[Unit]' 'Description=Odin: worktree prune for every host user' '[Service]' 'Type=oneshot' 'Nice=10' 'IOSchedulingClass=idle' 'ExecStart=/bin/bash /usr/local/lib/odin/prune-all.sh' > /etc/systemd/system/odin-prune.service",
