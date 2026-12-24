@@ -799,12 +799,24 @@ test("the memory watch makes running sessions killable, and leaves sshd, tmux an
 			writeFileSync(join(root, pid, "cgroup"), cgroup);
 			writeFileSync(join(root, pid, "oom_score_adj"), `${score}\n`);
 		}
-		writeFileSync(join(root, "watch.sh"), HOST_MEMORY_WATCH_SH);
+		writeFileSync(
+			join(root, "watch.sh"),
+			HOST_MEMORY_WATCH_SH.replace("sleep 5", "sleep 0.2"),
+		);
 		const run = Bun.spawn(["bash", join(root, "watch.sh")], {
 			env: { PATH: "/usr/bin:/bin", ODIN_CGROUP: root, ODIN_PROC: root },
 		});
 		Bun.sleepSync(800);
+		// A session an older Odin starts while the watch already runs.
+		mkdirSync(join(root, "15"));
+		writeFileSync(join(root, "15", "comm"), "python\n");
+		writeFileSync(join(root, "15", "cgroup"), user);
+		writeFileSync(join(root, "15", "oom_score_adj"), "-1000\n");
+		Bun.sleepSync(800);
 		run.kill();
+		expect(readFileSync(join(root, "15", "oom_score_adj"), "utf8").trim()).toBe(
+			"0",
+		);
 		for (const [pid, , , , after] of processes)
 			expect(
 				readFileSync(join(root, pid, "oom_score_adj"), "utf8").trim(),
