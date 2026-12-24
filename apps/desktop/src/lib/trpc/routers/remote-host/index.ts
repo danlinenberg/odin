@@ -75,6 +75,8 @@ import {
 	type HostWork,
 	lastCwd,
 	movedNote,
+	otherHostNote,
+	stayedNote,
 	unpackWork,
 	unreachableNote,
 } from "main/lib/remote-host/bring-home";
@@ -2058,16 +2060,25 @@ export const createRemoteHostRouter = () =>
 		 * origin, and a shared checkout's uncommitted work as a copy (pushWork) and `note` is what the Claude resumed there is
 		 * told first - that it moved, where its work is, and the host note a
 		 * new host session starts with. The pane's Resume on the host sends
-		 * the conversation over.
+		 * the conversation over. With `stayed` (bringHome's, on a move between
+		 * hosts) `cwd` holds none of the session's work, so nothing is pushed:
+		 * it can be a shared checkout, or a folder of every project here.
 		 */
 		sendToHost: publicProcedure
-			.input(z.object({ sessionId: z.string().min(1), cwd: z.string() }))
+			.input(
+				z.object({
+					sessionId: z.string().min(1),
+					cwd: z.string(),
+					stayed: z.string().nullish(),
+				}),
+			)
 			.mutation(async ({ input }) => {
 				const host = readOdinConfig().remoteHost;
 				if (!host) throw new Error("No remote host is set up.");
-				const work = existsSync(input.cwd)
-					? await pushWork(input.cwd, input.sessionId)
-					: { branch: null, committed: false, left: false, snapshot: null };
+				const work =
+					input.stayed == null && existsSync(input.cwd)
+						? await pushWork(input.cwd, input.sessionId)
+						: { branch: null, committed: false, left: false, snapshot: null };
 				const origin =
 					(await originOf(input.cwd)) ??
 					(await originOf(mainCheckoutOf(input.cwd)));
@@ -2076,7 +2087,9 @@ export const createRemoteHostRouter = () =>
 					/** Shown to the person: the copy carries the shared checkout's other edits too. */
 					warning: work.snapshot ? SHARED_COPY_WARNING : null,
 					note:
-						sentNote(work, input.cwd, sessionBranch(input.sessionId)) +
+						(input.stayed == null
+							? sentNote(work, input.cwd, sessionBranch(input.sessionId))
+							: otherHostNote(input.stayed)) +
 						hostNote({
 							user: host.user,
 							name: host.name || host.instanceId,
@@ -2108,7 +2121,8 @@ export const createRemoteHostRouter = () =>
 		 * in this computer's checkout itself. With no such checkout: the folder
 		 * asked for if it exists, else the repo a gone session worktree
 		 * belonged to, else home. `note` is what the resumed Claude is told
-		 * first.
+		 * first. `stayed` is null when the session's branch landed here, else
+		 * what became of its code (sendToHost takes it).
 		 */
 		bringHome: publicProcedure
 			.input(
@@ -2159,12 +2173,22 @@ export const createRemoteHostRouter = () =>
 					const { cwd, work } = await withAwsSignIn(host, () =>
 						bringSessionHome(host, input.sessionId, placeIn),
 					);
-					return { cwd, note: movedNote(cwd, work, branch), offline: false };
+					return {
+						cwd,
+						note: movedNote(cwd, work, branch),
+						offline: false,
+						stayed: branch ? null : stayedNote(work),
+					};
 				} catch (err) {
 					// The way out for a stuck host can't need the host: move the mirror.
 					const cwd = await bringMirrorHome(input.sessionId, placeIn);
 					if (!cwd) throw err;
-					return { cwd, note: unreachableNote(cwd), offline: true };
+					return {
+						cwd,
+						note: unreachableNote(cwd),
+						offline: true,
+						stayed: stayedNote("unreachable"),
+					};
 				}
 			}),
 

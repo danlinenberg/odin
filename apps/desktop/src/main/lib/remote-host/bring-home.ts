@@ -381,6 +381,27 @@ export function movedNote(
 export const unreachableNote = (cwd: string) =>
 	`You were moved from the remote host to this computer, which could not reach the host. You now run in ${cwd}. ${RUNS_HERE} Your code and uncommitted work stay on the host. Say so before you continue.`;
 
+/**
+ * For a session going on to another host: what became of its code when no
+ * branch of its own landed on this computer. `work` is "unreachable" when the
+ * old host did not answer.
+ */
+export function stayedNote(work: HostWork | "unreachable" | null): string {
+	if (work === "unreachable")
+		return "The old host could not be reached, so your code and uncommitted work stay there. Only what you pushed to origin can be fetched here. Say so before you continue.";
+	if (work?.bundle)
+		return `Your work is NOT here: it stays on the old host in ${work.top}, branch ${work.branch}. Say so before you continue.`;
+	if (work?.own)
+		return `Your work is on branch ${work.branch}, pushed to origin: fetch it and check it out before you continue.`;
+	if (work?.left)
+		return `The uncommitted changes and local commits in ${work.top} stay on the old host. Say so before you continue.`;
+	return "Continue the task.";
+}
+
+/** What the Claude resumed on another host is told first when no code came along. */
+export const otherHostNote = (stayed: string) =>
+	`You were moved from another remote host to this one, mid-conversation. Paths on the old host do not exist here. ${stayed}`;
+
 const killTmux = (sessionId: string) =>
 	`tmux kill-session -t ${sh(tmuxSession(sessionId))} 2>/dev/null; true`;
 

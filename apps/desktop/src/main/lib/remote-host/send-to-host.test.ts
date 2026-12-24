@@ -144,3 +144,17 @@ test("a clean checkout on main sends nothing", async () => {
 		snapshot: null,
 	});
 });
+
+test("a repo with no origin builds no copy, and says its changes stayed", async () => {
+	const { repo } = repoWithOrigin();
+	sh(repo, "git remote remove origin");
+	writeFileSync(join(repo, "a.txt"), "edited\n");
+	const objects = sh(repo, "git count-objects");
+	expect(await pushWork(repo, SESSION)).toEqual({
+		branch: null,
+		committed: false,
+		left: true,
+		snapshot: null,
+	});
+	expect(sh(repo, "git count-objects")).toBe(objects);
+});

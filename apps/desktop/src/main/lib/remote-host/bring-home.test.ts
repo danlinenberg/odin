@@ -24,6 +24,7 @@ import {
 	RUNS_HERE,
 	readTranscript,
 	removeWorktreeScript,
+	stayedNote,
 	unpackWork,
 	unreachableNote,
 } from "./bring-home";
@@ -383,4 +384,25 @@ describe("readTranscript - only the bytes past the mirror cross the link", () =>
 		);
 		expect(out.equals(host)).toBe(true);
 	});
+});
+
+test("moved between hosts without its code, the note says where that code is", () => {
+	const work = {
+		top: "/home/me/repos/app",
+		sub: "",
+		origin: "https://github.com/acme/app.git",
+		branch: "fix/x",
+		bundle: null,
+		left: false,
+		own: true,
+	};
+	expect(stayedNote("unreachable")).toContain("could not be reached");
+	expect(stayedNote({ ...work, bundle: Buffer.from("b") })).toContain(
+		"stays on the old host in /home/me/repos/app, branch fix/x",
+	);
+	expect(stayedNote(work)).toContain("branch fix/x, pushed to origin");
+	expect(
+		stayedNote({ ...work, own: false, branch: "main", left: true }),
+	).toContain("stay on the old host");
+	expect(stayedNote(null)).toBe("Continue the task.");
 });
