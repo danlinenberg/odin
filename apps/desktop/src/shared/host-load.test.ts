@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { HOST_LOAD_COMMAND, hostLoadCommand, parseHostLoad } from "./host-load";
+import { execFileSync } from "node:child_process";
+import { hostLoadCommand, parseHostLoad } from "./host-load";
+
+const HOST_LOAD_COMMAND = hostLoadCommand(false, '"$HOME"/repos');
 
 test("parseHostLoad reads memory, load and cores, and refuses partial output", () => {
 	const out = [
@@ -48,7 +51,7 @@ test("parseHostLoad doesn't count the slice's file cache as used: the kernel dro
 	expect(parseHostLoad(out)?.memAvailableMb).toBe(20818);
 });
 
-test("HOST_LOAD_COMMAND counts reclaimable slab as cache, and shared memory as used", () => {
+test("hostLoadCommand counts reclaimable slab as cache, and shared memory as used", () => {
 	const awk = HOST_LOAD_COMMAND.match(/UserSliceCache: \$\(awk '([^']+)'/)?.[1];
 	const cache = (stat: string) =>
 		Bun.spawnSync(["awk", awk ?? ""], { stdin: Buffer.from(stat) })
@@ -62,7 +65,7 @@ test("HOST_LOAD_COMMAND counts reclaimable slab as cache, and shared memory as u
 	expect(cache("")).toBe("");
 });
 
-test("parseHostLoad reads the home volume's free disk, and does without it", () => {
+test("parseHostLoad reads the free disk, and does without it", () => {
 	const out = (disk: string) =>
 		[
 			"MemTotal:       32761904 kB",
@@ -77,7 +80,32 @@ test("parseHostLoad reads the home volume's free disk, and does without it", () 
 });
 
 test("only a machine reached over SSH pays for the CPU sample", () => {
-	expect(hostLoadCommand(false)).toBe(HOST_LOAD_COMMAND);
-	expect(hostLoadCommand(true)).toContain("sleep 1");
-	expect(hostLoadCommand(true).endsWith("nproc")).toBe(true);
+	expect(HOST_LOAD_COMMAND).not.toContain("sleep 1");
+	expect(hostLoadCommand(true, "/r")).toBe(
+		`${hostLoadCommand(true, "/r").split("; cat ")[0]}; ${hostLoadCommand(false, "/r")}`,
+	);
+	expect(hostLoadCommand(true, "/r")).toContain("sleep 1");
+});
+
+test("free disk is the repos folder's volume, or home's when that is nearly full or the folder is missing", () => {
+	const gb = 1048576;
+	const free = (home: number, repos?: number) => {
+		const row = (kb: number) => `/dev/x 1 1 ${kb} 1% /`;
+		const df = ["header", row(home * gb), repos && row(repos * gb)]
+			.filter(Boolean)
+			.join("\\n");
+		const command = hostLoadCommand(false, "'/mnt/a b'").match(
+			/echo DiskFree: .*?(?=; nproc)/,
+		)?.[0];
+		return execFileSync("bash", [
+			"-c",
+			`df() { [ "$3" = "/mnt/a b" ] && printf %b '${df}'; }; ${command}`,
+		])
+			.toString()
+			.trim();
+	};
+	expect(free(34, 2500)).toBe("DiskFree: 2500.0");
+	expect(free(34, 12)).toBe("DiskFree: 12.0");
+	expect(free(3, 2500)).toBe("DiskFree: 3.0");
+	expect(free(34)).toBe("DiskFree: 34.0");
 });

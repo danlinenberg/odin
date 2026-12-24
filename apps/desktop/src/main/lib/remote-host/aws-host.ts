@@ -5,9 +5,10 @@ import {
 	SendCommandCommand,
 	SSMClient,
 } from "@aws-sdk/client-ssm";
-import { HOST_LOAD_COMMAND } from "shared/host-load";
+import { hostLoadCommand } from "shared/host-load";
 import type { Client } from "ssh2";
 import { RemoteHost } from "./host-base";
+import { homePath } from "./session";
 import { login, loginKeyPair } from "./ssh";
 import { awsClientConfig, keyRefused, openSsmLogin } from "./ssm";
 
@@ -96,7 +97,7 @@ export class AwsHost extends RemoteHost {
 		);
 	}
 	get loadCommand() {
-		return HOST_LOAD_COMMAND;
+		return hostLoadCommand(false, homePath(this.reposRoot ?? "~/repos"));
 	}
 	get adminHelp() {
 		return "ask an administrator to give your AWS role the permissions in docs/remote-host.md (Who can use a host), ssm:SendCommand on the host among them.";

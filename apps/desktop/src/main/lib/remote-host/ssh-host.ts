@@ -3,6 +3,7 @@ import type { Duplex } from "node:stream";
 import { hostLoadCommand } from "shared/host-load";
 import { type AuthenticationType, Client, type ConnectConfig } from "ssh2";
 import { type Host, RemoteHost } from "./host-base";
+import { homePath } from "./session";
 import { type HostLogin, loginKeyPair, runOnHost } from "./ssh";
 import {
 	publicKeyToInstall,
@@ -85,7 +86,7 @@ export class SshHost extends RemoteHost {
 	}
 	/** Shared with other work, so launches go by its measured CPU, not its load. */
 	get loadCommand() {
-		return hostLoadCommand(true);
+		return hostLoadCommand(true, homePath(this.reposRoot ?? "~/repos"));
 	}
 	get hasRoot() {
 		return Boolean(this.adminUser);

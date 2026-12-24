@@ -4,7 +4,7 @@ export interface HostLoad {
 	memTotalMb: number;
 	load1: number;
 	cores: number;
-	/** Free space on the home volume, in GB. Unset when df fails. */
+	/** Free space where the host keeps its clones, in GB; the home volume's when that is nearly full. Unset when df fails. */
 	diskFreeGb?: number;
 	/** How much of the host's CPU was busy over a second, 0-100. Unset when /proc/stat is unreadable. */
 	cpuPercent?: number;
@@ -24,11 +24,15 @@ export interface HostLoadReading extends HostLoad {
  * drops before it gets near the cap; UserSliceCache is that part (file pages
  * less shared memory, which can't be dropped, plus the kernel's reclaimable
  * slab: file names and inodes, gigabytes on a host full of worktrees).
- * DiskFree is the home volume's free GB, which runs out first as worktrees
- * pile up.
+ * DiskFree is the free GB on the volume of the repos folder, where worktrees
+ * pile up: an office server can keep it on another disk than home. Under 5 GB
+ * free at home counts instead (transcripts and caches go there), and so does
+ * home while the folder doesn't exist yet. `reposDir` is a shell word.
  */
-export const HOST_LOAD_COMMAND =
-	'cat /proc/meminfo /proc/loadavg; echo UserSliceCurrent: $(cat /sys/fs/cgroup/user.slice/memory.current 2>/dev/null); echo UserSliceMax: $(cat /sys/fs/cgroup/user.slice/memory.max 2>/dev/null); echo UserSliceCache: $(awk \'$1=="file"{f=$2} $1=="shmem"{s=$2} $1=="slab_reclaimable"{r=$2} END{if(f!="")printf "%.0f", f-s+r}\' /sys/fs/cgroup/user.slice/memory.stat 2>/dev/null); echo DiskFree: $(df -Pk ~ 2>/dev/null | awk \'NR==2{printf "%.1f", $4/1048576}\'); nproc';
+const loadCommand = (reposDir: string) =>
+	'cat /proc/meminfo /proc/loadavg; echo UserSliceCurrent: $(cat /sys/fs/cgroup/user.slice/memory.current 2>/dev/null); echo UserSliceMax: $(cat /sys/fs/cgroup/user.slice/memory.max 2>/dev/null); echo UserSliceCache: $(awk \'$1=="file"{f=$2} $1=="shmem"{s=$2} $1=="slab_reclaimable"{r=$2} END{if(f!="")printf "%.0f", f-s+r}\' /sys/fs/cgroup/user.slice/memory.stat 2>/dev/null); echo DiskFree: $(df -Pk ~ ' +
+	reposDir +
+	' 2>/dev/null | awk \'NR==2{f=$4} NR==3&&f>=5242880{f=$4} END{if(f!="")printf "%.1f", f/1048576}\'); nproc';
 
 /**
  * Two reads of /proc/stat a second apart, for `parseHostLoad`'s `cpuPercent`.
@@ -39,10 +43,10 @@ const CPU_SAMPLE =
 	"echo CpuA: $(head -1 /proc/stat); sleep 1; echo CpuB: $(head -1 /proc/stat)";
 
 /** The command whose output `parseHostLoad` reads, for a host reached over SSH or through AWS. */
-export const hostLoadCommand = (overSsh: boolean): string =>
-	overSsh ? `${CPU_SAMPLE}; ${HOST_LOAD_COMMAND}` : HOST_LOAD_COMMAND;
+export const hostLoadCommand = (overSsh: boolean, reposDir: string): string =>
+	overSsh ? `${CPU_SAMPLE}; ${loadCommand(reposDir)}` : loadCommand(reposDir);
 
-/** The numbers in `HOST_LOAD_COMMAND`'s output, or null when any is missing. */
+/** The numbers in `hostLoadCommand`'s output, or null when any is missing. */
 export function parseHostLoad(text: string): HostLoad | null {
 	const kb = (field: string) =>
 		Number(text.match(new RegExp(`^${field}:\\s+(\\d+)`, "m"))?.[1]);
