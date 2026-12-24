@@ -3,6 +3,8 @@ export const TASK_PANEL_WIDTH_KEY = "odin:task-panel-width";
 export const DEFAULT_TASK_PANEL_W = 380;
 /** Narrower and the Status and Type selects stop sitting side by side. */
 export const MIN_TASK_PANEL_W = 320;
+/** At least this wide while the panel shows a conversation. */
+export const MIN_CHAT_W = 600;
 /** Room always left for the list beside the panel. */
 export const MIN_LIST_W = 320;
 

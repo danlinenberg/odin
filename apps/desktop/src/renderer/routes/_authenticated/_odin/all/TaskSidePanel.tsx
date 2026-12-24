@@ -13,6 +13,7 @@ import {
 	ROW_LIVE_BUTTON,
 	ROW_START_BUTTON,
 } from "../components/FeedChrome";
+import { BUTTON } from "../components/pill";
 import { guardTaskDone } from "../hooks/done-guard";
 import { useDone } from "../hooks/useDone";
 import {
@@ -23,6 +24,7 @@ import {
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { type AllItem, todoPanesOn } from "./all-items";
 import { MetaOptionSelect } from "./MetaOptionSelect";
+import { TaskConversation } from "./TaskConversation";
 import { TaskDescription } from "./TaskDescription";
 import { TaskDetails } from "./TaskDetails";
 import { useTaskRows } from "./TaskTable";
@@ -39,6 +41,7 @@ import {
 	clampTaskPanelWidth,
 	DEFAULT_TASK_PANEL_W,
 	loadTaskPanelWidth,
+	MIN_CHAT_W,
 	saveTaskPanelWidth,
 } from "./task-panel-width";
 import { useTitleOverrides } from "./title-overrides";
@@ -59,6 +62,7 @@ export function TaskSidePanel({
 	onBoard,
 	notice,
 	top,
+	withConversation,
 }: {
 	item: AllItem;
 	/** Opens one of the task's sessions. */
@@ -73,6 +77,8 @@ export function TaskSidePanel({
 	/** Why the row isn't in the list beside the panel, when it isn't. */
 	notice?: ReactNode;
 	top?: ReactNode;
+	/** Talk to the task's session here, with its details one click away. */
+	withConversation?: boolean;
 }) {
 	const navigate = useNavigate();
 	const rows = useTaskRows(onSlackStarted, onBoard);
@@ -105,9 +111,21 @@ export function TaskSidePanel({
 			dequeue(item.key);
 			onClose();
 		});
+	const paneId = withConversation ? rows.livePaneFor(item) : null;
+	const pane = useTabsStore((s) => (paneId ? s.panes[paneId] : undefined));
 	return (
 		<DetailsPanel
 			item={item}
+			conversation={
+				pane && (
+					<TaskConversation
+						key={pane.id}
+						pane={pane}
+						alive={rows.sessionAlive(pane.id) ?? true}
+						onOpenOnBoard={() => onGoTo(pane.id)}
+					/>
+				)
+			}
 			onGoTo={onGoTo}
 			onClose={onClose}
 			onOpenFeed={onOpenFeed ?? (() => navigate({ to: item.to }))}
@@ -215,6 +233,7 @@ function DetailsPanel({
 	description,
 	notes,
 	top,
+	conversation,
 	children,
 }: {
 	item: AllItem;
@@ -230,6 +249,8 @@ function DetailsPanel({
 	notes?: ReactNode;
 	/** Above the fields: what the page showing the panel adds, like Today's action items. */
 	top?: ReactNode;
+	/** The chat with the task's session, when it has one. */
+	conversation?: ReactNode;
 	children: ReactNode;
 }) {
 	const url = item.url;
@@ -246,7 +267,13 @@ function DetailsPanel({
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [onClose]);
-	const [width, setWidth] = useState(() => loadTaskPanelWidth(localStorage));
+	const [storedWidth, setWidth] = useState(() =>
+		loadTaskPanelWidth(localStorage),
+	);
+	const [showDetails, setShowDetails] = useState(false);
+	const talking = !!conversation && !showDetails;
+	// A chat needs more room than the fields do.
+	const width = talking ? Math.max(storedWidth, MIN_CHAT_W) : storedWidth;
 	// Drag the left edge to resize; the width sticks for every list it opens beside.
 	const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
 		event.preventDefault();
@@ -292,6 +319,32 @@ function DetailsPanel({
 				>
 					{item.source} feed →
 				</button>
+				{conversation && (
+					<fieldset
+						aria-label="What the panel shows"
+						className="order-first mr-1 flex gap-0.5 rounded-[8px] bg-secondary p-0.5"
+					>
+						{(["Conversation", "Details"] as const).map((label) => {
+							const picked = (label === "Details") === showDetails;
+							return (
+								<button
+									key={label}
+									type="button"
+									aria-pressed={picked}
+									onClick={() => setShowDetails(label === "Details")}
+									className={cn(
+										"rounded-[6px] px-2.5 py-1 text-[12px] font-semibold",
+										picked
+											? BUTTON.selected
+											: "text-muted-foreground hover:text-foreground",
+									)}
+								>
+									{label}
+								</button>
+							);
+						})}
+					</fieldset>
+				)}
 				{url && (
 					<button
 						type="button"
@@ -316,7 +369,23 @@ function DetailsPanel({
 					{notice}
 				</div>
 			)}
-			<div className="min-h-0 flex-1 overflow-y-auto px-3.5 pb-[18px]">
+			{talking && (
+				<>
+					<h2
+						dir="auto"
+						className="line-clamp-2 shrink-0 px-3.5 pb-2 text-[15px] font-bold"
+					>
+						{item.title}
+					</h2>
+					<div className="min-h-0 flex-1 border-t border-border">
+						{conversation}
+					</div>
+				</>
+			)}
+			<div
+				hidden={talking}
+				className="min-h-0 flex-1 overflow-y-auto px-3.5 pb-[18px]"
+			>
 				{top}
 				{fields}
 				<div className="mb-2 empty:hidden">

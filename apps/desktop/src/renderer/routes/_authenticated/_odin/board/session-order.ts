@@ -48,6 +48,10 @@ const GROUP_RANK: Partial<Record<PaneStatus, number>> = {
 const rank = (table: Partial<Record<PaneStatus, number>>, status: PaneStatus) =>
 	table[status] ?? Object.keys(table).length;
 
+/** Where a status sits when a list is grouped: Needs you, Done, Working, the rest. */
+export const groupRank = (status: PaneStatus): number =>
+	rank(GROUP_RANK, status);
+
 /**
  * Order for the drawer's session list: the group (when grouped), starred first,
  * then priority (High, Medium, none, Low), then the picked sort.

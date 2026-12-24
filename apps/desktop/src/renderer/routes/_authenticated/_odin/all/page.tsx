@@ -23,6 +23,9 @@ import { LuChevronDown, LuChevronRight } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { openUrl } from "renderer/stores/in-app-browser";
+import { useTabsStore } from "renderer/stores/tabs/store";
+import { cardColumn, useCardFlags } from "../board/card-flags";
+import { groupRank } from "../board/session-order";
 import {
 	FEED_ROW,
 	FeedDivider,
@@ -174,7 +177,8 @@ function AllFeedPage() {
 	const needle = search.trim().toLowerCase();
 	const reminders = useReminders((s) => s.reminders);
 	const rows = useTaskRows(() => void reactions.refetch());
-	const { livePaneFor } = rows;
+	const { livePaneFor, sessionAlive } = rows;
+	const cardFlags = useCardFlags();
 	const goToPane = (paneId: string) => {
 		usePendingFocus.getState().focus(paneId);
 		navigate({ to: "/board" });
@@ -412,14 +416,27 @@ function AllFeedPage() {
 
 	// The bands. One clock per render: a row's reason and its band must agree.
 	const now = Date.now();
+	// A session with a question first, then a finished one, then the rest.
+	const sessionRank = useCallback(
+		(item: AllItem) => {
+			const paneId = livePaneFor(item);
+			const pane = paneId && useTabsStore.getState().panes[paneId];
+			return groupRank(
+				pane ? cardColumn(pane, sessionAlive(pane.id), cardFlags) : "idle",
+			);
+		},
+		[livePaneFor, sessionAlive, cardFlags],
+	);
 	// In progress sits on top, out of Up next, Waiting on others and the bands:
 	// those are the backlog, what no session works on yet.
 	const inProgress = useMemo(
 		() =>
-			[...queued, ...parked, ...items].filter(
-				(item) => statusOf(item) === "in-progress",
-			),
-		[queued, parked, items, statusOf],
+			[...queued, ...parked, ...items]
+				.filter((item) => statusOf(item) === "in-progress")
+				.map((item) => ({ item, rank: sessionRank(item) }))
+				.sort((a, b) => a.rank - b.rank)
+				.map(({ item }) => item),
+		[queued, parked, items, statusOf, sessionRank],
 	);
 	const inProgressKeys = useMemo(
 		() => new Set(inProgress.map((item) => item.key)),
@@ -769,7 +786,7 @@ function AllFeedPage() {
 								id="in-progress"
 								label="In progress"
 								count={inProgress.length}
-								hint="started - its session is on the board"
+								hint="started - what needs you is first"
 							/>
 							{!isFolded("in-progress") &&
 								inProgress.map((item) => renderRow(item))}
@@ -878,6 +895,7 @@ function AllFeedPage() {
 				</div>
 				{openItem && (
 					<TaskSidePanel
+						withConversation
 						item={openItem}
 						onGoTo={goToPane}
 						onClose={() => setOpenKey(null)}
