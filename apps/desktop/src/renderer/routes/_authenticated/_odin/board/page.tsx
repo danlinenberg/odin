@@ -501,6 +501,24 @@ const groupPlace = (status: PaneStatus) => GROUP_PLACE.indexOf(status);
  * keypress can't wait for that, and the xterm in the drawer already holds the
  * same rows.
  */
+/** An on/off choice remembered per machine. */
+function useStoredToggle(key: string, initial: boolean) {
+	const [on, setOn] = useState(() => {
+		try {
+			return (localStorage.getItem(key) ?? (initial ? "1" : "0")) === "1";
+		} catch {
+			return initial;
+		}
+	});
+	const toggle = () => {
+		setOn(!on);
+		try {
+			localStorage.setItem(key, on ? "0" : "1");
+		} catch {}
+	};
+	return [on, toggle] as const;
+}
+
 /** The top bar's empty slot (layout.tsx) the board fills with ViewToggle. */
 const VIEW_TOGGLE_SLOT_ID = "odin-view-toggle";
 
@@ -5011,20 +5029,16 @@ function DevBoardPage() {
 	// Highlight the Idle column while a card is dragged over it.
 	const [dragOverIdle, setDragOverIdle] = useState(false);
 	// "Next in line" column - hidden until you ask for it; remembered per machine.
-	const [isNextOpen, setIsNextOpen] = useState(() => {
-		try {
-			return localStorage.getItem("odin:board-next-open") === "1";
-		} catch {
-			return false;
-		}
-	});
-	const toggleNext = () => {
-		const next = !isNextOpen;
-		setIsNextOpen(next);
-		try {
-			localStorage.setItem("odin:board-next-open", next ? "1" : "0");
-		} catch {}
-	};
+	const [isNextOpen, toggleNext] = useStoredToggle(
+		"odin:board-next-open",
+		false,
+	);
+	// The To do column: on until you hide it. Next in line lists the same
+	// tasks in the AI's order, so it takes the column's place while open.
+	const [isToDoOpen, toggleToDo] = useStoredToggle(
+		"odin:board-todo-open",
+		true,
+	);
 
 	// Tags you typed into the tag menu. Per machine, like the column above -
 	// Odin is local-only, so there's no other machine to sync them to.
@@ -8890,6 +8904,31 @@ function DevBoardPage() {
 						viewToggleSlot,
 					)}
 				{/* A view toggle, not a filter - kept apart from search and the dropdown. */}
+				{!quiet && !isNextOpen && (
+					<button
+						type="button"
+						onClick={toggleToDo}
+						aria-pressed={isToDoOpen}
+						title={
+							isToDoOpen
+								? "Hide the To do column"
+								: "Show the tasks to start next"
+						}
+						className={cn(
+							"flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium",
+							isToDoOpen
+								? "border-primary bg-primary/15 text-foreground"
+								: "border-border bg-card text-muted-foreground hover:text-foreground",
+						)}
+					>
+						{isToDoOpen ? (
+							<LuEye className="size-3.5" aria-hidden />
+						) : (
+							<LuEyeOff className="size-3.5" aria-hidden />
+						)}
+						To do
+					</button>
+				)}
 				{!quiet && (
 					<button
 						type="button"
@@ -9109,30 +9148,31 @@ function DevBoardPage() {
 					todayOpen && "hidden",
 				)}
 			>
-				{quiet && (
+				{(quiet || (isToDoOpen && !isNextOpen)) && (
 					<ToDoColumn>
 						{/* No task and no session: ask for one in place of four empty columns. */}
-						{[...cardsByStatus.values()].every((c) => c.length === 0) && (
-							<div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-24 text-center">
-								<h2 className="text-[22px] font-semibold">
-									Give Odin something to do
-								</h2>
-								<p className="max-w-[420px] text-[13px] text-muted-foreground">
-									Write a task in your own words. Odin works on it here, and
-									asks you when it needs an answer.
-								</p>
-								<button
-									type="button"
-									onClick={openComposerOnCurrentRepo}
-									className={cn(
-										"mt-1 rounded-lg px-4 py-2 text-[13px] font-semibold",
-										BUTTON.primary,
-									)}
-								>
-									Write a task
-								</button>
-							</div>
-						)}
+						{quiet &&
+							[...cardsByStatus.values()].every((c) => c.length === 0) && (
+								<div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-24 text-center">
+									<h2 className="text-[22px] font-semibold">
+										Give Odin something to do
+									</h2>
+									<p className="max-w-[420px] text-[13px] text-muted-foreground">
+										Write a task in your own words. Odin works on it here, and
+										asks you when it needs an answer.
+									</p>
+									<button
+										type="button"
+										onClick={openComposerOnCurrentRepo}
+										className={cn(
+											"mt-1 rounded-lg px-4 py-2 text-[13px] font-semibold",
+											BUTTON.primary,
+										)}
+									>
+										Write a task
+									</button>
+								</div>
+							)}
 					</ToDoColumn>
 				)}
 				{COLUMNS.map((column) => {

@@ -3,33 +3,51 @@ import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useRowPreview } from "../all/row-preview";
 import { useTaskRows } from "../all/TaskTable";
+import { useTaskMeta } from "../all/task-meta";
 import { useAllItems } from "../all/use-all-items";
 import { ROW_START_BUTTON } from "../components/FeedChrome";
+import { useQuietStart } from "../components/GettingStarted";
+import { effectiveDue, isDue, useReminders } from "../components/Reminders";
 import { useDone } from "../hooks/useDone";
 import { BOARD_COLUMN_MIN_W } from "./NextInLine";
-
-/** Cards drawn at most: the rest are a click away in Tasks. */
-const MAX_CARDS = 50;
+import { toDoList } from "./to-do-list";
 
 /**
- * Tasks nobody started yet, first on a new user's board: a task has one home
- * from written down to done, not a list before it starts and a board after.
+ * The tasks to start next, first on the board, so a task has one home from
+ * written down to done. A short list: Tasks stays the full inbox behind it.
  */
 export function ToDoColumn({
 	children,
 }: {
 	/** In its place when every task is started or done. */
-	children: ReactNode;
+	children?: ReactNode;
 }) {
 	const navigate = useNavigate();
 	const { isDone } = useDone();
-	const { livePaneFor, start, isLaunching } = useTaskRows(undefined, true);
+	const { livePaneFor, start, isLaunching, readingKeys } = useTaskRows(
+		undefined,
+		true,
+	);
 	const togglePreview = useRowPreview((s) => s.toggle);
 	const openKey = useRowPreview((s) => s.item?.key);
-	const items = useAllItems().filter(
+	const { quiet } = useQuietStart();
+	const reminders = useReminders((s) => s.reminders);
+	const queue = useTaskMeta((s) => s.queue);
+	const parked = useTaskMeta((s) => s.waiting);
+	const open = useAllItems().filter(
 		(item) => !isDone(item) && !livePaneFor(item),
 	);
-	if (items.length === 0) return children;
+	const now = Date.now();
+	const { shown, more } = toDoList(open, {
+		queue,
+		isParked: (key) => !!parked[key],
+		isDue: (item) =>
+			isDue(effectiveDue(item.key, reminders, item.dueDate), now),
+		isReading: (key) => readingKeys.has(key),
+		now,
+		all: quiet,
+	});
+	if (open.length === 0) return children;
 	return (
 		<section
 			aria-label="To do"
@@ -42,11 +60,11 @@ export function ToDoColumn({
 				<span className="size-2 rounded-full bg-primary" />
 				To do
 				<span className="ml-auto rounded-[10px] bg-secondary px-2 font-medium">
-					{items.length}
+					{shown.length}
 				</span>
 			</div>
 			<div className="flex flex-col gap-2 overflow-y-auto px-2 pt-0.5 pb-2.5">
-				{items.slice(0, MAX_CARDS).map((item) => (
+				{shown.map((item) => (
 					<div
 						key={item.key}
 						className={cn(
@@ -79,13 +97,13 @@ export function ToDoColumn({
 						</button>
 					</div>
 				))}
-				{items.length > MAX_CARDS && (
+				{more > 0 && (
 					<button
 						type="button"
 						onClick={() => navigate({ to: "/all" })}
 						className="py-1 text-[12px] font-semibold text-muted-foreground hover:text-foreground"
 					>
-						{items.length - MAX_CARDS} more in Tasks
+						{more} more in Tasks
 					</button>
 				)}
 			</div>
