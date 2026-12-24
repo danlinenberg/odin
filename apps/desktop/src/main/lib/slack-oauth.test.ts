@@ -254,4 +254,21 @@ describe("missingSlackScopes", () => {
 		expect(missingSlackScopes(readOnly, true)).toEqual(["chat:write"]);
 		expect(missingSlackScopes(`${readOnly},chat:write`, true)).toEqual([]);
 	});
+
+	test("a read-only token needs reactions:write only once auto-eyes is on", () => {
+		const readOnly =
+			"reactions:read,users:read,channels:read,groups:read,im:read,mpim:read,channels:history,groups:history,im:history,mpim:history,files:read,search:read";
+		expect(missingSlackScopes(readOnly, false, false)).toEqual([]);
+		expect(missingSlackScopes(readOnly, false, true)).toEqual([
+			"reactions:write",
+		]);
+		expect(
+			missingSlackScopes(`${readOnly},reactions:write`, false, true),
+		).toEqual([]);
+		// Both switches on: both writes are asked for.
+		expect(missingSlackScopes(readOnly, true, true)).toEqual([
+			"chat:write",
+			"reactions:write",
+		]);
+	});
 });

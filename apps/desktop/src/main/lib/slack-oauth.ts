@@ -61,13 +61,28 @@ const NICE_TO_HAVE_SCOPES = ["emoji:read"];
  */
 const SEND_SCOPES = ["chat:write"];
 
+/**
+ * Auto-reacting on my behalf, asked for only while Settings > Connections >
+ * Slack "Auto-eyes @-mentions" is on. Otherwise Odin's token can't write any
+ * reaction at all.
+ */
+const AUTO_EYES_SCOPES = ["reactions:write"];
+
 function slackSendAllowed(): boolean {
 	return readOdinConfig().slackSendAllowed === true || anySessionMaySendSlack();
 }
 
-/** Every scope Odin needs right now, given the send setting. */
-function requiredScopes(sendAllowed: boolean): string[] {
-	return sendAllowed ? [...USER_SCOPES, ...SEND_SCOPES] : USER_SCOPES;
+function slackAutoEyesMentions(): boolean {
+	return readOdinConfig().slackAutoEyesMentions === true;
+}
+
+/** Every scope Odin needs right now, given the write-setting switches. */
+function requiredScopes(sendAllowed: boolean, autoEyes: boolean): string[] {
+	return [
+		...USER_SCOPES,
+		...(sendAllowed ? SEND_SCOPES : []),
+		...(autoEyes ? AUTO_EYES_SCOPES : []),
+	];
 }
 
 /**
@@ -78,10 +93,13 @@ function requiredScopes(sendAllowed: boolean): string[] {
 export function missingSlackScopes(
 	granted: string | null,
 	sendAllowed: boolean = slackSendAllowed(),
+	autoEyes: boolean = slackAutoEyesMentions(),
 ): string[] {
 	if (!granted) return [];
 	const have = new Set(granted.split(",").map((s) => s.trim()));
-	return requiredScopes(sendAllowed).filter((scope) => !have.has(scope));
+	return requiredScopes(sendAllowed, autoEyes).filter(
+		(scope) => !have.has(scope),
+	);
 }
 
 /** A consent screen the person abandons shouldn't be resumable forever. */
@@ -138,7 +156,10 @@ export async function startSlackOAuth(
 	// Only user scopes: no bot user, so nothing has to be invited to channels.
 	url.searchParams.set(
 		"user_scope",
-		[...requiredScopes(slackSendAllowed()), ...NICE_TO_HAVE_SCOPES].join(","),
+		[
+			...requiredScopes(slackSendAllowed(), slackAutoEyesMentions()),
+			...NICE_TO_HAVE_SCOPES,
+		].join(","),
 	);
 	url.searchParams.set("redirect_uri", app.redirectUrl);
 	url.searchParams.set("state", state);

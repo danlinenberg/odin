@@ -13,6 +13,11 @@ import {
 	updateOdinConfig,
 } from "../odin-config";
 import {
+	afterDateFor,
+	type MentionMatch,
+	pickAutoEyesTargets,
+} from "./auto-eyes";
+import {
 	createNameLookup,
 	type SentTo,
 	type SlackUser,
@@ -507,6 +512,89 @@ async function syncReactions(token: string, reaction: string): Promise<void> {
 			})
 			.where(eq(slackReactions.id, row.id))
 			.run();
+	}
+}
+
+/**
+ * Auto-eyes @-mentions - add the Queue emoji to any new message that mentions
+ * me, so it lands in the queue and the sender sees I've seen it. Off by
+ * default; needs `reactions:write` on the token.
+ *
+ * Idempotent through Slack: `reactions.add` with the Queue emoji already on
+ * the message answers `already_reacted`, which is caught and ignored. The
+ * stored `slackAutoEyesLastTs` cursor keeps the common case to one search
+ * call and no writes.
+ */
+async function syncAutoEyesMentions(token: string): Promise<void> {
+	const config = readOdinConfig();
+	if (config.slackAutoEyesMentions !== true) return;
+
+	const now = Date.now();
+	const baseline = config.slackAutoEyesSince ?? now;
+	if (config.slackAutoEyesSince === undefined) {
+		updateOdinConfig({ slackAutoEyesSince: baseline });
+	}
+
+	const me = await getIdentity(token);
+	const reaction = queueReaction();
+	let result: SlackResponse & {
+		messages?: { matches?: MentionMatch[] };
+	};
+	try {
+		result = await slackApi(
+			"search.messages",
+			{
+				query: `<@${me.userId}> after:${afterDateFor(baseline)}`,
+				sort: "timestamp",
+				sort_dir: "desc",
+				count: "100",
+			},
+			token,
+		);
+	} catch (error) {
+		// A token without `reactions:write` can still read: a search that works
+		// but a write that doesn't is on the user to Reconnect (the Connections
+		// row already says so). A search that fails is a real problem - let it
+		// bubble to the Reactions query, which shows it on the feed.
+		if (String(error).includes("missing_scope")) return;
+		throw error;
+	}
+
+	const { toReact, newestTs } = pickAutoEyesTargets({
+		matches: result.messages?.matches ?? [],
+		myUserId: me.userId,
+		baselineMs: baseline,
+		lastHandledTs: config.slackAutoEyesLastTs ?? "0",
+	});
+
+	for (const target of toReact) {
+		try {
+			await slackApi(
+				"reactions.add",
+				{
+					channel: target.channelId,
+					timestamp: target.messageTs,
+					name: reaction,
+				},
+				token,
+			);
+		} catch (error) {
+			const msg = String(error);
+			// `already_reacted` is the happy path on a re-run; `missing_scope`
+			// means the token is behind the setting (user hasn't reconnected yet);
+			// `no_permission` is a channel I can't react in. Keep going.
+			if (
+				msg.includes("already_reacted") ||
+				msg.includes("missing_scope") ||
+				msg.includes("no_permission")
+			)
+				continue;
+			console.error("[auto-eyes] reactions.add failed", msg);
+		}
+	}
+
+	if (newestTs && newestTs !== (config.slackAutoEyesLastTs ?? "0")) {
+		updateOdinConfig({ slackAutoEyesLastTs: newestTs });
 	}
 }
 
@@ -1313,6 +1401,16 @@ export const createSlackRouter = () => {
 				} catch (error) {
 					syncError = error instanceof Error ? error.message : String(error);
 				}
+				// Auto-eyes rides the same poll: it's tiny (one search, up to a few
+				// writes), and a failure there shouldn't blank the queue view.
+				try {
+					await syncAutoEyesMentions(token);
+				} catch (error) {
+					console.error(
+						"[auto-eyes] sync failed",
+						error instanceof Error ? error.message : String(error),
+					);
+				}
 			}
 			// Rows already stored get named with or without a sync: a thread
 			// Slack won't read is named from the message alone.
@@ -1522,6 +1620,29 @@ export const createSlackRouter = () => {
 				updateOdinConfig({ slackSendAllowed: input.allowed || undefined });
 				createClaudeSettingsJson();
 				return input.allowed;
+			}),
+
+		/**
+		 * Settings > Connections > Slack: auto-react the Queue emoji on new
+		 * messages that @-mention me. Off by default; turning it on asks for
+		 * `reactions:write` on the next Reconnect.
+		 */
+		autoEyesMentions: publicProcedure.query(
+			() => readOdinConfig().slackAutoEyesMentions === true,
+		),
+		setAutoEyesMentions: publicProcedure
+			.input(z.object({ enabled: z.boolean() }))
+			.mutation(({ input }) => {
+				updateOdinConfig({
+					slackAutoEyesMentions: input.enabled || undefined,
+					// New baseline each time it comes back on, so an old history isn't
+					// swept in the next sync; the cursor too, so one reset is clean.
+					...(input.enabled && {
+						slackAutoEyesSince: Date.now(),
+						slackAutoEyesLastTs: undefined,
+					}),
+				});
+				return input.enabled;
 			}),
 
 		/**
