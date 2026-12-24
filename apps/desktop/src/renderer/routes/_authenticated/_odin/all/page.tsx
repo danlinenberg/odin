@@ -33,6 +33,7 @@ import {
 	SECTION_LABEL,
 	SyncButton,
 } from "../components/FeedChrome";
+import { useQuietStart } from "../components/GettingStarted";
 import { effectiveDue, isDue, useReminders } from "../components/Reminders";
 import { useBacklogReview } from "../hooks/useBacklogReview";
 import { useDone } from "../hooks/useDone";
@@ -378,6 +379,7 @@ function AllFeedPage() {
 	// A finished row leaves Up next too, so an Undo doesn't bring it back there.
 	// List or Board, kept. The board lays out the same rows the list shows.
 	const { view, groupBy, folded, setView, setGroupBy } = useTaskView();
+	const { quiet } = useQuietStart();
 	const onDragEnd = ({ active, over }: DragEndEvent) => {
 		if (over) move(String(active.id), String(over.id));
 	};
@@ -589,7 +591,13 @@ function AllFeedPage() {
 					{(bands.now.length > 0 || bands.today.length > 0) &&
 						` · ${bands.now.length} now · ${bands.today.length} today`}
 				</span>
-				<div className="ml-auto flex items-center gap-2.5">
+				{/* Nothing to search, filter or sort yet on a new user's list. */}
+				<div
+					className={cn(
+						"ml-auto flex items-center gap-2.5",
+						quiet && allRows.length === 0 && recent.length === 0 && "hidden",
+					)}
+				>
 					<FeedSearch value={search} onChange={setSearch} />
 					<FilterMenu active={applied.length}>
 						<Facet label="Source">

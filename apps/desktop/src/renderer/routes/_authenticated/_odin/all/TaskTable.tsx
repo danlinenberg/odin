@@ -30,6 +30,7 @@ import {
 	ROW_START_BUTTON,
 } from "../components/FeedChrome";
 import { FEED_TABS, type FeedPath } from "../components/feed-counts";
+import { useQuietStart } from "../components/GettingStarted";
 import { PersonChip } from "../components/PersonChip";
 import { PILL } from "../components/pill";
 import {
@@ -372,6 +373,7 @@ export function TaskRow({
 	/** Ticked with others: its right-click acts on every ticked row. */
 	bulk?: BulkActions;
 }) {
+	const { quiet } = useQuietStart();
 	const togglePreview = useRowPreview((s) => s.toggle);
 	const previewing = useRowPreview((s) => s.item?.key === item.key);
 	const isOpen = open || (!onOpen && previewing);
@@ -571,7 +573,13 @@ export function TaskRow({
 					</div>
 					{/* The quiet actions, always there as icons with an instant name:
 				    hiding them until hover made the row's own data vanish. */}
-					<span className={COL.acts}>
+					<span
+						className={cn(
+							COL.acts,
+							quiet &&
+								"opacity-0 focus-within:opacity-100 group-hover:opacity-100",
+						)}
+					>
 						{url ? (
 							<IconTip label={`Open in ${item.source}`}>
 								<button

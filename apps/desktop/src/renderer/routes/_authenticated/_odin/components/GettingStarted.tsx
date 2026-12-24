@@ -14,6 +14,7 @@ import {
 	STEPS,
 	type StepId,
 	satisfiedSteps,
+	startsQuiet,
 } from "./getting-started";
 import { BUTTON, PILL } from "./pill";
 
@@ -32,6 +33,10 @@ interface ProfileProgress {
 	show: boolean;
 	collapsed?: boolean;
 	done: StepId[];
+	/** A new user's Odin: two screens, the rest joins when it is needed. */
+	quiet?: boolean;
+	/** Rail entries that joined a quiet rail. */
+	opened?: string[];
 }
 
 const useGettingStarted = create<{
@@ -55,6 +60,31 @@ const useGettingStarted = create<{
 		{ name: "odin-getting-started" },
 	),
 );
+
+/** Whether Odin still starts small here, and what ends it. */
+export function useQuietStart() {
+	const { activeId, isLoading } = useOdinProfile();
+	const profiles = useGettingStarted((s) => s.profiles);
+	const update = useGettingStarted((s) => s.update);
+	const { todos } = useMyTasks();
+	const progress = profiles[activeId];
+	return {
+		// Not decided yet on a first start: small already, or all of Odin
+		// would flash by while the accounts are checked.
+		quiet: progress
+			? !!progress.quiet
+			: !isLoading &&
+				startsQuiet(todos.length === 0, Object.keys(profiles).length),
+		/** An account was connected, so Tasks holds more than your own tasks. */
+		connected: !!progress?.done.includes("connections"),
+		opened: progress?.opened ?? NONE,
+		open: (to: string) =>
+			progress &&
+			update(activeId, { opened: [...(progress.opened ?? []), to] }),
+		showEverything: () => update(activeId, { quiet: false }),
+	};
+}
+const NONE: string[] = [];
 
 const STEP_COPY: Record<
 	StepId,
@@ -137,8 +167,13 @@ export function GettingStarted({
 	useEffect(() => {
 		if (!settled) return;
 		if (!progress) {
+			const fresh = isFreshProfile(status.data ?? [], todos.length);
 			update(activeId, {
-				show: isFreshProfile(status.data ?? [], todos.length),
+				show: fresh,
+				quiet: startsQuiet(
+					fresh,
+					Object.keys(useGettingStarted.getState().profiles).length,
+				),
 			});
 		} else if (progress.show && done.length > progress.done.length) {
 			update(activeId, { done });
@@ -146,6 +181,9 @@ export function GettingStarted({
 	}, [settled, progress, done, activeId, status.data, todos.length, update]);
 
 	if (!progress?.show) return null;
+	// A new user gets one thing to do at a time: the empty board asks for the
+	// first task, then this names only the next step.
+	if (progress.quiet && done.length === 0) return null;
 
 	const close = () => update(activeId, { show: false });
 	const next = STEPS.find((step) => !done.includes(step));
@@ -207,60 +245,62 @@ export function GettingStarted({
 
 			{!progress.collapsed && (
 				<ol className="space-y-0.5 px-2 pt-2 pb-2">
-					{STEPS.map((step) => {
-						const copy = STEP_COPY[step];
-						const isDone = done.includes(step);
-						const isNext = step === next;
-						return (
-							<li
-								key={step}
-								className={cn(
-									"flex gap-2.5 rounded-[8px] px-1.5 py-1.5",
-									isNext && "bg-primary/8",
-								)}
-							>
-								<span
+					{STEPS.filter((step) => !progress.quiet || step === next).map(
+						(step) => {
+							const copy = STEP_COPY[step];
+							const isDone = done.includes(step);
+							const isNext = step === next;
+							return (
+								<li
+									key={step}
 									className={cn(
-										"mt-px flex size-[18px] shrink-0 items-center justify-center rounded-full",
-										isDone
-											? PILL.success
-											: isNext
-												? "ring-[1.5px] ring-primary ring-inset"
-												: "ring-1 ring-border ring-inset",
+										"flex gap-2.5 rounded-[8px] px-1.5 py-1.5",
+										isNext && "bg-primary/8",
 									)}
 								>
-									{isDone && <LuCheck className="size-3" strokeWidth={3} />}
-								</span>
-								<div className="min-w-0 flex-1">
-									<div
+									<span
 										className={cn(
-											"text-[13px] font-medium",
-											isDone && "text-muted-foreground line-through",
+											"mt-px flex size-[18px] shrink-0 items-center justify-center rounded-full",
+											isDone
+												? PILL.success
+												: isNext
+													? "ring-[1.5px] ring-primary ring-inset"
+													: "ring-1 ring-border ring-inset",
 										)}
 									>
-										{copy.title}
+										{isDone && <LuCheck className="size-3" strokeWidth={3} />}
+									</span>
+									<div className="min-w-0 flex-1">
+										<div
+											className={cn(
+												"text-[13px] font-medium",
+												isDone && "text-muted-foreground line-through",
+											)}
+										>
+											{copy.title}
+										</div>
+										{!isDone && (
+											<div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+												{copy.body(newTaskKeys)}
+											</div>
+										)}
 									</div>
 									{!isDone && (
-										<div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-											{copy.body(newTaskKeys)}
-										</div>
+										<button
+											type="button"
+											onClick={run[step]}
+											className={cn(
+												"h-6 shrink-0 self-center rounded-[7px] px-2.5 text-[11px] font-semibold",
+												isNext ? BUTTON.primary : BUTTON.secondary,
+											)}
+										>
+											{copy.action}
+										</button>
 									)}
-								</div>
-								{!isDone && (
-									<button
-										type="button"
-										onClick={run[step]}
-										className={cn(
-											"h-6 shrink-0 self-center rounded-[7px] px-2.5 text-[11px] font-semibold",
-											isNext ? BUTTON.primary : BUTTON.secondary,
-										)}
-									>
-										{copy.action}
-									</button>
-								)}
-							</li>
-						);
-					})}
+								</li>
+							);
+						},
+					)}
 				</ol>
 			)}
 

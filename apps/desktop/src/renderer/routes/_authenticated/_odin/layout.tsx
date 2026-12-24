@@ -24,13 +24,14 @@ import {
 } from "shared/machine-load";
 import { useAgentInbox } from "./agent-talk/use-agent-inbox";
 import { useApplyDropRules } from "./all/drop-rules";
-import { RowPreview } from "./all/row-preview";
+import { RowPreview, useRowPreview } from "./all/row-preview";
 import { useWakeWaiting } from "./all/use-wake-waiting";
 import { GsdBackground } from "./board/GsdBackground";
 import { ClaudeSignInBanner } from "./components/ClaudeSignInBanner";
 import { CrowButton } from "./components/CrowButton";
 import { FEED_TABS } from "./components/feed-counts";
-import { GettingStarted } from "./components/GettingStarted";
+import { GettingStarted, useQuietStart } from "./components/GettingStarted";
+import { railShows } from "./components/getting-started";
 import { InAppBrowser } from "./components/InAppBrowser";
 import { OpenTodosDialog } from "./components/OpenTodosDialog";
 import { BUTTON, PILL } from "./components/pill";
@@ -60,6 +61,7 @@ import { useHostRulesSync } from "./hooks/useHostRulesSync";
 import { useNightAgentRunner } from "./hooks/useNightAgentRunner";
 import { useOdinFeeds } from "./hooks/useOdinFeeds";
 import { useOdinProfile } from "./hooks/useOdinProfile";
+import { useMyTasks } from "./hooks/useOdinTasks";
 import {
 	focusSessionInItsProfile,
 	usePendingFocus,
@@ -95,6 +97,14 @@ type StatusTone = "ok" | "attention" | "danger";
 
 /** One line of the status pill: its words on the bar, its sentence on hover. */
 type StatusItem = { tone: StatusTone; bar: string; detail: string };
+
+/** Names that fit under a quiet rail's icon. */
+const QUIET_LABEL: Partial<Record<string, string>> = {
+	"/board": "Board",
+	"/automations": "Auto",
+	"/night-agent": "Night",
+	"/agent-talk": "Agents",
+};
 
 const TONE_PILL: Record<StatusTone, string> = {
 	ok: "bg-secondary text-muted-foreground",
@@ -531,6 +541,38 @@ function OdinShell() {
 		openNightSessions(s.panes, activeProfileId),
 	);
 
+	// A new user's rail: the Dev Board, the rest once it has something.
+	const {
+		quiet,
+		connected,
+		opened,
+		open: openRailItem,
+		showEverything,
+	} = useQuietStart();
+	const { automations } = useMyTasks();
+	const isRowOpen = useRowPreview((state) => !!state.item);
+	const inUse: Partial<Record<string, boolean>> = {
+		"/all": isFeedRoute || connected,
+		"/automations": automations.some((task) => !task.builtin),
+		"/night-agent": nightCount > 0,
+		"/review": dropCount > 0,
+		"/agent-talk": talkCount > 0,
+	};
+	const railItems = RAIL_ITEMS.filter(({ to }) =>
+		railShows(to, {
+			quiet,
+			inUse: !!inUse[to] || !!matchRoute({ to, fuzzy: true }),
+			opened,
+		}),
+	);
+	const joined =
+		quiet &&
+		railItems.find(({ to }) => to !== "/board" && !opened.includes(to))?.to;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: once per entry that joins
+	useEffect(() => {
+		if (joined) openRailItem(joined);
+	}, [joined]);
+
 	const renderRailItem = ({
 		to,
 		label,
@@ -568,12 +610,21 @@ function OdinShell() {
 						onClick={() => navigate({ to })}
 						className={cn(
 							"relative flex size-9 items-center justify-center rounded-[9px] transition-colors",
+							// Few enough to carry their names.
+							quiet &&
+								to !== "/settings" &&
+								"h-12 w-[46px] flex-col gap-1 text-center",
 							isActive
 								? BUTTON.selected
 								: "text-muted-foreground hover:text-foreground",
 						)}
 					>
 						<Icon className="size-[17px]" />
+						{quiet && to !== "/settings" && (
+							<span className="max-w-full truncate text-[10px] leading-3 font-semibold">
+								{QUIET_LABEL[to] ?? label}
+							</span>
+						)}
 						{waiting > 0 && (
 							<span
 								aria-hidden
@@ -581,7 +632,12 @@ function OdinShell() {
 							/>
 						)}
 						{badge > 0 && (
-							<span className="absolute right-0.5 bottom-0.5 min-w-[15px] rounded-full bg-secondary px-1 text-center text-[10px] font-semibold leading-[15px] text-foreground tabular-nums">
+							<span
+								className={cn(
+									"absolute right-0.5 bottom-0.5 min-w-[15px] rounded-full bg-secondary px-1 text-center text-[10px] font-semibold leading-[15px] text-foreground tabular-nums",
+									quiet && "bottom-[18px]",
+								)}
+							>
 								{badge > 99 ? "99+" : badge}
 							</span>
 						)}
@@ -704,7 +760,17 @@ function OdinShell() {
 				    Radix modal puts on <body>. A click on it still dismisses a
 				    Radix dialog or menu, as any click outside one does. */}
 				<div className="hide-scrollbar pointer-events-auto relative z-[55] flex w-[52px] shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r border-border bg-tertiary/70 py-2.5 [&>*]:shrink-0">
-					{RAIL_ITEMS.map(renderRailItem)}
+					{railItems.map(renderRailItem)}
+					{quiet && (
+						<button
+							type="button"
+							onClick={showEverything}
+							title="Show the rest of Odin: Tasks, Library, Automations, Night Agent, Review, Agent to agent and Insights"
+							className="mt-1 rounded-[7px] px-1.5 py-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+						>
+							More
+						</button>
+					)}
 					<div className="flex-1" />
 					{renderRailItem(SETTINGS_ITEM)}
 					<CrowButton
@@ -732,10 +798,13 @@ function OdinShell() {
 						</div>
 						<RowPreview />
 					</div>
-					<GettingStarted
-						onAddTask={() => setIsQuickAddOpen(true)}
-						newTaskKeys={newTaskKeys.text}
-					/>
+					{/* It would cover an open task's Start. */}
+					{!(quiet && isRowOpen) && (
+						<GettingStarted
+							onAddTask={() => setIsQuickAddOpen(true)}
+							newTaskKeys={newTaskKeys.text}
+						/>
+					)}
 					<InAppBrowser />
 					<StatusAnnouncer />
 					<GsdBackground />

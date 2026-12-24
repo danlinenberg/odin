@@ -531,6 +531,24 @@ async function step(name: string, flow: () => Promise<void>) {
 	}
 }
 
+await step(
+	"a new user starts with the board alone, and More shows the rest",
+	async () => {
+		await waitForText("give odin something to do", true, 60_000);
+		const entries = () =>
+			page<string>(
+				`["Dev Board","Tasks","Review","Insights"].filter((l) => document.querySelector('button[aria-label="' + l + '"]')).join()`,
+			);
+		const few = await entries();
+		if (few !== "Dev Board") throw new Error(`the rail shows ${few}`);
+		await click("button", "More");
+		await waitForText("next in line");
+		const all = await entries();
+		if (all !== "Dev Board,Tasks,Review,Insights")
+			throw new Error(`after More the rail shows ${all}`);
+	},
+);
+
 await step("boots straight onto the Dev Board, no sign-in", async () => {
 	await waitForText("next in line", true, 60_000);
 	for (const column of ["working", "needs you", "done", "idle"])

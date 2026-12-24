@@ -31,6 +31,30 @@ export function isFreshProfile(
 	return todoCount === 0 && !connections.some((c) => c.configured);
 }
 
+/** What a new user's rail starts with; the rest joins when it has something. */
+const QUIET_RAIL = ["/board"];
+
+/**
+ * Whether Odin starts small: only for the very first profile, found fresh. A
+ * second profile belongs to someone who knows Odin already.
+ */
+export function startsQuiet(fresh: boolean, knownProfiles: number): boolean {
+	return fresh && knownProfiles === 0;
+}
+
+/** A rail entry shows once it is in use, and stays from then on. */
+export function railShows(
+	to: string,
+	state: { quiet: boolean; inUse: boolean; opened: string[] },
+): boolean {
+	return (
+		!state.quiet ||
+		state.inUse ||
+		QUIET_RAIL.includes(to) ||
+		state.opened.includes(to)
+	);
+}
+
 /** The steps the profile's current state already satisfies. */
 export function satisfiedSteps(state: {
 	connections: Connection[] | undefined;

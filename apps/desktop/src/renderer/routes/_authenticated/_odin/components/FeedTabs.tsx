@@ -8,6 +8,7 @@ import { useDone } from "../hooks/useDone";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useMyTasks } from "../hooks/useOdinTasks";
 import { FEED_TABS, feedCounts, feedIssues } from "./feed-counts";
+import { useQuietStart } from "./GettingStarted";
 import { BUTTON } from "./pill";
 
 /**
@@ -19,6 +20,7 @@ import { BUTTON } from "./pill";
  */
 export function FeedTabs() {
 	const navigate = useNavigate();
+	const { quiet } = useQuietStart();
 	const matchRoute = useMatchRoute();
 	// Same queries the shell warms on boot - React Query serves them from cache,
 	// so the badges cost nothing beyond a render.
@@ -145,6 +147,7 @@ export function FeedTabs() {
 						<Icon
 							className={cn("size-[15px]", issue === "off" && "opacity-40")}
 						/>
+						{quiet && label}
 						{issue && (
 							<span
 								aria-hidden

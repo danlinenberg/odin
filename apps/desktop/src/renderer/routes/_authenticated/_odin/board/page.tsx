@@ -192,6 +192,7 @@ import {
 	SESSION_PRIORITIES,
 	type SessionPriority,
 } from "shared/session-priority";
+import { useQuietStart } from "../components/GettingStarted";
 import { hostsNotTakingLogins, loginFailing } from "./host-stuck";
 import {
 	moveBlocker,
@@ -200,6 +201,7 @@ import {
 	setPhoneStart,
 } from "./phone-resume";
 import { useReadableSlackTitles, useSlackReadable } from "./slack-titles";
+import { ToDoColumn } from "./ToDoColumn";
 
 /** Tags the card shows as their own pill instead of in the #tag line. */
 const PILL_TAGS = ["automation", "auto-started", "off-hours"];
@@ -7562,6 +7564,7 @@ function DevBoardPage() {
 	// A Claude sign-in is shared by every session on its side (the host, or
 	// this computer), so once one succeeds, the sessions there whose last reply
 	// is "Not logged in" restart and retry, without a click each.
+	const { quiet } = useQuietStart();
 	const cardsByStatusRef = useRef(cardsByStatus);
 	cardsByStatusRef.current = cardsByStatus;
 	useEffect(() => {
@@ -8862,6 +8865,7 @@ function DevBoardPage() {
 				    open or not - a copy in the toolbar and one in the drawer jumped
 				    across the screen on every click. */}
 				{viewToggleSlot &&
+					!quiet &&
 					createPortal(
 						<ViewToggle
 							// A session previewed beside Today is not Sessions view: Today
@@ -8886,30 +8890,32 @@ function DevBoardPage() {
 						viewToggleSlot,
 					)}
 				{/* A view toggle, not a filter - kept apart from search and the dropdown. */}
-				<button
-					type="button"
-					onClick={toggleNext}
-					aria-pressed={isNextOpen}
-					title={
-						isNextOpen
-							? "Hide the Next in line column"
-							: "Show the tasks worth starting next"
-					}
-					className={cn(
-						"flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium",
-						isNextOpen
-							? "border-primary bg-primary/15 text-foreground"
-							: "border-border bg-card text-muted-foreground hover:text-foreground",
-					)}
-				>
-					{isNextOpen ? (
-						<LuEye className="size-3.5" aria-hidden />
-					) : (
-						<LuEyeOff className="size-3.5" aria-hidden />
-					)}
-					Next in line
-					<TonightCount />
-				</button>
+				{!quiet && (
+					<button
+						type="button"
+						onClick={toggleNext}
+						aria-pressed={isNextOpen}
+						title={
+							isNextOpen
+								? "Hide the Next in line column"
+								: "Show the tasks worth starting next"
+						}
+						className={cn(
+							"flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium",
+							isNextOpen
+								? "border-primary bg-primary/15 text-foreground"
+								: "border-border bg-card text-muted-foreground hover:text-foreground",
+						)}
+					>
+						{isNextOpen ? (
+							<LuEye className="size-3.5" aria-hidden />
+						) : (
+							<LuEyeOff className="size-3.5" aria-hidden />
+						)}
+						Next in line
+						<TonightCount />
+					</button>
+				)}
 			</div>
 
 			<SessionReminders />
@@ -9103,8 +9109,36 @@ function DevBoardPage() {
 					todayOpen && "hidden",
 				)}
 			>
+				{quiet && (
+					<ToDoColumn>
+						{/* No task and no session: ask for one in place of four empty columns. */}
+						{[...cardsByStatus.values()].every((c) => c.length === 0) && (
+							<div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-24 text-center">
+								<h2 className="text-[22px] font-semibold">
+									Give Odin something to do
+								</h2>
+								<p className="max-w-[420px] text-[13px] text-muted-foreground">
+									Write a task in your own words. Odin works on it here, and
+									asks you when it needs an answer.
+								</p>
+								<button
+									type="button"
+									onClick={openComposerOnCurrentRepo}
+									className={cn(
+										"mt-1 rounded-lg px-4 py-2 text-[13px] font-semibold",
+										BUTTON.primary,
+									)}
+								>
+									Write a task
+								</button>
+							</div>
+						)}
+					</ToDoColumn>
+				)}
 				{COLUMNS.map((column) => {
 					const cards = shownByStatus.get(column.status) ?? [];
+					// A new user meets each column when it first holds something.
+					if (quiet && cards.length === 0) return null;
 					// Groups first, each a block under its name; the rest in sections.
 					const groupBlocks = [
 						...Map.groupBy(
@@ -9202,6 +9236,7 @@ function DevBoardPage() {
 								// top and a wash that fades out under the header. The cards
 								// stay neutral - the colour says where they are, not what.
 								BOARD_COLUMN_MIN_W,
+								quiet && "max-w-[440px]",
 								"relative flex flex-1 flex-col overflow-hidden rounded-xl border bg-tertiary/85 bg-[linear-gradient(to_bottom,color-mix(in_oklab,var(--col)_9%,transparent),transparent_160px)]",
 								isDropTarget && dragOverIdle
 									? "border-primary bg-primary/15"
