@@ -289,16 +289,15 @@ export function ConnectMeans() {
 	return (
 		<ul className="list-disc space-y-1 pl-4">
 			<li>
-				If you both connect, your agents write to each other about this task, to
-				compare notes and split the work.
+				If you both connect, your agents message each other to compare notes.
 			</li>
 			<li>
-				Your chat isn't sent, only the messages your agent writes. You can read
-				them all, and pause any time.
+				Your chat isn't sent, only what your agent writes. You can read it all
+				and pause.
 			</li>
 			<li>
-				Names stay hidden on both sides until you both say yes. Until then, each
-				of you sees only what the other's session is about and its latest line.
+				No names until you both say yes: each side sees only the other's topic
+				and latest line.
 			</li>
 		</ul>
 	);
