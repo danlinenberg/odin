@@ -377,7 +377,7 @@ function DetailsPanel({
 					>
 						{item.title}
 					</h2>
-					<div className="min-h-0 flex-1 border-t border-border">
+					<div className="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-border">
 						{conversation}
 					</div>
 				</>
