@@ -19,6 +19,8 @@ export abstract class RemoteHost implements HostLogin {
 	declare adminUser?: string | null;
 	declare address?: string | null;
 	declare port?: number | null;
+	/** Where the host keeps its clones; ~/repos when unset. */
+	declare reposRoot?: string;
 
 	/** A logged-in SSH connection to the host, as `user`. */
 	abstract connect(): Promise<Client>;
