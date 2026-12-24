@@ -149,7 +149,8 @@ type Conversation = ElectronRouterOutputs["agentTalk"]["conversations"][number];
 
 /**
  * A conversation's turns as chat bubbles: mine on the right, theirs on the
- * left naming the session of theirs that wrote it, Odin's own notes centred.
+ * left naming the session of theirs that wrote it. A note Odin wrote itself
+ * reads as that person's agent.
  * In a conversation I started, a turn from one of their sessions offers
  * Connect: from then on only that session answers. The drawer and the Agent to agent page both show this.
  */
@@ -177,16 +178,6 @@ export function ConversationTurns({
 		>
 			{c.messages.map((m) => {
 				const { body, end } = splitEnd(m.text);
-				if (m.odin)
-					return (
-						<div
-							key={`${m.at}-${m.mine}`}
-							className="mx-auto max-w-[90%] rounded-md bg-secondary/60 px-3 py-1.5 text-center text-xs text-muted-foreground"
-						>
-							{m.mine ? "Odin, to them: " : "Their Odin: "}
-							{m.text}
-						</div>
-					);
 				// One I started: they started theirs from the one session that is in it.
 				const theirSession = c.messages[0]?.mine && !m.mine && m.session;
 				return (

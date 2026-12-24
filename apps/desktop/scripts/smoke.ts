@@ -143,12 +143,18 @@ writeFileSync(
 				paneId: "pane-smoke-question",
 				at: now - 1,
 				digest: {
-					turns: 2,
+					turns: 3,
 					topic: "Smoke refund topic",
 					gist: "Smoke digest: Riley's agent answered.",
 				},
 				messages: [
-					{ mine: true, at: now - 3, text: "Smoke ask to Riley" },
+					{ mine: true, at: now - 4, text: "Smoke ask to Riley" },
+					{
+						mine: false,
+						odin: true,
+						at: now - 3,
+						text: "Smoke note: Riley let your question in.",
+					},
 					{
 						mine: false,
 						at: now - 2,
@@ -574,6 +580,9 @@ await step(
 		await waitForText("smoke answer from riley's session");
 		await waitForText("smoke refund job");
 		await waitForText("connect with this session");
+		// What their Odin says itself reads as their agent too.
+		await waitForText("smoke note: riley let your question in");
+		await waitForText("their odin:", false);
 		// A click on a group's heading folds its rows away, the next brings them back.
 		for (const [verb, shown] of [
 			["Hide", false],

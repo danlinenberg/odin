@@ -354,7 +354,7 @@ async function answeredFromOverview(
 		return true;
 	notice(
 		c,
-		`An overview of ${me}'s work doesn't answer it. It goes on their task list: their agent answers once they start it.`,
+		`An overview of ${me}'s work doesn't answer it. It's on their task list now, and gets an answer once they start it.`,
 	);
 	return false;
 }
@@ -779,7 +779,7 @@ export async function answerQuestion(id: string, allow: boolean) {
 	} else
 		notice(
 			c,
-			`${me} let your question in, but no open session of theirs works on it. Odin looks for an answer in an overview of their work.`,
+			`${me} let your question in, but no open session of theirs works on it. Looking for an answer in an overview of their work.`,
 		);
 	save();
 	await flush(id).catch(() => {});
