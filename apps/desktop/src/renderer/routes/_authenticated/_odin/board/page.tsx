@@ -1158,15 +1158,47 @@ function AgentsPill({ card }: { card: BoardCard }) {
 	);
 }
 
-/** "Agent to agent" on a card whose session talks with a teammate's agent: the drawer shows the conversation. */
-function AgentTalkPill({ card }: { card: BoardCard }) {
+/** Who this session's agent talks with (a teammate's agent), if anyone. */
+function useAgentTalk(paneId: string) {
 	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
-	// One query for the whole board, shared by every card through the cache.
+	// One query for the whole board, shared by every card and row through the cache.
 	const talk = electronTrpc.agentTalk.talking.useQuery(undefined, {
 		enabled: on,
 		refetchInterval: 15_000,
-	}).data?.[card.pane.id];
-	if (!on || !talk) return null;
+	}).data?.[paneId];
+	return on ? talk : undefined;
+}
+
+/** The session list's Agent to agent mark: the board pill's bot icon, who it is on hover. */
+function AgentTalkMark({ paneId }: { paneId: string }) {
+	const talk = useAgentTalk(paneId);
+	if (!talk) return null;
+	const label = `Agent to agent: talking with ${talk.name}'s agent${talk.paused ? " (paused)" : ""}`;
+	return (
+		<Tooltip delayDuration={150}>
+			<TooltipTrigger asChild>
+				<span className="mr-1 inline-flex align-[-2px]">
+					<AgentTalkIcon
+						role="img"
+						aria-label={label}
+						className={cn(
+							"size-3.5",
+							talk.paused ? "text-muted-foreground" : AGENT_TALK.text,
+						)}
+					/>
+				</span>
+			</TooltipTrigger>
+			<TooltipContent side="bottom" className="max-w-[280px]">
+				{label}
+			</TooltipContent>
+		</Tooltip>
+	);
+}
+
+/** "Agent to agent" on a card whose session talks with a teammate's agent: the drawer shows the conversation. */
+function AgentTalkPill({ card }: { card: BoardCard }) {
+	const talk = useAgentTalk(card.pane.id);
+	if (!talk) return null;
 	// The outer span takes the row's "·" separator, so it sits before the chip, not inside it.
 	return (
 		<span className="inline-flex min-w-0 items-center">
@@ -3164,6 +3196,7 @@ const SwitchRow = memo(function SwitchRow({
 							<WatchMark paneId={card.pane.id} />
 							<RemoteMark paneId={card.pane.id} />
 							<HostMark paneId={card.pane.id} state={hostState} />
+							<AgentTalkMark paneId={card.pane.id} />
 							<SlackText text={title} />
 						</span>
 					</span>

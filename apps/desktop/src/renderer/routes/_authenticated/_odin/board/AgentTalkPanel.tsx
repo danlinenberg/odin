@@ -20,7 +20,7 @@ import { splitEnd } from "./action-items";
 
 /**
  * Agent to agent's look, the same wherever it shows (the drawer's bar, a
- * teammate's turn in the chat, the board pill): sky, with the bot icon.
+ * teammate's turn in the chat, the board pill, the session list): sky, with the bot icon.
  */
 export const AGENT_TALK = {
 	surface: "border-sky-500/40 bg-sky-500/10",
