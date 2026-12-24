@@ -41,6 +41,7 @@ function PersonalizationSettingsPage() {
 				description="What a session may do in Slack on your behalf."
 			>
 				<SlackSendRow />
+				<SlackAutoEyesRow />
 			</SettingsSection>
 		</SettingsPage>
 	);
@@ -68,6 +69,35 @@ function SlackSendRow() {
 				checked={allowed ?? false}
 				disabled={allowed === undefined || setAllowed.isPending}
 				onCheckedChange={(next) => setAllowed.mutate({ allowed: next })}
+			/>
+		</SettingRow>
+	);
+}
+
+/**
+ * Off (default): Odin never writes a reaction on your behalf. On: a Slack
+ * message that @-mentions your user id lands in your queue on its own, with
+ * the Queue emoji on it so the sender sees you have seen it. Needs the
+ * reactions:write scope, which the Slack row asks for on the next Reconnect.
+ */
+function SlackAutoEyesRow() {
+	const utils = electronTrpc.useUtils();
+	const { data: enabled } = electronTrpc.slack.autoEyesMentions.useQuery();
+	const setEnabled = electronTrpc.slack.setAutoEyesMentions.useMutation({
+		onSuccess: () => void utils.slack.autoEyesMentions.invalidate(),
+		onError: (error) => toast.error(error.message),
+	});
+	return (
+		<SettingRow
+			label="Auto-eyes @-mentions in Slack"
+			htmlFor="slack-auto-eyes"
+			description="Off: you add the Queue emoji yourself. On: Odin adds it to any new Slack message that @-mentions you, so the sender sees you have seen it and the row lands in your queue. Older mentions are left alone; your own messages, bots, and @channel/@here/subteam mentions are skipped."
+		>
+			<Switch
+				id="slack-auto-eyes"
+				checked={enabled ?? false}
+				disabled={enabled === undefined || setEnabled.isPending}
+				onCheckedChange={(next) => setEnabled.mutate({ enabled: next })}
 			/>
 		</SettingRow>
 	);
