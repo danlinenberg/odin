@@ -275,6 +275,13 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 			"slack send post message draft schedule allow block permission deny",
 	},
 	{
+		label: "Auto-eyes @-mentions in Slack",
+		to: "/settings/personalization",
+		section: "Slack",
+		keywords:
+			"slack eyes mention react reaction auto queue tag seen acknowledge",
+	},
+	{
 		label: "Auto-start new tasks",
 		to: "/settings/remote",
 		section: "Auto-start new tasks",

@@ -278,6 +278,26 @@ export interface OdinFileConfig {
 	/** Reaction that queues a message and starts its session. Default `robot_face`. */
 	slackLaunchReaction?: string;
 	/**
+	 * Settings > Connections > Slack: Odin reacts with the Queue emoji on its
+	 * own to any new message that @-mentions me. Off by default. Needs the
+	 * `reactions:write` scope, added to the connection by a Reconnect once this
+	 * is on.
+	 */
+	slackAutoEyesMentions?: boolean;
+	/**
+	 * Epoch ms when the auto-react baseline was taken. Messages older than this
+	 * are left alone, so turning the switch on doesn't react to every mention
+	 * sitting in your history.
+	 */
+	slackAutoEyesSince?: number;
+	/**
+	 * Highest Slack `ts` auto-react has already walked past, so each sync only
+	 * asks about newer mentions. Not strictly needed (`reactions.add` returns
+	 * `already_reacted` when the Queue emoji is already there), but it skips the
+	 * call and keeps the rate budget for new ones.
+	 */
+	slackAutoEyesLastTs?: string;
+	/**
 	 * The tags you added by hand from the board's tag menu. The renderer owns
 	 * the list (localStorage); this copy is what the phone reads, so its cards
 	 * show them too.

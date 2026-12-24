@@ -258,6 +258,18 @@ export function huginnSettings(utils: Utils): HuginnSetting[] {
 			},
 			asksFirst: true,
 		},
+		{
+			label: "Auto-eyes @-mentions in Slack",
+			kind: { type: "switch" },
+			read: () => utils.client.slack.autoEyesMentions.query(),
+			write: async (value) => {
+				await utils.client.slack.setAutoEyesMentions.mutate({
+					enabled: value as boolean,
+				});
+				await utils.slack.autoEyesMentions.invalidate();
+			},
+			asksFirst: true,
+		},
 		// Storage
 		{
 			label: "Delete worktrees when their PR merges",
