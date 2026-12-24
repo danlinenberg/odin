@@ -284,6 +284,25 @@ export function ConversationTurns({
 
 type Match = ElectronRouterOutputs["agentTalk"]["matches"][number];
 
+/** What a yes to a teammate match does and shares, wherever Connect is asked. */
+export function ConnectMeans() {
+	return (
+		<ul className="list-disc space-y-1 pl-4">
+			<li>
+				If you both connect, your agents message each other to compare notes.
+			</li>
+			<li>
+				Your chat isn't sent, only what your agent writes. You can read it all
+				and pause.
+			</li>
+			<li>
+				No names until you both say yes: each side sees only the other's topic
+				and latest line.
+			</li>
+		</ul>
+	);
+}
+
 const BUTTON =
 	"shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold hover:opacity-80";
 
@@ -438,6 +457,14 @@ export function MatchRow({
 					</button>
 				)}
 			</div>
+			<details className="text-muted-foreground">
+				<summary className="w-fit cursor-pointer hover:text-foreground">
+					What happens if I connect?
+				</summary>
+				<div className="mt-1 cursor-text select-text">
+					<ConnectMeans />
+				</div>
+			</details>
 			{reasonBox}
 		</div>
 	);
