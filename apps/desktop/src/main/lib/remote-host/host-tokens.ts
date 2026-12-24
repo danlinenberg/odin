@@ -22,6 +22,7 @@ import {
 } from "./github-on-host";
 import type { Host } from "./host-base";
 import {
+	HOST_MEMORY_WATCH_FILE,
 	HOST_MEMORY_WATCH_SH,
 	HOST_PORT_SH,
 	HOST_PRUNE_ALL_SH,
@@ -170,7 +171,7 @@ export function gitIdentityScript(identity: {
  * it at the next update.
  */
 export const SERVICE_CURRENT_SCRIPT = (user: string) =>
-	`[ -f /etc/systemd/system/odin-host-${user}.service ] && cmp -s /usr/local/lib/odin/host-service.py - && [ "$(md5sum < /usr/local/lib/odin/memory-watch.sh 2>/dev/null | cut -c1-32)" = ${createHash("md5").update(HOST_MEMORY_WATCH_SH).digest("hex")} ] && [ "$(md5sum < /usr/local/lib/odin/prune-all.sh 2>/dev/null | cut -c1-32)" = ${createHash("md5").update(HOST_PRUNE_ALL_SH).digest("hex")} ] && ${lingerCurrent(user)} && echo current; true`;
+	`[ -f /etc/systemd/system/odin-host-${user}.service ] && cmp -s /usr/local/lib/odin/host-service.py - && [ "$(md5sum < ${HOST_MEMORY_WATCH_FILE} 2>/dev/null | cut -c1-32)" = ${createHash("md5").update(HOST_MEMORY_WATCH_SH).digest("hex")} ] && [ "$(md5sum < /usr/local/lib/odin/prune-all.sh 2>/dev/null | cut -c1-32)" = ${createHash("md5").update(HOST_PRUNE_ALL_SH).digest("hex")} ] && ${lingerCurrent(user)} && echo current; true`;
 
 /** SERVICE_CURRENT_SCRIPT, or its like for a service the user runs themselves. */
 export const serviceCurrentScript = (host: Host) =>
