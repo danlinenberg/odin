@@ -104,11 +104,74 @@ export function runOnHost(
 	);
 }
 
+/** A login still not through after this long gets another one beside it. */
+const HEDGE_MS = 10_000;
+
+/**
+ * The first of up to `max` tries at `open` to come through, a new one
+ * starting each `after` ms while none has; the rest are closed as they land.
+ * One login that hung held every message with an attachment for minutes: its
+ * handshake timed out after 60s, three times over, and the retry did it again,
+ * while a new login went straight through. A failure with no other try running
+ * is final (an expired sign-in fails the same way each time).
+ */
+export function soonest<T>(
+	open: () => Promise<T>,
+	close: (late: T) => void,
+	after = HEDGE_MS,
+	max = 3,
+): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		let started = 0;
+		let running = 0;
+		let settled = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const start = () => {
+			started++;
+			running++;
+			if (started < max) timer = setTimeout(start, after);
+			open().then(
+				(value) => {
+					if (settled) return close(value);
+					settled = true;
+					clearTimeout(timer);
+					resolve(value);
+				},
+				(err: unknown) => {
+					running--;
+					if (settled || running > 0) return;
+					settled = true;
+					clearTimeout(timer);
+					reject(err);
+				},
+			);
+		};
+		start();
+	});
+}
+
 /** How long a file-copy connection stays open after its last copy. */
 const KEEP_MS = 3 * 60_000;
 
+type Sftp = { client: Client; sftp: import("ssh2").SFTPWrapper };
+
+async function openSftp(host: Host): Promise<Sftp> {
+	const client = await host.connect();
+	try {
+		await runOnHost(client, "mkdir -p ~/.odin/files");
+		const sftp = await new Promise<import("ssh2").SFTPWrapper>(
+			(resolve, reject) =>
+				client.sftp((err, s) => (err ? reject(err) : resolve(s))),
+		);
+		return { client, sftp };
+	} catch (error) {
+		client.end();
+		throw error;
+	}
+}
+
 type Kept = {
-	ready: Promise<{ client: Client; sftp: import("ssh2").SFTPWrapper }>;
+	ready: Promise<Sftp>;
 	timer?: ReturnType<typeof setTimeout>;
 };
 const kept = new Map<string, Kept>();
@@ -125,21 +188,14 @@ function sftpSession(host: Host): { entry: Kept; reused: boolean } {
 	if (hit) return { entry: hit, reused: true };
 	const entry: Kept = {
 		ready: (async () => {
-			const client = await host.connect();
-			client
+			const opened = await soonest(
+				() => openSftp(host),
+				({ client }) => client.end(),
+			);
+			opened.client
 				.on("close", () => forget(key, entry))
 				.on("error", () => forget(key, entry));
-			try {
-				await runOnHost(client, "mkdir -p ~/.odin/files");
-				const sftp = await new Promise<import("ssh2").SFTPWrapper>(
-					(resolve, reject) =>
-						client.sftp((err, s) => (err ? reject(err) : resolve(s))),
-				);
-				return { client, sftp };
-			} catch (error) {
-				client.end();
-				throw error;
-			}
+			return opened;
 		})(),
 	};
 	entry.ready.catch(() => forget(key, entry));

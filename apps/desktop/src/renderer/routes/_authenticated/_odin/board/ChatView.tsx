@@ -616,6 +616,8 @@ type Sent = {
 	lost?: boolean;
 	/** A remote session's reply held until Claude is back on the host. */
 	waiting?: boolean;
+	/** Its attachments are still on their way to the host. */
+	copying?: boolean;
 	/** Held instead for its session's move to this computer (moving-home.ts). */
 	moving?: boolean;
 };
@@ -624,6 +626,10 @@ type Sent = {
 type SentHandle = Omit<HostMessage, "type"> & {
 	/** Held for its session's move here, to go out with the resume. */
 	holdForMove: (text: string) => void;
+	/** Its files are being copied to the host: the bubble stays, and says so when `attached`. */
+	copying: (attached: boolean) => void;
+	/** The message went back to the reply box: no bubble. */
+	drop: () => void;
 };
 
 const NO_HANDLE: SentHandle = {
@@ -631,7 +637,20 @@ const NO_HANDLE: SentHandle = {
 	waiting: () => {},
 	lost: () => {},
 	holdForMove: () => {},
+	copying: () => {},
+	drop: () => {},
 };
+
+/** The line under a message still on its way to a remote session, if any. */
+export function onItsWay(
+	sent: Pick<Sent, "waiting" | "copying" | "moving">,
+	host: string,
+): string | undefined {
+	if (sent.moving) return "Goes to Odin once the session is on this computer";
+	if (sent.copying)
+		return `Copying the attachments to ${host} - goes to Odin once they are there`;
+	if (sent.waiting) return `Waiting for ${host} - goes to Odin once it is back`;
+}
 
 /**
  * Sends still waiting on their echo, per pane. A resume swaps the ended
@@ -1833,8 +1852,7 @@ function YourBubble({
 	images,
 	pending,
 	lost,
-	waitingFor,
-	movingHere,
+	onTheWay,
 	onShowTerminal,
 	onDismiss,
 	onResend,
@@ -1851,10 +1869,8 @@ function YourBubble({
 	fromPhone?: boolean;
 	/** Never reached Claude - say so, with a way to see why. */
 	lost?: boolean;
-	/** Held until Claude is back on this host. */
-	waitingFor?: string;
-	/** Held instead until the session has moved to this computer. */
-	movingHere?: boolean;
+	/** Why it has not reached Claude yet (onItsWay). */
+	onTheWay?: string;
 	onShowTerminal?: () => void;
 	onDismiss?: () => void;
 	/** Types a lost message into Claude again. */
@@ -1934,12 +1950,10 @@ function YourBubble({
 				</div>
 			)}
 			<MessageTime at={at} className="mt-1 text-right" />
-			{waitingFor && !lost && (
+			{onTheWay && !lost && (
 				<div className="mt-1.5 flex items-center justify-end gap-1.5 text-[12px] text-muted-foreground">
 					<BsCloud className="size-3 shrink-0" />
-					{movingHere
-						? "Goes to Odin once the session is on this computer"
-						: `Waiting for ${waitingFor} - goes to Odin once it is back`}
+					{onTheWay}
 				</div>
 			)}
 			{lost && (
@@ -4442,13 +4456,27 @@ export function ChatView({
 			waiting: (on) => {
 				if (on) waitingIds.add(id);
 				else waitingIds.delete(id);
-				mark({ waiting: on, lost: false });
+				mark({ waiting: on, copying: false, lost: false });
 				if (!on) for (const ms of [500, 1500, 3000]) setTimeout(poke, ms);
 			},
 			lost: () => {
 				waitingIds.delete(id);
 				// No transcript yet: nothing to tell a lost message from a slow one.
-				mark({ lost: itemsRef.current.length > 0, waiting: false });
+				mark({
+					lost: itemsRef.current.length > 0,
+					waiting: false,
+					copying: false,
+				});
+			},
+			copying: (attached) => {
+				// Not typed yet: the bubble must not expire while this takes.
+				waitingIds.add(id);
+				if (attached) mark({ copying: true });
+			},
+			drop: () => {
+				waitingIds.delete(id);
+				const set = pendingSetters.get(paneId);
+				set?.((list) => list.filter((sent) => sent.id !== id));
 			},
 			holdForMove: (held) => {
 				waitingIds.add(id);
@@ -5491,8 +5519,7 @@ export function ChatView({
 									images={sent.previews}
 									pending
 									lost={sent.lost}
-									waitingFor={sent.waiting ? (host ?? "the host") : undefined}
-									movingHere={sent.moving}
+									onTheWay={onItsWay(sent, host ?? "the host")}
 									onShowTerminal={onShowTerminal}
 									onDismiss={() =>
 										setPending((list) =>
@@ -6407,6 +6434,13 @@ function Composer({
 	};
 	dropRef.current = attach;
 	const inputRef = useRef<HTMLTextAreaElement>(null);
+	const boxShown = useRef(true);
+	useEffect(() => {
+		boxShown.current = true;
+		return () => {
+			boxShown.current = false;
+		};
+	}, []);
 	const write = electronTrpc.terminal.write.useMutation();
 	const utils = electronTrpc.useUtils();
 	// Hold Space on an empty box (or the mic) to talk - live sessions only.
@@ -6558,6 +6592,7 @@ function Composer({
 		}
 		try {
 			if (onHost) {
+				handle.copying(paths.length > 0);
 				// Attachments started copying when pasted; only the text is new.
 				const [sent, hostPaths] = await Promise.all([
 					electronTrpcClient.remoteHost.filesToHost.mutate({
@@ -6592,10 +6627,18 @@ function Composer({
 			await pasteAttachments(write.mutateAsync, paneId, paths);
 			await typeIntoClaude(write.mutateAsync, paneId, text, now);
 		} catch (error) {
-			if (!command) {
-				setDraft(body);
-				setBash(bash);
-				setAttached(sending);
+			// You opened another session meanwhile: this box is gone, so the
+			// message can't go back in it. Its bubble keeps it, Not delivered.
+			if (!boxShown.current) handle.lost();
+			else {
+				handle.drop();
+				if (!command) {
+					// After a slow copy the box may hold your next message, or
+					// another that failed with this one: keep those too.
+					setDraft((now) => [body, now].filter((t) => t.trim()).join("\n"));
+					setBash(bash);
+					setAttached((list) => [...sending, ...list]);
+				}
 			}
 			sendFailedToast(error);
 		}

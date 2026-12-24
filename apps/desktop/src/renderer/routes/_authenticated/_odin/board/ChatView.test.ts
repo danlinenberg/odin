@@ -46,6 +46,7 @@ import {
 	movedHere,
 	needsClaudeLogin,
 	nextHostStep,
+	onItsWay,
 	opensTerminalScreen,
 	outputTokens,
 	queuedAfterAll,
@@ -960,6 +961,16 @@ describe("applyQueue", () => {
 });
 
 describe("ChatView sent bubble", () => {
+	test("says what keeps it from a remote session", () => {
+		expect(onItsWay({}, "box")).toBeUndefined();
+		expect(onItsWay({ copying: true }, "box")).toBe(
+			"Copying the attachments to box - goes to Odin once they are there",
+		);
+		expect(onItsWay({ waiting: true }, "box")).toStartWith("Waiting for box");
+		expect(onItsWay({ waiting: true, moving: true }, "box")).toContain(
+			"on this computer",
+		);
+	});
 	const old = { kind: "user", id: "a", text: "earlier message" };
 	test("a photo sent alone stays until a new row echoes it", () => {
 		const sent = { text: "", seen: new Set(["a"]) };

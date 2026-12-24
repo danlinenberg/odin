@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type AddressInfo, connect, createServer } from "node:net";
 import { Server, utils } from "ssh2";
-import { login, loginKeyPair, runOnHost, unlessStalled } from "./ssh";
+import { login, loginKeyPair, runOnHost, soonest, unlessStalled } from "./ssh";
 
 test("a login key is one ssh2 can parse, every time", () => {
 	for (let i = 0; i < 50; i++) {
@@ -34,6 +34,59 @@ describe("unlessStalled", () => {
 		await expect(
 			unlessStalled((_step, done) => done(new Error("No such file")), 20),
 		).rejects.toThrow("No such file");
+	});
+});
+
+describe("soonest", () => {
+	const hangs = () => new Promise<string>(() => {});
+
+	test("a login that hangs is overtaken by a second one", async () => {
+		let tries = 0;
+		const open = () => (++tries === 1 ? hangs() : Promise.resolve("second"));
+		expect(await soonest(open, () => {}, 10)).toBe("second");
+		expect(tries).toBe(2);
+	});
+
+	test("a login that answers in time stays the only one", async () => {
+		let tries = 0;
+		const open = async () => `login ${++tries}`;
+		expect(await soonest(open, () => {}, 5)).toBe("login 1");
+		await Bun.sleep(20);
+		expect(tries).toBe(1);
+	});
+
+	test("a login that comes in after the first is closed", async () => {
+		const late = Promise.withResolvers<string>();
+		const closed: string[] = [];
+		let tries = 0;
+		const open = () => (++tries === 1 ? late.promise : Promise.resolve("won"));
+		expect(await soonest(open, (one) => closed.push(one), 5)).toBe("won");
+		late.resolve("late");
+		await Bun.sleep(1);
+		expect(closed).toEqual(["late"]);
+	});
+
+	test("a refused login fails at once, without more tries", async () => {
+		let tries = 0;
+		const open = () => {
+			tries++;
+			return Promise.reject(new Error("Token expired"));
+		};
+		await expect(soonest(open, () => {}, 5)).rejects.toThrow("Token expired");
+		await Bun.sleep(20);
+		expect(tries).toBe(1);
+	});
+
+	test("one that fails while another is still connecting doesn't end it", async () => {
+		const first = Promise.withResolvers<string>();
+		const second = Promise.withResolvers<string>();
+		let tries = 0;
+		const open = () => (++tries === 1 ? first.promise : second.promise);
+		const won = soonest(open, () => {}, 5, 2);
+		await Bun.sleep(20);
+		first.reject(new Error("Timed out while waiting for handshake"));
+		second.resolve("second");
+		expect(await won).toBe("second");
 	});
 });
 
