@@ -41,20 +41,17 @@ export const FEED_TABS = [
 		Icon: LuCalendarDays,
 		provider: "calendar",
 	},
-	// Few people use these two, so their tabs only show once connected.
 	{
 		to: "/airtable",
 		label: "Airtable",
 		Icon: SiAirtable,
 		provider: "airtable",
-		onlyConnected: true,
 	},
 	{
 		to: "/determ",
 		label: "Determ",
 		Icon: LuRadar,
 		provider: "determ",
-		onlyConnected: true,
 	},
 	{ to: "/drive", label: "Drive", Icon: SiGoogledrive, provider: "gmail" },
 ] as const satisfies readonly {
@@ -62,7 +59,6 @@ export const FEED_TABS = [
 	label: string;
 	Icon: unknown;
 	provider?: Provider;
-	onlyConnected?: boolean;
 }[];
 
 export type FeedPath = (typeof FEED_TABS)[number]["to"];

@@ -334,10 +334,13 @@ export function DueChip({
 	title,
 	upstream,
 	iconOnly = false,
+	hideUnset = false,
 }: {
 	itemKey: string;
 	title: string;
 	upstream?: string | null;
+	/** Nothing until a date is set, where a menu already offers one. */
+	hideUnset?: boolean;
 	/** A calendar icon that is always shown - a table row's action column. */
 	iconOnly?: boolean;
 }) {
@@ -352,6 +355,7 @@ export function DueChip({
 		: upstream
 			? `Due ${upstream} - from Jira. Setting one here overrides it in Odin only.`
 			: "Set a due date";
+	if (hideUnset && !due) return null;
 	const dueButton = (
 		<button
 			type="button"
