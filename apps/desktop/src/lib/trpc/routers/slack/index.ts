@@ -56,6 +56,7 @@ import {
 } from "./reactions";
 import {
 	createSlackClient,
+	isRateLimited,
 	type SlackCallOptions,
 	type SlackResponse,
 } from "./slack-call";
@@ -491,7 +492,10 @@ async function syncReactions(token: string, reaction: string): Promise<void> {
 			[reaction, launch],
 			token,
 		);
-		// Couldn't ask - a deleted message, a channel I left, a rate limit.
+		// The queue shows only once this returns, so a rate limit ends the
+		// checks for now: the next sync carries on from the same row.
+		if (check === "ratelimited") break;
+		// Couldn't ask - a deleted message, a channel I left.
 		// Leave the row exactly as it was rather than guessing at it.
 		if (check === null) continue;
 		const { on, body } = check;
@@ -550,6 +554,8 @@ async function syncAutoEyesMentions(token: string): Promise<void> {
 				count: "100",
 			},
 			token,
+			// The queue waits on this; the next sync searches again.
+			{ retry: false },
 		);
 	} catch (error) {
 		// A token without `reactions:write` can still read: a search that works
@@ -687,7 +693,7 @@ async function reactionStillOn(
 	myUserId: string,
 	reactions: string[],
 	token: string,
-): Promise<{ on: boolean; body: string } | null> {
+): Promise<{ on: boolean; body: string } | "ratelimited" | null> {
 	try {
 		const res = await slackApi<
 			SlackResponse & {
@@ -702,6 +708,7 @@ async function reactionStillOn(
 			"reactions.get",
 			{ channel: row.channelId, timestamp: row.messageTs, full: "true" },
 			token,
+			{ retry: false },
 		);
 		return {
 			on: (res.message?.reactions ?? []).some(
@@ -711,8 +718,8 @@ async function reactionStillOn(
 			),
 			body: messageBody(res.message ?? {}),
 		};
-	} catch {
-		return null;
+	} catch (error) {
+		return isRateLimited(error) ? "ratelimited" : null;
 	}
 }
 

@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { createSlackClient, type SlackFetch } from "./slack-call";
+import {
+	createSlackClient,
+	isRateLimited,
+	type SlackFetch,
+} from "./slack-call";
 
 type Reply = { status: number; retryAfter?: string; json: unknown };
 
@@ -98,6 +102,20 @@ describe("createSlackClient", () => {
 		).rejects.toThrow("Slack conversations.history: ratelimited");
 		expect(waits).toHaveLength(0);
 		expect(calls).toHaveLength(1);
+	});
+
+	test("isRateLimited tells a rate limit from any other refusal", async () => {
+		const { fetch } = scripted([
+			limited,
+			{ status: 200, json: { ok: false, error: "message_not_found" } },
+		]);
+		const client = createSlackClient({ fetch, sleep: async () => {} });
+		const refusal = () =>
+			client
+				.call("reactions.get", { channel: "C1" }, "xoxp-1", { retry: false })
+				.catch((error: unknown) => error);
+		expect(isRateLimited(await refusal())).toBe(true);
+		expect(isRateLimited(await refusal())).toBe(false);
 	});
 
 	test("at most four calls are on the wire at once", async () => {

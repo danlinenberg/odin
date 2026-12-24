@@ -22,6 +22,11 @@ export interface SlackCallOptions {
 	retry?: boolean;
 }
 
+/** Slack refused this call for its rate limit, and it wasn't (or no longer) retried. */
+export function isRateLimited(error: unknown): boolean {
+	return error instanceof TRPCError && error.message.endsWith(": ratelimited");
+}
+
 /**
  * One Slack Web API client: at most `slots` requests on the wire at once,
  * and a rate limit waited out off the wire.
