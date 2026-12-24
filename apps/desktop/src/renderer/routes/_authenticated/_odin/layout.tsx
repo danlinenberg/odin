@@ -51,6 +51,7 @@ import { useAutomationRunner } from "./hooks/useAutomationRunner";
 import { useAwayTasksSync } from "./hooks/useAwayTasksSync";
 import { usePeriodicSweep } from "./hooks/useBacklogReview";
 import {
+	openNightSessions,
 	profileLabel,
 	useBoardCountsByProfile,
 } from "./hooks/useBoardCountsByProfile";
@@ -525,6 +526,10 @@ function OdinShell() {
 	// conversations its page lists above Settled.
 	const { rows: talks, needsCount } = useAgentInbox(15_000);
 	const talkCount = talks.filter((r) => r.stage.group !== "settled").length;
+	// Night Agent's rail icon: the sessions it started that aren't Done yet.
+	const nightCount = useTabsStore((s) =>
+		openNightSessions(s.panes, activeProfileId),
+	);
 
 	const renderRailItem = ({
 		to,
@@ -542,7 +547,9 @@ function OdinShell() {
 				? [dropCount, "to drop"]
 				: to === "/agent-talk"
 					? [talkCount, "active"]
-					: [0, ""];
+					: to === "/night-agent"
+						? [nightCount, "active"]
+						: [0, ""];
 		const waiting = to === "/agent-talk" ? needsCount : 0;
 		const counts = [
 			badge && `${badge} ${badgeWord}`,

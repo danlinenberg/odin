@@ -42,6 +42,19 @@ export function boardCountsByProfile(
 	return counts;
 }
 
+/** How many sessions the Night Agent started are still on a profile's board. */
+export function openNightSessions(
+	panes: Record<string, Pane>,
+	profileId: string,
+): number {
+	return Object.values(panes).filter(
+		(pane) =>
+			!pane.completed &&
+			pane.odinTags?.includes("off-hours") &&
+			profileOf(pane.odinProfile) === profileId,
+	).length;
+}
+
 /** "Work · 9 needs you · 2 working", or just "Work" when nothing is going on. */
 export function profileLabel(name: string, counts?: BoardCounts): string {
 	return [
