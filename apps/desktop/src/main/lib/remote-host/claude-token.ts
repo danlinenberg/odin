@@ -78,7 +78,17 @@ export async function runClaudeLogin(): Promise<ClaudeLogin> {
 					codeSent = true;
 					proc.write(`${code}\r`);
 				};
+				let raw = "";
+				for (const after of [15, 40])
+					setTimeout(
+						() =>
+							console.log(
+								`[claude-login-raw] ${claude} ${after}s ${JSON.stringify(raw.replace(/\?[^\s\x1b\x07]+/g, "?MASKED"))} link=${!!signInLink(output)} code=${asksForCode(output)}`,
+							),
+						after * 1000,
+					);
 				proc.onData((data) => {
+					raw += data;
 					// Once a code went in, Claude's redraws of its prompt don't ask again.
 					if (codeSent) return;
 					output = (output + data).slice(-20_000);
