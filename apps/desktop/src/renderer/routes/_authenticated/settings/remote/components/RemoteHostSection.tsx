@@ -437,8 +437,8 @@ export function RemoteHostSection() {
 		signingIn ||
 		addSsh.isPending ||
 		(!!current?.host && !current.hasClaudeToken);
-	// On Windows Claude waits for the code from its sign-in page: Odin opens
-	// the page, and this shows its link and takes the code.
+	// The link, for a tab that never came up, and a box for the code Claude's
+	// sign-in page may show (on Windows it always does).
 	const claudeSignIn = electronTrpc.remoteHost.claudeSignIn.useQuery(
 		undefined,
 		{ refetchInterval: awaitingClaude ? 1000 : false },
@@ -642,8 +642,8 @@ export function RemoteHostSection() {
 					stacked
 					description={
 						<span className="select-text cursor-text">
-							Odin opened Claude's sign-in page in your browser. Approve there,
-							then paste the code the page shows.
+							Odin opened Claude's sign-in page in your browser. Approve there.
+							If the page shows a code, paste it here.
 							<span className="mt-2 flex items-start gap-2">
 								<span className="min-w-0 break-all font-mono text-xs">
 									{signInPrompt.url}

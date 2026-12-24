@@ -4,6 +4,11 @@ import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { buildKind } from "main/lib/build-channel";
+import {
+	type ClaudeSignInPrompt,
+	newestRun,
+	signInPrompt,
+} from "main/lib/remote-host/claude-login-output";
 import { resolveFeatureFlags } from "shared/feature-flags";
 import { z } from "zod";
 import { publicProcedure, router } from "..";
@@ -135,6 +140,11 @@ async function claudeAuthStatus(): Promise<{
  * which claudeLoginCode types into the waiting CLI.
  */
 let login: ChildProcess | null = null;
+let loginOutput = "";
+
+/** What the sign-in under way waits on; null when there is none. */
+const claudeLoginPrompt = (): ClaudeSignInPrompt | null =>
+	login && signInPrompt(loginOutput);
 
 /**
  * The first runnable `claude` on PATH. Node's own lookup stops at the first
@@ -156,11 +166,13 @@ export function findClaude(
 	return null;
 }
 
-async function claudeLogin(): Promise<{ ok: boolean; error?: string }> {
-	login?.kill();
+const claudeLogin = newestRun(runClaudeLogin);
+
+async function runClaudeLogin(): Promise<{ ok: boolean; error?: string }> {
 	const env = await getProcessEnvWithShellPath();
 	const bin = findClaude(env.PATH ?? "");
 	if (!bin) return { ok: false, error: "Claude Code was not found." };
+	login?.kill();
 	let child: ChildProcess;
 	try {
 		child = spawn(bin, ["auth", "login", "--claudeai"], {
@@ -171,14 +183,19 @@ async function claudeLogin(): Promise<{ ok: boolean; error?: string }> {
 		return { ok: false, error: (error as Error).message };
 	}
 	login = child;
+	loginOutput = "";
 	let output = "";
-	child.stdout?.on("data", (chunk) => {
+	const read = (chunk: Buffer) => {
 		output += chunk;
-	});
-	child.stderr?.on("data", (chunk) => {
-		output += chunk;
-	});
-	const timer = setTimeout(() => child.kill(), 10 * 60_000);
+		if (login === child) loginOutput = output;
+	};
+	child.stdout?.on("data", read);
+	child.stderr?.on("data", read);
+	let timedOut = false;
+	const timer = setTimeout(() => {
+		timedOut = true;
+		child.kill();
+	}, 10 * 60_000);
 	return new Promise((resolve) => {
 		child.on("error", (error) => {
 			clearTimeout(timer);
@@ -193,9 +210,10 @@ async function claudeLogin(): Promise<{ ok: boolean; error?: string }> {
 					? { ok: true }
 					: {
 							ok: false,
-							error:
-								output.trim().split("\n").pop()?.slice(0, 300) ||
-								`claude auth login exited ${code}`,
+							error: timedOut
+								? "No approval in the browser within 10 minutes."
+								: output.trim().split("\n").pop()?.slice(0, 300) ||
+									`claude auth login exited ${code}`,
 						},
 			);
 		});
@@ -269,6 +287,11 @@ export const createSystemRouter = () => {
 		claudeAuthStatus: publicProcedure.query(claudeAuthStatus),
 		listDocs: publicProcedure.query(() => listDocs()),
 		claudeLogin: publicProcedure.mutation(claudeLogin),
+		claudeLoginPrompt: publicProcedure.query(claudeLoginPrompt),
+		/** Ends the sign-in under way and opens a new link; whoever waits on the first gets this one's result. */
+		newClaudeLoginLink: publicProcedure.mutation(() => {
+			if (login) void claudeLogin();
+		}),
 		claudeLoginCode: publicProcedure
 			.input(z.object({ code: z.string().trim().min(1) }))
 			.mutation(({ input }) => {

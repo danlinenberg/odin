@@ -2,8 +2,41 @@ import { posix, win32 } from "node:path";
 import stripAnsi from "strip-ansi";
 
 /**
- * What `claude auth login` says in its terminal, read by claude-token.ts.
+ * What `claude auth login` says in its terminal, for the host's sign-in
+ * (claude-token.ts) and this computer's (system.ts).
  */
+
+/**
+ * A sign-in under way that waits on the user: the page to approve on and
+ * whether Claude asks for the code that page may show.
+ */
+export interface ClaudeSignInPrompt {
+	url: string;
+	awaitingCode: boolean;
+}
+
+/** What the sign-in waits on, or null while Claude hasn't printed its link yet. */
+export function signInPrompt(output: string): ClaudeSignInPrompt | null {
+	const url = signInLink(output);
+	return url ? { url, awaitingCode: asksForCode(output) } : null;
+}
+
+/**
+ * Runs `start`, which ends the run before it, so a second sign-in (its link
+ * expired, its tab was closed) replaces the first. A caller still waiting on
+ * the replaced run gets the new one's result, not the error of being ended.
+ */
+export function newestRun<T>(start: () => Promise<T>): () => Promise<T> {
+	let latest: Promise<T>;
+	return async () => {
+		latest = start();
+		for (;;) {
+			const run = latest;
+			await run.catch(() => {});
+			if (run === latest) return run;
+		}
+	};
+}
 
 /** Where `claude` may be on PATH: on Windows it is claude.exe or claude.cmd. */
 export function claudeOnPath(

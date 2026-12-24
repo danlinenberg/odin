@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { asksForCode, claudeOnPath, signInLink } from "./claude-login-output";
+import {
+	asksForCode,
+	claudeOnPath,
+	newestRun,
+	signInLink,
+	signInPrompt,
+} from "./claude-login-output";
 
 const LINK =
 	"https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=org%3Acreate_api_key+user%3Aprofile+user%3Ainference&code_challenge=abc123&code_challenge_method=S256&state=xyz789";
@@ -31,6 +37,47 @@ describe("claude auth login's terminal output", () => {
 		expect(asksForCode(`If the browser didn't open, visit: ${LINK}\r\n`)).toBe(
 			false,
 		);
+	});
+});
+
+describe("signInPrompt", () => {
+	test("reads the link Claude prints as a terminal hyperlink, on a pty and on a pipe", () => {
+		const pipe = `Opening browser to sign in…\nIf the browser didn't open, visit:\n\x1b]8;;${LINK}\x07${LINK}\x1b]8;;\x07\n`;
+		const pty = `If the browser didn't open, visit:\r\n\x1b]8;;${LINK}\x07\x1b[94m${LINK}\x1b[39m\x1b]8;;\x07\r\nPaste code here if prompted > `;
+		expect(signInPrompt(pipe)).toEqual({ url: LINK, awaitingCode: false });
+		expect(signInPrompt(pty)).toEqual({ url: LINK, awaitingCode: true });
+		expect(signInPrompt("Opening browser to sign in…\n")).toBeNull();
+	});
+});
+
+describe("newestRun", () => {
+	/** Runs that end when told to. */
+	const runs = () => {
+		const ends: { ok: (v: string) => void; fail: (e: Error) => void }[] = [];
+		const start = newestRun(
+			() =>
+				new Promise<string>((ok, fail) => {
+					ends.push({ ok, fail });
+				}),
+		);
+		return { ends, start };
+	};
+
+	test("who waits on a sign-in a new link replaced gets the new one's result", async () => {
+		const { ends, start } = runs();
+		const first = start();
+		const second = start();
+		ends[0].fail(new Error("ended"));
+		ends[1].ok("signed in");
+		expect(await first).toBe("signed in");
+		expect(await second).toBe("signed in");
+	});
+
+	test("a sign-in nobody replaced fails with its own error", async () => {
+		const { ends, start } = runs();
+		const only = start();
+		ends[0].fail(new Error("no approval"));
+		await expect(only).rejects.toThrow("no approval");
 	});
 });
 

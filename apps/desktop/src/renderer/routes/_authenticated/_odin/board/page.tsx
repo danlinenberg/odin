@@ -804,11 +804,7 @@ function ScrollbackView({
 				<SessionStartError
 					paneId={card.pane.id}
 					text={text}
-					onRestart={
-						onDo
-							? (prompt) => onDo(prompt ?? CLAUDE_SIGNED_IN_RETRY)
-							: undefined
-					}
+					canRestart={!!onDo}
 				/>
 			)}
 			<div
@@ -7549,18 +7545,43 @@ function DevBoardPage() {
 	// is "Not logged in" restart and retry, without a click each.
 	const cardsByStatusRef = useRef(cardsByStatus);
 	cardsByStatusRef.current = cardsByStatus;
+	const restartingRef = useRef<string[]>([]);
+	restartingRef.current = [...resumingPaneIds, ...startingPaneIds];
 	useEffect(() => {
+		// A session still on its way back from another restart takes no second
+		// one: resumeCard drops it, and the session stayed signed out.
+		const restart = async (
+			card: BoardCard,
+			prompt: string | undefined,
+			shown: string | false,
+		) => {
+			const end = Date.now() + 60_000;
+			while (restartingRef.current.includes(card.pane.id) && Date.now() < end)
+				await new Promise((resolve) => setTimeout(resolve, 500));
+			await resumeCardRef.current(card, false, prompt, true, shown);
+		};
 		const onSignedIn = (event: Event) => {
-			const { remote, pane } = (event as CustomEvent<ClaudeSignedIn>).detail;
-			const cards = [...cardsByStatusRef.current.values()]
+			const { remote, own } = (event as CustomEvent<ClaudeSignedIn>).detail;
+			const onSide = [...cardsByStatusRef.current.values()]
 				.flat()
-				.filter(
-					(c) =>
-						!!c.pane.odinRemote === remote &&
-						!c.pane.odinQueued &&
-						c.pane.id !== pane,
-				);
+				.filter((c) => !!c.pane.odinRemote === remote && !c.pane.odinQueued);
+			const cards = onSide.filter((c) => c.pane.id !== own?.pane);
+			const ownCard = onSide.find((c) => c.pane.id === own?.pane);
 			void (async () => {
+				// Claude reads its sign-in when it starts, so one that was not
+				// stuck reopens too. Never one mid-turn, or one that has ended.
+				if (
+					ownCard &&
+					(own?.retry ||
+						(agentPaneIdsRef.current.has(ownCard.pane.id) &&
+							useTabsStore.getState().panes[ownCard.pane.id]?.status !==
+								"working"))
+				)
+					void restart(
+						ownCard,
+						own?.retry ? CLAUDE_SIGNED_IN_RETRY : undefined,
+						ownCard.pane.id,
+					);
 				for (const card of cards) {
 					const sessionId =
 						card.pane.claudeSessionId ??
@@ -7574,12 +7595,8 @@ function DevBoardPage() {
 						const last = messages.at(-1);
 						if (last?.role !== "assistant" || !needsClaudeLogin(last.text))
 							continue;
-						await resumeCardRef.current(
-							card,
-							false,
-							CLAUDE_SIGNED_IN_RETRY,
-							true,
-						);
+						// You stay on the session you are on.
+						await restart(card, CLAUDE_SIGNED_IN_RETRY, false);
 					} catch {
 						// No transcript to read: leave that session as it is.
 					}
