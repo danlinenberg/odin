@@ -34,6 +34,7 @@ import {
 	websocketPipe,
 } from "@odin/channel";
 import electronBinary from "electron";
+import { CONNECT_NOTE_START } from "../src/shared/session-group";
 
 const APP_DIR = join(import.meta.dir, "..");
 const SHOTS = process.env.SMOKE_SHOTS_DIR;
@@ -1872,7 +1873,15 @@ await step(
 			throw new Error(`no transcript at ${transcript}`);
 		appendFileSync(
 			transcript,
+			// Odin's note about a teammate match shows as its own panel, in words
+			// for you, not as a message you typed.
 			`${JSON.stringify({
+				type: "user",
+				timestamp: new Date().toISOString(),
+				message: {
+					content: `${CONNECT_NOTE_START}the user said yes to connecting with the smoke teammate.`,
+				},
+			})}\n${JSON.stringify({
 				type: "assistant",
 				timestamp: new Date().toISOString(),
 				message: {
@@ -1905,6 +1914,7 @@ await step(
 			if (shown) break;
 			if (Date.now() > end) throw new Error('no "Agents" button in the drawer');
 		}
+		await waitForText("you said yes to connecting with the smoke teammate.");
 		// The brief closes from its own chip, for when the title row has no
 		// room left for ⓘ Brief; the title row's button brings it back.
 		await waitForText("what's going on");

@@ -5,6 +5,7 @@ import {
 	isMergeItem,
 	isSendItem,
 } from "shared/gsd-policy";
+import { CONNECT_NOTE_START } from "shared/session-group";
 import {
 	actionItemEntries,
 	actionItemLines,
@@ -496,6 +497,39 @@ export function agentTalkMessage(
 	if (!match) return null;
 	const [, name, conversation, said] = match;
 	return { name, conversation, said: said.trim() };
+}
+
+/** How contactNote starts, up to where it tells Claude what to do. */
+const CONTACT_NOTE = /^Odin: (this task came from .+? can answer for them\.)/;
+
+/**
+ * A note Odin typed into the session about connecting it with a teammate's
+ * agent (the CONNECT_NOTE_START notes and contactNote in
+ * main/lib/agent-talk), worded for you: without the commands and instructions
+ * meant for Claude. Null for any other message.
+ */
+export function agentConnectMessage(text: string): string | null {
+	const note = text.trim();
+	const contact = note.match(CONTACT_NOTE)?.[1];
+	if (!contact && !note.startsWith(CONNECT_NOTE_START)) return null;
+	const [first = "", ...rest] = (
+		contact ?? note.slice(CONNECT_NOTE_START.length)
+	)
+		.replace(/\nTell the user\.\n[\s\S]*$/, "")
+		.replace(/\ncurl -sf [\s\S]*$/, "")
+		.split("\n");
+	// Only Odin's own words are reworded: what follows may be a teammate's.
+	const said = first
+		.replace(
+			/ (Reply with:|Start the conversation now:|You can't answer it:).*$/,
+			"",
+		)
+		.replace(/ \(Agent to agent(, conversation [^)]*)?\)/, "")
+		.replace("the user cancelled their yes", "you cancelled your yes")
+		.replace("the user", "you");
+	return [said.charAt(0).toUpperCase() + said.slice(1), ...rest]
+		.join("\n")
+		.replace("\nWhat the user wants to know", "\nWhat you want to know");
 }
 
 /**

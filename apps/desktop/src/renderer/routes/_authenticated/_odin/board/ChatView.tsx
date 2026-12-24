@@ -155,6 +155,7 @@ import {
 	ALLOW_ONCE_REPLY,
 	actionItemEntries,
 	actionItemList,
+	agentConnectMessage,
 	agentTalkMessage,
 	autoRunCommands,
 	bangCommandNotes,
@@ -1778,12 +1779,16 @@ function UserBubble(props: Parameters<typeof YourBubble>[0]) {
 		return <GsdRow text={props.text} />;
 	const talk = agentTalkMessage(props.text);
 	if (talk && !props.lost) return <AgentTalkBubble {...talk} at={props.at} />;
+	const connecting = agentConnectMessage(props.text);
+	if (connecting && !props.lost)
+		return <AgentTalkBubble said={connecting} at={props.at} />;
 	return <YourBubble {...props} />;
 }
 
 /**
- * A teammate's agent's turn: on the left, in its own color and named, so it
- * never reads as something you typed. Odin's reply command and rules for
+ * A teammate's agent's turn, or without a name Odin's own note about
+ * connecting with one: on the left, in its own color and named, so it never
+ * reads as something you typed. Odin's reply command and rules for
  * Claude stay out of it.
  */
 function AgentTalkBubble({
@@ -1792,8 +1797,8 @@ function AgentTalkBubble({
 	said,
 	at,
 }: {
-	name: string;
-	conversation: string;
+	name?: string;
+	conversation?: string;
 	said: string;
 	at?: number;
 }) {
@@ -1811,11 +1816,11 @@ function AgentTalkBubble({
 					"mb-1 flex items-center gap-1.5 text-[12px] font-medium",
 					AGENT_TALK.text,
 				)}
-				title={`Agent to agent, conversation ${conversation}`}
+				title={conversation && `Agent to agent, conversation ${conversation}`}
 			>
 				<AgentTalkIcon className="size-3.5 shrink-0" />
-				<TeammateFaces name={name} />
-				{name}'s agent
+				{name && <TeammateFaces name={name} />}
+				{name ? `${name}'s agent` : "Agent to agent"}
 			</div>
 			<div className={cn(long && !open && "line-clamp-3")}>
 				<MarkdownRenderer
