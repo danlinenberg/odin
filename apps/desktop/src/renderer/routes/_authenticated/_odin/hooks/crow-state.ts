@@ -14,6 +14,7 @@ import { useSessionInstructions } from "renderer/stores/session-instructions";
 import { useSessionView } from "renderer/stores/session-view";
 import { useSettingsStore } from "renderer/stores/settings-state";
 import { useSidebarStore } from "renderer/stores/sidebar-state";
+import { useSimpleMode } from "renderer/stores/simple-mode";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { useThemeStore } from "renderer/stores/theme/store";
 import { useTitleOverrides } from "../all/title-overrides";
@@ -48,6 +49,7 @@ const STORES: Record<string, Store> = {
 	seenEmails: useSeenEmails,
 	titleOverrides: useTitleOverrides,
 	sessionView: useSessionView,
+	simpleMode: useSimpleMode,
 	chatPreferences: useChatPreferencesStore,
 	markdownPreferences: useMarkdownPreferencesStore,
 	inAppBrowser: useInAppBrowser,

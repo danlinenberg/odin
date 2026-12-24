@@ -458,6 +458,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		keywords: "reminder remind me due date time morning",
 	},
 	{
+		label: "Simple mode",
+		to: "/settings/appearance",
+		section: "Layout",
+		keywords: "easy basic plain minimal fewer screens beginner layout",
+	},
+	{
 		label: "Theme",
 		to: "/settings/appearance",
 		section: "Theme",

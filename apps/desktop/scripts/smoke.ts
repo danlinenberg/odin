@@ -1281,6 +1281,27 @@ await step("Settings: exactly its ten screens, and each opens", async () => {
 	await waitForText("waiting on you");
 });
 
+await step("Simple mode: off by default, on and back off", async () => {
+	const simple = () =>
+		page<boolean>(`document.body.classList.contains("odin-simple")`);
+	if (await simple()) throw new Error("Simple mode is on in a fresh home");
+	await rail("Settings");
+	await click("a", "Appearance");
+	await click("#simple-mode", "");
+	await click("a", "Back");
+	await waitForText("Ask Raven");
+	if (!(await simple())) throw new Error("the switch did not turn it on");
+	for (const screen of ["Projects", "Automations", "Insights", "Tasks"]) {
+		await click("nav button", screen);
+		await expectHealthy();
+	}
+	await click("button", "Settings");
+	await click('button[role="switch"]', "Simple mode");
+	await rail("Tasks");
+	await waitForText("waiting on you");
+	if (await simple()) throw new Error("the switch did not turn it off");
+});
+
 await step("The raven opens its panel in place", async () => {
 	await rail("Dev Board");
 	await waitForText("next in line");

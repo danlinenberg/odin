@@ -1,0 +1,56 @@
+/*
+ * Simple mode's look: Odin's own tokens with other values, set on <body> while
+ * Simple mode is on screen, so menus and dialogs get them too. Nothing here
+ * applies without the class. The fonts are under the SIL Open Font License,
+ * beside this file.
+ */
+@font-face {
+	font-family: "Figtree";
+	src: url("./fonts/figtree.woff2") format("woff2");
+	font-weight: 400 700;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Caesar Dressing";
+	src: url("./fonts/caesar-dressing.woff2") format("woff2");
+	font-weight: 400;
+	font-display: swap;
+}
+
+body.odin-simple {
+	color-scheme: dark;
+	--background: #242424;
+	--foreground: #f3f3f3;
+	--card: #2d2d2d;
+	--card-foreground: #f3f3f3;
+	--popover: #373737;
+	--popover-foreground: #f3f3f3;
+	--primary: #f0f0f0;
+	--primary-foreground: #1c1c1c;
+	--secondary: #393939;
+	--secondary-foreground: #f3f3f3;
+	--muted: #1b1b1b;
+	--muted-foreground: #b0b0b0;
+	--soft-foreground: #d8d8d8;
+	--faint-foreground: #a5a5a5;
+	--accent: #484848;
+	--accent-foreground: #f3f3f3;
+	--tertiary: #151515;
+	--border: #3f3f3f;
+	--input: #5c5c5c;
+	--ring: #86c5ff;
+	--working: #74b6ff;
+	--attention: #ffc25c;
+	--success: #5fdca4;
+	--danger: #ff9daf;
+	--link: #86c5ff;
+	--primary-ink: #f3f3f3;
+	--working-ink: #b5d7ff;
+	--attention-ink: #ffdc9f;
+	--success-ink: #a9eccd;
+	--danger-ink: #ffc7d1;
+	font-family:
+		"Figtree", "Odin Hebrew", ui-sans-serif, system-ui, sans-serif,
+		"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+	color: var(--foreground);
+}

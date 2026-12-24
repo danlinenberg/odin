@@ -1,0 +1,82 @@
+import { describe, expect, it } from "bun:test";
+import {
+	groupsOf,
+	needsYouCount,
+	type Placed,
+	placeOf,
+	type SimpleStatus,
+	type SimpleView,
+	statusOf,
+} from "./simple-rows";
+
+const AT = new Date(2026, 5, 10, 12).getTime();
+const base = {
+	status: "todo" as SimpleStatus,
+	band: "later" as const,
+	tonight: false,
+	waiting: false,
+	due: null,
+	dueNow: false,
+};
+
+describe("statusOf", () => {
+	it("says who acts next", () => {
+		expect(statusOf(null)).toBe("todo");
+		expect(statusOf("idle")).toBe("todo");
+		expect(statusOf("idle", true)).toBe("progress");
+		expect(statusOf("working")).toBe("progress");
+		expect(statusOf("permission")).toBe("needs");
+		expect(statusOf("failed")).toBe("needs");
+		expect(statusOf("review")).toBe("review");
+	});
+});
+
+describe("placeOf", () => {
+	it("uses Odin's own order when you picked nothing", () => {
+		expect(placeOf({ ...base, band: "now" })).toBe("now");
+		expect(placeOf(base)).toBe("later");
+	});
+
+	it("never leaves a question on Later by itself", () => {
+		expect(placeOf({ ...base, status: "needs" })).toBe("today");
+		expect(
+			placeOf({ ...base, status: "needs", pick: { when: "later", at: AT } }),
+		).toBe("later");
+	});
+
+	it("brings a task back when its date comes after the pick", () => {
+		const pick = { when: "later" as const, at: AT };
+		const due = { ...base, pick, dueNow: true };
+		expect(placeOf({ ...due, due: "2026-06-12" })).toBe("now");
+		// Already late when you put it off: it stays off.
+		expect(placeOf({ ...due, due: "2026-06-08" })).toBe("later");
+	});
+
+	it("keeps tonight's picks on Tonight until they run", () => {
+		expect(placeOf({ ...base, tonight: true, dueNow: true })).toBe("tonight");
+		expect(placeOf({ ...base, tonight: true, status: "progress" })).toBe(
+			"today",
+		);
+	});
+});
+
+describe("groupsOf", () => {
+	it("shows every open task in exactly one group", () => {
+		const rows: Placed[] = [];
+		for (const status of ["needs", "review", "progress", "todo"] as const)
+			for (const place of ["now", "today", "later", "tonight"] as const)
+				for (const due of [null, "2026-06-10"])
+					rows.push({
+						key: `${status}-${place}-${due}`,
+						status,
+						place,
+						due,
+						at: 0,
+					});
+		const shown = (["today", "tonight", "later"] as SimpleView[]).flatMap(
+			(view) => groupsOf(rows, view).flatMap((g) => g.rows.map((r) => r.key)),
+		);
+		expect(shown.sort()).toEqual(rows.map((r) => r.key).sort());
+		expect(needsYouCount(rows)).toBe(8);
+	});
+});
