@@ -84,7 +84,7 @@ export function ProjectsPage({
 									{project.label}
 								</b>
 								{needs > 0 && (
-									<span className="shrink-0 text-[13.5px] font-semibold text-attention">
+									<span className="shrink-0 text-[14px] font-semibold text-attention">
 										{needs} {needs === 1 ? "needs" : "need"} you
 									</span>
 								)}
@@ -95,7 +95,7 @@ export function ProjectsPage({
 									style={{ width: `${total ? (done / total) * 100 : 0}%` }}
 								/>
 							</span>
-							<span className="text-[13.5px] text-muted-foreground">
+							<span className="text-[14px] text-muted-foreground">
 								{total === 0
 									? "No tasks yet"
 									: `${open.length} open, ${done} done`}
@@ -143,7 +143,7 @@ function ProjectTasks({
 							>
 								{emojify(row.title)}
 							</span>
-							<span className="block truncate text-[13.5px] text-muted-foreground">
+							<span className="block truncate text-[14px] text-muted-foreground">
 								{row.line}
 							</span>
 						</button>
@@ -174,7 +174,7 @@ function ProjectFiles({ id }: { id: string }) {
 						<span dir="auto" className="min-w-0 flex-1 truncate">
 							{file.title}
 						</span>
-						<span className="shrink-0 text-[13.5px] text-muted-foreground">
+						<span className="shrink-0 text-[14px] text-muted-foreground">
 							{file.from}
 						</span>
 					</button>

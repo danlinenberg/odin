@@ -110,7 +110,7 @@ export function TaskPane({
 						onChange={(e) =>
 							actions.setWhen([row], e.target.value as SimpleWhen)
 						}
-						className="h-full bg-transparent pr-1 font-semibold outline-none [&>option]:bg-popover"
+						className="h-full bg-transparent pr-1 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring [&>option]:bg-popover"
 					>
 						<option value="now">Now</option>
 						<option value="today">Today</option>
@@ -162,7 +162,7 @@ export function TaskPane({
 				</Btn>
 			</div>
 
-			<div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 text-[13.5px]">
+			<div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 text-[14px]">
 				<span className="flex items-center gap-2 font-semibold">
 					<span
 						aria-hidden
@@ -184,7 +184,7 @@ export function TaskPane({
 									aria-label="Project"
 									value={value}
 									onChange={(e) => onChange(e.target.value)}
-									className="max-w-40 bg-transparent font-semibold underline underline-offset-4 outline-none [&_option]:bg-popover"
+									className="max-w-40 bg-transparent font-semibold underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring [&_option]:bg-popover"
 								>
 									{options}
 								</select>
@@ -210,7 +210,7 @@ export function TaskPane({
 			</div>
 
 			{row.doneHint && (
-				<div className="flex shrink-0 items-center justify-between gap-3 rounded-[12px] border border-link/50 px-4 py-2.5 text-[13.5px]">
+				<div className="flex shrink-0 items-center justify-between gap-3 rounded-[12px] border border-link/50 px-4 py-2.5 text-[14px]">
 					<span>
 						<b>Done already?</b> {row.doneHint}
 					</span>
@@ -268,7 +268,7 @@ function AutopilotSwitch({ paneId }: { paneId: string }) {
 		<label
 			htmlFor="simple-autopilot"
 			title="On: Odin goes on by itself, without asking you between steps"
-			className="flex cursor-pointer items-center gap-2 text-[13.5px] font-medium text-soft-foreground"
+			className="flex cursor-pointer items-center gap-2 text-[14px] font-medium text-soft-foreground"
 		>
 			Autopilot
 			<Switch
@@ -289,7 +289,7 @@ function Original({ row, compact }: { row: SimpleRow; compact: boolean }) {
 	const who = item.mention?.author ?? item.person;
 	return (
 		<div className="shrink-0 px-5 pb-4">
-			<p className="mb-2 text-[13.5px] text-muted-foreground">
+			<p className="mb-2 text-[14px] text-muted-foreground">
 				<b className="text-foreground">{who ? `${who} wrote` : "The task"}</b>
 				{item.context && `, ${item.context}`}
 			</p>

@@ -136,7 +136,7 @@ export function SimpleSettings() {
 						>
 							<span>
 								<span className="block text-[15px] font-medium">{label}</span>
-								<span className="block text-[13.5px] text-muted-foreground">
+								<span className="block text-[14px] text-muted-foreground">
 									{hint}
 								</span>
 							</span>
@@ -183,7 +183,7 @@ function Row({
 		<div className="flex items-center justify-between gap-6 px-5 py-3.5">
 			<div>
 				<p className="text-[15px] font-medium">{label}</p>
-				{hint && <p className="text-[13.5px] text-muted-foreground">{hint}</p>}
+				{hint && <p className="text-[14px] text-muted-foreground">{hint}</p>}
 			</div>
 			<div className="flex shrink-0 items-center gap-2">{children}</div>
 		</div>

@@ -205,7 +205,7 @@ export function TasksPage({
 								onClick={() =>
 									setFolded({ ...folded, [group.id]: !folded[group.id] })
 								}
-								className="flex w-full items-baseline gap-2 px-1 py-2 text-left text-[13.5px] text-muted-foreground"
+								className="flex w-full items-baseline gap-2 px-1 py-2 text-left text-[14px] text-muted-foreground"
 							>
 								<b
 									className={cn(
@@ -256,7 +256,7 @@ export function TasksPage({
 								<p dir="auto" className="truncate text-[15px] font-medium">
 									{emojify(row.title)}
 								</p>
-								<p className="truncate text-[13.5px] text-muted-foreground">
+								<p className="truncate text-[14px] text-muted-foreground">
 									{[formatRelativeTime(row.at), row.note]
 										.filter(Boolean)
 										.join(" - ")}
@@ -285,7 +285,7 @@ export function TasksPage({
 
 				{tickedRows.length > 0 && (
 					<div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border bg-popover p-3">
-						<b className="mr-auto text-[13.5px]">{tickedRows.length} picked</b>
+						<b className="mr-auto text-[14px]">{tickedRows.length} picked</b>
 						<Btn onClick={onTicked(actions.done)}>Done</Btn>
 						<Btn onClick={onTicked((list) => actions.setWhen(list, "later"))}>
 							Later
@@ -340,12 +340,12 @@ function FilterSelect({
 	options: { id: string; label: string }[];
 }) {
 	return (
-		<label className="flex min-w-0 flex-1 items-center gap-2 rounded-[9px] bg-secondary px-3 text-[13.5px] text-muted-foreground">
+		<label className="flex min-w-0 flex-1 items-center gap-2 rounded-[9px] bg-secondary px-3 text-[14px] text-muted-foreground">
 			{label}
 			<select
 				value={value}
 				onChange={(e) => onChange(e.target.value)}
-				className="h-[34px] min-w-0 flex-1 bg-transparent font-semibold text-foreground outline-none [&>option]:bg-popover"
+				className="h-[34px] min-w-0 flex-1 bg-transparent font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [&>option]:bg-popover"
 			>
 				<option value="">All</option>
 				{options.map((option) => (
@@ -419,7 +419,7 @@ function TaskRow({
 						</span>
 					)}
 				</span>
-				<span className="flex min-w-0 items-center gap-2 text-[13.5px] text-muted-foreground">
+				<span className="flex min-w-0 items-center gap-2 text-[14px] text-muted-foreground">
 					{row.doneHint && (
 						<span className="shrink-0 rounded-[5px] border border-link/60 px-1.5 text-[13px] font-medium text-link">
 							Done?
@@ -565,7 +565,7 @@ function NewTask({
 					</div>
 				</div>
 			</form>
-			<p className="text-[13.5px] text-muted-foreground">
+			<p className="text-[14px] text-muted-foreground">
 				{when === "now"
 					? "Odin starts working on it, and asks you when it needs something."
 					: when === "tonight"

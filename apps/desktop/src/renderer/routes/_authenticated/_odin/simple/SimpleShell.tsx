@@ -141,7 +141,7 @@ export function SimpleShell({
 								</span>
 							)}
 							{id === "automations" && automations.length > 0 && (
-								<span className="text-[13.5px] tabular-nums">
+								<span className="text-[14px] tabular-nums">
 									{automations.length}
 								</span>
 							)}
@@ -155,7 +155,7 @@ export function SimpleShell({
 						value={activeId}
 						disabled={isSwitching}
 						onChange={(e) => switchTo(e.target.value)}
-						className="h-[34px] rounded-[9px] bg-secondary px-2 text-[13.5px] font-medium outline-none"
+						className="h-[34px] rounded-[9px] bg-secondary px-2 text-[14px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
 					>
 						{profiles.map((profile) => (
 							<option key={profile.id} value={profile.id}>

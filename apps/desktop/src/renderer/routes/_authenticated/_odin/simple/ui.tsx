@@ -14,7 +14,7 @@ export const STATUS_COLOR: Record<SimpleStatus | "done" | "archived", string> =
 	};
 
 export const CONTROL =
-	"inline-flex h-[38px] shrink-0 items-center gap-2 rounded-[9px] px-3 text-[13.5px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+	"inline-flex h-[38px] shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 /** A switch that is on is green, with a light knob. */
 export const SWITCH = "data-[state=checked]:bg-[#3f9d74] [&>span]:bg-white!";
@@ -66,7 +66,7 @@ export function Segments<T extends string>({
 					aria-pressed={value === option.id}
 					onClick={() => onChange(option.id)}
 					className={cn(
-						"flex h-[30px] items-center gap-1 rounded-[7px] px-2 text-[13.5px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+						"flex h-[30px] items-center gap-1 rounded-[7px] px-2 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
 						value === option.id
 							? "bg-[#444] text-foreground"
 							: "text-muted-foreground hover:text-foreground",

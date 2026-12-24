@@ -54,7 +54,7 @@ export function InsightsPage() {
 						>
 							<LuChevronLeft className="size-4" aria-hidden />
 						</Btn>
-						<span className="min-w-36 text-center text-[13.5px] font-semibold">
+						<span className="min-w-36 text-center text-[14px] font-semibold">
 							{back === 0 ? "This week" : `Week of ${day(week.start)}`}
 						</span>
 						<Btn
@@ -135,7 +135,7 @@ export function InsightsPage() {
 function Tile({ label, value }: { label: string; value: string }) {
 	return (
 		<Card>
-			<p className="text-[13.5px] text-muted-foreground">{label}</p>
+			<p className="text-[14px] text-muted-foreground">{label}</p>
 			<p className="mt-1 text-[32px] font-bold tabular-nums leading-tight">
 				{value}
 			</p>
@@ -153,7 +153,7 @@ function WeekChart({
 	const top = Math.max(1, ...weeks.flatMap((w) => [w.agentHours, w.yourHours]));
 	return (
 		<Card title="Hours by week">
-			<div className="mb-4 flex gap-5 text-[13.5px] text-muted-foreground">
+			<div className="mb-4 flex gap-5 text-[14px] text-muted-foreground">
 				{[
 					["Odin", ODIN],
 					["You", YOU],
@@ -228,7 +228,7 @@ function TaskList({ tasks }: { tasks: Worked[] }) {
 					<span dir="auto" className="min-w-0 truncate">
 						{emojify(task.title)}
 					</span>
-					<span className="shrink-0 text-[13.5px] text-muted-foreground">
+					<span className="shrink-0 text-[14px] text-muted-foreground">
 						{day(task.endedAt)}
 					</span>
 				</li>
@@ -265,7 +265,7 @@ function Bars({
 		<ul className="flex flex-col gap-3">
 			{rows.map((row) => (
 				<li key={row.key}>
-					<div className="mb-1 flex items-baseline justify-between gap-4 text-[13.5px]">
+					<div className="mb-1 flex items-baseline justify-between gap-4 text-[14px]">
 						<span dir="auto" className="min-w-0 truncate">
 							{row.label}
 						</span>

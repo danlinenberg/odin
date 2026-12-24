@@ -67,7 +67,7 @@ export function AutomationsPage() {
 						text.trim() && (
 							<p
 								aria-live="polite"
-								className="text-[13.5px] text-muted-foreground"
+								className="text-[14px] text-muted-foreground"
 							>
 								Say how often and what to do, like "Every Monday at 10, list
 								what is due this week".
@@ -89,7 +89,7 @@ export function AutomationsPage() {
 							<h2 dir="auto" className="text-[15px] font-semibold">
 								{task.title}
 							</h2>
-							<p className="text-[13.5px] text-muted-foreground">
+							<p className="text-[14px] text-muted-foreground">
 								<span className="inline-block first-letter:uppercase">
 									{describeCron(task.cron ?? "")}
 								</span>
