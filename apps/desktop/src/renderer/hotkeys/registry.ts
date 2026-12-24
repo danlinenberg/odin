@@ -397,15 +397,17 @@ export const HOTKEYS_REGISTRY = {
 	},
 	TODAY_NEXT: {
 		key: { mac: "down", windows: "down", linux: "down" },
-		label: "Today: Next Task",
+		label: "Next Task",
 		category: "Navigation",
-		description: "Pick the next task on the Today page",
+		description:
+			"Pick the next task on the Today page, or in Tasks with one open",
 	},
 	TODAY_PREV: {
 		key: { mac: "up", windows: "up", linux: "up" },
-		label: "Today: Previous Task",
+		label: "Previous Task",
 		category: "Navigation",
-		description: "Pick the previous task on the Today page",
+		description:
+			"Pick the previous task on the Today page, or in Tasks with one open",
 	},
 	TODAY_OPEN: {
 		key: { mac: "enter", windows: "enter", linux: "enter" },

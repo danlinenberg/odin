@@ -20,6 +20,7 @@ import {
 	useState,
 } from "react";
 import { LuChevronDown, LuChevronRight } from "react-icons/lu";
+import { useHotkey } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { openUrl } from "renderer/stores/in-app-browser";
@@ -539,26 +540,21 @@ function AllFeedPage() {
 			.querySelector(`[data-task-row="${CSS.escape(key)}"]`)
 			?.scrollIntoView({ block: "nearest" });
 	};
-	useEffect(() => {
-		if (!openKey || board) return;
-		const onKey = (event: KeyboardEvent) => {
-			if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-			if (event.defaultPrevented || event.metaKey || event.ctrlKey) return;
-			if (event.altKey || event.shiftKey) return;
-			const target = event.target as HTMLElement | null;
-			if (
-				target?.closest(
-					"input:not([type=checkbox]), textarea, select, [contenteditable], [role=menu], [role=dialog]",
-				)
-			)
-				return;
-			const next = stepFrom(openKey, event.key === "ArrowDown" ? 1 : -1);
-			event.preventDefault();
-			if (next) goTo(next);
-		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	});
+	const stepKeys = {
+		enabled: !!openKey && !board,
+		enableOnFormTags: false,
+		enableOnContentEditable: false,
+		// An open menu or dialog has its own arrows.
+		ignoreEventWhen: (event: KeyboardEvent) =>
+			!!document.querySelector("[role=menu], [role=dialog]") ||
+			event.defaultPrevented,
+	};
+	const step = (by: 1 | -1) => {
+		const next = openKey && stepFrom(openKey, by);
+		if (next) goTo(next);
+	};
+	useHotkey("TODAY_NEXT", () => step(1), stepKeys);
+	useHotkey("TODAY_PREV", () => step(-1), stepKeys);
 
 	// Ticked rows, for acting on many at once - the bar over the list and a
 	// ticked row's right-click.

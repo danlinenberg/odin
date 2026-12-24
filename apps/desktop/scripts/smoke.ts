@@ -820,12 +820,14 @@ await step(
 	"All says what a task needs from you, and the arrow keys step through",
 	async () => {
 		await rail("Tasks");
-		await waitForText("Say which smoke to test");
+		// The fake claude is a shell script, which a headless call on Windows
+		// can't run: no verdict there.
+		if (!WIN) await waitForText("Say which smoke to test");
 		const opened = await page<string[]>(`(async () => {
 			const titles = () => [...document.querySelectorAll('[data-task-row] button[title="Show details"]')];
 			const open = () => document.querySelector('[data-task-row][data-open]')?.dataset.taskRow;
 			const press = async (key) => {
-				document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+				document.body.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true }));
 				await new Promise((r) => setTimeout(r, 300));
 				return open();
 			};
