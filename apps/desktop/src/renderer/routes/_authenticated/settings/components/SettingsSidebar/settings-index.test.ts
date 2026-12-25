@@ -15,7 +15,10 @@ const SETTINGS_DIR = join(import.meta.dir, "../..");
 
 /** Every .tsx under a screen's route folder, concatenated. */
 function screenSource(to: string): string {
-	const dir = join(SETTINGS_DIR, to.replace("/settings/", ""));
+	const dir =
+		to === "/agent-talk"
+			? join(SETTINGS_DIR, "../_odin/agent-talk")
+			: join(SETTINGS_DIR, to.replace("/settings/", ""));
 	return readdirSync(dir, { recursive: true, encoding: "utf8" })
 		.filter((file) => file.endsWith(".tsx"))
 		.map((file) => readFileSync(join(dir, file), "utf8"))
