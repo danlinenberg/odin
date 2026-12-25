@@ -10,26 +10,49 @@ import {
 import { MAX_HISTORY_SCROLLBACK_BYTES } from "./constants";
 import type { SessionInfo } from "./types";
 
+interface InitParams {
+	paneId: string;
+	workspaceId: string;
+	cwd: string;
+	cols: number;
+	rows: number;
+	initialScrollback?: string;
+}
+
 export class HistoryManager {
 	private historyWriters = new Map<string, HistoryWriter>();
 	private pendingHistoryData = new Map<string, string[]>();
 	private historyInitializing = new Set<string>();
+	private initRuns = new Map<string, Promise<void>>();
 
-	async initHistoryWriter({
-		paneId,
-		workspaceId,
-		cwd,
-		cols,
-		rows,
-		initialScrollback,
-	}: {
-		paneId: string;
-		workspaceId: string;
-		cwd: string;
-		cols: number;
-		rows: number;
-		initialScrollback?: string;
-	}): Promise<void> {
+	async initHistoryWriter(params: InitParams): Promise<void> {
+		const { paneId } = params;
+		// From here on, before anything is awaited: output that arrives while the
+		// old writer closes was lost. What came earlier is in initialScrollback.
+		const buffer: string[] = [];
+		this.historyInitializing.add(paneId);
+		this.pendingHistoryData.set(paneId, buffer);
+
+		// One at a time per pane: two attaches at once wrote the same file.
+		const run = (this.initRuns.get(paneId) ?? Promise.resolve()).then(() =>
+			this.openWriter(params, buffer),
+		);
+		this.initRuns.set(paneId, run);
+		try {
+			await run;
+		} finally {
+			if (this.initRuns.get(paneId) === run) this.initRuns.delete(paneId);
+		}
+	}
+
+	private async openWriter(
+		{ paneId, workspaceId, cwd, cols, rows, initialScrollback }: InitParams,
+		buffer: string[],
+	): Promise<void> {
+		// False once a newer attach took over, or the pane closed.
+		const isCurrent = () => this.pendingHistoryData.get(paneId) === buffer;
+		if (!isCurrent()) return;
+
 		// Re-attaching a live pane runs this again, and the old writer's stream
 		// stays open unless we close it - one leaked scrollback fd per attach.
 		const previous = this.historyWriters.get(paneId);
@@ -42,9 +65,6 @@ export class HistoryManager {
 				);
 			});
 		}
-
-		this.historyInitializing.add(paneId);
-		this.pendingHistoryData.set(paneId, []);
 
 		let safeScrollback = initialScrollback;
 		if (initialScrollback !== undefined) {
@@ -73,22 +93,21 @@ export class HistoryManager {
 		try {
 			const writer = new HistoryWriter(workspaceId, paneId, cwd, cols, rows);
 			await writer.init(safeScrollback);
-			this.historyWriters.set(paneId, writer);
-
-			const buffered = this.pendingHistoryData.get(paneId) || [];
-			this.historyInitializing.delete(paneId);
-			this.pendingHistoryData.delete(paneId);
-			for (const data of buffered) {
+			for (const data of buffer) {
 				writer.write(data);
 			}
+			if (isCurrent()) this.historyWriters.set(paneId, writer);
+			else await writer.close();
 		} catch (error) {
 			console.error(
 				`[HistoryManager] Failed to init history writer for ${paneId}:`,
 				error,
 			);
 		} finally {
-			this.historyInitializing.delete(paneId);
-			this.pendingHistoryData.delete(paneId);
+			if (isCurrent()) {
+				this.historyInitializing.delete(paneId);
+				this.pendingHistoryData.delete(paneId);
+			}
 		}
 	}
 
