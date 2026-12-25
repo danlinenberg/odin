@@ -645,6 +645,44 @@ describe("DaemonTerminalManager kill tracking", () => {
 		await expect(initEffectsPromise).resolves.toMatchObject({ isNew: true });
 	});
 
+	it("a view that mounts while a session resumes joins the resume instead of replacing it with a bare shell", async () => {
+		const manager = new DaemonTerminalManager();
+		const paneId = "pane-resume-race";
+		const managerInternals = manager as unknown as {
+			daemonSessionIdsHydrated: boolean;
+			daemonAliveSessionIds: Set<string>;
+		};
+		managerInternals.daemonSessionIdsHydrated = true;
+		managerInternals.daemonAliveSessionIds = new Set([paneId]);
+
+		const resume = manager.createOrAttach({
+			paneId,
+			tabId: "tab-1",
+			workspaceId: "ws-1",
+			command: "claude --resume abc",
+			skipColdRestore: true,
+		});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const view = manager.createOrAttach({
+			paneId,
+			requestId: "req-view",
+			tabId: "tab-1",
+			workspaceId: "ws-1",
+			skipColdRestore: true,
+		});
+		// Both handled before the check, so a lost resume fails here and only here.
+		const settled = Promise.allSettled([resume, view]);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		for (const { requestId } of mockClient.createOrAttachCalls)
+			mockClient.resolveCreateOrAttach(requestId ?? "");
+		expect((await settled).map((r) => r.status)).toEqual([
+			"fulfilled",
+			"fulfilled",
+		]);
+		expect(mockClient.createOrAttachCalls).toHaveLength(1);
+	});
+
 	it("propagates probe failures from forceKillAll instead of silently no-oping", async () => {
 		const manager = new DaemonTerminalManager();
 		mockClient.listSessionsIfRunningError = new Error("probe failed");
