@@ -387,12 +387,15 @@ export const createTerminalRouter = () => {
 					reply: z.string(),
 					// Your own latest messages: the only place an approval can come from.
 					said: z.array(z.string()).max(10).default([]),
+					// Why your limits hold each command, null for one they don't.
+					held: z.array(z.string().nullable()).max(50).default([]),
 				}),
 			)
 			.mutation(async ({ input }) => {
 				const { judgeGsdCommands } = await import("main/lib/gsd-judge");
 				return judgeGsdCommands(input.commands, input.allow, input.reply, {
 					said: input.said,
+					held: input.held,
 				});
 			}),
 
