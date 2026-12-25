@@ -159,7 +159,7 @@ import {
 	QUEUE_STARTED_TAG,
 	readCustomTags,
 } from "shared/odin-tags";
-import { isQueuedResume } from "shared/queued-resume";
+import { isQueuedResume, openingWithQueued } from "shared/queued-resume";
 import { remoteCardsToReconnect, tmuxSession } from "shared/remote-reconnect";
 import {
 	answeredConnectNote,
@@ -6136,6 +6136,7 @@ function DevBoardPage() {
 		reason: string,
 		remote?: NonNullable<Pane["odinQueued"]>["remote"],
 		parked = false,
+		prompt?: string,
 	) => {
 		useTabsStore.setState((state) => ({
 			panes: {
@@ -6146,7 +6147,12 @@ function DevBoardPage() {
 					odinParked: parked,
 					interrupted: false,
 					completed: false,
-					odinQueued: { command, reason, ...(remote ? { remote } : {}) },
+					odinQueued: {
+						command,
+						reason,
+						...(prompt ? { prompt } : {}),
+						...(remote ? { remote } : {}),
+					},
 				},
 			},
 		}));
@@ -6226,10 +6232,15 @@ function DevBoardPage() {
 		// A bulk Resume leaves a queued card in line: starting it now is the
 		// "Start now" that skips the gate.
 		if (auto && auto !== "phone" && card.pane.odinQueued) return;
+		// A Restart with something to say takes the place of a Resume in line. The
+		// live pane: the drawer's card can be a copy from before it was queued.
+		const waiting = useTabsStore.getState().panes[card.pane.id]?.odinQueued;
+		if (restart && prompt && waiting && isQueuedResume(waiting))
+			prompt = openingWithQueued(waiting, prompt);
 		// Never started: there's no conversation to resume, only the launch that
 		// was held back. Run it now - that's what "Start now" meant on the toast
 		// this queue replaced.
-		if (card.pane.odinQueued) {
+		else if (card.pane.odinQueued) {
 			setResumingPaneIds((ids) => [...ids, card.pane.id]);
 			try {
 				// Held for the host's room: starting it there anyway is what takes
@@ -6288,6 +6299,9 @@ function DevBoardPage() {
 						card.pane.id,
 					)}`,
 					blocker,
+					undefined,
+					false,
+					prompt,
 				);
 				return;
 			}
@@ -6573,6 +6587,7 @@ function DevBoardPage() {
 						}
 					: undefined,
 				parkedAfterResume(card.pane.odinParked, auto, prompt),
+				prompt,
 			);
 			setResumingPaneIds((ids) => ids.filter((id) => id !== card.pane.id));
 			return;
@@ -6595,6 +6610,16 @@ function DevBoardPage() {
 			// No toast for the wait: the card already shows it is resuming.
 			if (startIn > 0)
 				await new Promise((resolve) => setTimeout(resolve, startIn));
+			// Out of line first: the queue would start its older command over this one.
+			useTabsStore.setState((state) => ({
+				panes: {
+					...state.panes,
+					[card.pane.id]: {
+						...state.panes[card.pane.id],
+						odinQueued: undefined,
+					},
+				},
+			}));
 			// Free the pane (dead or a live cold-restored shell) so the respawn
 			// re-runs the command. Ignore errors - pane may already be dead.
 			await terminalKill
@@ -7343,14 +7368,15 @@ function DevBoardPage() {
 			autoResumingRef.current
 		)
 			return;
+		const died = (cardsByStatus.get("idle") ?? []).find(
+			(c) =>
+				c.pane.status === "working" &&
+				!c.pane.odinQueued &&
+				!alivePaneIds.has(c.pane.id) &&
+				!autoResumedRef.current.has(c.pane.id),
+		);
 		const card =
-			(cardsByStatus.get("idle") ?? []).find(
-				(c) =>
-					c.pane.status === "working" &&
-					!c.pane.odinQueued &&
-					!alivePaneIds.has(c.pane.id) &&
-					!autoResumedRef.current.has(c.pane.id),
-			) ??
+			died ??
 			[...cardsByStatus.values()].flat().find(
 				(c) =>
 					(deadLoopPaneIds.has(c.pane.id) ||
@@ -7364,9 +7390,24 @@ function DevBoardPage() {
 			) ??
 			pickRemoteReconnect();
 		if (!card) return;
-		autoResumedRef.current.add(card.pane.id);
 		autoResumingRef.current = true;
-		void resumeCardRef.current(card, true).finally(() => {
+		const resume = async () => {
+			// The list is polled: a session that started since the last poll isn't
+			// on it, and resuming that one ends the Claude that just started.
+			if (died) {
+				const now = await utils.client.terminal.listDaemonSessions
+					.query()
+					.catch(() => null);
+				if (now) utils.terminal.listDaemonSessions.setData(undefined, now);
+				if (
+					now?.sessions.some((s) => s.sessionId === died.pane.id && s.isAlive)
+				)
+					return;
+			}
+			autoResumedRef.current.add(card.pane.id);
+			await resumeCardRef.current(card, true);
+		};
+		void resume().finally(() => {
 			autoResumingRef.current = false;
 			setAutoResumeTick((tick) => tick + 1);
 		});
@@ -7564,7 +7605,13 @@ function DevBoardPage() {
 			const { remote, own } = (event as CustomEvent<ClaudeSignedIn>).detail;
 			const onSide = [...cardsByStatusRef.current.values()]
 				.flat()
-				.filter((c) => !!c.pane.odinRemote === remote && !c.pane.odinQueued);
+				// A launch in line starts signed in. A Resume in line doesn't retry
+				// what failed, so it restarts like the rest.
+				.filter(
+					(c) =>
+						!!c.pane.odinRemote === remote &&
+						(!c.pane.odinQueued || isQueuedResume(c.pane.odinQueued)),
+				);
 			const cards = onSide.filter((c) => c.pane.id !== own?.pane);
 			const ownCard = onSide.find((c) => c.pane.id === own?.pane);
 			void (async () => {
@@ -7573,7 +7620,8 @@ function DevBoardPage() {
 				if (
 					ownCard &&
 					(own?.retry ||
-						(agentPaneIdsRef.current.has(ownCard.pane.id) &&
+						(!ownCard.pane.odinQueued &&
+							agentPaneIdsRef.current.has(ownCard.pane.id) &&
 							useTabsStore.getState().panes[ownCard.pane.id]?.status !==
 								"working"))
 				)

@@ -1490,21 +1490,13 @@ await step(
 		const run = fakeClaudeRuns().find((r) => r.args.includes(SESSION));
 		const sessionId = run?.args.match(/--session-id\n(\S+)/)?.[1];
 		if (!sessionId) throw new Error("the session ran without --session-id");
-		// On a busy runner the session can be launched again (a second Start
-		// now click, or a resume), so the claude on screen may not be the first
-		// one: talk to the one still running.
-		const live = fakeClaudeRuns().filter(
-			(r) =>
-				(r.args.includes(SESSION) || r.args.includes(sessionId)) &&
-				isAlive(r.pid),
+		// Once: a new session missing from the board's last poll read as died
+		// mid-turn, and the board resumed it over the Claude that just started.
+		const starts = fakeClaudeRuns().filter(
+			(r) => r.args.includes(SESSION) || r.args.includes(sessionId),
 		);
-		if (live.length && !live.some((r) => r.pid === sessionPid)) {
-			const next = Math.max(...live.map((r) => r.pid));
-			console.log(
-				`  note: the session's claude is pid ${next}, not ${sessionPid}`,
-			);
-			sessionPid = next;
-		}
+		if (starts.length !== 1)
+			throw new Error(`the new task started claude ${starts.length} times`);
 		const [port, paneId] = readFileSync(
 			join(home, `pane-${sessionPid}`),
 			"utf8",
