@@ -1283,6 +1283,24 @@ await step("Settings: exactly its ten screens, and each opens", async () => {
 	await waitForText("waiting on you");
 });
 
+await step(
+	"Agent to agent: its settings open on its own page, and Search settings finds them there",
+	async () => {
+		await rail("Agent to agent");
+		await click("a", "Settings");
+		await waitForText("match me on topics");
+		await waitForText("your team link");
+		await click("a", "Close settings");
+		await waitForText("your team link", false);
+		await rail("Settings");
+		await fill('input[aria-label="Search settings"]', "topics you follow");
+		await click("nav button", "Topics you follow");
+		await waitForText("close settings");
+		await expectHealthy();
+		await rail("Dev Board");
+	},
+);
+
 await step("The raven opens its panel in place", async () => {
 	await rail("Dev Board");
 	await waitForText("next in line");
