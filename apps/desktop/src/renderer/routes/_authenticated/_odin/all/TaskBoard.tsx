@@ -15,6 +15,7 @@ import { LuLayoutList, LuSquareKanban } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
 import { FeedSelect } from "../components/FeedChrome";
 import type { AllItem } from "./all-items";
+import { TaskFace } from "./TaskFace";
 import { SOURCE_ICON } from "./TaskTable";
 import {
 	type BoardColumn,
@@ -235,6 +236,8 @@ function Card({
 				{item.context && (
 					<span className="min-w-0 truncate">· {item.context}</span>
 				)}
+				<span className="ml-auto" />
+				<TaskFace item={item} />
 			</span>
 		</button>
 	);

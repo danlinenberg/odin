@@ -38,6 +38,7 @@ import { type FoundEmail, searchGmail } from "main/lib/gmail-imap";
 import { isGmailAuthFailure, plainText } from "main/lib/gmail-service";
 import { hasJiraOAuth, jiraRequestContext } from "main/lib/jira-token";
 import { clickupFetch } from "main/lib/read-link";
+import { taskPerson } from "main/lib/task-person";
 import { z } from "zod";
 
 export {
@@ -55,9 +56,14 @@ export {
 } from "main/lib/feeds";
 
 import { publicProcedure, router } from "../..";
-import { readOdinConfig, resolveGithubToken } from "../odin-config";
+import {
+	activeProfileId,
+	readOdinConfig,
+	resolveGithubToken,
+} from "../odin-config";
 import {
 	slackInlineAfter,
+	slackTeam,
 	slackThreadReplies,
 	slackWatchedThread,
 } from "../slack";
@@ -1060,6 +1066,18 @@ export const createWorkRouter = () => {
 				};
 			},
 		),
+
+		/** The teammate a task is about, with their photo: the face on its row. */
+		taskPerson: publicProcedure
+			.input(
+				z.object({
+					person: z.string().nullable(),
+					texts: z.array(z.string()),
+				}),
+			)
+			.query(async ({ input }) =>
+				taskPerson(input, await slackTeam(), activeProfileId()),
+			),
 
 		/**
 		 * Open PRs I authored + PRs waiting on my review + issues and PRs where

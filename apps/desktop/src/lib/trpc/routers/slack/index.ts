@@ -209,6 +209,61 @@ export async function slackPeople(): Promise<SlackPerson[]> {
 	return token ? workspacePeople(token) : [];
 }
 
+/**
+ * Who is on the other end of a linked Slack message: its author, or when I
+ * wrote it in a DM, the person I wrote to. A user id.
+ */
+export async function slackLinkUser(url: string): Promise<string | null> {
+	const token = slackToken();
+	const match = /\/archives\/([\w-]+)\/p(\d{10})(\d{6})/.exec(url);
+	if (!token || !match) return null;
+	const [, channel, secs, micros] = match;
+	const me = (await getIdentity(token)).userId;
+	// A DM has one other person, whoever wrote the message.
+	if (channel.startsWith("D")) {
+		const res = await slackRead<
+			SlackResponse & { channel?: { user?: string } }
+		>("conversations.info", { channel }, token);
+		if (res.channel?.user) return res.channel.user;
+	}
+	const res = await slackRead<SlackResponse & { message?: { user?: string } }>(
+		"reactions.get",
+		{ channel, timestamp: `${secs}.${micros}`, full: "true" },
+		token,
+	);
+	const author = res.message?.user;
+	return author && author !== me ? author : null;
+}
+
+/**
+ * The workspace a task's names are read against (main/lib/task-person.ts).
+ * A refused read is not asked again for five minutes: every task row asks.
+ */
+let teamFailed: { at: number; token: string } | null = null;
+export async function slackTeam(): Promise<{
+	people: SlackPerson[];
+	me: string | null;
+	workspace: string;
+}> {
+	const token = slackToken();
+	const none = { people: [], me: null, workspace: "" };
+	if (
+		!token ||
+		(teamFailed?.token === token && Date.now() - teamFailed.at < 5 * 60_000)
+	)
+		return none;
+	try {
+		const [people, identity] = await Promise.all([
+			workspacePeople(token),
+			getIdentity(token),
+		]);
+		return { people, me: identity.userId, workspace: identity.team };
+	} catch {
+		teamFailed = { at: Date.now(), token };
+		return none;
+	}
+}
+
 interface Identity {
 	userId: string;
 	user: string;

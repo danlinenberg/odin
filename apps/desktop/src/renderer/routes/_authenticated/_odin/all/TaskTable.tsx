@@ -47,6 +47,7 @@ import { usePendingFocus } from "../hooks/usePendingFocus";
 import { PANE_STATUS } from "../pane-status";
 import { type AllItem, bandOf, plainText, previewPastTitle } from "./all-items";
 import { useRowPreview } from "./row-preview";
+import { TaskFace } from "./TaskFace";
 import { type BulkActions, TaskRowMenu } from "./TaskRowMenu";
 import {
 	statusLabel,
@@ -110,7 +111,7 @@ const ASKS = new Set<AllItem["ask"]["kind"]>([
  */
 export const ROW_GRID = "flex items-center gap-2.5";
 export const COL = {
-	lead: "flex w-[60px] shrink-0 items-center justify-end gap-1.5",
+	lead: "flex w-[84px] shrink-0 items-center justify-end gap-1.5",
 	task: "flex min-h-[30px] min-w-0 flex-1 flex-col justify-center",
 	drop: "flex w-[92px] shrink-0 items-center @max-[820px]:hidden",
 	priority:
@@ -448,6 +449,7 @@ export function TaskRow({
 							title={item.source}
 							aria-label={item.source}
 						/>
+						<TaskFace item={item} />
 					</span>
 					{/* Two lines tall even with no preview, so rows keep one height. */}
 					<div className={cn(COL.task, "relative min-h-[37px] cursor-pointer")}>
