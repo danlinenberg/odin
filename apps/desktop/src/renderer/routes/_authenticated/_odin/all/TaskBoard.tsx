@@ -71,7 +71,7 @@ export function TaskViewSwitch({
 				<button
 					type="button"
 					aria-pressed={view === "board"}
-					title="Board - a column per Type, Status or Priority"
+					title="Board - a column per Next step, Type, Status or Priority"
 					onClick={() => onView("board")}
 					className={segment(view === "board")}
 				>
@@ -93,10 +93,13 @@ export function TaskBoard({
 	openKey,
 	onOpen,
 	onMove,
+	extraFor,
 }: {
 	columns: BoardColumn[];
 	openKey: string | null;
 	onOpen: (key: string) => void;
+	/** A card's own line and button; without them it says where it came from. */
+	extraFor?: (item: AllItem) => CardExtra;
 	onMove: (item: AllItem, columnId: string) => void;
 }) {
 	const sensors = useSensors(
@@ -132,6 +135,7 @@ export function TaskBoard({
 						column={column}
 						openKey={openKey}
 						onOpen={onOpen}
+						extraFor={extraFor}
 					/>
 				))}
 			</div>
@@ -146,10 +150,12 @@ function Column({
 	column,
 	openKey,
 	onOpen,
+	extraFor,
 }: {
 	column: BoardColumn;
 	openKey: string | null;
 	onOpen: (key: string) => void;
+	extraFor?: (item: AllItem) => CardExtra;
 }) {
 	const { setNodeRef, isOver } = useDroppable({ id: column.id });
 	return (
@@ -157,7 +163,8 @@ function Column({
 			ref={setNodeRef}
 			data-board-column={column.label}
 			className={cn(
-				"flex w-[260px] shrink-0 flex-col rounded-[10px] border bg-card/40",
+				"flex flex-col rounded-[10px] border bg-card/40",
+				column.hint ? "min-w-[230px] flex-1" : "w-[260px] shrink-0",
 				isOver ? "border-primary/60 bg-primary/5" : "border-border",
 			)}
 		>
@@ -167,6 +174,11 @@ function Column({
 					{column.items.length}
 				</span>
 			</div>
+			{column.hint && (
+				<p className="px-3 pb-2 text-[12px] text-muted-foreground">
+					{column.hint}
+				</p>
+			)}
 			<div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2 pb-2">
 				{column.items.map((item) => (
 					<DraggableCard
@@ -174,6 +186,7 @@ function Column({
 						item={item}
 						open={item.key === openKey}
 						onOpen={() => onOpen(item.key)}
+						extra={extraFor?.(item)}
 					/>
 				))}
 			</div>
@@ -185,10 +198,12 @@ function DraggableCard({
 	item,
 	open,
 	onOpen,
+	extra,
 }: {
 	item: AllItem;
 	open: boolean;
 	onOpen: () => void;
+	extra?: CardExtra;
 }) {
 	const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
 		id: item.key,
@@ -200,42 +215,82 @@ function DraggableCard({
 			{...listeners}
 			className={cn(isDragging && "opacity-40")}
 		>
-			<Card item={item} open={open} onOpen={onOpen} />
+			<Card item={item} open={open} onOpen={onOpen} extra={extra} />
 		</div>
 	);
 }
 
-/** A task on the board: its title, and where it came from. */
+/** What the Next step board adds to a card. */
+export interface CardExtra {
+	line?: string;
+	action?: {
+		label: string;
+		title?: string;
+		className: string;
+		disabled?: boolean;
+		run: () => void;
+	};
+}
+
+/** A task on the board: its title, its next step, and where it came from. */
 function Card({
 	item,
 	open,
 	onOpen,
+	extra,
 }: {
 	item: AllItem;
 	open: boolean;
 	onOpen?: () => void;
+	extra?: CardExtra;
 }) {
 	const Icon = SOURCE_ICON[item.to];
+	const from = (
+		<span className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
+			{Icon && <Icon className="size-3 shrink-0" aria-hidden />}
+			<span className="shrink-0">{item.source}</span>
+			{item.context && (
+				<span className="min-w-0 truncate">· {item.context}</span>
+			)}
+		</span>
+	);
 	return (
-		<button
-			type="button"
-			data-task-card={item.key}
-			onClick={onOpen}
+		<div
 			className={cn(
-				"flex w-full flex-col gap-1 rounded-md border bg-card px-2.5 py-2 text-left shadow-sm hover:bg-secondary",
+				"rounded-md border bg-card shadow-sm hover:bg-secondary",
 				open ? "border-primary/60" : "border-border",
 			)}
 		>
-			<span className="line-clamp-3 text-[13px] text-foreground">
-				{emojify(item.title)}
-			</span>
-			<span className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
-				{Icon && <Icon className="size-3 shrink-0" aria-hidden />}
-				<span className="shrink-0">{item.source}</span>
-				{item.context && (
-					<span className="min-w-0 truncate">· {item.context}</span>
+			<button
+				type="button"
+				data-task-card={item.key}
+				onClick={onOpen}
+				className="flex w-full flex-col gap-1 px-2.5 py-2 text-left"
+			>
+				<span className="line-clamp-3 text-[13px] text-foreground">
+					{emojify(item.title)}
+				</span>
+				{extra?.line && (
+					<span dir="auto" className="text-[12px] text-soft-foreground">
+						{emojify(extra.line)}
+					</span>
 				)}
-			</span>
-		</button>
+				{!extra?.action && from}
+			</button>
+			{extra?.action && (
+				<div className="flex items-center justify-between gap-2 px-2.5 pb-2">
+					{from}
+					<button
+						type="button"
+						title={extra.action.title}
+						disabled={extra.action.disabled}
+						onClick={extra.action.run}
+						className={extra.action.className}
+					>
+						{extra.action.label}
+					</button>
+				</div>
+			)}
+		</div>
 	);
 }
