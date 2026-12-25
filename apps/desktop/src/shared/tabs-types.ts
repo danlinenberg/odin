@@ -240,6 +240,8 @@ export interface Pane {
 	odinQueued?: {
 		command: string;
 		reason: string;
+		/** What a local Resume opens with, so a later Restart can keep it (see openingWithQueued). */
+		prompt?: string;
 		/**
 		 * A launch to the remote host: what rebuilds its command at start, as
 		 * the one built at queue time carries a token ticket that expires.

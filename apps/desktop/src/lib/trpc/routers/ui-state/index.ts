@@ -115,6 +115,7 @@ export const paneSchema = z.object({
 		.object({
 			command: z.string(),
 			reason: z.string(),
+			prompt: z.string().optional(),
 			remote: z
 				.object({
 					pane: z.string(),

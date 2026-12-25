@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { isQueuedResume } from "./queued-resume";
+import { isQueuedResume, openingWithQueued } from "./queued-resume";
 
 describe("isQueuedResume", () => {
 	it("is true for a local Resume held at the gate", () => {
@@ -36,5 +36,32 @@ describe("isQueuedResume", () => {
 				remote: { ...remote, claudeArgs: "--session-id abc" },
 			}),
 		).toBe(false);
+	});
+});
+
+describe("openingWithQueued", () => {
+	const queued = { command: "claude --resume abc", reason: "busy" };
+	const remote = { pane: "p", repoPath: null, claudeArgs: "--resume abc" };
+
+	it("keeps what the waiting Resume was to say", () => {
+		expect(openingWithQueued({ ...queued, prompt: "retry" }, "hello")).toBe(
+			"retry\n\nhello",
+		);
+		expect(
+			openingWithQueued(
+				{ ...queued, remote: { ...remote, prompt: "retry" } },
+				"hello",
+			),
+		).toBe("retry\n\nhello");
+	});
+
+	it("is the new one alone when the waiting Resume had nothing to say", () => {
+		expect(openingWithQueued(queued, "hello")).toBe("hello");
+	});
+
+	it("does not say the same thing twice", () => {
+		expect(openingWithQueued({ ...queued, prompt: "retry" }, "retry")).toBe(
+			"retry",
+		);
 	});
 });
