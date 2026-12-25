@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AllItem } from "./all-items";
-import { groupTasks, toggleFold } from "./task-board";
+import { groupTasks, toggleFold, turnOfTask } from "./task-board";
 import type { TaskType } from "./task-meta";
 
 const row = (key: string, extra: Partial<AllItem> = {}) =>
@@ -20,6 +20,7 @@ describe("groupTasks", () => {
 	const meta = {
 		types,
 		statusOf: (item: AllItem) => statuses[item.key] ?? "waiting",
+		turnOf: () => "you" as const,
 	};
 
 	test("by type: your pick, else what the source implies, else No type", () => {
@@ -72,6 +73,7 @@ describe("groupTasks", () => {
 		const columns = groupTasks([row("old")], "status", {
 			types: {},
 			statusOf: () => "gone",
+			turnOf: () => "you",
 		});
 		expect(columns[0].items.map((item) => item.key)).toEqual(["old"]);
 	});
@@ -81,4 +83,17 @@ test("toggleFold: a click folds a group, the next one unfolds it, others stay", 
 	const folded = toggleFold(["later"], "in-progress");
 	expect(folded).toEqual(["later", "in-progress"]);
 	expect(toggleFold(folded, "later")).toEqual(["in-progress"]);
+});
+
+test("turnOfTask: the session decides, then a wait, then whether Odin can do it alone", () => {
+	const at = (session: Parameters<typeof turnOfTask>[0]["session"]) =>
+		turnOfTask({ session, alone: true, waits: true });
+	expect(at("working")).toBe("working");
+	expect(at("review")).toBe("ready");
+	expect(at("permission")).toBe("you");
+	expect(at("failed")).toBe("you");
+	expect(at("idle")).toBe("you");
+	expect(at(null)).toBe("others");
+	expect(turnOfTask({ session: null, alone: true, waits: false })).toBe("odin");
+	expect(turnOfTask({ session: null, alone: false, waits: false })).toBe("you");
 });

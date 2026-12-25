@@ -219,7 +219,7 @@ writeFileSync(
 	// Windows pid and stays alive itself.
 	// `auth login` prints its link the way the real one does and waits for the
 	// approval ($HOME/login-ok); each run is a line in $HOME/logins.
-	`#!/bin/sh\nif [ "$1 $2" = "auth status" ]; then echo '{"loggedIn":true}'; exit 0; fi\nif [ "$1 $2" = "auth login" ]; then echo run >> "$HOME/logins"; u="https://claude.example.com/login?n=$(wc -l < "$HOME/logins" | tr -d ' ')"; printf "If the browser didn't open, visit:\\n\\033]8;;%s\\007%s\\033]8;;\\007\\nPaste code here if prompted > " "$u" "$u"; i=0; while [ $i -lt 120 ]; do [ -e "$HOME/login-ok" ] && exit 0; sleep 1; i=$((i+1)); done; exit 1; fi\np=$$; [ -r /proc/$$/winpid ] && p=$(cat /proc/$$/winpid)\nfor a; do [ "$prev" = --session-id ] && mkdir -p "$HOME/.claude/projects/smoke" && : > "$HOME/.claude/projects/smoke/$a.jsonl"; prev=$a; done\nprintf '%s %s' "$ODIN_PORT" "$ODIN_PANE_ID" > "$HOME/pane-$p"\nprintf '%s\\n' "$@" > "$HOME/.claude-$p"\nmv "$HOME/.claude-$p" "$HOME/claude-$p.args"\necho "fake claude is working"\ni=0; while [ $i -lt 600 ]; do [ -e "$HOME/idle-$p" ] && { rm "$HOME/idle-$p"; printf '%s\\n' "────────────────────" "❯ " "────────────────────" "  ? for shortcuts"; }; sleep 1; i=$((i+1)); done\n`,
+	`#!/bin/sh\nif [ "$1 $2" = "auth status" ]; then echo '{"loggedIn":true}'; exit 0; fi\nif [ "$1 $2" = "auth login" ]; then echo run >> "$HOME/logins"; u="https://claude.example.com/login?n=$(wc -l < "$HOME/logins" | tr -d ' ')"; printf "If the browser didn't open, visit:\\n\\033]8;;%s\\007%s\\033]8;;\\007\\nPaste code here if prompted > " "$u" "$u"; i=0; while [ $i -lt 120 ]; do [ -e "$HOME/login-ok" ] && exit 0; sleep 1; i=$((i+1)); done; exit 1; fi\np=$$; [ -r /proc/$$/winpid ] && p=$(cat /proc/$$/winpid)\nfor a; do [ "$prev" = --session-id ] && mkdir -p "$HOME/.claude/projects/smoke" && : > "$HOME/.claude/projects/smoke/$a.jsonl"; prev=$a; done\ncase "$*" in *"--- TASKS ---"*) echo '{"tasks": [[1, "me", "Say which smoke to test"]]}'; exit;; esac\nprintf '%s %s' "$ODIN_PORT" "$ODIN_PANE_ID" > "$HOME/pane-$p"\nprintf '%s\\n' "$@" > "$HOME/.claude-$p"\nmv "$HOME/.claude-$p" "$HOME/claude-$p.args"\necho "fake claude is working"\ni=0; while [ $i -lt 600 ]; do [ -e "$HOME/idle-$p" ] && { rm "$HOME/idle-$p"; printf '%s\\n' "────────────────────" "❯ " "────────────────────" "  ? for shortcuts"; }; sleep 1; i=$((i+1)); done\n`,
 	{ mode: 0o755 },
 );
 // A Mac without the Command Line Tools: /usr/bin/git is Apple's stub, which
@@ -833,6 +833,25 @@ await step("a new profile sees none of the first one's tasks", async () => {
 	await click("button", "Switch to");
 	await click("a", "Back");
 	await rail("Tasks");
+	await waitForText(TASK);
+});
+
+await step("Board by Next step says what a task needs from you", async () => {
+	await rail("Tasks");
+	await click("button", "Board");
+	await page(`(() => {
+		const pick = document.querySelector('select[title^="Group by"]');
+		Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(pick, "turn");
+		pick.dispatchEvent(new Event("change", { bubbles: true }));
+	})()`);
+	// The fake claude is a shell script, which a headless call on Windows
+	// can't run: no line there.
+	if (!WIN) await waitForText("Say which smoke to test");
+	const column = await page<string | null>(
+		`[...document.querySelectorAll("[data-task-card]")].find((c) => c.textContent.includes(${JSON.stringify(TASK)}))?.closest("[data-board-column]")?.dataset.boardColumn ?? null`,
+	);
+	if (column !== "Needs you") throw new Error(`the task is in ${column}`);
+	await click("button", "List");
 	await waitForText(TASK);
 });
 

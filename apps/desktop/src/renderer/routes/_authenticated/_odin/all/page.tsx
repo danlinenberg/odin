@@ -23,12 +23,17 @@ import { LuChevronDown, LuChevronRight } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { openUrl } from "renderer/stores/in-app-browser";
+import { useTabsStore } from "renderer/stores/tabs/store";
+import type { PaneStatus } from "shared/tabs-types";
+import { cardColumn, useCardFlags } from "../board/card-flags";
 import {
 	FEED_ROW,
 	FeedDivider,
 	FeedHeader,
 	FeedSearch,
 	FeedSelect,
+	ROW_LIVE_BUTTON,
+	ROW_START_BUTTON,
 	SECTION_HINT,
 	SECTION_LABEL,
 	SyncButton,
@@ -39,6 +44,7 @@ import { useDone } from "../hooks/useDone";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { PRIORITY_LABELS, useOdinTasks } from "../hooks/useOdinTasks";
 import { usePendingFocus } from "../hooks/usePendingFocus";
+import { PANE_STATUS } from "../pane-status";
 import {
 	type AllItem,
 	type Band,
@@ -51,9 +57,15 @@ import { useBulkTicks } from "./BulkBar";
 import { ComposeTask } from "./ComposeTask";
 import { ruleLabel, useDropRules } from "./drop-rules";
 import { droppedWhy, putAwayWhy } from "./graveyard";
+import {
+	mostUrgent,
+	stampOf,
+	useHandsOff,
+	useJudgeHandsOff,
+} from "./hands-off";
 import { useMetaOptions } from "./MetaOptionSelect";
 import { revealRow, rowPlace } from "./reveal-row";
-import { TaskBoard, TaskViewSwitch } from "./TaskBoard";
+import { type CardExtra, TaskBoard, TaskViewSwitch } from "./TaskBoard";
 import { TaskSidePanel } from "./TaskSidePanel";
 import {
 	type SortableBits,
@@ -62,11 +74,18 @@ import {
 	TaskRow,
 	TaskTableHeader,
 	useTaskRows,
+	waitLine,
 } from "./TaskTable";
-import { groupTasks, type TaskSection, useTaskView } from "./task-board";
+import {
+	groupTasks,
+	type TaskSection,
+	turnOfTask,
+	useTaskView,
+} from "./task-board";
 import { type TaskStatus, type TaskType, useTaskMeta } from "./task-meta";
 import { useTitleOverrides } from "./title-overrides";
 import { useAllItems, useSearchableItems } from "./use-all-items";
+import { HAND_OVER_TIP } from "./use-start-item";
 
 /** `open`: a row key whose details to open - how Search all lands on a row. */
 type AllSearch = { open?: string };
@@ -174,7 +193,10 @@ function AllFeedPage() {
 	const needle = search.trim().toLowerCase();
 	const reminders = useReminders((s) => s.reminders);
 	const rows = useTaskRows(() => void reactions.refetch());
+	const myNotes = useTaskMeta((s) => s.notes);
 	const { livePaneFor } = rows;
+	const panes = useTabsStore((s) => s.panes);
+	const flags = useCardFlags();
 	const goToPane = (paneId: string) => {
 		usePendingFocus.getState().focus(paneId);
 		navigate({ to: "/board" });
@@ -447,18 +469,121 @@ function AllFeedPage() {
 		return out;
 	}, [items, reminders, readingKeys, now, inProgressKeys]);
 
+	const board = view === "board" && !showDone;
+	const byTurn = board && groupBy === "turn";
+	// Handed over from this board: a new session reads as idle until its Claude
+	// is up and the session poll has seen it, which would put it in Needs you.
+	const [handedAt, setHandedAt] = useState<Record<string, number>>({});
+	const handOver = (item: AllItem) => {
+		setHandedAt((at) => ({ ...at, [item.key]: Date.now() }));
+		void rows.startMany([item], true);
+	};
+	const sessionOf = (
+		item: AllItem,
+	): { column: PaneStatus; label: string } | null => {
+		const paneId = livePaneFor(item);
+		const pane = paneId ? panes[paneId] : undefined;
+		if (!pane) return null;
+		if (pane.odinQueued)
+			return { column: "working", label: "Waiting for its turn to start" };
+		const column = cardColumn(pane, rows.sessionAlive(pane.id), flags);
+		if (
+			(column === "idle" || (pane.status ?? "idle") === "idle") &&
+			now - (handedAt[item.key] ?? 0) < 60_000
+		)
+			return { column: "working", label: "Starting" };
+		return { column, label: PANE_STATUS[column].label };
+	};
+	// The most urgent first, in every column and for the check.
+	const turnItems = byTurn
+		? mostUrgent([...queued, ...parked, ...items], (item) =>
+				queue.includes(item.key)
+					? "now"
+					: bandOf(
+							item,
+							isDue(effectiveDue(item.key, reminders, item.dueDate), now),
+							now,
+							readingKeys.has(item.key),
+						),
+			)
+		: [];
+	const handsOff = useJudgeHandsOff(
+		turnItems.filter((item) => !parkedBy[item.key] && !livePaneFor(item)),
+		myNotes,
+	);
+	const turnColumns = groupTasks(turnItems, "turn", {
+		types,
+		statusOf,
+		turnOf: (item) =>
+			turnOfTask({
+				session: sessionOf(item)?.column ?? null,
+				alone: handsOff.notes[item.key]?.alone ?? false,
+				waits: !!parkedBy[item.key],
+			}),
+	})
+		.filter((column) => column.id !== "others" || column.items.length > 0)
+		.map((column) =>
+			column.id === "odin" && handsOff.checking > 0 && !handsOff.error
+				? { ...column, hint: `Checking ${handsOff.checking} more…` }
+				: column,
+		);
+	const turnCard = (item: AllItem): CardExtra => {
+		const paneId = livePaneFor(item);
+		const session = sessionOf(item);
+		if (paneId && session)
+			return {
+				line: session.label,
+				action: {
+					label: "Open session",
+					className: ROW_LIVE_BUTTON,
+					run: () => goToPane(paneId),
+				},
+			};
+		const wait = parkedBy[item.key];
+		if (wait) return { line: waitLine(wait, now) };
+		const note = handsOff.notes[item.key];
+		return {
+			line: note?.line,
+			action: note?.alone
+				? {
+						label:
+							rows.launchingKey === item.launch.key
+								? "Starting…"
+								: "Let Odin do it",
+						title: HAND_OVER_TIP,
+						className: ROW_START_BUTTON,
+						disabled: rows.isLaunching,
+						run: () => handOver(item),
+					}
+				: undefined,
+		};
+	};
 	// Odin's own status, so a Read later row keeps the column its status says.
 	const boardColumns = useMemo(
 		() =>
 			groupTasks([...queued, ...parked, ...items], groupBy, {
 				types,
 				statusOf,
+				turnOf: () => "you",
 			}),
 		[queued, parked, items, groupBy, types, statusOf],
 	);
 	// A card dragged to another column takes that column's value.
 	const moveCard = (item: AllItem, to: string) => {
-		if (groupBy === "type") setRowType(item.key, (to as TaskType) || null);
+		if (groupBy === "turn") {
+			// A session's column is where the session stands, not a pick.
+			if (livePaneFor(item)) return;
+			if (to === "working") handOver(item);
+			else if (to === "you" || to === "odin")
+				useHandsOff.getState().add({
+					[item.key]: {
+						alone: to === "odin",
+						line: "",
+						of: stampOf(item, myNotes[item.key]),
+					},
+				});
+		} else if (groupBy === "type")
+			setRowType(item.key, (to as TaskType) || null);
 		else if (groupBy === "status")
 			setRowStatus(item.key, to === "waiting" ? null : (to as TaskStatus));
 		else {
@@ -472,8 +597,6 @@ function AllFeedPage() {
 				);
 		}
 	};
-	const board = view === "board" && !showDone;
-
 	// Ticked rows, for acting on many at once - the bar over the list and a
 	// ticked row's right-click.
 	const ticks = useBulkTicks(items, rows, { merge: true });
@@ -747,10 +870,25 @@ function AllFeedPage() {
 				<ComposeTask draftKey="all-tasks-box" fields />
 			</div>
 
+			{byTurn && handsOff.error && (
+				<div className="flex items-center gap-2 border-b border-border px-[18px] py-1.5 text-[12px] text-muted-foreground">
+					<span className="min-w-0 truncate">
+						Couldn't check what Odin can do: {handsOff.error}
+					</span>
+					<button
+						type="button"
+						onClick={handsOff.retry}
+						className="font-semibold text-soft-foreground hover:text-foreground"
+					>
+						Retry
+					</button>
+				</div>
+			)}
 			<div className="flex min-h-0 flex-1">
 				{board && (
 					<TaskBoard
-						columns={boardColumns}
+						columns={byTurn ? turnColumns : boardColumns}
+						extraFor={byTurn ? turnCard : undefined}
 						openKey={openKey}
 						onOpen={(key) => setOpenKey(key === openKey ? null : key)}
 						onMove={moveCard}

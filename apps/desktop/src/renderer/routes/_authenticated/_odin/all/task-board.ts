@@ -1,3 +1,4 @@
+import type { PaneStatus } from "shared/tabs-types";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { AllItem } from "./all-items";
@@ -8,9 +9,13 @@ import { TASK_STATUSES, TASK_TYPES, type TaskType, typeOf } from "./task-meta";
  * "Group by", each task a card in its column. The list stays the default.
  */
 export type TaskView = "list" | "board";
-export type GroupBy = "type" | "status" | "priority";
+export type GroupBy = "turn" | "type" | "status" | "priority";
+
+/** Who has a task's next step, or the session on it. */
+export type Turn = "you" | "odin" | "working" | "ready" | "others";
 
 export const GROUP_BYS: { id: GroupBy; label: string }[] = [
+	{ id: "turn", label: "Next step" },
 	{ id: "type", label: "Type" },
 	{ id: "status", label: "Status" },
 	{ id: "priority", label: "Priority" },
@@ -20,19 +25,33 @@ export const GROUP_BYS: { id: GroupBy; label: string }[] = [
 export interface BoardColumn {
 	id: string;
 	label: string;
+	/** What the column holds, under its name. */
+	hint?: string;
 	items: AllItem[];
 }
 
-const COLUMNS: Record<GroupBy, { id: string; label: string }[]> = {
-	type: [...TASK_TYPES, { id: "", label: "No type" }],
-	status: [{ id: "waiting", label: "Waiting on you" }, ...TASK_STATUSES],
-	priority: [
-		{ id: "high", label: "High" },
-		{ id: "medium", label: "Medium" },
-		{ id: "low", label: "Low" },
-		{ id: "", label: "No priority" },
-	],
-};
+const COLUMNS: Record<GroupBy, { id: string; label: string; hint?: string }[]> =
+	{
+		turn: [
+			{ id: "you", label: "Needs you", hint: "Odin can't go on without you" },
+			{ id: "odin", label: "Odin can do", hint: "Nothing needed from you" },
+			{
+				id: "working",
+				label: "Odin is working",
+				hint: "Nothing for you to do",
+			},
+			{ id: "ready", label: "Ready for you", hint: "Finished, have a look" },
+			{ id: "others", label: "Waiting on others", hint: "Back on their day" },
+		],
+		type: [...TASK_TYPES, { id: "", label: "No type" }],
+		status: [{ id: "waiting", label: "Waiting on you" }, ...TASK_STATUSES],
+		priority: [
+			{ id: "high", label: "High" },
+			{ id: "medium", label: "Medium" },
+			{ id: "low", label: "Low" },
+			{ id: "", label: "No priority" },
+		],
+	};
 
 /**
  * The rows, split into the picked field's columns in a fixed order (every
@@ -46,6 +65,7 @@ export function groupTasks(
 	meta: {
 		types: Record<string, TaskType>;
 		statusOf: (item: AllItem) => string;
+		turnOf: (item: AllItem) => Turn;
 	},
 ): BoardColumn[] {
 	const columns = COLUMNS[groupBy].map((column) => ({
@@ -54,16 +74,40 @@ export function groupTasks(
 	}));
 	const byId = new Map(columns.map((column) => [column.id, column]));
 	const fieldOf = (item: AllItem): string =>
-		groupBy === "type"
-			? (typeOf(item, meta.types) ?? "")
-			: groupBy === "status"
-				? meta.statusOf(item)
-				: (item.urgency ?? "");
+		groupBy === "turn"
+			? meta.turnOf(item)
+			: groupBy === "type"
+				? (typeOf(item, meta.types) ?? "")
+				: groupBy === "status"
+					? meta.statusOf(item)
+					: (item.urgency ?? "");
 	for (const item of items) {
 		// A value with no column of its own (an old status) goes in the first.
 		(byId.get(fieldOf(item)) ?? columns[0]).items.push(item);
 	}
 	return columns;
+}
+
+/**
+ * Whose move a task is. A session on it says so by its Dev Board column; an
+ * idle one waits for you to resume it. With no session it is Odin's when Odin
+ * can finish it alone, and yours until that is known.
+ */
+export function turnOfTask({
+	session,
+	alone,
+	waits,
+}: {
+	session: PaneStatus | null;
+	alone: boolean;
+	/** Parked until someone else answers. */
+	waits: boolean;
+}): Turn {
+	if (session === "working") return "working";
+	if (session === "review") return "ready";
+	if (session) return "you";
+	if (waits) return "others";
+	return alone ? "odin" : "you";
 }
 
 /** The list's group headings, by the id their fold is kept under. */
@@ -98,7 +142,7 @@ export const useTaskView = create<{
 	persist(
 		(set) => ({
 			view: "list",
-			groupBy: "type",
+			groupBy: "turn",
 			folded: [],
 			setView: (view) => set({ view }),
 			setGroupBy: (groupBy) => set({ groupBy }),
