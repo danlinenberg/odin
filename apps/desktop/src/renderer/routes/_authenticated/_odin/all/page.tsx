@@ -657,7 +657,6 @@ function AllFeedPage() {
 			rows={rows}
 			now={now}
 			created={sortBy === "created"}
-			brief
 			handsOff={handsOff.notes[item.key]}
 			drag={drag}
 			{...ticks.rowProps(item)}
@@ -847,7 +846,6 @@ function AllFeedPage() {
 				<div className={cn(TABLE_LIST, board && "hidden")}>
 					{!showDone && items.length + queued.length + parked.length > 0 && (
 						<TaskTableHeader
-							brief
 							date={sortBy === "created" ? "Created" : "Updated"}
 						/>
 					)}

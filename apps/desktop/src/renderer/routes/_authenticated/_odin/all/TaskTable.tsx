@@ -191,14 +191,7 @@ const TABLE_ROW =
 export const TABLE_LIST = cn(FEED_LIST, "@container gap-0 pt-0");
 
 /** The column names, over the rows. */
-export function TaskTableHeader({
-	date = "Updated",
-	brief = false,
-}: {
-	date?: string;
-	/** All's shorter row: see TaskRow. */
-	brief?: boolean;
-}) {
+export function TaskTableHeader({ date = "Updated" }: { date?: string }) {
 	return (
 		<div
 			className={cn(
@@ -208,16 +201,12 @@ export function TaskTableHeader({
 		>
 			<span className={COL.lead} />
 			<span className={COL.task}>Task</span>
-			{!brief && <span className={COL.drop}>Sweep</span>}
+			<span className={COL.drop}>Sweep</span>
 			<span className="flex shrink-0 items-center gap-3">
-				{!brief && (
-					<>
-						<span className={COL.priority}>Priority</span>
-						<span className={COL.status}>Status</span>
-					</>
-				)}
+				<span className={COL.priority}>Priority</span>
+				<span className={COL.status}>Status</span>
 				<span className={COL.person}>From</span>
-				{!brief && <span className={COL.place}>Where</span>}
+				<span className={COL.place}>Where</span>
 				<span className={COL.date}>{date}</span>
 			</span>
 			<span className={COL.acts} />
@@ -367,7 +356,6 @@ export function TaskRow({
 	onOpen,
 	done = false,
 	bulk,
-	brief = false,
 	handsOff,
 }: {
 	item: AllItem;
@@ -387,12 +375,6 @@ export function TaskRow({
 	done?: boolean;
 	/** Ticked with others: its right-click acts on every ticked row. */
 	bulk?: BulkActions;
-	/**
-	 * All's shorter row: the title and what happens next get the width. High
-	 * and a sweep's Drop show beside the title, the rest is in the side panel,
-	 * and the quiet icons show on the row you point at.
-	 */
-	brief?: boolean;
 	/** Can Odin finish it alone, and the line that says why. */
 	handsOff?: HandsOffNote;
 }) {
@@ -499,16 +481,6 @@ export function TaskRow({
 									</span>
 								)}
 							</button>
-							{brief && item.priority && /^high/i.test(item.priority) && (
-								<span className="shrink-0 text-[11px] font-semibold text-danger">
-									{item.priority}
-								</span>
-							)}
-							{brief && (
-								<span className="relative z-[1] shrink-0">
-									<SweepDrop itemKey={item.key} url={item.url} />
-								</span>
-							)}
 							{activePaneId && (
 								<>
 									<SessionChip
@@ -536,7 +508,7 @@ export function TaskRow({
 						{handsOff?.line && !wait && !activePaneId ? (
 							<div
 								dir="auto"
-								title={preview || undefined}
+								title={[handsOff.line, preview].filter(Boolean).join("\n\n")}
 								className="truncate text-[12px] text-muted-foreground"
 							>
 								<span
@@ -558,13 +530,11 @@ export function TaskRow({
 							</div>
 						) : null}
 					</div>
-					{!brief && (
-						<span className={COL.drop}>
-							<SweepDrop itemKey={item.key} url={item.url} />
-						</span>
-					)}
+					<span className={COL.drop}>
+						<SweepDrop itemKey={item.key} url={item.url} />
+					</span>
 					<div className="flex shrink-0 items-center gap-3 text-[11px]">
-						<span className={brief ? "hidden" : COL.priority}>
+						<span className={COL.priority}>
 							{item.priority && (
 								<span
 									className={cn(
@@ -576,7 +546,7 @@ export function TaskRow({
 								</span>
 							)}
 						</span>
-						<span className={brief ? "hidden" : COL.status}>
+						<span className={COL.status}>
 							<RowStatus
 								odin={
 									isReading
@@ -595,9 +565,7 @@ export function TaskRow({
 							)}
 						</span>
 						<span
-							className={
-								brief ? "hidden" : cn(COL.place, "text-muted-foreground")
-							}
+							className={cn(COL.place, "text-muted-foreground")}
 							title={item.context ?? undefined}
 						>
 							{item.context}
@@ -623,16 +591,8 @@ export function TaskRow({
 						</span>
 					</div>
 					{/* The quiet actions, always there as icons with an instant name:
-				    hiding them until hover made the row's own data vanish. A brief row
-				    has nothing in their place to lose. */}
-					<span
-						className={cn(
-							COL.acts,
-							brief &&
-								!isOpen &&
-								"opacity-0 focus-within:opacity-100 group-hover:opacity-100",
-						)}
-					>
+				    hiding them until hover made the row's own data vanish. */}
+					<span className={COL.acts}>
 						{url ? (
 							<IconTip label={`Open in ${item.source}`}>
 								<button
