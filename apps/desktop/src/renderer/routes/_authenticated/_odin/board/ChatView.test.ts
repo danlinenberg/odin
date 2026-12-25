@@ -1726,7 +1726,25 @@ describe("latestView", () => {
 describe("needsClaudeLogin", () => {
 	test("a missing or expired Claude sign-in, not an API error", () => {
 		expect(needsClaudeLogin("Not logged in · Please run /login")).toBe(true);
-		expect(needsClaudeLogin("Login expired · Please run /login")).toBe(true);
+		for (const text of [
+			"Login expired · Please run /login",
+			// Newer Claude Code: no /login in it, so the chat showed no button.
+			"Login expired · Sign in again to continue",
+			"Your login expired. Sign in again to continue.",
+			"Authentication required · Sign in again to continue",
+			"Login reached its time limit · Please run /login",
+			"Failed to authenticate: this login reached its time limit · Sign in again to continue",
+			"Failed to authenticate: OAuth session expired and could not be refreshed",
+			"OAuth token revoked · Please run /login",
+			"Please run /login · API Error: 401 Invalid authentication credentials",
+		])
+			expect([text, needsClaudeLogin(text)]).toEqual([text, true]);
+		for (const text of [
+			"Your login expired yesterday, so I used the saved token.",
+			"The page says: Login expired. Sign in again to continue.",
+			"Authentication required for this endpoint; I added a header.",
+		])
+			expect([text, needsClaudeLogin(text)]).toEqual([text, false]);
 		expect(
 			needsClaudeLogin(
 				"Please run /login · API Error: 403 Attention Required!",
