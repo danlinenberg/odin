@@ -14,6 +14,7 @@ import { claudePrint } from "main/lib/claude-sessions/summarize";
 import { CONNECT_NOTE_START } from "shared/session-group";
 import {
 	askNote,
+	isTopicId,
 	matchIdFor,
 	overlapPrompt,
 	parseMatches,
@@ -25,6 +26,9 @@ import {
 	revealNote,
 	type Summary,
 	summaryOf,
+	topicPrompt,
+	topicQuestion,
+	topicSummaries,
 } from "./overlap-logic";
 import { ask, handle, peerName, talkSession, team } from "./peers";
 
@@ -38,6 +42,11 @@ import { ask, handle, peerName, talkSession, team } from "./peers";
  * its latest reply, and the question stays until they answer. The agents
  * talk only after both say yes. A "no" stays changeable to a yes later, and
  * is sent only with a reason the user wrote for it.
+ *
+ * A person can also follow topics in their own words: a teammate's session
+ * about one is a match too, with the topic in place of a session of mine
+ * (its id is the match's paneId). After both yeses my Odin asks their agent
+ * about it, as Ask a teammate's agent does.
  */
 
 const RESEND_MS = 6 * 3600_000;
@@ -47,7 +56,12 @@ const MAX_REASON = 300;
 
 type MatchState = {
 	peer: string;
+	/** My session, or the id of the topic I follow (isTopicId). */
 	paneId: string;
+	/** The topic they follow that my session is about. */
+	follows?: string;
+	/** Both said yes to a topic of mine: the next tick asks their agent. */
+	toAsk?: boolean;
 	/** Their session's id on their Odin, so their yes finds this match among several. */
 	theirSession?: string;
 	/** Filled once they said yes: their summary. */
@@ -127,14 +141,27 @@ function mySessions(local = false): (Summary & { paneId: string })[] {
 	}));
 }
 
+const myTopics = () =>
+	topicSummaries(readOdinConfig().agentTalk?.topics ?? []).map((t) => ({
+		...t,
+		paneId: t.id,
+	}));
+
+/** My side of a match, while it is still there: an open session, or a topic I follow. */
+const mySide = (id: string) =>
+	(isTopicId(id) ? myTopics() : mySessions()).find((s) => s.paneId === id);
+
 /** This session already has an open question about that teammate. */
 const asked = (state: OverlapState, peer: string, paneId: string) =>
 	Object.values(state.matches).some(
 		(m) => m.peer === peer && m.paneId === paneId && !m.told,
 	);
 
-const deliver = async (paneId: string, text: string) =>
-	(await import("./index")).deliver(paneId, text);
+/** Types a note into my session; a topic has none, and Odin's window asks. */
+const deliver = async (paneId: string, text: string) => {
+	if (isTopicId(paneId)) return;
+	await (await import("./index")).deliver(paneId, text);
+};
 
 /** Sonnet's answer to a prompt, with no tools and no transcript left behind. */
 export async function askSonnet(prompt: string): Promise<string> {
@@ -164,9 +191,13 @@ export async function askSonnet(prompt: string): Promise<string> {
 
 /** Claude's matches between their sessions and mine; cached, as both sides resend. */
 const cache = new Map<string, ReturnType<typeof parseMatches>>();
-async function compare(theirs: Summary[], mine: Summary[]) {
+async function compare(
+	theirs: Summary[],
+	mine: Summary[],
+	promptFor = overlapPrompt,
+) {
 	if (!theirs.length || !mine.length) return [];
-	const prompt = overlapPrompt(theirs, mine);
+	const prompt = promptFor(theirs, mine);
 	const hit = cache.get(prompt);
 	if (hit) return hit;
 	const out = parseMatches(await askSonnet(prompt), theirs, mine);
@@ -175,9 +206,13 @@ async function compare(theirs: Summary[], mine: Summary[]) {
 	return out;
 }
 
-/** The conversation my session started, if any: a new match joins it instead of starting a pair. */
+/** My session already started a conversation: a new match joins it instead of starting a pair. */
 const hosted = async (paneId: string) =>
 	(await import("./index")).hostedConversation(paneId);
+
+/** My side starts the conversation: it already has one, or it is a topic, whose follower always asks. */
+const starts = async (paneId: string) =>
+	isTopicId(paneId) || !!(await hosted(paneId));
 
 /**
  * Both said yes: tell my session who it is. `starter` opens the conversation,
@@ -186,17 +221,29 @@ const hosted = async (paneId: string) =>
 async function reveal(m: MatchState, starter: boolean) {
 	if (m.told || !m.theirs) return;
 	m.told = true;
+	if (isTopicId(m.paneId)) {
+		// Not now: their Odin takes the question as matched only once it handled the yes.
+		m.toAsk = starter || undefined;
+		return;
+	}
 	const group = starter ? await hosted(m.paneId) : undefined;
 	await deliver(
 		m.paneId,
-		revealNote(peerName(m.peer), m.theirs, starter, group),
+		revealNote(
+			peerName(m.peer),
+			m.follows
+				? `(no session: they follow the topic "${m.follows}")`
+				: m.theirs,
+			starter,
+			group,
+		),
 	);
 }
 
 /** Where a teammate's new conversation goes: the session a mutual yes matched with them. */
 export function matchedPane(peer: string): string | undefined {
 	const m = Object.values(load().matches).find(
-		(m) => m.peer === peer && m.told && !m.used,
+		(m) => m.peer === peer && m.told && !m.used && !isTopicId(m.paneId),
 	);
 	if (!m) return undefined;
 	m.used = true;
@@ -229,9 +276,33 @@ handle("/sessions", async (key, body) => {
 		}));
 	const found = [];
 	const { talksWith } = await import("./index");
-	for (const pair of await compare(theirs, mySessions())) {
+	const topics = myTopics();
+	const [same, about] = await Promise.all([
+		compare(theirs, mySessions()),
+		compare(theirs, topics, topicPrompt),
+	]);
+	// Their session closed: nothing left to ask about it.
+	for (const [id, m] of Object.entries(state.matches))
+		if (
+			m.peer === key &&
+			isTopicId(m.paneId) &&
+			!m.told &&
+			!theirs.some((s: Summary) => s.id === m.theirSession)
+		)
+			delete state.matches[id];
+	// A session of mine on the same thing asks already: its topic doesn't ask again.
+	const onTopic = about.filter((p) => !same.some((s) => s.theirs === p.theirs));
+	for (const pair of [...same, ...onTopic]) {
 		const pairKey = `${key} ${pair.mine} ${pair.theirs}`;
-		if (state.pairs[pairKey] || asked(state, key, pair.mine)) continue;
+		const topic = topics.find((t) => t.id === pair.mine)?.summary;
+		if (topic && state.pairs[pairKey]) {
+			// Still open: keep it known, so an answered topic isn't asked again next week.
+			state.pairs[pairKey] = Date.now();
+			continue;
+		}
+		// One question at a time per session; a topic asks about every task on it.
+		if (state.pairs[pairKey] || (!topic && asked(state, key, pair.mine)))
+			continue;
 		state.pairs[pairKey] = Date.now();
 		const id = randomBytes(12).toString("hex");
 		// A session already talking with them chose them: that counts as my yes.
@@ -245,7 +316,7 @@ handle("/sessions", async (key, body) => {
 			myYes: talking || undefined,
 		};
 		// `mine` is opaque: it only keeps them from asking about this pair again.
-		found.push({ id, session: pair.theirs, mine: pair.mine });
+		found.push({ id, session: pair.theirs, mine: pair.mine, topic });
 		if (!talking) await deliver(pair.mine, askNote());
 	}
 	save(state);
@@ -263,10 +334,10 @@ handle("/yes", async (key, body) => {
 		throw new Error("no such match");
 	m.theirs = body.summary.slice(0, 600);
 	m.theirNo = undefined;
-	const mine = mySessions().find((s) => s.paneId === m.paneId);
+	const mine = mySide(m.paneId);
 	// Their yes completes it only when I said yes too. They start the
 	// conversation, unless only my session already has one they can join.
-	const mineHosts = !!(await hosted(m.paneId));
+	const mineHosts = await starts(m.paneId);
 	const reply =
 		m.myYes && mine ? { summary: mine.summary, hosts: mineHosts } : {};
 	if (m.myYes) await reveal(m, mineHosts && body.hosts !== true);
@@ -344,7 +415,7 @@ handle("/about", async (key, body) => {
 	);
 	const m = id ? matches[id] : undefined;
 	if (!m || m.peer !== key) throw new Error("no such match");
-	const mine = mySessions().find((s) => s.paneId === m.paneId);
+	const mine = mySide(m.paneId);
 	return {
 		summary: mine?.summary ?? "",
 		progress: await progressOfPane(m.paneId),
@@ -362,6 +433,10 @@ export function pendingMatches(): {
 	paneId: string;
 	about?: string;
 	progress?: string;
+	/** The topic of mine their session is about: no session of mine is in it. */
+	topic?: string;
+	/** The topic they follow that my session is about. */
+	follows?: string;
 	waiting: boolean;
 	declined: boolean;
 	/** The reason I gave with my no. */
@@ -371,10 +446,15 @@ export function pendingMatches(): {
 }[] {
 	const panes = appState.data.tabsState.panes ?? {};
 	return Object.entries(load().matches)
-		.filter(([, m]) => !m.told && panes[m.paneId])
+		.filter(
+			([, m]) =>
+				!m.told && (isTopicId(m.paneId) ? mySide(m.paneId) : panes[m.paneId]),
+		)
 		.map(([id, m]) => ({
 			id,
 			paneId: m.paneId,
+			topic: isTopicId(m.paneId) ? mySide(m.paneId)?.summary : undefined,
+			follows: m.follows,
 			// No name: who it is shows only once both said yes.
 			waiting: m.myYes === true,
 			declined: m.myNo === true,
@@ -451,9 +531,9 @@ async function sendNo(id: string) {
 
 async function sendYes(id: string) {
 	const m = load().matches[id];
-	const mine = mySessions().find((s) => s.paneId === m.paneId);
+	const mine = mySide(m.paneId);
 	if (!team().peers[m.peer] || !mine) return;
-	const mineHosts = !!(await hosted(m.paneId));
+	const mineHosts = await starts(m.paneId);
 	const reply = await ask(m.peer, "/yes", {
 		id,
 		session: m.paneId,
@@ -474,8 +554,15 @@ async function sendYes(id: string) {
  */
 export async function overlapTick(): Promise<void> {
 	if (!overlapOn()) return;
-	const { talksWith } = await import("./index");
+	const { askMyself, talksWith } = await import("./index");
 	const state = load();
+	for (const m of Object.values(state.matches)) {
+		const topic = m.toAsk && mySide(m.paneId)?.summary;
+		if (!topic || !m.theirs || !team().peers[m.peer]) continue;
+		m.toAsk = undefined;
+		save(state);
+		askMyself(m.peer, topicQuestion(topic, m.theirs));
+	}
 	const sessions = mySessions();
 	const hash = JSON.stringify(sessions.map((s) => [s.id, s.summary]));
 	for (const key of Object.keys(team().peers)) {
@@ -499,14 +586,19 @@ export async function overlapTick(): Promise<void> {
 				if (state.pairs[pairKey] || asked(state, key, paneId)) continue;
 				state.pairs[pairKey] = Date.now();
 				const talking = talksWith(paneId, key);
+				const follows =
+					typeof found.topic === "string"
+						? plainLine(found.topic, 200)
+						: undefined;
 				state.matches[id] = {
 					peer: key,
 					paneId,
 					theirSession: String(found.mine ?? "") || undefined,
+					follows,
 					at: Date.now(),
 					myYes: talking || undefined,
 				};
-				if (!talking) await deliver(paneId, askNote());
+				if (!talking) await deliver(paneId, askNote(follows));
 			}
 		} catch {
 			// Their Odin is closed, asleep or has this off: try again next minute.

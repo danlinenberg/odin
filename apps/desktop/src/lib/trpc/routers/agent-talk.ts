@@ -18,6 +18,7 @@ export const createAgentTalkRouter = () =>
 			return {
 				on: readOdinConfig().agentTalk?.on !== false,
 				name: myName(),
+				topics: readOdinConfig().agentTalk?.topics ?? [],
 				link: await myLink(),
 				teammates: Object.entries(state.peers).map(([key, p]) => ({
 					key,
@@ -37,17 +38,23 @@ export const createAgentTalkRouter = () =>
 				z.object({
 					on: z.boolean(),
 					name: z.string().max(60).optional(),
+					topics: z.array(z.string().max(1000)).max(200).optional(),
 				}),
 			)
-			.mutation(({ input }) => {
-				// Leaving name out keeps the saved one.
+			.mutation(async ({ input }) => {
+				const { cleanTopics } = await import(
+					"main/lib/agent-talk/overlap-logic"
+				);
+				// Leaving name or topics out keeps the saved one.
 				const saved = readOdinConfig().agentTalk;
 				const name = input.name === undefined ? saved?.name : input.name.trim();
+				const topics = input.topics ? cleanTopics(input.topics) : saved?.topics;
 				updateOdinConfig({
 					// On by default: only an explicit off is saved. Off turns everything under it off.
 					agentTalk: {
 						on: input.on ? undefined : false,
 						name: name || undefined,
+						topics: topics?.length ? topics : undefined,
 					},
 				});
 				// Teammates on my hosts find me now, and lose me when it's off.
