@@ -16,6 +16,7 @@ import { TeammateFaces } from "../components/TeammateFaces";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { gistOf, topicOf } from "./stage";
 import type { InboxRow } from "./use-agent-inbox";
+import { useAnswerQuestion } from "./use-answers";
 
 const SMALL =
 	"flex shrink-0 items-center gap-1.5 rounded-[7px] px-2.5 py-1 text-xs font-semibold disabled:opacity-50";
@@ -27,7 +28,7 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 		onSettled: () => void utils.agentTalk.invalidate(),
 		onError: (error: { message: string }) => toast.error(error.message),
 	};
-	const answer = electronTrpc.agentTalk.answerQuestion.useMutation(after);
+	const { answer, busy: answering } = useAnswerQuestion();
 	const pause = electronTrpc.agentTalk.pause.useMutation(after);
 	const done = electronTrpc.agentTalk.done.useMutation(after);
 	const askOthers = electronTrpc.agentTalk.askOthers.useMutation(after);
@@ -134,16 +135,16 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 					>
 						<button
 							type="button"
-							disabled={answer.isPending}
-							onClick={() => answer.mutate({ id: c.id, allow: true })}
+							disabled={answering}
+							onClick={() => answer(c.id, true)}
 							className={cn(SMALL, BUTTON.primary)}
 						>
 							Let it in
 						</button>
 						<button
 							type="button"
-							disabled={answer.isPending}
-							onClick={() => answer.mutate({ id: c.id, allow: false })}
+							disabled={answering}
+							onClick={() => answer(c.id, false)}
 							className={cn(SMALL, BUTTON.secondary)}
 						>
 							No

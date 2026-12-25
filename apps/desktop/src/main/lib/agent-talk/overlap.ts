@@ -70,6 +70,8 @@ type MatchState = {
 	follows?: string;
 	/** Both said yes to a topic of mine: the next tick asks their agent. */
 	toAsk?: boolean;
+	/** A topic of mine: the conversation where my Odin asked their agent. */
+	conversation?: string;
 	/** Their session's id on their Odin, so their yes finds this match among several. */
 	theirSession?: string;
 	/** Filled once they said yes: their summary. */
@@ -529,6 +531,22 @@ export function pendingMatches(): {
 }
 
 /**
+ * Where a match I said yes to leads, for the Agent to agent page: no id until
+ * both said yes and the first turn is written. Null when no yes of mine stands.
+ */
+export async function matchConversation(
+	id: string,
+): Promise<{ id?: string } | null> {
+	const m = load().matches[id];
+	if (!m?.myYes) return null;
+	if (!m.told) return {};
+	if (isTopicId(m.paneId)) return { id: m.conversation };
+	return {
+		id: (await import("./index")).conversationOf(m.paneId, m.peer),
+	};
+}
+
+/**
  * The user's Connect or No, from Huginn's bubble or the session's bar. A no
  * stays in the bar, so Connect still works later; it reaches them only with
  * a reason (a second no adds or changes the reason). A no while my yes waits
@@ -625,7 +643,8 @@ export async function overlapTick(): Promise<void> {
 		if (!topic || !m.theirs || !team().peers[m.peer]) continue;
 		m.toAsk = undefined;
 		save(state);
-		askMyself(m.peer, topicQuestion(topic, m.theirs));
+		m.conversation = askMyself(m.peer, topicQuestion(topic, m.theirs));
+		save(state);
 	}
 	const sessions = mySessions();
 	const hash = JSON.stringify(sessions.map((s) => [s.id, s.summary]));

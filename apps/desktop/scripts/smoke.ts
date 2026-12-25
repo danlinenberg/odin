@@ -34,6 +34,7 @@ import {
 	websocketPipe,
 } from "@odin/channel";
 import electronBinary from "electron";
+import { topicSummaries } from "../src/main/lib/agent-talk/overlap-logic";
 import { CONNECT_NOTE_START } from "../src/shared/session-group";
 
 const APP_DIR = join(import.meta.dir, "..");
@@ -163,6 +164,28 @@ writeFileSync(
 						session: { id: "pane-r1", title: "Smoke refund job" },
 					},
 				],
+			},
+		},
+	}),
+);
+
+// Sam's session is about a topic this Odin follows: Huginn asks to connect.
+const TOPIC = "Smoke onboarding topic";
+mkdirSync(join(home, ".config"), { recursive: true });
+writeFileSync(
+	join(home, ".config", "odin.json"),
+	JSON.stringify({ agentTalk: { topics: [TOPIC] } }),
+);
+writeFileSync(
+	join(home, ".odin", "agent-overlap.json"),
+	JSON.stringify({
+		matches: {
+			eeeeeeeeeeeeeeeeeeeeeeee: {
+				peer: "teammate-sam",
+				paneId: topicSummaries([TOPIC])[0].id,
+				theirSession: "pane-s1",
+				about: "Smoke shorter sign-up",
+				at: now,
 			},
 		},
 	}),
@@ -552,6 +575,37 @@ const SCREENS: [string, string][] = [
 	["Done", "every session odin launched"],
 	["Dev Board", "next in line"],
 ];
+await step(
+	"Agent to agent: Connect opens the page on that match, until the teammate says yes",
+	async () => {
+		await waitForText(`about "${TOPIC}", a topic you follow`);
+		const clicked = await page<boolean>(`(() => {
+			const e = [...document.querySelectorAll("[data-sonner-toast] button[data-action]")]
+				.find((b) => b.textContent === "Connect");
+			e?.click();
+			return !!e;
+		})()`);
+		if (!clicked) throw new Error("no Connect in Huginn's bubble");
+		await waitForText("the conversation opens here once they say yes too");
+		await waitForText("waiting to connect to someone's agent");
+		if (SHOTS) {
+			const { data } = await send("Page.captureScreenshot");
+			await Bun.write(
+				join(SHOTS, "agent-connect.png"),
+				Buffer.from(data as string, "base64"),
+			);
+		}
+		// My yes taken back: the page goes on to the other conversations.
+		await click("button", "Take back your yes");
+		await waitForText(
+			"the conversation opens here once they say yes too",
+			false,
+		);
+		await waitForText("smoke migration question");
+		await rail("Dev Board");
+	},
+);
+
 for (const [label, line] of SCREENS) {
 	await step(`rail: ${label} opens`, async () => {
 		await rail(label);

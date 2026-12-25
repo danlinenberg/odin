@@ -15,6 +15,7 @@ import {
 } from "renderer/stores/crow-chats";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import type { Pane } from "renderer/stores/tabs/types";
+import { useAnswerMatch, useAnswerQuestion } from "../agent-talk/use-answers";
 import { ConnectMeans, matchQuestion } from "../board/AgentTalkPanel";
 import { ChatView, interruptClaude } from "../board/ChatView";
 import { targetOwnsEsc } from "../board/drawer-esc";
@@ -81,14 +82,11 @@ function useCheer() {
  */
 function useTeammateMatches() {
 	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
-	const utils = electronTrpc.useUtils();
 	const { data } = electronTrpc.agentTalk.matches.useQuery(undefined, {
 		enabled: on,
 		refetchInterval: 15_000,
 	});
-	const answer = electronTrpc.agentTalk.answerMatch.useMutation({
-		onSettled: () => void utils.agentTalk.matches.invalidate(),
-	});
+	const { answer } = useAnswerMatch();
 	const panes = useTabsStore((s) => s.panes);
 	// One bubble at a time: the next match shows once this one is answered.
 	const shownKey = useRef<string | null>(null);
@@ -116,7 +114,7 @@ function useTeammateMatches() {
 		const reply = (yes: boolean) => {
 			shownKey.current = null;
 			answered.current.add(m.id);
-			answer.mutate({ id: m.id, yes });
+			answer(m.id, yes);
 			if (yes) {
 				toast("Connecting your agent with theirs", {
 					id: "teammate-connected",
@@ -186,7 +184,7 @@ function useTeammateMatches() {
 				),
 			},
 		);
-	}, [data, panes, answer.mutate]);
+	}, [data, panes, answer]);
 }
 
 /**
@@ -196,14 +194,11 @@ function useTeammateMatches() {
  */
 function useTeammateQuestions() {
 	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
-	const utils = electronTrpc.useUtils();
 	const { data } = electronTrpc.agentTalk.questions.useQuery(undefined, {
 		enabled: on,
 		refetchInterval: 15_000,
 	});
-	const answer = electronTrpc.agentTalk.answerQuestion.useMutation({
-		onSettled: () => void utils.agentTalk.invalidate(),
-	});
+	const { answer } = useAnswerQuestion();
 	const shownKey = useRef<string | null>(null);
 	const answered = useRef(new Set<string>());
 	useEffect(() => {
@@ -221,7 +216,7 @@ function useTeammateQuestions() {
 		const reply = (allow: boolean) => {
 			shownKey.current = null;
 			answered.current.add(q.id);
-			answer.mutate({ id: q.id, allow });
+			answer(q.id, allow);
 			toast.dismiss("teammate-question");
 		};
 		toast(
@@ -259,7 +254,7 @@ function useTeammateQuestions() {
 				),
 			},
 		);
-	}, [data, answer.mutate]);
+	}, [data, answer]);
 }
 
 /** Connect's answer: a sky check that pops in and draws itself (check-draw in globals.css). */

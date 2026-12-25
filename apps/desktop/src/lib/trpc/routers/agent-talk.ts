@@ -105,6 +105,14 @@ export const createAgentTalkRouter = () =>
 					input.reason,
 				),
 			),
+		/** The conversation a match I said yes to became, for the page to open once it starts. */
+		matchConversation: publicProcedure
+			.input(z.object({ id: z.string() }))
+			.query(async ({ input }) =>
+				(await import("main/lib/agent-talk/overlap")).matchConversation(
+					input.id,
+				),
+			),
 		/** The session menu's Talk with a teammate's agent: the session starts the conversation. */
 		connect: publicProcedure
 			.input(

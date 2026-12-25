@@ -14,6 +14,7 @@ import {
 	type ElectronRouterOutputs,
 	electronTrpc,
 } from "renderer/lib/electron-trpc";
+import { useAnswerMatch } from "../agent-talk/use-answers";
 import { Face, TeammateFaces } from "../components/TeammateFaces";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { splitEnd } from "./action-items";
@@ -53,9 +54,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 	const matches = electronTrpc.agentTalk.matches
 		.useQuery(undefined, { enabled: experiment, refetchInterval: 15_000 })
 		.data?.filter((m) => m.paneId === paneId);
-	const answer = electronTrpc.agentTalk.answerMatch.useMutation({
-		onSettled: () => void utils.agentTalk.matches.invalidate(),
-	});
+	const { answer, busy } = useAnswerMatch();
 	if (!experiment || (!data?.length && !matches?.length)) return null;
 	return (
 		<div className={cn("space-y-1 border-b px-4 py-1 text-xs", AGENT_TALK.bar)}>
@@ -63,8 +62,8 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 				<MatchRow
 					key={m.id}
 					m={m}
-					busy={answer.isPending}
-					answer={(yes, reason) => answer.mutate({ id: m.id, yes, reason })}
+					busy={busy}
+					answer={(yes, reason) => answer(m.id, yes, reason)}
 				/>
 			))}
 			{data?.map((c) => (
