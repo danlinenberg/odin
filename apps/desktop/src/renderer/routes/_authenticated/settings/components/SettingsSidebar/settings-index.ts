@@ -43,7 +43,7 @@ export const SCREENS = [
 	{
 		to: "/settings/remote",
 		label: "Remote",
-		hint: "EC2 or SSH host, auto-start, phone app, agent to agent, Remote Control",
+		hint: "EC2 or SSH host, auto-start, phone app, Remote Control",
 		icon: BsCloud,
 	},
 	{
@@ -96,7 +96,8 @@ type ScreenRoute = (typeof SCREENS)[number]["to"];
 export interface SettingEntry {
 	/** Exactly the row's label on screen - it's how the row is found to scroll to. */
 	label: string;
-	to: ScreenRoute;
+	/** A Settings screen, or the Agent to agent page, which has its own settings. */
+	to: ScreenRoute | "/agent-talk";
 	section: string;
 	/** Words people search for that the label doesn't say. */
 	keywords?: string;
@@ -208,14 +209,26 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 	},
 	{
 		label: "Agent conversations",
-		to: "/settings/remote",
-		section: "Agent to agent",
+		to: "/agent-talk",
+		section: "Settings",
 		keywords: "agent to agent teammates sessions talk conversations a2a",
 	},
 	{
+		label: "Match me on topics",
+		to: "/agent-talk",
+		section: "Settings",
+		keywords: "agent to agent topics follow custom matching rules teammates",
+	},
+	{
+		label: "Topics you follow",
+		to: "/agent-talk",
+		section: "Settings",
+		keywords: "agent to agent topics custom matching rules teammates area",
+	},
+	{
 		label: "Your team link",
-		to: "/settings/remote",
-		section: "Agent to agent",
+		to: "/agent-talk",
+		section: "Settings",
 		keywords: "team link add teammate invite connect agent to agent relay",
 	},
 	{
@@ -510,9 +523,9 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 
 const SCREEN_LABEL = new Map<string, string>(
 	SCREENS.map((screen) => [screen.to, screen.label]),
-);
+).set("/agent-talk", "Agent to agent");
 
-export function screenLabel(to: ScreenRoute): string {
+export function screenLabel(to: SettingEntry["to"]): string {
 	return SCREEN_LABEL.get(to) ?? "";
 }
 
@@ -534,7 +547,9 @@ export function searchSettings(
 ): SettingEntry[] {
 	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
 	if (words.length === 0) return [];
-	const shown = new Set<string>(visibleScreens(flags).map((s) => s.to));
+	const shown = new Set<string>(visibleScreens(flags).map((s) => s.to)).add(
+		"/agent-talk",
+	);
 	return SETTINGS_INDEX.flatMap((entry) => {
 		if (!shown.has(entry.to)) return [];
 		const label = entry.label.toLowerCase();

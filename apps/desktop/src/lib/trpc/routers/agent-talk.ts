@@ -6,7 +6,7 @@ const talk = () => import("main/lib/agent-talk");
 const peers = () => import("main/lib/agent-talk/peers");
 
 /**
- * Settings > Remote > Agent to agent, and the drawer's Agent to agent view
+ * Settings on the Agent to agent page, and the drawer's Agent to agent view
  * (main/lib/agent-talk).
  */
 export const createAgentTalkRouter = () =>
@@ -14,11 +14,12 @@ export const createAgentTalkRouter = () =>
 		settings: publicProcedure.query(async () => {
 			const { myName, myLink, peerName, peerPhoto, team } = await peers();
 			const { displayName } = await import("main/lib/agent-talk/overlap-logic");
+			const { followedTopics } = await import("main/lib/agent-talk/overlap");
 			const state = team();
 			return {
 				on: readOdinConfig().agentTalk?.on !== false,
 				name: myName(),
-				topics: readOdinConfig().agentTalk?.topics ?? [],
+				follows: followedTopics(),
 				link: await myLink(),
 				teammates: Object.entries(state.peers).map(([key, p]) => ({
 					key,
@@ -39,13 +40,14 @@ export const createAgentTalkRouter = () =>
 					on: z.boolean(),
 					name: z.string().max(60).optional(),
 					topics: z.array(z.string().max(1000)).max(200).optional(),
+					topicsOn: z.boolean().optional(),
 				}),
 			)
 			.mutation(async ({ input }) => {
 				const { cleanTopics } = await import(
 					"main/lib/agent-talk/overlap-logic"
 				);
-				// Leaving name or topics out keeps the saved one.
+				// Leaving a field out keeps the saved one.
 				const saved = readOdinConfig().agentTalk;
 				const name = input.name === undefined ? saved?.name : input.name.trim();
 				const topics = input.topics ? cleanTopics(input.topics) : saved?.topics;
@@ -54,7 +56,11 @@ export const createAgentTalkRouter = () =>
 					agentTalk: {
 						on: input.on ? undefined : false,
 						name: name || undefined,
+						// None of my own: Odin picks them.
 						topics: topics?.length ? topics : undefined,
+						// On by default too.
+						topicsOn:
+							(input.topicsOn ?? saved?.topicsOn) === false ? false : undefined,
 					},
 				});
 				// Teammates on my hosts find me now, and lose me when it's off.

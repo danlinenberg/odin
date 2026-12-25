@@ -5,15 +5,18 @@ import { Switch } from "@odin/ui/switch";
 import { Textarea } from "@odin/ui/textarea";
 import { useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
-import { Face } from "../../../_odin/components/TeammateFaces";
-import { SettingRow, SettingsSection } from "../../components/SettingsPage";
+import {
+	SettingRow,
+	SettingsSection,
+} from "../../settings/components/SettingsPage";
+import { Face } from "../components/TeammateFaces";
 
 /**
- * Settings > Remote > Agent to agent (main/lib/agent-talk): the switch, on
- * unless turned off, then the team (my link, teammates added by theirs,
+ * The Agent to agent page's Settings (main/lib/agent-talk): the switch, on
+ * unless turned off, the topics I follow, then the team (my link, teammates added by theirs,
  * requests to accept). Off stops every conversation and hides the rest.
  */
-export function AgentToAgentSection() {
+export function AgentTalkSettings() {
 	const utils = electronTrpc.useUtils();
 	const { data } = electronTrpc.agentTalk.settings.useQuery(undefined, {
 		refetchInterval: 30_000,
@@ -29,6 +32,7 @@ export function AgentToAgentSection() {
 	const [link, setLink] = useState("");
 	const [name, setName] = useState<string | null>(null);
 	const [topics, setTopics] = useState<string | null>(null);
+	const followed = data?.follows.topics.join("\n") ?? "";
 	return (
 		<SettingsSection
 			title="Agent to agent"
@@ -66,34 +70,55 @@ export function AgentToAgentSection() {
 						/>
 					</SettingRow>
 					<SettingRow
-						label="Topics you follow"
-						htmlFor="agent-talk-topics"
-						description="One per line, in your own words. When a teammate's session on a remote host is about one, Odin asks you both whether to connect, even with no session of yours open. Your list stays on this computer; a teammate sees a topic only when their session matches it."
+						label="Match me on topics"
+						htmlFor="agent-talk-topics-on"
+						description="When a teammate's session on a remote host is about a topic you follow, Odin asks you both whether to connect, even with no session of yours open. Your list stays on this computer; a teammate sees a topic only when their session matches it."
 					>
-						<Textarea
-							id="agent-talk-topics"
-							className="w-72"
-							rows={3}
-							placeholder={
-								"Everything about onboarding\nChanges to the billing API"
-							}
-							value={topics ?? data.topics.join("\n")}
-							onChange={(e) => setTopics(e.target.value)}
-							onBlur={() => {
-								if (topics === null) return;
-								set.mutate(
-									{ on: true, topics: topics.split("\n") },
-									{
-										// Kept in the box when it fails, so nothing typed is lost.
-										onSuccess: async () => {
-											await utils.agentTalk.settings.invalidate();
-											setTopics(null);
-										},
-									},
-								);
-							}}
+						<Switch
+							id="agent-talk-topics-on"
+							checked={data.follows.on}
+							disabled={set.isPending}
+							onCheckedChange={(topicsOn) => set.mutate({ on: true, topicsOn })}
 						/>
 					</SettingRow>
+					{data.follows.on && (
+						<SettingRow
+							label="Topics you follow"
+							htmlFor="agent-talk-topics"
+							stacked
+							description={
+								!data.follows.auto
+									? "One per line, in your own words. Clear the box and Odin picks them from your work again."
+									: data.follows.topics.length
+										? "Odin picked these from your remote sessions. Edit them to use your own, one per line."
+										: "Odin picks up to 3 from your remote sessions once you have a few on the same area. Or write your own, one per line."
+							}
+						>
+							<Textarea
+								id="agent-talk-topics"
+								rows={3}
+								placeholder={
+									"Everything about onboarding\nChanges to the billing API"
+								}
+								value={topics ?? followed}
+								onChange={(e) => setTopics(e.target.value)}
+								onBlur={() => {
+									if (topics === null) return;
+									if (topics === followed) return setTopics(null);
+									set.mutate(
+										{ on: true, topics: topics.split("\n") },
+										{
+											// Kept in the box when it fails, so nothing typed is lost.
+											onSuccess: async () => {
+												await utils.agentTalk.settings.invalidate();
+												setTopics(null);
+											},
+										},
+									);
+								}}
+							/>
+						</SettingRow>
+					)}
 					<SettingRow
 						label="Your team link"
 						description="For a teammate who doesn't use your remote host: give it to them once (by any chat). They paste it below in their Odin; you get a request to accept. It holds your public key, relay and name, nothing secret."

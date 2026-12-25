@@ -1,7 +1,12 @@
 import { cn } from "@odin/ui/utils";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { LuBot, LuChevronDown, LuChevronRight } from "react-icons/lu";
+import {
+	LuBot,
+	LuChevronDown,
+	LuChevronRight,
+	LuSettings,
+} from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { create } from "zustand";
@@ -11,12 +16,16 @@ import { AGENT_TALK, MatchRow } from "../board/AgentTalkPanel";
 import { SECTION_LABEL } from "../components/FeedChrome";
 import { PILL } from "../components/pill";
 import { TeammateFaces } from "../components/TeammateFaces";
+import { AgentTalkSettings } from "./AgentTalkSettings";
 import { AskTeammate } from "./AskTeammate";
 import { ConversationPane } from "./ConversationPane";
 import { gistOf, type Stage, topicOf } from "./stage";
 import { type InboxRow, useAgentInbox } from "./use-agent-inbox";
 
 export const Route = createFileRoute("/_authenticated/_odin/agent-talk/")({
+	// Settings search opens the page on its settings.
+	validateSearch: (search: Record<string, unknown>): { view?: "settings" } =>
+		search.view === "settings" ? { view: "settings" } : {},
 	component: AgentTalkPage,
 });
 
@@ -53,10 +62,12 @@ function ago(at: number): string {
 /**
  * Agent to agent as an inbox: on the left every conversation between my
  * sessions and teammates' ones, what needs me first, each with what came of
- * it; on the right the one I picked, with what I can do about it.
+ * it; on the right the one I picked, with what I can do about it. Its
+ * settings are here too, behind the header's Settings.
  */
 function AgentTalkPage() {
 	const { settings, on, rows, matches } = useAgentInbox(5_000);
+	const inSettings = Route.useSearch().view === "settings";
 	const [picked, setPicked] = useState<string | null>(null);
 	const folded = useFolds((state) => state.folded);
 	const groups = GROUPS.map((g) => ({
@@ -74,44 +85,67 @@ function AgentTalkPage() {
 				<span className="truncate text-[12px] text-muted-foreground">
 					what your sessions and your teammates' sessions told each other
 				</span>
-				<span className="ml-auto shrink-0">
-					{on && <AskTeammate onAsked={setPicked} />}
+				<span className="ml-auto flex shrink-0 items-center gap-2">
+					<Link
+						to="/agent-talk"
+						search={inSettings ? {} : { view: "settings" }}
+						className={cn(
+							"flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] hover:text-foreground",
+							inSettings
+								? "bg-accent text-foreground"
+								: "text-muted-foreground",
+						)}
+					>
+						<LuSettings className="size-3.5" aria-hidden />
+						{inSettings ? "Close settings" : "Settings"}
+					</Link>
+					{on && !inSettings && <AskTeammate onAsked={setPicked} />}
 				</span>
 			</div>
-			{matches.length > 0 && <Matches matches={matches} />}
-			{shown ? (
-				<div className="flex min-h-0 flex-1">
-					<nav
-						aria-label="Conversations"
-						className="w-[360px] shrink-0 overflow-y-auto border-r border-border px-2 pb-2"
-					>
-						{groups.map((g) => (
-							<section key={g.group} className="mb-3">
-								<GroupHeading
-									group={g.group}
-									title={g.title}
-									pill={g.pill}
-									count={g.rows.length}
-								/>
-								{!folded.includes(g.group) &&
-									g.rows.map((r) => (
-										<Row
-											key={r.id}
-											r={r}
-											pill={g.pill}
-											selected={r.id === shown.id}
-											onPick={() => setPicked(r.id)}
-										/>
-									))}
-							</section>
-						))}
-					</nav>
-					<div className="min-w-0 flex-1">
-						<ConversationPane c={shown} />
+			{inSettings ? (
+				<div className="min-h-0 flex-1 overflow-y-auto">
+					<div className="mx-auto w-full max-w-3xl px-8 py-8">
+						<AgentTalkSettings />
 					</div>
 				</div>
 			) : (
-				settings && <Empty on={on} alone={!settings.teammates.length} />
+				<>
+					{matches.length > 0 && <Matches matches={matches} />}
+					{shown ? (
+						<div className="flex min-h-0 flex-1">
+							<nav
+								aria-label="Conversations"
+								className="w-[360px] shrink-0 overflow-y-auto border-r border-border px-2 pb-2"
+							>
+								{groups.map((g) => (
+									<section key={g.group} className="mb-3">
+										<GroupHeading
+											group={g.group}
+											title={g.title}
+											pill={g.pill}
+											count={g.rows.length}
+										/>
+										{!folded.includes(g.group) &&
+											g.rows.map((r) => (
+												<Row
+													key={r.id}
+													r={r}
+													pill={g.pill}
+													selected={r.id === shown.id}
+													onPick={() => setPicked(r.id)}
+												/>
+											))}
+									</section>
+								))}
+							</nav>
+							<div className="min-w-0 flex-1">
+								<ConversationPane c={shown} />
+							</div>
+						</div>
+					) : (
+						settings && <Empty on={on} alone={!settings.teammates.length} />
+					)}
+				</>
 			)}
 		</div>
 	);
@@ -259,8 +293,12 @@ function Matches({
 
 function Empty({ on, alone }: { on: boolean; alone: boolean }) {
 	const settings = (
-		<Link to="/settings/remote" className="text-primary-ink hover:underline">
-			Settings → Remote → Agent to agent
+		<Link
+			to="/agent-talk"
+			search={{ view: "settings" }}
+			className="text-primary-ink hover:underline"
+		>
+			Settings
 		</Link>
 	);
 	return (

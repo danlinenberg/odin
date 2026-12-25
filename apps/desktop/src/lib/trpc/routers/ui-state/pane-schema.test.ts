@@ -38,6 +38,7 @@ describe("paneSchema", () => {
 			odinQueued: {
 				command: "claude",
 				reason: "busy",
+				prompt: "carry on",
 				remote: {
 					pane: "s1",
 					repoPath: null,
