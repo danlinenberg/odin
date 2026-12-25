@@ -36,6 +36,7 @@ import type { ColdRestoreInfo, SessionInfo } from "./types";
 interface PendingCreateOrAttach {
 	requestId: string;
 	joinPending: boolean;
+	hasCommand: boolean;
 	abortController: AbortController;
 	promise: Promise<SessionResult>;
 }
@@ -398,7 +399,10 @@ export class DaemonTerminalManager extends EventEmitter {
 			if (
 				pending.requestId === requestId ||
 				joinPending ||
-				pending.joinPending
+				pending.joinPending ||
+				// Aborted, its command never runs: a session you resume came back as
+				// a bare shell when its view mounted at the same moment.
+				(pending.hasCommand && !params.command)
 			) {
 				return pending.promise;
 			}
@@ -414,6 +418,7 @@ export class DaemonTerminalManager extends EventEmitter {
 		const entry: PendingCreateOrAttach = {
 			requestId,
 			joinPending,
+			hasCommand: !!params.command,
 			abortController,
 			promise,
 		};
