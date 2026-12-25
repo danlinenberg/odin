@@ -991,6 +991,10 @@ export const talksWith = (paneId: string, peer: string) =>
 		(c) => c.paneId === paneId && everyone(c).includes(peer),
 	);
 
+/** This session's latest conversation with that teammate. */
+export const conversationOf = (paneId: string, peer: string) =>
+	conversationWith(conversations(), paneId, peer);
+
 /** The open conversation this session started: a teammate on the same thing joins it. */
 export function hostedConversation(paneId: string): string | undefined {
 	return Object.entries(conversations()).find(

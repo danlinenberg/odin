@@ -1,6 +1,5 @@
 import { cn } from "@odin/ui/utils";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
 	LuBot,
 	LuChevronDown,
@@ -21,11 +20,20 @@ import { AskTeammate } from "./AskTeammate";
 import { ConversationPane } from "./ConversationPane";
 import { gistOf, type Stage, topicOf } from "./stage";
 import { type InboxRow, useAgentInbox } from "./use-agent-inbox";
+import { useAnswerMatch } from "./use-answers";
+
+/**
+ * `open` shows that conversation; `match` the one a match I said yes to
+ * becomes. Settings search opens the page on its settings.
+ */
+type AgentTalkSearch = { open?: string; match?: string; view?: "settings" };
 
 export const Route = createFileRoute("/_authenticated/_odin/agent-talk/")({
-	// Settings search opens the page on its settings.
-	validateSearch: (search: Record<string, unknown>): { view?: "settings" } =>
-		search.view === "settings" ? { view: "settings" } : {},
+	validateSearch: (search: Record<string, unknown>): AgentTalkSearch => ({
+		open: typeof search.open === "string" ? search.open : undefined,
+		match: typeof search.match === "string" ? search.match : undefined,
+		view: search.view === "settings" ? "settings" : undefined,
+	}),
 	component: AgentTalkPage,
 });
 
@@ -67,14 +75,24 @@ function ago(at: number): string {
  */
 function AgentTalkPage() {
 	const { settings, on, rows, matches } = useAgentInbox(5_000);
-	const inSettings = Route.useSearch().view === "settings";
-	const [picked, setPicked] = useState<string | null>(null);
+	const { open, match, view } = Route.useSearch();
+	const inSettings = view === "settings";
+	const navigate = useNavigate();
+	const pick = (id: string) =>
+		void navigate({ to: "/agent-talk", search: { open: id }, replace: true });
+	const { data: matched } = electronTrpc.agentTalk.matchConversation.useQuery(
+		{ id: match ?? "" },
+		{ enabled: on && !!match, refetchInterval: 5_000 },
+	);
 	const folded = useFolds((state) => state.folded);
 	const groups = GROUPS.map((g) => ({
 		...g,
 		rows: rows.filter((r) => r.stage.group === g.group),
 	})).filter((g) => g.rows.length);
-	const shown = rows.find((r) => r.id === picked) ?? groups[0]?.rows[0];
+	const picked = rows.find((r) => r.id === (match ? matched?.id : open));
+	// I said yes and their conversation isn't there yet: don't show another one in its place.
+	const starting = on && !!match && !picked && matched !== null;
+	const shown = picked ?? (starting ? undefined : groups[0]?.rows[0]);
 	return (
 		<div className="flex h-full flex-col">
 			<div className="flex items-center gap-2.5 border-b border-border px-[18px] py-2.5">
@@ -88,7 +106,7 @@ function AgentTalkPage() {
 				<span className="ml-auto flex shrink-0 items-center gap-2">
 					<Link
 						to="/agent-talk"
-						search={inSettings ? {} : { view: "settings" }}
+						search={{ open, match, view: inSettings ? undefined : "settings" }}
 						className={cn(
 							"flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] hover:text-foreground",
 							inSettings
@@ -99,7 +117,7 @@ function AgentTalkPage() {
 						<LuSettings className="size-3.5" aria-hidden />
 						{inSettings ? "Close settings" : "Settings"}
 					</Link>
-					{on && !inSettings && <AskTeammate onAsked={setPicked} />}
+					{on && !inSettings && <AskTeammate onAsked={pick} />}
 				</span>
 			</div>
 			{inSettings ? (
@@ -111,7 +129,7 @@ function AgentTalkPage() {
 			) : (
 				<>
 					{matches.length > 0 && <Matches matches={matches} />}
-					{shown ? (
+					{shown || starting ? (
 						<div className="flex min-h-0 flex-1">
 							<nav
 								aria-label="Conversations"
@@ -131,15 +149,15 @@ function AgentTalkPage() {
 													key={r.id}
 													r={r}
 													pill={g.pill}
-													selected={r.id === shown.id}
-													onPick={() => setPicked(r.id)}
+													selected={r.id === shown?.id}
+													onPick={() => pick(r.id)}
 												/>
 											))}
 									</section>
 								))}
 							</nav>
 							<div className="min-w-0 flex-1">
-								<ConversationPane c={shown} />
+								{shown ? <ConversationPane c={shown} /> : <Starting />}
 							</div>
 						</div>
 					) : (
@@ -257,11 +275,8 @@ function Matches({
 }: {
 	matches: ReturnType<typeof useAgentInbox>["matches"];
 }) {
-	const utils = electronTrpc.useUtils();
 	const panes = useTabsStore((s) => s.panes);
-	const answer = electronTrpc.agentTalk.answerMatch.useMutation({
-		onSettled: () => void utils.agentTalk.matches.invalidate(),
-	});
+	const { answer, busy } = useAnswerMatch();
 	return (
 		<section
 			aria-label="Teammates on the same thing"
@@ -281,13 +296,29 @@ function Matches({
 						</div>
 						<MatchRow
 							m={m}
-							busy={answer.isPending}
-							answer={(yes, reason) => answer.mutate({ id: m.id, yes, reason })}
+							busy={busy}
+							answer={(yes, reason) => answer(m.id, yes, reason)}
 						/>
 					</div>
 				);
 			})}
 		</section>
+	);
+}
+
+/** The match I just said yes to, until its conversation has a first message. */
+function Starting() {
+	return (
+		<div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+			<LuBot className={cn("size-8", AGENT_TALK.text)} aria-hidden />
+			<div className="text-[14px] font-semibold text-foreground">
+				You said yes
+			</div>
+			<p className="max-w-[420px] text-[12px] text-muted-foreground">
+				The conversation opens here once they say yes too and the first message
+				is written.
+			</p>
+		</div>
 	);
 }
 

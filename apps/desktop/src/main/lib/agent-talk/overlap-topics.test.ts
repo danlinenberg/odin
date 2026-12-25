@@ -82,7 +82,11 @@ mock.module(paths.index, () => ({
 	deliver: async (_pane: string, text: string) => void notes.push(text),
 	hostedConversation: () => undefined,
 	talksWith: () => false,
-	askMyself: (_key: string, about: string) => questions.push(about),
+	askMyself: (_key: string, about: string) => {
+		questions.push(about);
+		return "c".repeat(24);
+	},
+	conversationOf: (paneId: string, peer: string) => `${paneId} ${peer}`,
 }));
 // A copy of its own: another test file may have loaded it before these mocks.
 const overlap = (await import(
@@ -124,7 +128,10 @@ test("a teammate's session on my topic asks me with no session of mine, then ask
 	expect(notes).toEqual([]);
 
 	answer = (path) => (path === "/yes" ? { summary: "Shorter sign-up" } : {});
-	await overlap.answerMatch(overlap.pendingMatches()[0].id, true);
+	const { id } = overlap.pendingMatches()[0];
+	expect(await overlap.matchConversation(id)).toBeNull();
+	await overlap.answerMatch(id, true);
+	expect(await overlap.matchConversation(id)).toEqual({ id: undefined });
 	// I always start it: their Odin must not wait for its own session to.
 	expect(sent.at(-1)?.body).toMatchObject({
 		session: topic.id,
@@ -136,6 +143,7 @@ test("a teammate's session on my topic asks me with no session of mine, then ask
 	await overlap.overlapTick();
 	expect(questions).toHaveLength(1);
 	expect(questions[0]).toContain(topic.summary);
+	expect(await overlap.matchConversation(id)).toEqual({ id: "c".repeat(24) });
 	expect(overlap.matchedPane("alex")).toBeUndefined();
 	expect(
 		(await call("/sessions", { sessions: [session("s1")] })).matches,
@@ -203,6 +211,21 @@ test("the matched session learns which topic it touches, not who follows it", as
 	expect(notes).toHaveLength(1);
 	expect(notes[0]).toContain(`follows "${topic.summary}"`);
 	expect(notes[0]).not.toContain("Alex");
+});
+
+test("a yes leads to the session's conversation with them, only once both said yes", async () => {
+	topics = [];
+	panes = { "pane-3": { id: "pane-3", odinTaskTitle: "Sign-up form" } };
+	same = [{ a: "s6", b: "pane-3" }];
+	await call("/sessions", { sessions: [session("s6")] });
+	const { id } = overlap.pendingMatches()[0];
+	await overlap.answerMatch(id, true);
+	expect(await overlap.matchConversation(id)).toEqual({});
+	await overlap.answerMatch(id, false);
+	expect(await overlap.matchConversation(id)).toBeNull();
+	await overlap.answerMatch(id, true);
+	await call("/yes", { id, session: "s6", summary: "Shorter sign-up" });
+	expect(await overlap.matchConversation(id)).toEqual({ id: "pane-3 alex" });
 });
 
 test("topics are trimmed, without blanks or repeats", () => {
