@@ -80,6 +80,7 @@ import {
 	unpackWork,
 	unreachableNote,
 } from "main/lib/remote-host/bring-home";
+import { newestRun } from "main/lib/remote-host/claude-login-output";
 import {
 	CLAUDE_SETUP_PARTS,
 	claudeSyncStatus,
@@ -794,7 +795,7 @@ async function ensureClaudeToken(renew = false): Promise<void> {
 }
 let claudeSigningIn: Promise<void> | null = null;
 
-async function signInClaude(): Promise<void> {
+const signInClaude = newestRun(async (): Promise<void> => {
 	if (!safeStorage.isEncryptionAvailable()) {
 		throw new Error("This computer can't encrypt the Claude token.");
 	}
@@ -804,7 +805,7 @@ async function signInClaude(): Promise<void> {
 			.encryptString(JSON.stringify(login))
 			.toString("base64"),
 	});
-}
+});
 
 /**
  * GitHub and Jira tokens expire (8 hours, 1 hour). A GitHub account signed
@@ -2048,7 +2049,11 @@ export const createRemoteHostRouter = () =>
 		 * its sign-in restarts on them.
 		 */
 		refreshTokens: publicProcedure.mutation(() => refreshHostTokens()),
-		/** A Claude sign-in for the host waiting on you (Windows): the page Odin opened and whether Claude asks for its code; null when none. */
+		/** Ends the host's Claude sign-in under way and opens a new link; whoever waits on the first gets this one's result. */
+		newClaudeSignInLink: publicProcedure.mutation(() => {
+			if (claudeSignInPrompt()) void ensureClaudeToken(true).catch(() => {});
+		}),
+		/** A Claude sign-in for the host waiting on you: the page to approve on and whether Claude asks for its code; null when none. */
 		claudeSignIn: publicProcedure.query(() => claudeSignInPrompt()),
 		/** The code the Claude sign-in page showed, typed at Claude's prompt. */
 		submitClaudeCode: publicProcedure

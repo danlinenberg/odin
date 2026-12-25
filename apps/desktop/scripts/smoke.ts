@@ -217,7 +217,9 @@ writeFileSync(
 	// refuses an id Claude never saved. Git Bash's $$ isn't the Windows pid,
 	// and its exec starts a new process, so there it names the file by the
 	// Windows pid and stays alive itself.
-	`#!/bin/sh\np=$$; [ -r /proc/$$/winpid ] && p=$(cat /proc/$$/winpid)\nfor a; do [ "$prev" = --session-id ] && mkdir -p "$HOME/.claude/projects/smoke" && : > "$HOME/.claude/projects/smoke/$a.jsonl"; prev=$a; done\ncase "$*" in *"--- TASKS ---"*) echo '{"tasks": [[1, "me", "Say which smoke to test"]]}'; exit;; esac\nprintf '%s %s' "$ODIN_PORT" "$ODIN_PANE_ID" > "$HOME/pane-$p"\nprintf '%s\\n' "$@" > "$HOME/.claude-$p"\nmv "$HOME/.claude-$p" "$HOME/claude-$p.args"\necho "fake claude is working"\ni=0; while [ $i -lt 600 ]; do [ -e "$HOME/idle-$p" ] && { rm "$HOME/idle-$p"; printf '%s\\n' "────────────────────" "❯ " "────────────────────" "  ? for shortcuts"; }; sleep 1; i=$((i+1)); done\n`,
+	// `auth login` prints its link the way the real one does and waits for the
+	// approval ($HOME/login-ok); each run is a line in $HOME/logins.
+	`#!/bin/sh\nif [ "$1 $2" = "auth status" ]; then echo '{"loggedIn":true}'; exit 0; fi\nif [ "$1 $2" = "auth login" ]; then echo run >> "$HOME/logins"; u="https://claude.example.com/login?n=$(wc -l < "$HOME/logins" | tr -d ' ')"; printf "If the browser didn't open, visit:\\n\\033]8;;%s\\007%s\\033]8;;\\007\\nPaste code here if prompted > " "$u" "$u"; i=0; while [ $i -lt 120 ]; do [ -e "$HOME/login-ok" ] && exit 0; sleep 1; i=$((i+1)); done; exit 1; fi\np=$$; [ -r /proc/$$/winpid ] && p=$(cat /proc/$$/winpid)\nfor a; do [ "$prev" = --session-id ] && mkdir -p "$HOME/.claude/projects/smoke" && : > "$HOME/.claude/projects/smoke/$a.jsonl"; prev=$a; done\ncase "$*" in *"--- TASKS ---"*) echo '{"tasks": [[1, "me", "Say which smoke to test"]]}'; exit;; esac\nprintf '%s %s' "$ODIN_PORT" "$ODIN_PANE_ID" > "$HOME/pane-$p"\nprintf '%s\\n' "$@" > "$HOME/.claude-$p"\nmv "$HOME/.claude-$p" "$HOME/claude-$p.args"\necho "fake claude is working"\ni=0; while [ $i -lt 600 ]; do [ -e "$HOME/idle-$p" ] && { rm "$HOME/idle-$p"; printf '%s\\n' "────────────────────" "❯ " "────────────────────" "  ? for shortcuts"; }; sleep 1; i=$((i+1)); done\n`,
 	{ mode: 0o755 },
 );
 // A Mac without the Command Line Tools: /usr/bin/git is Apple's stub, which
@@ -1602,6 +1604,98 @@ await step(
 		);
 	},
 );
+
+// Windows signs in with Odin's bundled claude, not the fake.
+if (!WIN)
+	await step(
+		"/login in the chat of a signed-out session signs in, takes a new link, and the session carries on by itself",
+		async () => {
+			const file = join(
+				home,
+				".claude",
+				"projects",
+				"smoke",
+				`${
+					fakeClaudeRuns()
+						.find((r) => r.pid === sessionPid)
+						?.args.match(/--(?:session-id|resume)\n(\S+)/)?.[1]
+				}.jsonl`,
+			);
+			appendFileSync(
+				file,
+				`${JSON.stringify({
+					type: "assistant",
+					timestamp: new Date().toISOString(),
+					message: {
+						stop_reason: "end_turn",
+						content: [
+							{
+								type: "text",
+								text: "Login expired · Sign in again to continue",
+							},
+						],
+					},
+				})}\n`,
+			);
+			await page(`[...document.querySelectorAll('[role="button"][draggable="true"]')]
+				.find((c) => c.textContent.includes(${JSON.stringify(SESSION)}))
+				?.click()`);
+			await waitForText("sign in to claude and restart", true, 30_000);
+			await page(
+				`document.querySelector('textarea[placeholder="Reply to Odin"]').focus()`,
+			);
+			await send("Input.insertText", { text: "/login" });
+			await sleep(300);
+			await page(
+				`document.querySelector('button[title="Send (Enter)"]').click()`,
+			);
+			await waitForText("approve in the browser tab that opened", true, 30_000);
+			const logins = async (count: number) => {
+				const file = join(home, "logins");
+				for (const end = Date.now() + 20_000; ; await sleep(300)) {
+					const runs = existsSync(file)
+						? readFileSync(file, "utf8").trim().split("\n").length
+						: 0;
+					if (runs === count) return;
+					if (Date.now() > end)
+						throw new Error(`${runs} claude auth login runs, not ${count}`);
+				}
+			};
+			await logins(1);
+			// The first link expired: a second one takes its place.
+			for (const end = Date.now() + 20_000; ; await sleep(300)) {
+				const clicked = await page<boolean>(`(() => {
+					const b = [...document.querySelectorAll("button")].find((e) => e.textContent.trim() === "Open a new link");
+					if (!b || b.disabled) return false;
+					b.click();
+					return true;
+				})()`);
+				if (clicked) break;
+				if (Date.now() > end) throw new Error("no new link to open");
+			}
+			await logins(2);
+			writeFileSync(join(home, "login-ok"), "");
+			const retries = () =>
+				fakeClaudeRuns().filter(
+					(r) =>
+						r.args.includes("--resume") &&
+						r.args.includes("I signed in to Claude again"),
+				);
+			for (const end = Date.now() + 45_000; !retries().length; ) {
+				if (Date.now() > end)
+					throw new Error("the session did not restart after the sign-in");
+				await sleep(500);
+			}
+			// Once: the chat and the board both hear of the sign-in.
+			await sleep(3_000);
+			if (retries().length !== 1)
+				throw new Error(`the session restarted ${retries().length} times`);
+			sessionPid = retries()[0]?.pid ?? 0;
+			await page(
+				`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
+			);
+		},
+	);
 
 await step(
 	"Done on the card ends the session and clears the board",

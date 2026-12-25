@@ -6,10 +6,14 @@ import { useClaudeCommand } from "renderer/stores/claude-command";
 /**
  * Fired on window after a Claude sign-in, on the host or on this computer.
  * Every session on that side shares the sign-in, so the board restarts each
- * one stuck on "Not logged in". `pane` already restarts itself.
+ * one stuck on "Not logged in". `own` is the session the sign-in was made in:
+ * it retries the turn that failed, or reopens when it was not stuck.
  */
 export const CLAUDE_SIGNED_IN_EVENT = "odin:claude-signed-in";
-export type ClaudeSignedIn = { remote: boolean; pane?: string };
+export type ClaudeSignedIn = {
+	remote: boolean;
+	own?: { pane: string; retry: boolean };
+};
 export function announceClaudeSignedIn(detail: ClaudeSignedIn): void {
 	window.dispatchEvent(new CustomEvent(CLAUDE_SIGNED_IN_EVENT, { detail }));
 }
@@ -91,9 +95,13 @@ export function ClaudeSignInBanner() {
  * `claude auth login` from anywhere in Odin - the banner and Settings →
  * Connections share it, so a sign in from either updates both. `signedInAs`
  * is the account for a few seconds after a sign in succeeds (empty when
- * Claude doesn't name one), then null again.
+ * Claude doesn't name one), then null again. `onSignedIn` runs in place of
+ * telling the board, for a session that has more to say to it.
  */
-export function useClaudeSignIn(enabled = true) {
+export function useClaudeSignIn(
+	enabled = true,
+	onSignedIn = () => announceClaudeSignedIn({ remote: false }),
+) {
 	const status = electronTrpc.system.claudeAuthStatus.useQuery(undefined, {
 		enabled,
 		refetchOnWindowFocus: true,
@@ -106,7 +114,7 @@ export function useClaudeSignIn(enabled = true) {
 			setSignedInAs(fresh.data?.identity ?? "");
 			// Every session on this computer shares the sign-in: the board
 			// restarts the ones stuck on Not logged in.
-			announceClaudeSignedIn({ remote: false });
+			onSignedIn();
 		},
 	});
 	useEffect(() => {

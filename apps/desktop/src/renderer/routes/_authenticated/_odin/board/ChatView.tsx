@@ -1408,8 +1408,6 @@ interface ItemViewProps {
 	onDoAll?: DoAll;
 	/** Types a message into the session - the AWS sign-in retries with it. */
 	onSend?: (text: string) => void;
-	/** Quits Claude and reopens the conversation - the Claude sign-in card's last step. */
-	onRestart?: (prompt?: string) => void;
 	/** Runs a `! command` in the live session - set only while its PTY is up. */
 	onRun?: (command: string) => Promise<void>;
 	/** An older reply's, or one still being followed by output: only the final card shows. */
@@ -1429,7 +1427,6 @@ function sameItemView(prev: ItemViewProps, next: ItemViewProps): boolean {
 		prev.onDo === next.onDo &&
 		prev.onDoAll === next.onDoAll &&
 		prev.onSend === next.onSend &&
-		prev.onRestart === next.onRestart &&
 		prev.onRun === next.onRun &&
 		prev.hideActions === next.hideActions &&
 		prev.tldr?.last === next.tldr?.last &&
@@ -3343,13 +3340,16 @@ function RunCommand({
 	);
 }
 
-/** Claude on Bedrock stops on an expired AWS SSO token and says to run this. */
 /**
- * Claude Code's reply when it has no sign-in, or one that ran out:
- * "Not logged in · Please run /login", "Login expired · Please run /login".
+ * Claude Code's reply when it has no sign-in, or one that ran out: "Not logged
+ * in · Please run /login", "Login expired · Sign in again to continue". The
+ * words change between versions, so each known reason goes with each known ask.
  */
+const SIGNED_OUT_RE =
+	/^(?:(?:Not logged in|(?:Your )?(?:login|session)(?: has)? expired|Login reached its time limit|Authentication required|OAuth token revoked|Failed to authenticate: .*(?:login|OAuth).*?)\s*[·.]\s*(?:(?:Please )?run \/login|(?:sign|log) in again)|Failed to authenticate: OAuth session expired|(?:Please run \/login ·|Failed to authenticate\.) API Error: 401\b)/im;
+
 export function needsClaudeLogin(text: string): boolean {
-	return /^(Not logged in|Login expired)\b.*\/login/im.test(text.trim());
+	return SIGNED_OUT_RE.test(text.trim());
 }
 
 /** What the restarted session opens with: the turn that failed is still unanswered. */
@@ -3362,35 +3362,97 @@ export {
 } from "../components/ClaudeSignInBanner";
 
 /**
- * A session whose Claude is signed out. A fresh Claude sign-in (your browser
- * approves it) for the host or for this computer, then every session on that
- * side stuck on Not logged in restarts and picks the failed turn back up. With
- * your own launch command: /login in this session.
+ * The Claude sign-in in the chat, for a session whose Claude is signed out
+ * (`signedOut`) or one you typed /login in (`asked`, which starts it at once).
+ * Your browser approves it, for the host or for this computer, then every
+ * session on that side stuck on Not logged in restarts and picks the failed
+ * turn back up. While it waits: a box for the code, and a new link for one that
+ * expired. With your own launch command: /login in this session.
  */
 function ClaudeLogin({
 	paneId,
+	signedOut = true,
+	asked = 0,
+	canRestart,
 	onSend,
-	onRestart,
+	onClose,
 }: {
 	paneId: string;
+	signedOut?: boolean;
+	/** Goes up with each /login you type. */
+	asked?: number;
+	/** The session has a card on the board, which restarts it once signed in. */
+	canRestart: boolean;
 	onSend?: (text: string) => void;
-	onRestart?: (prompt?: string) => void;
+	/** The sign-in you asked for is over, or you closed it. */
+	onClose?: () => void;
 }) {
 	const remote = useTabsStore((s) => !!s.panes[paneId]?.odinRemote);
+	// As it was when you started: your approval takes a while, and by then this
+	// view may be gone, with props from its last render. So the board restarts
+	// the session, which knows how it is now.
+	const startedSignedOut = useRef(signedOut);
+	const onSignedIn = () => {
+		const retry = startedSignedOut.current;
+		if (!retry) toast.success("Signed in to Claude");
+		// The raven has no card for the board to restart.
+		if (retry && !canRestart) onSend?.(CLAUDE_SIGNED_IN_RETRY);
+		announceClaudeSignedIn({
+			remote,
+			own: canRestart ? { pane: paneId, retry } : undefined,
+		});
+		onClose?.();
+	};
 	const renew = electronTrpc.remoteHost.renewClaudeToken.useMutation({
-		onSuccess: () => {
-			onRestart?.(CLAUDE_SIGNED_IN_RETRY);
-			announceClaudeSignedIn({ remote: true, pane: paneId });
-		},
-		onError: (error) => toast.error(`Claude sign-in failed: ${error.message}`),
+		onSuccess: onSignedIn,
 	});
+	const local = useClaudeSignIn(false, onSignedIn);
+	const hostWaits = electronTrpc.remoteHost.claudeSignIn.useQuery(undefined, {
+		enabled: remote,
+		refetchInterval: 1_000,
+	});
+	const localWaits = electronTrpc.system.claudeLoginPrompt.useQuery(undefined, {
+		enabled: !remote,
+		refetchInterval: 1_000,
+	});
+	const hostCode = electronTrpc.remoteHost.submitClaudeCode.useMutation();
+	const localCode = electronTrpc.system.claudeLoginCode.useMutation();
+	const hostLink = electronTrpc.remoteHost.newClaudeSignInLink.useMutation();
+	const localLink = electronTrpc.system.newClaudeLoginLink.useMutation();
+	const [code, setCode] = useState("");
 	// Your own launch command (Settings → Advanced) may not sign in the way
 	// `claude auth login` does, so it keeps /login in the session.
 	const customCommand = useClaudeCommand((s) => s.commands.length > 0);
-	const local = useClaudeSignIn(false);
+
+	const signIn = remote ? renew : local.login;
+	const waits = (remote ? hostWaits : localWaits).data;
+	const sendCode = remote ? hostCode : localCode;
+	const newLink = remote ? hostLink : localLink;
+	// `waits` too: a sign-in started before this view was mounted, or from
+	// another session, is this one's as well.
+	const pending = signIn.isPending || !!waits;
+	const done = remote ? renew.isSuccess : !!local.login.data?.ok;
+	const error =
+		(remote ? renew.error?.message : local.failed) ?? sendCode.error?.message;
+
+	const start = () => {
+		startedSignedOut.current = signedOut;
+		signIn.mutate();
+	};
+	const openNewLink = () => {
+		sendCode.reset();
+		newLink.mutate();
+	};
+	const started = useRef(0);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only a /login you type starts it
 	useEffect(() => {
-		if (local.failed) toast.error(`Claude sign-in failed: ${local.failed}`);
-	}, [local.failed]);
+		const before = started.current;
+		started.current = asked;
+		if (asked <= before) return;
+		if (pending) openNewLink();
+		else start();
+	}, [asked]);
+
 	if (!remote && customCommand)
 		return onSend ? (
 			<button
@@ -3402,27 +3464,95 @@ function ClaudeLogin({
 				Sign in to Claude (/login)
 			</button>
 		) : null;
-	if (remote && !onRestart) return null;
-	const signIn = remote ? renew : local.login;
-	const done = remote ? renew.isSuccess : !!local.login.data?.ok;
+	if (remote && !canRestart) return null;
 	return (
-		<button
-			type="button"
-			disabled={signIn.isPending || done}
-			onClick={() => signIn.mutate()}
-			title={
-				remote
-					? "Sign the host in to your Claude plan - approve it in the browser tab that opens - then restart this session and every other host session stuck on Not logged in, which retry what failed"
-					: "Sign in to your Claude plan - approve it in the browser tab that opens - then restart every session on this computer stuck on Not logged in, which retry what failed"
-			}
-			className={cn(ACTION_BUTTON, "mt-2")}
-		>
-			{done
-				? "Signed in - restarting and retrying"
-				: signIn.isPending
-					? "Approve in your browser…"
-					: "Sign in to Claude and restart"}
-		</button>
+		<div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
+			{pending ? (
+				<>
+					<span>
+						{sendCode.isSuccess
+							? "Checking the code. If nothing happens, open a new link."
+							: "Approve in the browser tab that opened. If it shows a code, paste it here."}
+					</span>
+					<form
+						className="flex items-center gap-2"
+						onSubmit={(event) => {
+							event.preventDefault();
+							sendCode.mutate({ code: code.trim() });
+							setCode("");
+						}}
+					>
+						<input
+							value={code}
+							onChange={(event) => setCode(event.target.value)}
+							placeholder="Paste code"
+							aria-label="Paste the code from the Claude page"
+							className="h-6 w-40 rounded-md border border-border bg-background px-2 text-[12px] text-foreground focus:border-primary/60 focus:outline-none"
+						/>
+						<button
+							type="submit"
+							disabled={!code.trim() || !waits?.awaitingCode}
+							className={ACTION_BUTTON}
+						>
+							Submit
+						</button>
+					</form>
+					<button
+						type="button"
+						disabled={!waits || newLink.isPending}
+						onClick={openNewLink}
+						title="The link expired, or its tab is gone: open a new sign-in page"
+						className={ACTION_BUTTON}
+					>
+						Open a new link
+					</button>
+					<button
+						type="button"
+						disabled={!waits}
+						onClick={() =>
+							waits &&
+							void navigator.clipboard
+								.writeText(waits.url)
+								.then(() => toast.success("Link copied"))
+						}
+						title="Copy the sign-in link, for another browser"
+						className={ACTION_BUTTON}
+					>
+						Copy link
+					</button>
+				</>
+			) : (
+				<button
+					type="button"
+					disabled={done}
+					onClick={start}
+					title={
+						remote
+							? "Sign the host in to your Claude plan - approve it in the browser tab that opens - then restart this session and every other host session stuck on Not logged in, which retry what failed"
+							: "Sign in to your Claude plan - approve it in the browser tab that opens - then restart every session on this computer stuck on Not logged in, which retry what failed"
+					}
+					className={ACTION_BUTTON}
+				>
+					{done
+						? "Signed in - restarting and retrying"
+						: error
+							? "Try again"
+							: signedOut
+								? "Sign in to Claude and restart"
+								: "Sign in to Claude"}
+				</button>
+			)}
+			{!signedOut && onClose && (
+				<button type="button" onClick={onClose} className={ACTION_BUTTON}>
+					Close
+				</button>
+			)}
+			{error && (
+				<span className="basis-full select-text cursor-text text-danger">
+					Claude sign-in failed: {error}
+				</span>
+			)}
+		</div>
 	);
 }
 
@@ -3443,11 +3573,11 @@ export function cantReadSessionFolder(text: string): boolean {
 export function SessionStartError({
 	paneId,
 	text,
-	onRestart,
+	canRestart,
 }: {
 	paneId: string;
 	text: string;
-	onRestart?: (prompt?: string) => void;
+	canRestart: boolean;
 }) {
 	const openFda = electronTrpc.permissions.requestFullDiskAccess.useMutation();
 	if (cantReadSessionFolder(text))
@@ -3467,8 +3597,8 @@ export function SessionStartError({
 	if (needsClaudeLogin(text))
 		return (
 			<div className="border-b border-border px-4 py-2 text-xs text-attention">
-				Claude is signed out. Sign in, then Resume this session.
-				<ClaudeLogin paneId={paneId} onRestart={onRestart} />
+				Claude is signed out. Sign in, and this session starts again.
+				<ClaudeLogin paneId={paneId} canRestart={canRestart} />
 			</div>
 		);
 	return null;
@@ -3826,7 +3956,6 @@ const ItemView = memo(function ItemView({
 	onDo,
 	onDoAll,
 	onSend,
-	onRestart,
 	onRun,
 	workspaceId,
 	paneId,
@@ -3964,9 +4093,6 @@ const ItemView = memo(function ItemView({
 				)}
 				{onSend && needsAwsSsoLogin(item.text) && (
 					<AwsSsoLogin item={item} onSend={onSend} />
-				)}
-				{paneId && needsClaudeLogin(item.text) && (
-					<ClaudeLogin paneId={paneId} onSend={onSend} onRestart={onRestart} />
 				)}
 				{onRun && card === "gone" && (
 					<RunCommands commands={commands} onRun={onRun} />
@@ -4383,6 +4509,7 @@ export function ChatView({
 			toast.info(
 				`${text.trim()} opens in the session's terminal - finish it there`,
 			);
+			if (text.trim() === "/login" && !noTerminal) onShowTerminal?.();
 			return NO_HANDLE;
 		}
 		const seen = new Set(
@@ -5063,6 +5190,19 @@ export function ChatView({
 		if (danger && !onShowTerminal) useDangerMode.getState().end(paneId);
 	}, [danger, onShowTerminal, paneId]);
 	const lastTextId = lastText?.id;
+	// A signed-out Claude, or a /login typed in the reply box: the sign-in
+	// shows under the conversation, on a live session and on an ended one.
+	const signedOut =
+		!working && !resuming && !!lastText && needsClaudeLogin(lastText.text);
+	const [loginAsked, setLoginAsked] = useState(0);
+	const customCommand = useClaudeCommand((s) => s.commands.length > 0);
+	/** Takes a typed /login; false when it goes to Claude's terminal as before. */
+	const startLogin = (): boolean => {
+		if (customCommand && !host) return false;
+		pinnedRef.current = true;
+		setLoginAsked((count) => count + 1);
+		return true;
+	};
 	// The brief's TL;DR of the latest reply. Asked for once the turn is over -
 	// mid-turn the latest reply is a moving target - and shown only while the
 	// brief read this very reply: a newer one makes it a wrong TL;DR, so the
@@ -5390,6 +5530,11 @@ export function ChatView({
 									<AwsSignInButton onClick={() => void sendKeys(["\r"])} />
 								)}
 								{blockedOnAwsSignIn(connecting) && <OpenAwsSignInButton />}
+								{host &&
+									onMoveToHost &&
+									/^Could not (re)?connect/.test(connecting ?? "") && (
+										<MoveToHostButton host={host} onMove={onMoveToHost} />
+									)}
 								{/* Before its first turn the CLI can stop on a terminal-only
 							    prompt (folder trust, bypass-permissions warning) that no
 							    transcript ever shows. */}
@@ -5470,9 +5615,6 @@ export function ChatView({
 											onRun={
 												// Only a live PTY runs a ! command; a resume or the raven's send can't.
 												onShowTerminal && !onSend ? runApproved : undefined
-											}
-											onRestart={
-												segment.id === lastTextId ? onRestart : undefined
 											}
 											onSend={
 												// Only the latest reply: an old expired-token error is fixed.
@@ -5654,6 +5796,21 @@ export function ChatView({
 										onClose={() => void sendKeys(["\x1b"])}
 									/>
 								</div>
+							</div>
+						)}
+						{(signedOut || loginAsked > 0) && (
+							<div className={cn("flex min-w-0 gap-3", ENTER)}>
+								<span className="w-7 shrink-0" />
+								<ClaudeLogin
+									paneId={paneId}
+									signedOut={signedOut}
+									asked={loginAsked}
+									canRestart={!!(onRestart || onResumeWith)}
+									onSend={
+										onShowTerminal || onResumeWith ? sendToClaude : undefined
+									}
+									onClose={() => setLoginAsked(0)}
+								/>
 							</div>
 						)}
 						{limitHit && (
@@ -5889,6 +6046,7 @@ export function ChatView({
 								paneId={paneId}
 								working={working}
 								onSent={onSent}
+								onLogin={startLogin}
 								onStop={onStop}
 								onSend={onSend}
 								noTerminal={noTerminal}
@@ -5908,6 +6066,7 @@ export function ChatView({
 						paneId={paneId}
 						working={false}
 						onSent={onSent}
+						onLogin={startLogin}
 						noTerminal={noTerminal}
 						onResume={onResumeWith ?? HOLD_REPLY}
 						placeholder={
@@ -6351,6 +6510,7 @@ function Composer({
 	paneId,
 	working,
 	onSent,
+	onLogin,
 	onStop,
 	noTerminal,
 	placeholder = "Reply to Odin",
@@ -6364,6 +6524,8 @@ function Composer({
 	paneId: string;
 	working: boolean;
 	onSent: (text: string, previews?: Preview[], onHost?: boolean) => SentHandle;
+	/** Takes a typed /login; false leaves it to Claude's own terminal screen. */
+	onLogin: () => boolean;
 	onStop?: () => void;
 	noTerminal: boolean;
 	placeholder?: string;
@@ -6549,6 +6711,11 @@ function Composer({
 		if (!body && sending.length === 0) return;
 		// The draft stays: the live session's box picks it up.
 		if (onResume === HOLD_REPLY) return;
+		if (!bash && body === "/login" && sending.length === 0 && onLogin()) {
+			setDraft("");
+			markSent();
+			return;
+		}
 		// Not in bash mode: the note would run as part of the command.
 		const text = command
 			? command
