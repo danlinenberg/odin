@@ -53,7 +53,10 @@ mock.module("./overlap", () => ({
 		return "";
 	},
 }));
-const talk = await import("./index");
+// A copy of its own: another test file may have loaded it before these mocks.
+const talk = (await import(
+	`./index?${"withdraw"}`
+)) as typeof import("./index");
 const call = (path: string, key: string, body: Record<string, unknown>) =>
 	handlers.get(path)?.(key, body);
 const settle = () => new Promise((r) => setTimeout(r, 20));

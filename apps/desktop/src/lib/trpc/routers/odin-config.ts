@@ -349,8 +349,10 @@ export interface OdinFileConfig {
 	 * work. `name` is the name teammates see (default: the OS user).
 	 * Odin brings in only sessions on a remote host; a session on this
 	 * computer talks only when the user asks it to (Talk with a teammate's agent).
+	 * `topics`: what the user follows, in their words: a teammate's session
+	 * about one is a match too.
 	 */
-	agentTalk?: { on?: boolean; name?: string };
+	agentTalk?: { on?: boolean; name?: string; topics?: string[] };
 	/**
 	 * Settings > Remote > Auto-start: the sources (AUTO_START_SOURCES) whose
 	 * new tasks start a session on their own while the remote host is on.

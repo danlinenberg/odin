@@ -275,17 +275,36 @@ export function ConversationTurns({
 
 type Match = ElectronRouterOutputs["agentTalk"]["matches"][number];
 
+/** The question of a match, as Huginn's bubble and the bar ask it. */
+export const matchQuestion = (m: Match, session = "this session") =>
+	m.topic
+		? `A teammate's session is about "${m.topic}", a topic you follow.`
+		: m.follows
+			? `Someone on your team follows "${m.follows}", and ${session} looks related to it.`
+			: null;
+
 /** What a yes to a teammate match does and shares, wherever Connect is asked. */
-export function ConnectMeans() {
+export function ConnectMeans({ topic }: { topic?: string }) {
 	return (
 		<ul className="list-disc space-y-1 pl-4">
-			<li>
-				If you both connect, your agents message each other to compare notes.
-			</li>
-			<li>
-				Your chat isn't sent, only what your agent writes. You can read it all
-				and pause.
-			</li>
+			{topic ? (
+				<li>
+					If you both connect, Odin asks their agent what the task changes and
+					how far it is. The answer comes to the Agent to agent page, where you
+					can write back.
+				</li>
+			) : (
+				<>
+					<li>
+						If you both connect, your agents message each other to compare
+						notes.
+					</li>
+					<li>
+						Your chat isn't sent, only what your agent writes. You can read it
+						all and pause.
+					</li>
+				</>
+			)}
 			<li>
 				No names until you both say yes: each side sees only the other's topic
 				and latest line.
@@ -421,10 +440,12 @@ export function MatchRow({
 			<div className="flex items-center gap-2">
 				<span className="mr-auto min-w-0 cursor-text select-text text-foreground">
 					<span className={cn("font-semibold", AGENT_TALK.text)}>
-						🤝 Someone on your team may be working on the same thing.
+						🤝{" "}
+						{matchQuestion(m) ??
+							"Someone on your team may be working on the same thing."}
 					</span>{" "}
-					Connect your agents?
-					{m.about && (
+					{m.topic ? "Connect with their agent?" : "Connect your agents?"}
+					{m.about && !m.follows && (
 						<span className="block truncate text-xs text-muted-foreground">
 							Their session: {m.about.replace(/\s+/g, " ")}
 						</span>
@@ -453,7 +474,7 @@ export function MatchRow({
 					What happens if I connect?
 				</summary>
 				<div className="mt-1 cursor-text select-text">
-					<ConnectMeans />
+					<ConnectMeans topic={m.topic} />
 				</div>
 			</details>
 			{reasonBox}

@@ -15,7 +15,7 @@ import {
 } from "renderer/stores/crow-chats";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import type { Pane } from "renderer/stores/tabs/types";
-import { ConnectMeans } from "../board/AgentTalkPanel";
+import { ConnectMeans, matchQuestion } from "../board/AgentTalkPanel";
 import { ChatView, interruptClaude } from "../board/ChatView";
 import { targetOwnsEsc } from "../board/drawer-esc";
 import { endSession } from "../hooks/useDone";
@@ -126,14 +126,20 @@ function useTeammateMatches() {
 				});
 			}
 		};
-		const theirs = m.about?.split("\n")[0];
+		// A follower has no session: their topic is in the question already.
+		const theirs = m.follows ? undefined : m.about?.split("\n")[0];
+		const onTopic = matchQuestion(m, `"${title}"`);
 		toast(
-			<>
-				<span className="font-serif text-[15px] italic text-violet-300">
-					Someone on your team
-				</span>{" "}
-				may be working on the same thing as "{title}". Connect your agents?
-			</>,
+			onTopic ? (
+				`${onTopic} ${m.topic ? "Connect with their agent?" : "Connect your agents?"}`
+			) : (
+				<>
+					<span className="font-serif text-[15px] italic text-violet-300">
+						Someone on your team
+					</span>{" "}
+					may be working on the same thing as "{title}". Connect your agents?
+				</>
+			),
 			{
 				id: "teammate-match",
 				// Bold question, a rule under it, the buttons on their own row at the bottom.
@@ -152,7 +158,7 @@ function useTeammateMatches() {
 								{m.progress && `So far: ${m.progress}`}
 							</p>
 						)}
-						<ConnectMeans />
+						<ConnectMeans topic={m.topic} />
 						<p>
 							Say No and they’re never told.
 							{more > 0 &&

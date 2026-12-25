@@ -241,7 +241,9 @@ function Matches({
 						className={cn("rounded-lg border px-3 py-2", AGENT_TALK.surface)}
 					>
 						<div className="mb-1 truncate text-muted-foreground">
-							Your session: {pane?.userTitle ?? pane?.odinTaskTitle ?? "open"}
+							{m.topic
+								? `Topic you follow: ${m.topic}`
+								: `Your session: ${pane?.userTitle ?? pane?.odinTaskTitle ?? "open"}`}
 						</div>
 						<MatchRow
 							m={m}

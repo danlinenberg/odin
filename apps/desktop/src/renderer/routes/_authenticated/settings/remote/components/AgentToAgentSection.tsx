@@ -2,6 +2,7 @@ import { Button } from "@odin/ui/button";
 import { Input } from "@odin/ui/input";
 import { toast } from "@odin/ui/sonner";
 import { Switch } from "@odin/ui/switch";
+import { Textarea } from "@odin/ui/textarea";
 import { useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { Face } from "../../../_odin/components/TeammateFaces";
@@ -27,6 +28,7 @@ export function AgentToAgentSection() {
 	const remove = electronTrpc.agentTalk.removeTeammate.useMutation(done);
 	const [link, setLink] = useState("");
 	const [name, setName] = useState<string | null>(null);
+	const [topics, setTopics] = useState<string | null>(null);
 	return (
 		<SettingsSection
 			title="Agent to agent"
@@ -60,6 +62,35 @@ export function AgentToAgentSection() {
 								if (name === null || name.trim() === data?.name) return;
 								set.mutate({ on: true, name });
 								setName(null);
+							}}
+						/>
+					</SettingRow>
+					<SettingRow
+						label="Topics you follow"
+						htmlFor="agent-talk-topics"
+						description="One per line, in your own words. When a teammate's session on a remote host is about one, Odin asks you both whether to connect, even with no session of yours open. Your list stays on this computer; a teammate sees a topic only when their session matches it."
+					>
+						<Textarea
+							id="agent-talk-topics"
+							className="w-72"
+							rows={3}
+							placeholder={
+								"Everything about onboarding\nChanges to the billing API"
+							}
+							value={topics ?? data.topics.join("\n")}
+							onChange={(e) => setTopics(e.target.value)}
+							onBlur={() => {
+								if (topics === null) return;
+								set.mutate(
+									{ on: true, topics: topics.split("\n") },
+									{
+										// Kept in the box when it fails, so nothing typed is lost.
+										onSuccess: async () => {
+											await utils.agentTalk.settings.invalidate();
+											setTopics(null);
+										},
+									},
+								);
 							}}
 						/>
 					</SettingRow>
