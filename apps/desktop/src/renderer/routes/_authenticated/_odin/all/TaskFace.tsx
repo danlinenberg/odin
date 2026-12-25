@@ -5,11 +5,10 @@ import type { AllItem } from "./all-items";
 const FRESH_MS = 10 * 60_000;
 
 /**
- * The teammate a task is about, as their picture: who it is from, else who its
- * text names or links (main/lib/task-person.ts). The slot stays when there is
- * nobody, so the titles line up.
+ * The teammate a task is about, with their picture: who it is from, else who
+ * its text names or links (main/lib/task-person.ts).
  */
-export function TaskFace({ item }: { item: AllItem }) {
+export function useTaskPerson(item: AllItem) {
 	// A task of mine merged with a ticket is from the ticket's reporter.
 	const from = [item, ...(item.also ?? [])].find((row) => row.person);
 	const { data } = electronTrpc.work.taskPerson.useQuery(
@@ -23,11 +22,17 @@ export function TaskFace({ item }: { item: AllItem }) {
 		},
 		{ staleTime: FRESH_MS, refetchInterval: FRESH_MS },
 	);
-	const person =
+	return (
 		data ??
 		(from?.person && from.photo
 			? { name: from.person, photo: from.photo }
-			: null);
+			: null)
+	);
+}
+
+/** Their picture. The slot stays when there is nobody, so the titles line up. */
+export function TaskFace({ item }: { item: AllItem }) {
+	const person = useTaskPerson(item);
 	return (
 		<span className="flex size-[18px] shrink-0" title={person?.name}>
 			{person && (

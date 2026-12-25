@@ -47,7 +47,7 @@ import { usePendingFocus } from "../hooks/usePendingFocus";
 import { PANE_STATUS } from "../pane-status";
 import { type AllItem, bandOf, plainText, previewPastTitle } from "./all-items";
 import { useRowPreview } from "./row-preview";
-import { TaskFace } from "./TaskFace";
+import { TaskFace, useTaskPerson } from "./TaskFace";
 import { type BulkActions, TaskRowMenu } from "./TaskRowMenu";
 import {
 	statusLabel,
@@ -375,6 +375,7 @@ export function TaskRow({
 }) {
 	const togglePreview = useRowPreview((s) => s.toggle);
 	const previewing = useRowPreview((s) => s.item?.key === item.key);
+	const about = useTaskPerson(item);
 	const isOpen = open || (!onOpen && previewing);
 	const url = item.url;
 	const SourceIcon = SOURCE_ICON[item.to];
@@ -538,9 +539,10 @@ export function TaskRow({
 							/>
 						</span>
 						<span className={COL.person}>
-							{item.person && (
+							{(item.person || about) && (
 								<PersonChip
-									name={item.person}
+									name={item.person ?? about?.name ?? ""}
+									photo={about?.photo}
 									className="max-w-full truncate"
 								/>
 							)}

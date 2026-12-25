@@ -1,3 +1,5 @@
+import { Face } from "./TeammateFaces";
+
 /**
  * A person's name as a chip. A list of ten people used to be ten solid
  * coloured pills, louder than the statuses beside them - so the chip is
@@ -16,11 +18,14 @@ export function personColor(name: string): { fg: string } {
 	return { fg: `oklch(0.76 0.12 ${HUES[Math.abs(hash) % HUES.length]})` };
 }
 
+/** `photo` takes the dot's place when there is one. */
 export function PersonChip({
 	name,
+	photo,
 	className,
 }: {
 	name: string;
+	photo?: string;
 	className?: string;
 }) {
 	const { fg } = personColor(name);
@@ -33,10 +38,14 @@ export function PersonChip({
 				backgroundImage: `linear-gradient(to right, color-mix(in oklab, ${fg} 18%, transparent), transparent 70%)`,
 			}}
 		>
-			<span
-				className="size-1.5 shrink-0 rounded-full"
-				style={{ backgroundColor: fg, boxShadow: `0 0 5px ${fg}` }}
-			/>
+			{photo ? (
+				<Face name={name} photo={photo} className="-ml-[3px]" />
+			) : (
+				<span
+					className="size-1.5 shrink-0 rounded-full"
+					style={{ backgroundColor: fg, boxShadow: `0 0 5px ${fg}` }}
+				/>
+			)}
 			{/* The name gives, not the chip: a long GitHub login gets an ellipsis
 			    rather than being cut mid-word by the column edge. */}
 			<span className="truncate">{name}</span>
