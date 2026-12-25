@@ -7364,9 +7364,23 @@ function DevBoardPage() {
 			) ??
 			pickRemoteReconnect();
 		if (!card) return;
-		autoResumedRef.current.add(card.pane.id);
+		const paneId = card.pane.id;
 		autoResumingRef.current = true;
-		void resumeCardRef.current(card, true).finally(() => {
+		void (async () => {
+			// The poll can predate this session's start: resuming on its word
+			// killed a session that had only just come up. Ask the daemon now.
+			if (!alivePaneIds.has(paneId)) {
+				const now = await utils.client.terminal.listDaemonSessions
+					.query()
+					.catch(() => null);
+				if (now?.sessions.some((s) => s.sessionId === paneId && s.isAlive)) {
+					utils.terminal.listDaemonSessions.setData(undefined, now);
+					return;
+				}
+			}
+			autoResumedRef.current.add(paneId);
+			await resumeCardRef.current(card, true);
+		})().finally(() => {
 			autoResumingRef.current = false;
 			setAutoResumeTick((tick) => tick + 1);
 		});
