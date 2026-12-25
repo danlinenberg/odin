@@ -28,7 +28,7 @@ test("the command reviewer is told a read always runs, and gets my own approvals
 	expect(prompt).toContain("only READS always runs");
 	expect(prompt).toContain("mail read over IMAP");
 	expect(prompt).toContain("- Approved - go ahead with action item 1");
-	expect(prompt).toContain("An action I approved myself runs");
+	expect(prompt).toContain("An action I asked for myself runs");
 	expect(gsdJudgePrompt(["ls"], GSD_ALLOW_NOTHING, "")).toContain("(none)");
 });
 
@@ -42,4 +42,24 @@ test("the reviewer is told the settings as they are", () => {
 		"Done.",
 	);
 	expect(on).toContain("default branch: ALLOWED");
+});
+
+test("a command my limits hold runs only when the reviewer says I asked for it", () => {
+	const held = ["it merges", null];
+	expect(parseGsdVerdict('{"hold": [], "asked": [1]}', 2, held)).toEqual({});
+	expect(parseGsdVerdict('{"hold": [], "asked": []}', 2, held)).toEqual({
+		0: "it merges",
+	});
+	// An answer that forgot "asked" is not a yes, and a hold still wins.
+	expect(parseGsdVerdict('{"hold": []}', 2, held)).toEqual({ 0: "it merges" });
+	expect(
+		parseGsdVerdict(
+			'{"hold": [{"n": 1, "why": "other PR"}], "asked": [1]}',
+			2,
+			held,
+		),
+	).toEqual({ 0: "other PR" });
+	expect(
+		gsdJudgePrompt(["gh pr merge 12"], GSD_ALLOW_NOTHING, "", [], held),
+	).toContain("- Command 1: it merges.");
 });

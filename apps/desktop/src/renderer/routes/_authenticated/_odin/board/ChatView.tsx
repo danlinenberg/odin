@@ -103,7 +103,7 @@ import {
 	isPreviewableVideoFile,
 } from "shared/file-types";
 import { cameFromPhone } from "shared/from-phone";
-import { GSD_ALLOW_ALL, gsdHeld } from "shared/gsd-policy";
+import { GSD_ALLOW_ALL, gsdHeld, gsdNever } from "shared/gsd-policy";
 import { interruptClaude } from "shared/interrupt-claude";
 import { freshTldr, sameReply, tldrPlacement } from "shared/latest-reply";
 import { LIMIT_HIT_RE } from "shared/limit-hit";
@@ -177,6 +177,7 @@ import {
 	isDoneItem,
 	isGsdMessage,
 	isMoveHereItem,
+	isOwnMessage,
 	isOwnQuestion,
 	isYouOnly,
 	itemDetail,
@@ -4827,13 +4828,11 @@ export function ChatView({
 				localCommand(command) ?? command,
 				approved(command) ? GSD_ALLOW_ALL : allow,
 			);
-		// What you said yourself, newest last: the reviewer reads it for an approval.
+		// What you said yourself, newest last: the reviewer reads it for what you
+		// asked for or approved.
 		const own = itemsRef.current
 			.flatMap((item) =>
-				item.kind === "user" &&
-				!item.shell &&
-				!isGsdMessage(item.text) &&
-				!agentTalkMessage(item.text)
+				item.kind === "user" && !item.shell && isOwnMessage(item.text)
 					? [item.text]
 					: [],
 			)
@@ -4865,10 +4864,16 @@ export function ChatView({
 					gsdSent.held(toldSince, command)
 				),
 		);
-		const commands = written.filter((command) => !heldWhy(command));
-		const held = written.filter(heldWhy).map((command) => {
+		// One your settings hold still runs when you asked for it yourself: the
+		// reviewer reads your messages for that. What Autopilot never does is not asked.
+		const heldNow = (command: string) =>
+			own.length
+				? gsdNever(localCommand(command) ?? command)
+				: heldWhy(command);
+		const commands = written.filter((command) => !heldNow(command));
+		const held = written.filter(heldNow).map((command) => {
 			gsdRefused.add(`${paneId}:${command}`);
-			return `- \`${command}\`: ${heldWhy(command)}`;
+			return `- \`${command}\`: ${heldNow(command)}`;
 		});
 		const heldNote = held.length
 			? `Autopilot did not run these, and won't:\n${held.join("\n")}\nLeave each as an action item for me, its command still in its own \`!\` or \`!local\` block so I get its Run button (not a plain code block), and go on with the rest.`
@@ -4931,12 +4936,20 @@ export function ChatView({
 		void (async () => {
 			// Straight to the reviewer: what it won't let run alone waits for you,
 			// and no verdict is no run.
-			// It reads your own latest messages too: an action you approved there runs.
-			const unjudged = commands.filter((command) => !approved(command));
-			const said = own.slice(-5);
+			// It reads your own latest messages too: an action you asked for there runs.
+			const unjudged = commands.filter(
+				(command) => !approved(command) || heldWhy(command),
+			);
+			const said = own.slice(-10);
 			const judging: Promise<Record<number, string> | Error> = unjudged.length
 				? electronTrpcClient.terminal.judgeGsdCommands
-						.mutate({ commands: unjudged, allow, reply: lastText.text, said })
+						.mutate({
+							commands: unjudged,
+							allow,
+							reply: lastText.text,
+							said,
+							held: unjudged.map(heldWhy),
+						})
 						.catch((error: unknown) =>
 							error instanceof Error ? error : new Error(String(error)),
 						)

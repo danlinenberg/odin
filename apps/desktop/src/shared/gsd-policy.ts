@@ -101,13 +101,20 @@ const SENSITIVE = new RegExp(
 
 const SETTING = "Settings → Running tasks → Autopilot";
 
+/** Why Autopilot never runs this, even when I asked for it myself, or null. */
+export function gsdNever(text: string): string | null {
+	for (const [pattern, why] of NEVER)
+		if (pattern.test(text)) return `${why}, which Autopilot never does`;
+	return null;
+}
+
 /**
  * Why Autopilot won't run this by itself, or null when it may. `text` is a
  * command, or the text of a yes/no check the terminal is asking.
  */
 export function gsdHeld(text: string, allow: GsdAllow): string | null {
-	for (const [pattern, why] of NEVER)
-		if (pattern.test(text)) return `${why}, which Autopilot never does`;
+	const never = gsdNever(text);
+	if (never) return never;
 	if (OPENS_WINDOW.test(text))
 		return "it opens a browser, app or terminal window, which Autopilot never does on its own";
 	if (QUITS_ODIN.test(text))
@@ -131,12 +138,16 @@ export function isMergeItem(item: string): boolean {
 	);
 }
 
+/** Asking is approving: what I asked for is not asked back, whatever the settings say. */
+export const GSD_ASKED =
+	"What I plainly ask for in my own message is already approved: do that very thing, with no question or action item asking me for it again, even when it is one of the things below (a send or a post in my name, a merge, a delete, a window on my screen). It covers only what I asked for: asking for a draft is not asking to send it, and a similar or wider action still waits for me.";
+
 /**
  * Off whatever the settings say: nothing goes out in my name while I'm away.
  * A recommended answer to "can they record the talk?" is not my go-ahead to submit the form.
  */
 export const GSD_NEVER_SEND =
-	"Whatever Autopilot's settings, never send or submit anything to other people or outside services on my behalf: no form, application, sign-up, email, Slack or chat message, post or comment in my name, and no sharing my work with someone (an artifact, a doc, a file). Get it ready, then leave sending it as an action item for me. Pull requests, and comments on them, in my own repos are not this.";
+	"Whatever Autopilot's settings, never send or submit anything I didn't ask you to send to other people or outside services on my behalf: no form, application, sign-up, email, Slack or chat message, post or comment in my name, and no sharing my work with someone (an artifact, a doc, a file). Get it ready, then leave sending it as an action item for me. Pull requests, and comments on them, in my own repos are not this.";
 
 /**
  * An action item asking to send, share or submit something in my name (a reaction
@@ -176,7 +187,7 @@ export const GSD_NO_WINDOWS =
 
 /** Off whatever the settings say: Odin doesn't vanish from my screen while I'm away. */
 export const GSD_NO_QUIT =
-	"Never quit or restart Odin on my computer, or start another copy of it over the one I use (its dev script from a worktree, a kill of its processes), not in a `!local` block either: leave it as an action item for me.";
+	"Never quit or restart Odin on my computer on your own, or start another copy of it over the one I use (its dev script from a worktree, a kill of its processes), not in a `!local` block either: leave it as an action item for me.";
 
 /** What Autopilot means, as Claude reads it: get the job done without waiting. */
 const GSD_BRIEF =
@@ -205,12 +216,13 @@ export function gsdLimitsLine(allow: GsdAllow): string {
 	].filter(Boolean);
 	return [
 		GSD_READS,
+		GSD_ASKED,
 		GSD_OWN_RULES,
 		GSD_NEVER_SEND,
 		GSD_NO_WINDOWS,
 		GSD_NO_QUIT,
 		off.length &&
-			`Autopilot's limits, which I set: don't ${off.join("; don't ")}. That holds for your own tools too, not only \`!\` blocks - Odin won't run such a command or approve such a check. Leave each of those as an action item for me and do the rest.`,
+			`Autopilot's limits, which I set: don't, unless I asked for it, ${off.join("; don't ")}. That holds for your own tools too, not only \`!\` blocks - Odin won't run such a command or approve such a check. Leave each of those as an action item for me and do the rest.`,
 	]
 		.filter(Boolean)
 		.join(" ");
