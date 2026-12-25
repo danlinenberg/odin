@@ -25,8 +25,27 @@ export interface Team {
 
 const LINK = /https?:\/\/[^\s<>"')\]|]+/g;
 /** A first name alone counts only where a person is meant, not in "Will it work". */
-const BEFORE =
-	"(?:ask|tell|ping|help|remind|remove|add|onboard|with|for|from|by|to|cc)\\s+";
+const BEFORE = `(?:${[
+	"ask",
+	"tell",
+	"ping",
+	"help",
+	"remind",
+	"remove",
+	"add",
+	"onboard",
+	"with",
+	"for",
+	"from",
+	"by",
+	"to",
+	"cc",
+]
+	.map(
+		(word) =>
+			`[${word.charAt(0).toUpperCase()}${word.charAt(0)}]${word.slice(1)}`,
+	)
+	.join("|")})\\s+`;
 const AFTER =
 	"(?:['\u2019]s\\b|\\s+(?:and|asked|asks|wants|wanted|needs|said|says|sent)\\b)";
 

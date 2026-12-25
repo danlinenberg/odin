@@ -31,6 +31,7 @@ test("a task's text names a teammate by @name, full name or first name", () => {
 	expect(named("@Riley the deploy is stuck")).toBe("U2");
 	expect(named("onboarding of riley jones")).toBe("U2");
 	expect(named("ask Riley about the invoice")).toBe("U2");
+	expect(named("Ask Riley about the invoice")).toBe("U2");
 	expect(named("Riley's laptop")).toBe("U2");
 	expect(named("Riley Jones and Will Stone")).toBe("U2");
 	expect(named("Sam Park asked for access")).toBe("U4");
