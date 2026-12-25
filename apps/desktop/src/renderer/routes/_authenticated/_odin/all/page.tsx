@@ -60,6 +60,7 @@ import { revealRow, rowPlace } from "./reveal-row";
 import { TaskBoard, TaskViewSwitch } from "./TaskBoard";
 import { TaskSidePanel } from "./TaskSidePanel";
 import {
+	HandsOffLine,
 	type SortableBits,
 	SortableRow,
 	TABLE_LIST,
@@ -570,6 +571,11 @@ function AllFeedPage() {
 	const openItem =
 		allRows.find((item) => item.key === openKey) ??
 		everyRow.find((item) => item.key === openKey);
+	// The open task's line in full: the list beside the panel cuts it short.
+	const openNote =
+		openItem && !livePaneFor(openItem)
+			? handsOff.notes[openItem.key]
+			: undefined;
 	// Where the open row is, so the panel can say when it isn't beside it.
 	const listedKeys = useMemo(
 		() => new Set([...items, ...queued, ...parked].map((item) => item.key)),
@@ -1039,6 +1045,28 @@ function AllFeedPage() {
 						}}
 						onOpenFeed={() => navigate({ to: openItem.to })}
 						onSlackStarted={() => void reactions.refetch()}
+						top={
+							openNote?.line && (
+								<div className="flex items-start gap-3 pb-3 text-[13px] text-soft-foreground">
+									<p dir="auto" className="min-w-0 flex-1">
+										<HandsOffLine note={openNote} />
+									</p>
+									{openNote.alone && (
+										<button
+											type="button"
+											title={HAND_OVER_TIP}
+											disabled={rows.isLaunching}
+											onClick={() => void rows.startMany([openItem], true)}
+											className={ROW_START_BUTTON}
+										>
+											{rows.launchingKey === openItem.launch.key
+												? "Starting…"
+												: "Let Odin do it"}
+										</button>
+									)}
+								</div>
+							)
+						}
 						notice={
 							openPlace === "filtered" ? (
 								<>

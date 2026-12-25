@@ -216,6 +216,18 @@ export function TaskTableHeader({ date = "Updated" }: { date?: string }) {
 	);
 }
 
+/** Who has a task's next step, and what it is. */
+export function HandsOffLine({ note }: { note: HandsOffNote }) {
+	return (
+		<>
+			<span className={note.alone ? "text-primary-ink" : "text-attention-ink"}>
+				{note.alone ? "Odin" : "You"}
+			</span>{" "}
+			· {emojify(note.line)}
+		</>
+	);
+}
+
 /** Odin's status when there is one, the source's own otherwise. */
 function RowStatus({
 	odin,
@@ -511,14 +523,7 @@ export function TaskRow({
 								title={[handsOff.line, preview].filter(Boolean).join("\n\n")}
 								className="truncate text-[12px] text-muted-foreground"
 							>
-								<span
-									className={
-										handsOff.alone ? "text-primary-ink" : "text-attention-ink"
-									}
-								>
-									{handsOff.alone ? "Odin" : "You"}
-								</span>{" "}
-								· {emojify(handsOff.line)}
+								<HandsOffLine note={handsOff} />
 							</div>
 						) : preview && preview !== item.title.trim() ? (
 							<div
