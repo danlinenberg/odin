@@ -102,6 +102,8 @@ export interface JiraIssueRow {
 	project: string;
 	issueType: string | null;
 	reporter: string | null;
+	/** Their Jira picture, for one who isn't in my Slack. */
+	reporterPhoto?: string;
 	updated: string | null;
 	/** When the ticket was filed. */
 	created?: string | null;
@@ -204,6 +206,8 @@ export interface PullRequestRow {
 	title: string;
 	repo: string;
 	author: string;
+	/** Their GitHub picture, for one who isn't in my Slack. */
+	authorPhoto?: string;
 	/** "mine" = I opened it; "review" = my review was requested; "mentioned" =
 	 * someone @-named me on it (issues as well as PRs). */
 	kind: "mine" | "review" | "mentioned";
@@ -244,7 +248,10 @@ export interface JiraSearchResponse {
 			priority?: { name?: string };
 			project?: { key?: string; name?: string };
 			issuetype?: { name?: string };
-			reporter?: { displayName?: string };
+			reporter?: {
+				displayName?: string;
+				avatarUrls?: Record<string, string>;
+			};
 			updated?: string;
 			created?: string;
 			duedate?: string;
@@ -266,7 +273,7 @@ export interface GithubSearchResponse {
 		updated_at?: string;
 		created_at?: string;
 		comments?: number;
-		user?: { login?: string };
+		user?: { login?: string; avatar_url?: string };
 		repository_url?: string;
 		body?: string | null;
 		closed_at?: string | null;
@@ -345,6 +352,7 @@ export async function jiraIssues(
 				issue.key.split("-")[0],
 			issueType: issue.fields?.issuetype?.name ?? null,
 			reporter: issue.fields?.reporter?.displayName ?? null,
+			reporterPhoto: issue.fields?.reporter?.avatarUrls?.["48x48"],
 			updated: issue.fields?.updated ?? null,
 			created: issue.fields?.created ?? null,
 			dueDate: issue.fields?.duedate ?? null,
@@ -436,6 +444,7 @@ export async function pullRequests(call: FeedCall): Promise<PullRequestRow[]> {
 			// repository_url looks like https://api.github.com/repos/<owner>/<repo>
 			repo: (item.repository_url ?? "").split("/repos/")[1] ?? "",
 			author: item.user?.login ?? "",
+			authorPhoto: item.user?.avatar_url,
 			kind,
 			draft: item.draft ?? false,
 			updated: item.updated_at ?? null,
