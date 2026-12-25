@@ -7394,13 +7394,13 @@ function DevBoardPage() {
 		const resume = async () => {
 			// The list is polled: a session that started since the last poll isn't
 			// on it, and resuming that one ends the Claude that just started.
-			if (died) {
+			if (!alivePaneIds.has(card.pane.id)) {
 				const now = await utils.client.terminal.listDaemonSessions
 					.query()
 					.catch(() => null);
 				if (now) utils.terminal.listDaemonSessions.setData(undefined, now);
 				if (
-					now?.sessions.some((s) => s.sessionId === died.pane.id && s.isAlive)
+					now?.sessions.some((s) => s.sessionId === card.pane.id && s.isAlive)
 				)
 					return;
 			}
