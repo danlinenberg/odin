@@ -1014,13 +1014,15 @@ await step("Tonight on a task row picks it for the Night Agent", async () => {
 	await click("button", "Got it");
 	await rail("Dev Board");
 	await openNextInLine();
-	await waitForText("tonight · 1");
+	await waitForText("tonight 1");
 	await rail("Tasks");
 	if (!(await clickOnTaskRow("Take off tonight")))
 		throw new Error("Tonight didn't toggle back on the task's row");
 	await rail("Dev Board");
 	await openNextInLine();
-	await waitForText("click the moon on a task to run it tonight");
+	await waitForText("tonight 1", false);
+	await click('[aria-pressed="false"]', "tonight");
+	await waitForText("click the moon on a task");
 	// Leave the board as the later steps expect it.
 	await page(
 		`document.querySelector('button[title="Hide the Next in line column"]')?.click()`,

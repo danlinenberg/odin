@@ -13,6 +13,14 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@odin/ui/dropdown-menu";
+import {
 	HoverCard,
 	HoverCardContent,
 	HoverCardTrigger,
@@ -22,11 +30,16 @@ import { cn } from "@odin/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import {
+	LuArrowRightToLine,
+	LuBan,
+	LuCheck,
+	LuChevronDown,
 	LuExternalLink,
+	LuListFilter,
 	LuLoaderCircle,
 	LuMoon,
-	LuSettings2,
-	LuSparkles,
+	LuPlay,
+	LuSun,
 } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
@@ -40,31 +53,30 @@ import {
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { create } from "zustand";
 import type { AllItem } from "../all/all-items";
-import { allItems } from "../all/all-items";
+import { allItems, plainText } from "../all/all-items";
 import { applyManualMerges, useManualMerges } from "../all/manual-merges";
 import { nextSelection, visibleSelection } from "../all/selection";
 import { cleanTitle, TaskDetails } from "../all/TaskDetails";
-import { useTaskMeta } from "../all/task-meta";
+import { useTaskPerson } from "../all/TaskFace";
+import { dayAfter, useTaskMeta } from "../all/task-meta";
 import { useStartAllItem } from "../all/use-start-item";
-import {
-	DROP_LABEL,
-	SweepDrop,
-	useDropByHand,
-	useDropMany,
-} from "../components/DropHint";
+import { DROP_LABEL, useDropByHand, useDropMany } from "../components/DropHint";
 import { FEED_TABS } from "../components/feed-counts";
-import { BUTTON, PILL } from "../components/pill";
+import { BUTTON } from "../components/pill";
 import {
-	DueChip,
 	dayOf,
+	dueLabel,
+	dueTone,
 	effectiveDue,
 	useReminders,
 } from "../components/Reminders";
+import { Face } from "../components/TeammateFaces";
 import { guardTaskDone, guardTasksDone } from "../hooks/done-guard";
 import { slackTaken, taskThreads } from "../hooks/night-send";
-import { useReview } from "../hooks/useBacklogReview";
+import { useBacklogReview, useReview } from "../hooks/useBacklogReview";
 import { useDone } from "../hooks/useDone";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
+import { useOdinProfile } from "../hooks/useOdinProfile";
 import { useMyTasks } from "../hooks/useOdinTasks";
 import type { SweptRow } from "../review/verdicts";
 import {
@@ -75,6 +87,13 @@ import {
 } from "./duplicates";
 import { applyManualOrder, movedOrder } from "./manual-order";
 import { useNightAgentIntro } from "./NightAgentIntro";
+import {
+	NEXT_GROUPS,
+	type NextGroup,
+	type NextView,
+	nextGroupOf,
+	splitTitle,
+} from "./next-groups";
 
 /**
  * Every board column's floor, this one included. Low so zooming in (⌘+)
@@ -455,7 +474,13 @@ export function NextInLine() {
 	const picked = useNextInLinePrompt((s) => s.offHours.picked);
 	const afterPicks = useNextInLinePrompt((s) => s.offHours.afterPicks);
 	const nightAgentOn = useNextInLinePrompt((s) => s.offHours.enabled);
+	const nightStart = useNextInLinePrompt((s) => s.offHours.start);
 	const setOffHours = useNextInLinePrompt((s) => s.setOffHours);
+	const queue = useTaskMeta((s) => s.queue);
+	const parked = useTaskMeta((s) => s.waiting);
+	const [view, setView] = useState<NextView>("today");
+	const [folded, setFolded] = useState<NextGroup[]>([]);
+	const { activeId } = useOdinProfile();
 	const navigate = useNavigate();
 	const nightIntro = useNightAgentIntro();
 	// The rows your instructions hide, per the model - revealed, dimmed, on ask.
@@ -473,7 +498,6 @@ export function NextInLine() {
 		isAiHidden,
 		aiHiddenCount,
 		duplicateFor,
-		next,
 		pinned,
 		unpinned,
 	} = useNextInLineQueue(showHidden);
@@ -482,17 +506,47 @@ export function NextInLine() {
 	// waiting, not just what's shown: the AI's hides don't apply to your picks.
 	const byKey = new Map(waiting.map((item) => [item.key, item]));
 	const tonight = picked.flatMap((key) => byKey.get(key) ?? []);
-	const notPicked = (item: AllItem) => !picked.includes(item.key);
-	const pinnedRest = pinned.filter(notPicked);
-	const rest = unpinned.filter(notPicked);
-	// Drag a card in Everything else to put it where you want it. The order
+	const now = Date.now();
+	// Only a date the queue pins counts: a long-stale one is no deadline.
+	const dated = new Set(pinned.map((item) => item.key));
+	const dueOf = (item: AllItem) =>
+		dated.has(item.key)
+			? effectiveDue(item.key, reminders, item.dueDate)
+			: null;
+	const groupOf = (item: AllItem, queued = queue.includes(item.key)) =>
+		nextGroupOf(item, {
+			due: dueOf(item),
+			queued,
+			parked: item.key in parked,
+			now,
+		});
+	const groups = NEXT_GROUPS.map((group) => ({
+		...group,
+		items: [...pinned, ...unpinned].filter(
+			(item) => !picked.includes(item.key) && groupOf(item) === group.id,
+		),
+	}));
+	const viewGroups = groups.filter(
+		(group) => group.view === view && group.items.length > 0,
+	);
+	const countOf = (of: NextView) =>
+		of === "tonight"
+			? tonight.length
+			: groups.reduce((n, g) => n + (g.view === of ? g.items.length : 0), 0);
+	// Drag an undated card inside its group to put it where you want it. The order
 	// sticks across reloads, and the Night Agent works through it too.
 	const sensors = useSensors(
 		useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
 	);
-	const restKeys = rest.map((item) => item.key);
+	const restKeys = unpinned
+		.filter((item) => !picked.includes(item.key))
+		.map((item) => item.key);
 	const onDragEnd = ({ active, over }: DragEndEvent) => {
 		if (!over || active.id === over.id) return;
+		const group = viewGroups.find((g) =>
+			g.items.some((item) => item.key === active.id),
+		);
+		if (!group?.items.some((item) => item.key === over.id)) return;
 		setManual(
 			movedOrder(
 				restKeys,
@@ -520,7 +574,8 @@ export function NextInLine() {
 	// drops out of the next action. Shift-click ticks every card between.
 	const [ticked, setTicked] = useState<Set<string>>(() => new Set());
 	const [tickAnchor, setTickAnchor] = useState<string | null>(null);
-	const shown = [...tonight, ...pinnedRest, ...rest];
+	const shown =
+		view === "tonight" ? tonight : viewGroups.flatMap((g) => g.items);
 	const shownKeys = shown.map((item) => item.key);
 	const picks = visibleSelection(ticked, shownKeys);
 	const pickedItems = shown.filter((item) => ticked.has(item.key));
@@ -569,6 +624,34 @@ export function NextInLine() {
 		return (item: AllItem) =>
 			byKey.get(item.key) ?? (item.url ? byUrl.get(item.url) : undefined);
 	}, [swept]);
+	const dropFor = (item: AllItem) => {
+		const row = sweptFor(item);
+		return row?.verdict === "DROP" ? row : undefined;
+	};
+	const suggested = shown.filter(dropFor);
+	/** Off today: back where it was before you lined it up, else due tomorrow. */
+	const putOff = (item: AllItem) => {
+		const meta = useTaskMeta.getState();
+		const place = meta.queue.indexOf(item.key);
+		const before = reminders[item.key];
+		meta.dequeue(item.key);
+		const back = groupOf(item, false);
+		const tomorrow = back === "now" || back === "today";
+		const store = useReminders.getState();
+		if (tomorrow)
+			store.setDue(item.key, dayAfter(Date.now(), 1), cleanTitle(item.title));
+		toast.success(tomorrow ? "Moved to tomorrow" : "Moved to Later", {
+			action: {
+				label: "Undo",
+				onClick: () => {
+					if (place >= 0) meta.enqueueAt(item.key, place + 1);
+					if (!tomorrow) return;
+					if (before) store.setReminder(item.key, before);
+					else store.clear(item.key);
+				},
+			},
+		});
+	};
 	return (
 		// Dressed like the board's columns, in Odin's own violet: it's the one
 		// column the AI fills rather than a session status.
@@ -586,48 +669,181 @@ export function NextInLine() {
 				<span className="size-2 rounded-full bg-primary shadow-[0_0_8px_var(--primary)]" />
 				Next in line
 				<span className="ml-auto flex items-center gap-2">
-					<button
-						type="button"
-						onClick={() => navigate({ to: "/settings/backlog" })}
-						title={
-							prompt
-								? "Sorted your way - edit how in Settings"
-								: "Tell the AI how to sort these, in Settings"
-						}
-						className={
-							prompt
-								? "text-primary hover:text-foreground"
-								: "text-muted-foreground hover:text-foreground"
-						}
-					>
-						<LuSettings2 className="size-3.5" aria-hidden />
-					</button>
-					<HiddenToggle
-						count={aiHiddenCount}
-						showing={showHidden}
-						onToggle={() => setShowHidden(!showHidden)}
-						className="font-normal normal-case tracking-normal"
+					<SortMenu
+						ranked={!!ranking?.keys.length}
+						applied={applied}
+						manual={manual.length > 0}
+						ranking={!!startedAt}
+						hidden={aiHiddenCount}
+						showHidden={showHidden}
+						onToggleHidden={() => setShowHidden(!showHidden)}
+						onReset={() => setManual([])}
+						// Everything waiting, hidden rows too: what's hidden is the model's
+						// call as much as the order is.
+						onApply={() => void applyAiRanking(rankInput(waiting))}
+						onUndo={() => setApplied(false)}
+						onSettings={() => navigate({ to: "/settings/backlog" })}
+						hasPrompt={!!prompt}
 					/>
 					<span className="rounded-[10px] bg-secondary px-2 font-medium">
-						{tonight.length + pinnedRest.length + rest.length}
+						{countOf("today") + countOf("tonight") + countOf("later")}
 					</span>
 				</span>
 			</div>
-			<RankStatus
-				startedAt={startedAt}
-				ranked={!!ranking?.keys.length}
-				applied={applied}
-				manual={manual.length > 0}
-				onReset={() => setManual([])}
-				// Everything waiting, hidden rows too: what's hidden is the model's
-				// call as much as the order is.
-				onApply={() => void applyAiRanking(rankInput(waiting))}
-				onUndo={() => setApplied(false)}
-				error={error}
-				count={waiting.length}
-			/>
+			<RankStatus startedAt={startedAt} error={error} count={waiting.length} />
+			<div className="mx-2 mb-2 flex shrink-0 rounded-lg bg-background/70 p-0.5">
+				{(["today", "tonight", "later"] as const).map((id) => (
+					<button
+						key={id}
+						type="button"
+						aria-pressed={view === id}
+						onClick={() => {
+							setView(id);
+							clearTicks();
+						}}
+						className={cn(
+							"min-w-0 flex-1 truncate rounded-md px-1 py-1 text-[12px] font-medium capitalize",
+							view === id
+								? "bg-secondary text-foreground"
+								: "text-muted-foreground hover:text-foreground",
+						)}
+					>
+						{id}{" "}
+						{countOf(id) > 0 && (
+							<span className="font-normal text-muted-foreground">
+								{countOf(id)}
+							</span>
+						)}
+					</button>
+				))}
+			</div>
+			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-2.5">
+				{view === "tonight" && (
+					<div className="flex flex-col gap-1.5 px-1 text-[12px] text-muted-foreground">
+						{tonight.length === 0 ? (
+							<p>
+								Nothing yet. Click the moon on a task, and Odin works on it
+								while you sleep.
+							</p>
+						) : (
+							<p>
+								Odin starts these at {nightStart}, in this order, then{" "}
+								<button
+									type="button"
+									onClick={() =>
+										setOffHours({
+											afterPicks: afterPicks === "stop" ? "ranked" : "stop",
+										})
+									}
+									title="What the Night Agent does after these. Click to switch."
+									className="text-soft-foreground underline decoration-muted-foreground underline-offset-2 hover:text-foreground"
+								>
+									{afterPicks === "stop" ? "stops" : "goes on with the rest"}
+								</button>
+								.
+							</p>
+						)}
+						{tonight.length > 0 && !nightAgentOn && (
+							<button
+								type="button"
+								onClick={() =>
+									nightIntro.gate(() => setOffHours({ enabled: true }))
+								}
+								title="Picks only start while the Night Agent is on"
+								className="rounded-md border border-attention/40 bg-attention/10 px-2 py-1 text-left text-attention hover:bg-attention/20"
+							>
+								Night Agent is off, these won't start. Turn on
+							</button>
+						)}
+					</div>
+				)}
+				{view !== "tonight" && shown.length === 0 && (
+					<div className="px-2 py-6 text-center text-xs text-muted-foreground">
+						{waiting.length === 0
+							? "Nothing waiting to start"
+							: view === "today"
+								? "Nothing left for today"
+								: "Nothing for later"}
+					</div>
+				)}
+				{suggested.length > 0 && picks.length === 0 && (
+					<p className="px-1 text-[12px] text-muted-foreground">
+						Odin thinks you can drop {suggested.length} of these.{" "}
+						<button
+							type="button"
+							onClick={() =>
+								setTicked(new Set(suggested.map((item) => item.key)))
+							}
+							className="text-soft-foreground underline decoration-muted-foreground underline-offset-2 hover:text-foreground"
+						>
+							Select {suggested.length === 1 ? "it" : "them"}
+						</button>
+					</p>
+				)}
+				{view === "tonight" && tonight.length > 0 && (
+					<div className={ROWS}>{tonight.map((item) => card(item))}</div>
+				)}
+				<DndContext
+					sensors={sensors}
+					collisionDetection={closestCenter}
+					onDragEnd={onDragEnd}
+				>
+					{viewGroups.map((group) => {
+						const isFolded = folded.includes(group.id);
+						return (
+							<section key={group.id} aria-label={group.label}>
+								<button
+									type="button"
+									aria-expanded={!isFolded}
+									onClick={() =>
+										setFolded(
+											isFolded
+												? folded.filter((id) => id !== group.id)
+												: [...folded, group.id],
+										)
+									}
+									className="flex w-full items-baseline gap-1.5 px-1 pb-1.5 text-left text-[12px] text-muted-foreground hover:text-foreground"
+								>
+									<span className="shrink-0 font-semibold text-foreground">
+										{group.label}
+									</span>
+									<span className="shrink-0">{group.items.length}</span>
+									<span className="min-w-0 flex-1 truncate text-right text-[11px]">
+										{group.hint}
+									</span>
+									<LuChevronDown
+										className={cn(
+											"size-3 shrink-0 self-center transition-transform",
+											isFolded && "-rotate-90",
+										)}
+										aria-hidden
+									/>
+								</button>
+								{!isFolded && (
+									<div className={ROWS}>
+										<SortableContext
+											items={group.items.map((item) => item.key)}
+											strategy={verticalListSortingStrategy}
+										>
+											{group.items.map((item) =>
+												dated.has(item.key) ? (
+													card(item)
+												) : (
+													<SortableCard key={item.key} id={item.key}>
+														{(drag) => card(item, drag)}
+													</SortableCard>
+												),
+											)}
+										</SortableContext>
+									</div>
+								)}
+							</section>
+						);
+					})}
+				</DndContext>
+			</div>
 			{picks.length > 0 && (
-				<div className="mx-2 mb-2 flex flex-wrap items-center gap-1.5 rounded-md border border-primary/40 bg-secondary px-2 py-1.5 text-[12px]">
+				<div className="m-2 flex shrink-0 flex-wrap items-center gap-1.5 rounded-md border border-primary/40 bg-secondary px-2 py-1.5 text-[12px]">
 					<span className="font-semibold text-foreground">
 						{picks.length} selected
 					</span>
@@ -675,99 +891,34 @@ export function NextInLine() {
 					</button>
 				</div>
 			)}
-			<div className="flex flex-col gap-2 overflow-y-auto px-2 pb-2.5">
-				{next.length + tonight.length === 0 ? (
-					<div className="px-2 py-6 text-center text-xs text-muted-foreground">
-						Nothing waiting to start
-					</div>
-				) : (
-					<>
-						{tonight.length > 0 && (
-							<div className="flex items-center gap-1.5 px-1 pt-0.5 text-[11px] font-semibold uppercase tracking-[.4px] text-primary">
-								<LuMoon className="size-3" aria-hidden />
-								Tonight · {tonight.length}
-								<button
-									type="button"
-									onClick={() =>
-										setOffHours({
-											afterPicks: afterPicks === "stop" ? "ranked" : "stop",
-										})
-									}
-									title="What the Night Agent does after these. Click to switch."
-									className="ml-auto font-normal normal-case tracking-normal text-muted-foreground hover:text-foreground"
-								>
-									then {afterPicks === "stop" ? "stop" : "the rest below"}
-								</button>
-							</div>
-						)}
-						{tonight.length === 0 && (
-							<div className="flex items-center gap-1.5 px-1 pt-0.5 text-[11px] text-muted-foreground">
-								<LuMoon className="size-3" aria-hidden />
-								Click the moon on a task to run it tonight
-							</div>
-						)}
-						{tonight.length > 0 && !nightAgentOn && (
-							<button
-								type="button"
-								onClick={() =>
-									nightIntro.gate(() => setOffHours({ enabled: true }))
-								}
-								title="Picks only start while the Night Agent is on"
-								className="mx-1 rounded-md border border-attention/40 bg-attention/10 px-2 py-1 text-left text-[11px] text-attention hover:bg-attention/20"
-							>
-								Night Agent is off, these won't start. Turn on
-							</button>
-						)}
-						{tonight.map((item) => card(item, false))}
-						{pinnedRest.length > 0 && (
-							<div
-								className={cn(
-									"px-1 text-[11px] font-semibold uppercase tracking-[.4px] text-attention",
-									tonight.length
-										? "mt-1 border-t border-border pt-2"
-										: "pt-0.5",
-								)}
-							>
-								Due · {pinnedRest.length}
-							</div>
-						)}
-						{pinnedRest.map((item) => card(item, true))}
-						{(tonight.length > 0 || pinnedRest.length > 0) &&
-							rest.length > 0 && (
-								<div className="mt-1 border-t border-border px-1 pt-2 text-[11px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
-									Everything else
-								</div>
-							)}
-						<DndContext
-							sensors={sensors}
-							collisionDetection={closestCenter}
-							onDragEnd={onDragEnd}
-						>
-							<SortableContext
-								items={restKeys}
-								strategy={verticalListSortingStrategy}
-							>
-								{rest.map((item) => (
-									<SortableCard key={item.key} id={item.key}>
-										{(drag) => card(item, false, drag)}
-									</SortableCard>
-								))}
-							</SortableContext>
-						</DndContext>
-					</>
-				)}
-			</div>
 			{nightIntro.dialog}
 		</div>
 	);
 
-	function card(item: AllItem, due: boolean, drag?: CardDrag) {
-		const Icon = ICON[item.to];
-		const meta = [item.person, item.context].filter(Boolean).join(" · ");
+	function card(item: AllItem, drag?: CardDrag) {
 		const duplicate = duplicateFor(item);
 		const pickIndex = picked.indexOf(item.key);
 		const pickFull = pickIndex < 0 && picked.length >= MAX_NIGHT_PICKS;
 		const isTicked = ticked.has(item.key);
+		const due = effectiveDue(item.key, reminders, item.dueDate);
+		const tone = due && dueTone(due, now);
+		const { id, title } = splitTitle(item);
+		const wait = parked[item.key];
+		const drop = dropFor(item);
+		const line = wait
+			? wait.on
+				? `Waiting on ${wait.on}`
+				: "Waiting"
+			: drop
+				? `Drop? ${drop.evidence}`
+				: duplicate
+					? `Same as: ${cleanTitle(duplicate.title)}`
+					: [id ?? item.context, item.person].filter(Boolean).join(" · ") ||
+						plainText(item.body ?? "") ||
+						"Your own task";
+		const Icon = ICON[item.to];
+		const launching = launchingKey === item.launch.key;
+		const inToday = view === "today";
 		return (
 			<div
 				key={item.key}
@@ -776,75 +927,86 @@ export function NextInLine() {
 				{...drag?.attributes}
 				{...drag?.listeners}
 				className={cn(
-					"group relative flex flex-col gap-1 rounded-[10px] border border-border bg-card px-2.5 py-2 transition-colors hover:border-input hover:bg-secondary",
+					"group relative flex gap-2 bg-card px-2.5 py-2 transition-colors hover:bg-secondary",
 					drag && "cursor-grab active:cursor-grabbing",
 					drag?.dragging && "z-10 shadow-lg",
-					(isAiHidden(item) || duplicate) && "opacity-50",
-					isTicked && "border-primary/60 bg-primary/8",
+					isTicked && "bg-[color-mix(in_oklab,var(--primary)_12%,var(--card))]",
 				)}
 				title={
 					duplicate
-						? "Suspected duplicate - the Night Agent skips it. Start it yourself if it isn't."
+						? `Suspected duplicate of: ${cleanTitle(duplicate.title)} · ${LEDGER_FEED[duplicate.source]} · ${duplicate.added ? "added" : "started"} ${new Date(duplicate.startedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}. The Night Agent skips it.`
 						: isAiHidden(item)
 							? "Hidden by your Next in line instructions"
 							: undefined
 				}
 			>
-				{/* Title and meta get the card's whole width; the actions are a
-								    row under them that is always laid out and only shown on hover, so they
-								    never cover text and hovering never pushes the cards below. */}
+				{/* The picture turns into the checkbox on hover, and for good while any
+				    card is ticked. */}
+				<span className="relative mt-0.5 size-6 shrink-0">
+					<span
+						className={cn(
+							"block group-has-[:focus-visible]:invisible group-hover:invisible",
+							picks.length > 0 && "invisible",
+						)}
+					>
+						<RowFace item={item} />
+					</span>
+					<label
+						className={cn(
+							"absolute inset-0 flex cursor-pointer items-center justify-center opacity-0 group-has-[:focus-visible]:opacity-100 group-hover:opacity-100",
+							picks.length > 0 && "opacity-100",
+						)}
+					>
+						<input
+							type="checkbox"
+							aria-label={`Select ${cleanTitle(item.title)}`}
+							title="Select - then Start, Done or Drop them all at once. Shift-click selects a range"
+							checked={isTicked}
+							onChange={() => {}}
+							onClick={(event) => tick(item.key, event.shiftKey)}
+							className="size-4 cursor-pointer accent-primary"
+						/>
+					</label>
+				</span>
 				<HoverCard openDelay={400} closeDelay={80}>
 					<HoverCardTrigger asChild>
-						<div className="min-w-0 flex-1">
+						<div
+							className={cn(
+								"min-w-0 flex-1",
+								(isAiHidden(item) || duplicate || drop) && "opacity-60",
+							)}
+						>
 							{/* dir=auto keeps a Hebrew line's characters in order; text-left
-											    keeps every card's text on the same edge. */}
+							    keeps every card's text on the same edge. */}
 							<span
 								dir="auto"
 								className="line-clamp-2 break-words text-left text-[13px] font-medium leading-[1.4] text-foreground"
 							>
-								{emojify(cleanTitle(item.title))}
+								{emojify(cleanTitle(title))}
 							</span>
-							<div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-								{Icon && <Icon className="size-3 shrink-0" aria-hidden />}
-								{item.priority && (
+							<div
+								className={cn(
+									"mt-0.5 flex h-6 items-center gap-1.5 text-[12px] text-muted-foreground group-has-[:focus-visible]:invisible group-hover:invisible",
+									launching && "invisible",
+								)}
+							>
+								{Icon && item.source !== "Tasks" && (
+									<Icon className="size-3 shrink-0" aria-hidden />
+								)}
+								<span className="min-w-0 flex-1 truncate">{line}</span>
+								{due && (
 									<span
 										className={cn(
-											"shrink-0 font-medium",
-											item.urgency === "high"
-												? "text-danger"
-												: item.urgency === "medium"
-													? "text-attention"
-													: "text-muted-foreground",
+											"shrink-0",
+											tone === "overdue" && "text-danger",
+											tone === "today" && "text-attention",
 										)}
 									>
-										{item.priority}
-									</span>
-								)}
-								<span className="min-w-0 truncate">{meta}</span>
-								{due && (
-									<span className="ml-auto shrink-0">
-										<DueChip
-											itemKey={item.key}
-											title={item.title}
-											upstream={item.dueDate}
-										/>
+										{tone === "overdue" && "Late, "}
+										{dueLabel(due, now)}
 									</span>
 								)}
 							</div>
-							<SweepDrop itemKey={item.key} url={item.url} inline={false} />
-							{duplicate && (
-								<div
-									className={`mt-1 line-clamp-2 w-full rounded-[5px] px-[7px] py-px text-[11px] font-medium ${PILL.attention}`}
-								>
-									Suspected duplicate of: {cleanTitle(duplicate.title)} ·{" "}
-									{LEDGER_FEED[duplicate.source]} ·{" "}
-									{duplicate.added ? "added" : "started"}{" "}
-									{new Date(duplicate.startedAt).toLocaleDateString(undefined, {
-										month: "short",
-										day: "numeric",
-									})}
-								</div>
-							)}
 						</div>
 					</HoverCardTrigger>
 					<HoverCardContent
@@ -856,101 +1018,168 @@ export function NextInLine() {
 							item={item}
 							swept={sweptFor(item)}
 							rank={applied ? order.get(item.key) : undefined}
-							due={effectiveDue(item.key, reminders, item.dueDate)}
+							due={due}
 						/>
 					</HoverCardContent>
 				</HoverCard>
+				{/* In the grey line's place, so showing them never moves a card. */}
 				<div
 					className={cn(
-						"invisible flex items-center justify-end gap-0.5 group-focus-within:visible group-hover:visible",
-						launchingKey === item.launch.key && "visible",
+						"absolute right-2.5 bottom-2 left-[42px] flex h-6 items-center justify-end gap-0.5 opacity-0 group-has-[:focus-visible]:opacity-100 group-hover:opacity-100",
+						"pointer-events-none group-has-[:focus-visible]:pointer-events-auto group-hover:pointer-events-auto",
+						launching && "opacity-100",
 					)}
 				>
-					<input
-						type="checkbox"
-						aria-label={`Select ${cleanTitle(item.title)}`}
-						title="Select - then Start, Done or Drop them all at once. Shift-click selects a range"
-						checked={isTicked}
-						onChange={() => {}}
-						onClick={(event) => tick(item.key, event.shiftKey)}
-						className={cn(
-							"mr-auto ml-1 size-3.5 cursor-pointer accent-primary",
-							picks.length > 0 && "visible",
-						)}
+					{drop ? (
+						<>
+							<button
+								type="button"
+								onClick={() => dropWithUndo(item)}
+								title={DROP_LABEL}
+								className={`mr-auto shrink-0 rounded-md px-2 py-0.5 text-[12px] font-semibold ${BUTTON.primary}`}
+							>
+								Drop
+							</button>
+							<button
+								type="button"
+								onClick={() =>
+									useBacklogReview.getState().keep(activeId, drop.key)
+								}
+								title="Keep it - the sweep stops suggesting a drop, here and on Review"
+								className="shrink-0 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-soft-foreground hover:bg-accent hover:text-foreground"
+							>
+								Keep
+							</button>
+							<RowAction
+								Icon={LuPlay}
+								label="Start an agent session on this task"
+								disabled={isLaunching}
+								onClick={() => void start(item)}
+							/>
+						</>
+					) : (
+						<button
+							type="button"
+							disabled={isLaunching}
+							onClick={() => void start(item)}
+							title="Start an agent session on this task"
+							className={`mr-auto shrink-0 rounded-md px-2 py-0.5 text-[12px] font-semibold disabled:opacity-60 ${BUTTON.primary}`}
+						>
+							{launching ? "starting…" : "▶ Start"}
+						</button>
+					)}
+					<RowAction
+						Icon={LuCheck}
+						label="Mark done - take it off Next in line"
+						onClick={() => doneWithUndo(item)}
 					/>
-					<button
-						type="button"
-						onClick={() =>
-							pickIndex >= 0
-								? toggleNightPick(item.key)
-								: nightIntro.gate(() => toggleNightPick(item.key))
-						}
-						disabled={pickFull}
-						aria-pressed={pickIndex >= 0}
-						aria-label="Pick for tonight"
-						title={
+					{view !== "tonight" && (
+						<RowAction
+							Icon={inToday ? LuArrowRightToLine : LuSun}
+							label={
+								inToday
+									? "Not today - move it to Later"
+									: "Do it today - line it up on Up next"
+							}
+							onClick={() =>
+								inToday
+									? putOff(item)
+									: useTaskMeta.getState().enqueue(item.key)
+							}
+						/>
+					)}
+					<RowAction
+						Icon={LuMoon}
+						label={
 							pickIndex >= 0
 								? "Take off tonight's picks"
 								: pickFull
 									? `Tonight's picks are full (${MAX_NIGHT_PICKS})`
 									: "Pick for tonight - the Night Agent starts picks first"
 						}
-						// Visible at rest, unlike the actions beside it: hidden behind a
-						// hover, nobody found how to queue a task for tonight.
-						className={cn(
-							"visible rounded-md p-1 hover:bg-accent disabled:opacity-40",
+						disabled={pickFull}
+						pressed={pickIndex >= 0}
+						onClick={() =>
 							pickIndex >= 0
-								? "text-primary"
-								: "text-muted-foreground/60 hover:text-foreground",
-						)}
-					>
-						<LuMoon className="size-3.5" aria-hidden />
-					</button>
+								? toggleNightPick(item.key)
+								: nightIntro.gate(() => toggleNightPick(item.key))
+						}
+					/>
+					{!drop && (
+						<RowAction
+							Icon={LuBan}
+							label={DROP_LABEL}
+							onClick={() => dropWithUndo(item)}
+						/>
+					)}
 					{item.url && /^https?:\/\//.test(item.url) && (
-						<button
-							type="button"
-							onClick={() => item.url && openUrl(item.url)}
-							title={
+						<RowAction
+							Icon={LuExternalLink}
+							label={
 								item.source === "Slack"
 									? "Open the thread in Slack"
 									: "Open in your browser"
 							}
-							aria-label="Open"
-							className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-						>
-							<LuExternalLink className="size-3.5" aria-hidden />
-						</button>
+							onClick={() => item.url && openUrl(item.url)}
+						/>
 					)}
-					{/* The board card's hover ✓ Done, so Done reads the same everywhere. */}
-					<button
-						type="button"
-						onClick={() => doneWithUndo(item)}
-						title="Mark done - take it off Next in line"
-						className="whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-success/15 hover:text-success"
-					>
-						✓ Done
-					</button>
-					<button
-						type="button"
-						onClick={() => dropWithUndo(item)}
-						title={DROP_LABEL}
-						className="whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-danger/15 hover:text-danger"
-					>
-						Drop
-					</button>
-					<button
-						type="button"
-						disabled={isLaunching}
-						onClick={() => void start(item)}
-						title="Start an agent session on this task"
-						className={`rounded-md px-2 py-0.5 text-[11px] font-semibold disabled:opacity-60 ${BUTTON.primary}`}
-					>
-						{launchingKey === item.launch.key ? "starting…" : "▶ Start"}
-					</button>
 				</div>
 			</div>
 		);
 	}
+}
+
+/** One joined list: a line between the cards, not a box around each. */
+const ROWS =
+	"flex flex-col divide-y divide-border overflow-hidden rounded-[10px] border border-border";
+
+/** An icon in a card's hover row. */
+function RowAction({
+	Icon,
+	label,
+	onClick,
+	disabled,
+	pressed,
+}: {
+	Icon: typeof LuMoon;
+	label: string;
+	onClick: () => void;
+	disabled?: boolean;
+	pressed?: boolean;
+}) {
+	return (
+		<button
+			type="button"
+			onClick={onClick}
+			disabled={disabled}
+			aria-pressed={pressed}
+			aria-label={label}
+			title={label}
+			className={cn(
+				"shrink-0 rounded-md p-1 hover:bg-accent hover:text-foreground disabled:opacity-40",
+				pressed ? "text-primary" : "text-muted-foreground",
+			)}
+		>
+			<Icon className="size-3.5" aria-hidden />
+		</button>
+	);
+}
+
+/** Who the task is from, else where it came from. */
+function RowFace({ item }: { item: AllItem }) {
+	const person = useTaskPerson(item);
+	const Icon = ICON[item.to];
+	if (person)
+		return (
+			<span title={person.name}>
+				<Face name={person.name} photo={person.photo} className="size-6" />
+			</span>
+		);
+	return (
+		<span className="flex size-6 items-center justify-center rounded-full bg-secondary text-muted-foreground">
+			{Icon && <Icon className="size-3.5" aria-hidden />}
+		</span>
+	);
 }
 
 /**
@@ -991,29 +1220,13 @@ function TaskHover({
 	);
 }
 
-/**
- * Where the order came from, said out loud, and the one control over it:
- * All tasks order until you apply the AI's, which runs fresh on the spot.
- */
+/** The AI at work on the order, or why it failed. Nothing otherwise. */
 function RankStatus({
 	startedAt,
-	ranked,
-	applied,
-	manual,
-	onReset,
-	onApply,
-	onUndo,
 	error,
 	count,
 }: {
 	startedAt: number | null;
-	ranked: boolean;
-	applied: boolean;
-	/** Your dragged order is on. */
-	manual: boolean;
-	onReset: () => void;
-	onApply: () => void;
-	onUndo: () => void;
 	error: string | null;
 	count: number;
 }) {
@@ -1040,91 +1253,87 @@ function RankStatus({
 				</span>
 			</div>
 		);
-	const button = (
-		<button
-			type="button"
-			onClick={onApply}
-			title="Rank these now, from scratch, and use the AI's order and hides"
-			className="ml-auto flex shrink-0 items-center gap-1 rounded-md bg-primary/15 px-2 py-0.5 font-medium text-primary hover:bg-primary/25"
-		>
-			<LuSparkles className="size-3 text-primary" aria-hidden />
-			{applied && ranked && !manual ? "Re-sort" : "Sort with AI"}
-		</button>
-	);
+	if (!error) return null;
 	return (
-		<div className="mx-2 mb-2 px-1 text-[11px] text-muted-foreground">
-			<div className="flex items-center gap-1.5">
-				{manual ? (
-					<>
-						Your order
-						<button
-							type="button"
-							onClick={onReset}
-							title={
-								applied && ranked
-									? "Back to the AI's order"
-									: "Back to newest first"
-							}
-							className="hover:text-foreground"
-						>
-							· reset
-						</button>
-					</>
-				) : applied && ranked ? (
-					<>
-						<LuSparkles className="size-3 text-primary" aria-hidden />
-						Sorted by AI
-						<button
-							type="button"
-							onClick={onUndo}
-							className="hover:text-foreground"
-						>
-							· undo
-						</button>
-					</>
-				) : (
-					<span title="Drag a card to put it in your own order">
-						Newest first
-					</span>
-				)}
-				{button}
-			</div>
-			{error && (
-				<div
-					className="mt-1 cursor-text select-text truncate text-danger"
-					title={error}
-				>
-					AI ranking failed: {error}
-				</div>
-			)}
+		<div
+			className="mx-3 mb-2 cursor-text select-text truncate text-[11px] text-danger"
+			title={error}
+		>
+			AI ranking failed: {error}
 		</div>
 	);
 }
 
-/** "show hidden (N)" - the rows your instructions hide, never without a way back. */
-function HiddenToggle({
-	count,
-	showing,
-	onToggle,
-	className,
+/** One button for the order and what's hidden: where it came from, and how to change it. */
+function SortMenu({
+	ranked,
+	applied,
+	manual,
+	ranking,
+	hidden,
+	showHidden,
+	onToggleHidden,
+	onReset,
+	onApply,
+	onUndo,
+	onSettings,
+	hasPrompt,
 }: {
-	count: number;
-	showing: boolean;
-	onToggle: () => void;
-	className?: string;
+	ranked: boolean;
+	applied: boolean;
+	/** Your dragged order is on. */
+	manual: boolean;
+	/** The AI is at it now. */
+	ranking: boolean;
+	hidden: number;
+	showHidden: boolean;
+	onToggleHidden: () => void;
+	onReset: () => void;
+	onApply: () => void;
+	onUndo: () => void;
+	onSettings: () => void;
+	hasPrompt: boolean;
 }) {
-	if (count === 0 && !showing) return null;
+	const byAi = applied && ranked;
+	const order = manual ? "Your order" : byAi ? "Sorted by AI" : "Newest first";
 	return (
-		<button
-			type="button"
-			onClick={onToggle}
-			className={cn(
-				"text-[12px] text-muted-foreground transition-colors hover:text-foreground",
-				className,
-			)}
-		>
-			{showing ? "hide" : "show"} hidden ({count})
-		</button>
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				aria-label="Sort and filter"
+				title={`Sort and filter - ${order}`}
+				className="-my-1 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent"
+			>
+				<LuListFilter className="size-3.5" aria-hidden />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end">
+				<DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+					{order}
+				</DropdownMenuLabel>
+				<DropdownMenuItem disabled={ranking} onSelect={onApply}>
+					{byAi && !manual ? "Sort with AI again" : "Sort with AI"}
+				</DropdownMenuItem>
+				{manual ? (
+					<DropdownMenuItem onSelect={onReset}>
+						{byAi ? "Back to the AI's order" : "Back to newest first"}
+					</DropdownMenuItem>
+				) : (
+					byAi && (
+						<DropdownMenuItem onSelect={onUndo}>
+							Back to newest first
+						</DropdownMenuItem>
+					)
+				)}
+				{(hidden > 0 || showHidden) && (
+					<DropdownMenuItem onSelect={onToggleHidden}>
+						{showHidden ? "Hide" : "Show"} hidden ({hidden})
+					</DropdownMenuItem>
+				)}
+				<DropdownMenuSeparator />
+				<DropdownMenuItem onSelect={onSettings}>
+					{hasPrompt ? "Change how AI sorts…" : "Tell AI how to sort…"}
+				</DropdownMenuItem>
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }
 
@@ -1136,7 +1345,7 @@ type CardDrag = {
 	dragging: boolean;
 };
 
-/** A card you can drag to reorder Everything else. */
+/** A card you can drag to reorder its group. */
 function SortableCard({
 	id,
 	children,
