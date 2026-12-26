@@ -34,6 +34,20 @@ describe("swapScript", () => {
 		expect(nasty).toContain(`APP='/Volumes/My Disk/It'\\''s Odin.app'`);
 	});
 
+	test("an idle update reopens Odin in the background, also when the swap can't start", () => {
+		const idle = swapScript({
+			appBundle: "/Applications/Odin.app",
+			mountPoint: "/tmp/m",
+			workDir: "/tmp/w",
+			background: true,
+		});
+		expect(idle.match(/^\s*open .*$/gm)?.map((line) => line.trim())).toEqual([
+			'open -g -a "$APP" --args --background-launch',
+			'open -g -a "$APP" --args --background-launch',
+		]);
+		expect(script.match(/^\s*open -a "\$APP"$/gm)).toHaveLength(2);
+	});
+
 	test("shellQuote closes the quote it opens", () => {
 		expect(shellQuote("a'b")).toBe(`'a'\\''b'`);
 	});

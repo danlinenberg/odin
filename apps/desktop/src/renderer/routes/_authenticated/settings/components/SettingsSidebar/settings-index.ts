@@ -79,7 +79,7 @@ export const SCREENS = [
 	{
 		to: "/settings/advanced",
 		label: "Advanced",
-		hint: "Claude command, default prompt",
+		hint: "Claude command, default prompt, updates",
 		icon: LuSlidersHorizontal,
 	},
 ] as const satisfies readonly {
@@ -206,6 +206,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		section: "Open-source tools",
 		keywords:
 			"install library cli agent reach agent-reach internet web search read youtube subtitles github reddit twitter x bilibili",
+	},
+	{
+		label: "Update Odin when idle",
+		to: "/settings/advanced",
+		section: "Updates",
+		keywords: "auto automatic background upgrade new version release restart",
 	},
 	{
 		label: "Agent conversations",

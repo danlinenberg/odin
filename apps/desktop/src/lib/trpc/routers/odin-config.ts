@@ -336,6 +336,10 @@ export interface OdinFileConfig {
 	odinRepo?: string;
 	/** Remove a session worktree as soon as its PR merges. Unset = on. */
 	pruneMergedWorktrees?: boolean;
+	/** Settings > Advanced: install a new release while Odin is fully idle. Unset = on. */
+	updateWhenIdle?: boolean;
+	/** The last version the idle update tried: each gets one try (main/lib/auto-updater). */
+	idleUpdateTried?: string;
 	/**
 	 * Settings > Personalization: sessions may send and schedule Slack
 	 * messages as me, not only draft them. Unset or false: the send tools are
@@ -404,6 +408,8 @@ const SHARED_KEYS = [
 	"odinRepo",
 	"doubleTapModifier",
 	"pruneMergedWorktrees",
+	"updateWhenIdle",
+	"idleUpdateTried",
 	"textSize",
 	// Claude's settings are one file per machine, so the Slack send switch is too.
 	"slackSendAllowed",
