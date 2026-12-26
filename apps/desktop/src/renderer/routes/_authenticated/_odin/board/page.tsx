@@ -47,8 +47,6 @@ import {
 	LuCode,
 	LuCoffee,
 	LuCornerDownRight,
-	LuEye,
-	LuEyeOff,
 	LuFileText,
 	LuFlame,
 	LuGitMerge,
@@ -381,7 +379,7 @@ import {
 	startMove,
 	withHeld,
 } from "./moving-home";
-import { BOARD_COLUMN_MIN_W, NextInLine, TonightCount } from "./NextInLine";
+import { NextInLine, NextInLineStrip } from "./NextInLine";
 import { NightAgentLive } from "./NightAgentLive";
 import {
 	PING_WHEN_TITLE,
@@ -5013,12 +5011,12 @@ function DevBoardPage() {
 	const { ref: searchRef, hint: searchHint } = useSearchHotkey();
 	// Highlight the Idle column while a card is dragged over it.
 	const [dragOverIdle, setDragOverIdle] = useState(false);
-	// "Next in line" column - hidden until you ask for it; remembered per machine.
+	// The "Next in line" panel - open until you fold it; remembered per machine.
 	const [isNextOpen, setIsNextOpen] = useState(() => {
 		try {
-			return localStorage.getItem("odin:board-next-open") === "1";
+			return localStorage.getItem("odin:board-next-open") !== "0";
 		} catch {
-			return false;
+			return true;
 		}
 	});
 	const toggleNext = () => {
@@ -8815,7 +8813,19 @@ function DevBoardPage() {
 	);
 
 	return (
-		<div className="flex h-full flex-col">
+		<div
+			className={cn(
+				"flex h-full flex-col pl-(--next-w)",
+				isNextOpen ? "[--next-w:clamp(220px,22vw,320px)]" : "[--next-w:36px]",
+			)}
+		>
+			{/* Beside the whole board, header included: what to start next is not a
+			    session status, so it must not read as one more column. */}
+			{isNextOpen ? (
+				<NextInLine onFold={toggleNext} />
+			) : (
+				<NextInLineStrip onOpen={toggleNext} />
+			)}
 			{hostsDown.map(({ host, sessions }) => (
 				<HostDownBanner key={host} host={host} sessions={sessions} />
 			))}
@@ -8959,31 +8969,6 @@ function DevBoardPage() {
 						/>,
 						viewToggleSlot,
 					)}
-				{/* A view toggle, not a filter - kept apart from search and the dropdown. */}
-				<button
-					type="button"
-					onClick={toggleNext}
-					aria-pressed={isNextOpen}
-					title={
-						isNextOpen
-							? "Hide the Next in line column"
-							: "Show the tasks worth starting next"
-					}
-					className={cn(
-						"flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium",
-						isNextOpen
-							? "border-primary bg-primary/15 text-foreground"
-							: "border-border bg-card text-muted-foreground hover:text-foreground",
-					)}
-				>
-					{isNextOpen ? (
-						<LuEye className="size-3.5" aria-hidden />
-					) : (
-						<LuEyeOff className="size-3.5" aria-hidden />
-					)}
-					Next in line
-					<TonightCount />
-				</button>
 			</div>
 
 			<SessionReminders />
@@ -9275,8 +9260,9 @@ function DevBoardPage() {
 								// The column wears its status: a hairline of the hue along the
 								// top and a wash that fades out under the header. The cards
 								// stay neutral - the colour says where they are, not what.
-								BOARD_COLUMN_MIN_W,
-								"relative flex flex-1 flex-col overflow-hidden rounded-xl border bg-tertiary/85 bg-[linear-gradient(to_bottom,color-mix(in_oklab,var(--col)_9%,transparent),transparent_160px)]",
+								// A low floor, so zooming in narrows every column instead of
+								// pushing the last ones off screen.
+								"relative flex min-w-[120px] flex-1 flex-col overflow-hidden rounded-xl border bg-tertiary/85 bg-[linear-gradient(to_bottom,color-mix(in_oklab,var(--col)_9%,transparent),transparent_160px)]",
 								isDropTarget && dragOverIdle
 									? "border-primary bg-primary/15"
 									: "border-border",
@@ -9376,8 +9362,6 @@ function DevBoardPage() {
 						</div>
 					);
 				})}
-				{/* Last, so it opens under its toggle at the header's right end. */}
-				{isNextOpen && <NextInLine />}
 			</div>
 
 			{/* No Completed strip and no link to one: the Task History pane in the

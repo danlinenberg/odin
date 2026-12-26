@@ -38,6 +38,8 @@ import {
 	LuListFilter,
 	LuLoaderCircle,
 	LuMoon,
+	LuPanelLeftClose,
+	LuPanelLeftOpen,
 	LuPlay,
 	LuSun,
 } from "react-icons/lu";
@@ -96,13 +98,6 @@ import {
 } from "./next-groups";
 
 /**
- * Every board column's floor, this one included. Low so zooming in (⌘+)
- * narrows all five columns instead of pushing the last ones off screen;
- * past it the row scrolls sideways.
- */
-export const BOARD_COLUMN_MIN_W = "min-w-[120px]";
-
-/**
  * A feed title as something to read: Slack's *bold* and ~strike~ markers
  * dropped (they arrive raw), whitespace collapsed. The full original is the
  * card's tooltip.
@@ -121,7 +116,7 @@ const LEDGER_FEED: Record<LedgerRow["source"], string> = {
  * The recommended queue: tasks from every feed that nobody has started yet -
  * no session on the board, idle or otherwise - in All tasks order, until you
  * apply the model's (`rankNextInLine`) order and hides. Click
- * Start to launch its session, same as All's Start button. A board column,
+ * Start to launch its session, same as All's Start button. The board's left panel,
  * but not a status: nothing lands here or leaves by drag.
  */
 /**
@@ -310,11 +305,11 @@ function useNextInLineRows() {
 }
 
 /**
- * Tonight's picks still waiting, as a moon and a count on the board's Next in
- * line toggle - so a shut column still says the Night Agent has work queued.
+ * Tonight's picks still waiting, as a moon and a count on the folded
+ * Next in line strip - so a folded panel still says the Night Agent has work queued.
  * Stale picks (started, done, gone) don't count, same as the column.
  */
-export function TonightCount() {
+function TonightCount() {
 	const picked = useNextInLinePrompt((s) => s.offHours.picked);
 	const { waiting } = useNextInLineQueue(true);
 	const count = waiting.filter((item) => picked.includes(item.key)).length;
@@ -469,7 +464,23 @@ export function useNextInLineQueue(showHidden = false) {
 	};
 }
 
-export function NextInLine() {
+/** The panel folded: still there at the left edge, one click from open. */
+export function NextInLineStrip({ onOpen }: { onOpen: () => void }) {
+	return (
+		<button
+			type="button"
+			onClick={onOpen}
+			title="Open Next in line"
+			className="absolute inset-y-0 left-0 flex w-(--next-w) flex-col items-center gap-3 border-r border-border bg-card/40 pt-3.5 text-[12px] font-medium text-muted-foreground hover:text-foreground"
+		>
+			<LuPanelLeftOpen className="size-3.5" aria-hidden />
+			<span className="[writing-mode:vertical-rl]">Next in line</span>
+			<TonightCount />
+		</button>
+	);
+}
+
+export function NextInLine({ onFold }: { onFold: () => void }) {
 	const { ranking, applied, manual, startedAt, error } = useAiRanking();
 	const picked = useNextInLinePrompt((s) => s.offHours.picked);
 	const afterPicks = useNextInLinePrompt((s) => s.offHours.afterPicks);
@@ -653,21 +664,14 @@ export function NextInLine() {
 		});
 	};
 	return (
-		// Dressed like the board's columns, in Odin's own violet: it's the one
-		// column the AI fills rather than a session status.
-		<div
-			className={cn(
-				BOARD_COLUMN_MIN_W,
-				"relative flex flex-1 flex-col overflow-hidden rounded-xl border border-border bg-tertiary/85 bg-[linear-gradient(to_bottom,color-mix(in_oklab,var(--primary)_9%,transparent),transparent_160px)]",
-			)}
+		// Part of the window's frame, like the rail it sits against: a flat panel
+		// with one edge, not a card like the board's columns.
+		<aside
+			aria-label="Next in line"
+			className="absolute inset-y-0 left-0 flex w-(--next-w) flex-col overflow-hidden border-r border-border bg-card/40"
 		>
-			<span
-				aria-hidden
-				className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-primary via-primary/40 to-transparent"
-			/>
-			<div className="flex items-center gap-2 px-3 py-2.5 text-xs font-semibold uppercase tracking-[.4px] text-soft-foreground">
-				<span className="size-2 rounded-full bg-primary shadow-[0_0_8px_var(--primary)]" />
-				Next in line
+			<div className="flex items-center gap-2 px-3 pb-2.5 pt-3">
+				<h2 className="truncate text-[15px] font-semibold">Next in line</h2>
 				<span className="ml-auto flex items-center gap-2">
 					<SortMenu
 						ranked={!!ranking?.keys.length}
@@ -685,9 +689,15 @@ export function NextInLine() {
 						onSettings={() => navigate({ to: "/settings/backlog" })}
 						hasPrompt={!!prompt}
 					/>
-					<span className="rounded-[10px] bg-secondary px-2 font-medium">
-						{countOf("today") + countOf("tonight") + countOf("later")}
-					</span>
+					<button
+						type="button"
+						onClick={onFold}
+						aria-label="Fold Next in line"
+						title="Fold Next in line"
+						className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+					>
+						<LuPanelLeftClose className="size-3.5" aria-hidden />
+					</button>
 				</span>
 			</div>
 			<RankStatus startedAt={startedAt} error={error} count={waiting.length} />
@@ -892,7 +902,7 @@ export function NextInLine() {
 				</div>
 			)}
 			{nightIntro.dialog}
-		</div>
+		</aside>
 	);
 
 	function card(item: AllItem, drag?: CardDrag) {
