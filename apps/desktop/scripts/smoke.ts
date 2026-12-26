@@ -1619,6 +1619,8 @@ await step(
 		// questioned: is it needed, is there a way around it.
 		// Odin's own message is one quiet line in the chat; opened, it reads in full.
 		await waitForText("autopilot told odin to carry on", true, 30_000);
+		// No Start hook comes from the fake: the row is up from the send itself.
+		await waitForText("working…", true, 5_000);
 		// The line is drawn again once the message reaches the transcript,
 		// closed: open it until its text stays.
 		for (const end = Date.now() + 30_000; ; ) {

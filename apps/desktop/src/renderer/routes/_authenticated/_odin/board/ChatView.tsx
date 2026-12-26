@@ -792,6 +792,30 @@ export function bashCommandOf(
 	return ranAsBash.has(trimmed) ? trimmed : null;
 }
 
+/** How long a sent message may show "Working..." with no word from the hooks. */
+const TURN_START_MS = 10_000;
+
+/**
+ * A message you sent starts a turn before the session's status says so: the
+ * Start hook only comes back once Claude read the text and ran its own hooks,
+ * a second or more in which the chat showed nothing. Any status change after
+ * the send (`statusAt`) is the hooks' word, and theirs counts from there. Not
+ * a slash command or a `!` one: many run no turn.
+ */
+export function startsTurn(
+	sent: { text: string; at?: number },
+	statusAt = 0,
+	now = Date.now(),
+): boolean {
+	return (
+		sent.at !== undefined &&
+		sent.at >= statusAt &&
+		now - sent.at < TURN_START_MS &&
+		!sent.text.trim().startsWith("/") &&
+		bashCommandOf(sent.text, sentAsBash) === null
+	);
+}
+
 /**
  * Your queued messages as you wrote them: background-task notices ride the
  * same queue, and Claude queues a message with the dismissal note it carries.
@@ -1854,6 +1878,7 @@ function YourBubble({
 	text,
 	images,
 	pending,
+	starting,
 	lost,
 	onTheWay,
 	onShowTerminal,
@@ -1868,6 +1893,8 @@ function YourBubble({
 	at?: number;
 	images?: Preview[];
 	pending?: boolean;
+	/** Claude starts on it now, not after a turn already running: not dimmed. */
+	starting?: boolean;
 	/** Sent from the Odin phone app (main/lib/phone/sent.ts). */
 	fromPhone?: boolean;
 	/** Never reached Claude - say so, with a way to see why. */
@@ -1903,7 +1930,7 @@ function YourBubble({
 		<div
 			className={cn(
 				"mt-5 mb-1 ml-auto max-w-[75%] select-text cursor-text break-words rounded-2xl rounded-br-md border border-primary/30 bg-primary/15 px-4 py-2.5 text-[14px] leading-relaxed text-foreground shadow-sm first:mt-0",
-				pending && !lost && "opacity-60",
+				pending && !lost && !starting && "opacity-60",
 				pending && ENTER,
 				lost && "border-danger/50",
 			)}
@@ -4409,9 +4436,19 @@ export function ChatView({
 	// shows every step Claude has run since. The steps are open while Claude
 	// works, so you watch them land; "Hide the steps" folds them for this turn,
 	// and the next turn opens them again.
-	const workingSince = useTabsStore((state) =>
-		working ? state.panes[paneId]?.odinStatusAt : undefined,
-	);
+	const statusAt = useTabsStore((state) => state.panes[paneId]?.odinStatusAt);
+	const workingSince = working ? statusAt : undefined;
+	const sentStarts = (sent: Sent) =>
+		!!onShowTerminal &&
+		!sent.lost &&
+		!onItsWay(sent, "") &&
+		startsTurn({ text: sent.text, at: sent.id }, statusAt);
+	// Its echo can land before the Start hook does: the row stays through that.
+	const turnStarting =
+		pending.some(sentStarts) ||
+		(!!onShowTerminal &&
+			lastItem?.kind === "user" &&
+			startsTurn(lastItem, statusAt));
 	const turn = useMemo(
 		() =>
 			currentTurn(
@@ -4455,6 +4492,7 @@ export function ChatView({
 	// The turn ended on a command left running (a CI watch): Claude sits at its
 	// prompt until it reports back, so the row says what the wait is for.
 	const waitingOnShell =
+		!turnStarting &&
 		!!screenText &&
 		odinScreenStatus(screenText) === "review" &&
 		backgroundShellsOnScreen(screenText);
@@ -5677,7 +5715,9 @@ export function ChatView({
 									key={sent.id}
 									text={sent.text}
 									images={sent.previews}
+									at={sent.id}
 									pending
+									starting={sentStarts(sent)}
 									lost={sent.lost}
 									onTheWay={onItsWay(sent, host ?? "the host")}
 									onShowTerminal={onShowTerminal}
@@ -5924,7 +5964,7 @@ export function ChatView({
 									</span>
 								</div>
 							)}
-						{working &&
+						{(working || turnStarting) &&
 							!connecting &&
 							!prompt &&
 							!screenMenu &&
