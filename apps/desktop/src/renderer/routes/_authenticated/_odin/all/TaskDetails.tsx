@@ -1,7 +1,10 @@
+import { cn } from "@odin/ui/utils";
 import type { ReactNode } from "react";
+import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { emojify } from "renderer/lib/emoji";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { FEED_TABS } from "../components/feed-counts";
+import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import type { AllItem } from "./all-items";
 
 export function cleanTitle(title: string): string {
@@ -36,6 +39,9 @@ export function Linked({ text }: { text: string }) {
 	parts.push(emojify(text.slice(last)));
 	return <>{parts}</>;
 }
+
+/** The sources that write in markdown. The rest send plain text, where a parser would eat tags and asterisks. */
+const MARKDOWN_SOURCES = new Set(["GitHub", "Tasks"]);
 
 const ICON = Object.fromEntries(FEED_TABS.map(({ to, Icon }) => [to, Icon]));
 
@@ -117,14 +123,37 @@ export function TaskDetails({
 				/>
 			)}
 			{description ??
-				(body && body !== item.title.trim() && (
-					<p
-						dir="auto"
-						className="max-h-[220px] cursor-text select-text overflow-y-auto whitespace-pre-wrap break-words text-left text-soft-foreground"
-					>
-						<Linked text={body.slice(0, 3000)} />
-					</p>
-				))}
+				(body &&
+					body !== item.title.trim() &&
+					(MARKDOWN_SOURCES.has(item.source) ? (
+						<div
+							// Links open where links open in Odin, as Linked's do.
+							onClickCapture={(event) => {
+								const anchor = (event.target as HTMLElement).closest("a");
+								if (!anchor || !/^http/.test(anchor.href)) return;
+								event.preventDefault();
+								openUrl(anchor.href);
+							}}
+							className="max-h-[220px] cursor-text overflow-y-auto"
+						>
+							<MarkdownRenderer
+								content={body.slice(0, 3000)}
+								style="default"
+								allowHtml={false}
+								className={cn(
+									COMPACT_MARKDOWN,
+									"break-words text-[12px] leading-[1.5] text-soft-foreground! [&_article>:first-child]:mt-0! [&_h1]:text-[13px]! [&_h2]:text-[13px]! [&_h2]:mt-3! [&_h3]:text-[12px]! [&_li]:whitespace-pre-wrap [&_p]:whitespace-pre-wrap",
+								)}
+							/>
+						</div>
+					) : (
+						<p
+							dir="auto"
+							className="max-h-[220px] cursor-text select-text overflow-y-auto whitespace-pre-wrap break-words text-left text-soft-foreground"
+						>
+							<Linked text={body.slice(0, 3000)} />
+						</p>
+					)))}
 			{item.mention && (
 				<div className="rounded-md border-l-2 border-primary bg-primary/8 px-2 py-1.5 text-soft-foreground">
 					{item.mention.author && (

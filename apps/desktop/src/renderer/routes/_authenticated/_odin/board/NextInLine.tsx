@@ -63,6 +63,7 @@ import { useTaskPerson } from "../all/TaskFace";
 import { dayAfter, useTaskMeta } from "../all/task-meta";
 import { useStartAllItem } from "../all/use-start-item";
 import { DROP_LABEL, useDropByHand, useDropMany } from "../components/DropHint";
+import { IconTip } from "../components/FeedChrome";
 import { FEED_TABS } from "../components/feed-counts";
 import { BUTTON } from "../components/pill";
 import {
@@ -1159,20 +1160,23 @@ function RowAction({
 	pressed?: boolean;
 }) {
 	return (
-		<button
-			type="button"
-			onClick={onClick}
-			disabled={disabled}
-			aria-pressed={pressed}
-			aria-label={label}
-			title={label}
-			className={cn(
-				"shrink-0 rounded-md p-1 hover:bg-accent hover:text-foreground disabled:opacity-40",
-				pressed ? "text-primary" : "text-muted-foreground",
-			)}
-		>
-			<Icon className="size-3.5" aria-hidden />
-		</button>
+		<IconTip label={label}>
+			<button
+				type="button"
+				onClick={onClick}
+				disabled={disabled}
+				aria-pressed={pressed}
+				aria-label={label}
+				// Empty, so the card's own title doesn't open under the tooltip.
+				title=""
+				className={cn(
+					"shrink-0 rounded-md p-1 hover:bg-accent hover:text-foreground disabled:opacity-40",
+					pressed ? "text-primary" : "text-muted-foreground",
+				)}
+			>
+				<Icon className="size-3.5" aria-hidden />
+			</button>
+		</IconTip>
 	);
 }
 
