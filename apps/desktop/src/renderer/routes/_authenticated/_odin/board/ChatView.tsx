@@ -798,6 +798,16 @@ export function modelAlias(model: string): string {
 	return known ? known.value : model;
 }
 
+/** `claude-opus-5-5` as Claude writes it, "Opus 5.5"; null for any other id. */
+export function modelVersion(model: string): string | null {
+	const match = model.match(
+		/(fable|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?!\d)/i,
+	);
+	if (!match) return null;
+	const [, name = "", major, minor] = match;
+	return `${name.charAt(0).toUpperCase()}${name.slice(1).toLowerCase()} ${major}${minor ? `.${minor}` : ""}`;
+}
+
 /**
  * Claude took something since the send: a user row that wasn't there, or the
  * message waiting in its queue. Any new row counts - Claude rewrites some
@@ -7107,6 +7117,16 @@ function Composer({
 	}, []);
 	// The picker's choice until a reply on the new model shows it.
 	const [pickedModel, setPickedModel] = useState<string | null>(null);
+	const { data: modelNames } = electronTrpc.terminal.claudeModelNames.useQuery(
+		undefined,
+		{ enabled: !!model, retry: false, staleTime: 60 * 60_000 },
+	);
+	// The one it runs on goes by its own id: an older session, or one on a
+	// remote host, can be on another version than the `claude` here offers.
+	const modelLabel = (option: { value: string; label: string }) =>
+		(model && modelAlias(model) === option.value && modelVersion(model)) ||
+		modelNames?.[option.value] ||
+		option.label;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new reply's model is the trigger
 	useEffect(() => setPickedModel(null), [model]);
 	// `command` (the model picker's /model) goes as it is, and leaves the
@@ -7431,7 +7451,7 @@ function Composer({
 							)}
 							{CHAT_MODELS.map((option) => (
 								<option key={option.value} value={option.value}>
-									{option.label}
+									{modelLabel(option)}
 								</option>
 							))}
 						</select>

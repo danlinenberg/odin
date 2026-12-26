@@ -259,10 +259,13 @@ export async function execWithShellEnv(
 	args: string[],
 	{
 		unsetEnv = [],
+		input,
 		...options
 	}: Omit<ExecFileOptionsWithStringEncoding, "encoding"> & {
 		/** Left out of the child's env even when the login shell exports them. */
 		unsetEnv?: string[];
+		/** Written to its stdin, which then closes. */
+		input?: string;
 	} = {},
 ): Promise<{ stdout: string; stderr: string }> {
 	const baseEnv = options.env
@@ -281,7 +284,7 @@ export async function execWithShellEnv(
 		});
 		// Nothing can write to it from here, and an open pipe makes `claude -p`
 		// wait 3s for input that never comes.
-		run.child.stdin?.end();
+		run.child.stdin?.end(input);
 		return await run;
 	} catch (error) {
 		// Only retry on ENOENT (command not found), only on macOS
@@ -311,11 +314,13 @@ export async function execWithShellEnv(
 				? { ...mergedShellEnv, PATH: withFallbackBinDir(shellEnvResult.PATH) }
 				: mergedShellEnv;
 
-			const result = await execFileAsync(cmd, args, {
+			const retry = execFileAsync(cmd, args, {
 				...options,
 				encoding: "utf8",
 				env: retryEnv,
 			});
+			retry.child.stdin?.end(input);
+			const result = await retry;
 
 			// Persist the fix to process.env only after the retry succeeds.
 			if (shellEnvResult.PATH) {
