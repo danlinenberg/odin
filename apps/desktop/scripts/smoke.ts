@@ -443,6 +443,17 @@ async function fill(selector: string, value: string) {
 	})()`);
 	if (!found) throw new Error(`no field ${selector}`);
 }
+/** The New Task shortcut, which writes a task down from any screen. */
+async function openQuickAdd() {
+	const keys =
+		process.platform === "darwin"
+			? "metaKey: true"
+			: "ctrlKey: true, altKey: true";
+	await page(
+		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", shiftKey: true, ${keys}, bubbles: true }))`,
+	);
+	await sleep(400);
+}
 /** Fill the New task dialog and start it, with Start now switched on. */
 async function startNewTask(prompt: string) {
 	const dialog = '[role="dialog"][aria-label="New task"]';
@@ -556,9 +567,12 @@ async function step(name: string, flow: () => Promise<void>) {
 	}
 }
 
-await step("boots straight onto the Dev Board, no sign-in", async () => {
-	await waitForText("next in line", true, 60_000);
-	for (const column of ["working", "needs you", "done", "idle"])
+await step("a new profile's welcome screen leads to the board", async () => {
+	// The first starts themselves are in smoke-first-run.ts.
+	await waitForText("What should Odin do first?", true, 60_000);
+	await click("button", "Go to the empty board");
+	await waitForText("next in line");
+	for (const column of ["working", "needs you", "final review", "idle"])
 		await waitForText(column);
 	const hash = await page<string>("location.hash");
 	if (!hash.startsWith("#/board")) throw new Error(`landed on ${hash}`);
@@ -746,7 +760,7 @@ for (const [label, line] of [
 
 await step("Esc closes New task from outside the text box", async () => {
 	await rail("Dev Board");
-	await click("button", "Add task");
+	await openQuickAdd();
 	// Focus on nothing, as after a click on the box itself: Esc used to need
 	// the text box focused.
 	const open = await page<boolean>(`(() => {
@@ -766,7 +780,7 @@ await step("Esc closes New task from outside the text box", async () => {
 await step(
 	"New task's Advanced fields pair up and scroll above the footer",
 	async () => {
-		await click("button", "Add task");
+		await openQuickAdd();
 		const dialog = '[role="dialog"][aria-label="New task"]';
 		await click(`${dialog} button`, "Advanced");
 		const problem = await page<string>(`(() => {
@@ -788,12 +802,9 @@ await step(
 const TASK = `Smoke task ${Date.now()}`;
 await step("a task written down lands in Tasks", async () => {
 	await rail("Dev Board");
-	await click("button", "Add task");
+	await openQuickAdd();
 	await fill('textarea[placeholder="What needs doing?"]', TASK);
-	// The dialog's submit is the last "Add task" - the checklist has one too.
-	await page(
-		`[...document.querySelectorAll("button")].filter((e) => __label(e) === "Add task").at(-1).click()`,
-	);
+	await click('[role="dialog"][aria-label="New task"] button', "Add task");
 	await rail("Tasks");
 	await waitForText(TASK);
 });
@@ -1333,8 +1344,9 @@ await step("Settings: exactly its ten screens, and each opens", async () => {
 	await waitForText("next session", false);
 	await waitForText("undo the last done");
 	await fill('input[aria-label="Search shortcuts"]', "");
+	// Back to the screen Settings was opened from.
 	await click("a", "Back");
-	await waitForText("waiting on you");
+	await waitForText("add automation");
 });
 
 await step(

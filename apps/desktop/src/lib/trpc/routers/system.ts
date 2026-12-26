@@ -1,15 +1,16 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { accessSync, constants } from "node:fs";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { buildKind } from "main/lib/build-channel";
+import { findOnPath } from "main/lib/git-check";
 import {
 	type ClaudeSignInPrompt,
 	newestRun,
 	signInPrompt,
 } from "main/lib/remote-host/claude-login-output";
 import { resolveFeatureFlags } from "shared/feature-flags";
+import type { ComputerFacts } from "shared/first-run";
 import { z } from "zod";
 import { publicProcedure, router } from "..";
 import {
@@ -91,7 +92,7 @@ async function detectBrew(): Promise<BrewDetectResult> {
  * setup, a timeout) - the sign-in banner only ever shows on an explicit
  * `false`, so a setup we don't understand is never nagged.
  */
-async function claudeAuthStatus(): Promise<{
+export async function claudeAuthStatus(): Promise<{
 	signedIn: boolean | null;
 	identity?: string;
 }> {
@@ -141,30 +142,21 @@ async function claudeAuthStatus(): Promise<{
  */
 let login: ChildProcess | null = null;
 let loginOutput = "";
+let loginFailed = false;
 
 /** What the sign-in under way waits on; null when there is none. */
 const claudeLoginPrompt = (): ClaudeSignInPrompt | null =>
 	login && signInPrompt(loginOutput);
 
-/**
- * The first runnable `claude` on PATH. Node's own lookup stops at the first
- * entry it can't run (EPERM) instead of trying the next folder, so an
- * unreadable copy early on PATH would hide Odin's bundled one at the end.
- */
-export function findClaude(
-	path: string,
-	platform: NodeJS.Platform = process.platform,
-): string | null {
-	const win = platform === "win32";
-	for (const dir of path.split(win ? ";" : ":").filter(Boolean)) {
-		const bin = join(dir, win ? "claude.exe" : "claude");
-		try {
-			accessSync(bin, constants.X_OK);
-			return bin;
-		} catch {}
-	}
-	return null;
-}
+/** The sign-in under way, or how the last one ended, for the first screen. */
+export const claudeSignInState = (): ComputerFacts["signIn"] => ({
+	state: login ? "waiting" : loginFailed ? "failed" : "idle",
+	awaitingCode: !!claudeLoginPrompt()?.awaitingCode,
+});
+
+/** The first runnable `claude` on PATH. */
+export const findClaude = (path: string, platform?: NodeJS.Platform) =>
+	findOnPath("claude", path, platform);
 
 const claudeLogin = newestRun(runClaudeLogin);
 
@@ -184,6 +176,7 @@ async function runClaudeLogin(): Promise<{ ok: boolean; error?: string }> {
 	}
 	login = child;
 	loginOutput = "";
+	loginFailed = false;
 	let output = "";
 	const read = (chunk: Buffer) => {
 		output += chunk;
@@ -203,7 +196,10 @@ async function runClaudeLogin(): Promise<{ ok: boolean; error?: string }> {
 		});
 		child.on("exit", async (code) => {
 			clearTimeout(timer);
-			if (login === child) login = null;
+			if (login === child) {
+				login = null;
+				loginFailed = code !== 0;
+			}
 			if (code === 0) await markClaudeOnboarded().catch(() => {});
 			resolve(
 				code === 0
@@ -286,6 +282,32 @@ export const createSystemRouter = () => {
 		detectBrew: publicProcedure.query(detectBrew),
 		claudeAuthStatus: publicProcedure.query(claudeAuthStatus),
 		listDocs: publicProcedure.query(() => listDocs()),
+		/** What a new user's computer has, for the first screen (shared/first-run.ts). */
+		firstRunFacts: publicProcedure
+			// Only a cache key: accounts and history are the active profile's.
+			.input(z.object({ profileId: z.string() }))
+			.query(async () => {
+				const { readComputerFacts } = await import("main/lib/first-run");
+				return readComputerFacts();
+			}),
+		/** ~/Odin, for a first task with no code folder to run in. */
+		makeOdinFolder: publicProcedure.mutation(async () => {
+			const dir = join(homedir(), "Odin");
+			await mkdir(dir, { recursive: true });
+			return dir;
+		}),
+		/** Opens Apple's installer on a Mac, Git's download page elsewhere. */
+		installGit: publicProcedure.mutation(async () => {
+			if (process.platform === "darwin")
+				// Fails when its window is already open, which is all it is for.
+				await execWithShellEnv("/usr/bin/xcode-select", ["--install"]).catch(
+					() => {},
+				);
+			else {
+				const { shell } = await import("electron");
+				await shell.openExternal("https://git-scm.com/downloads");
+			}
+		}),
 		claudeLogin: publicProcedure.mutation(claudeLogin),
 		claudeLoginPrompt: publicProcedure.query(claudeLoginPrompt),
 		/** Ends the sign-in under way and opens a new link; whoever waits on the first gets this one's result. */

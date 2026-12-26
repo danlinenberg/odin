@@ -277,6 +277,7 @@ import {
 } from "../hooks/useBacklogReview";
 import { CROW_TAG } from "../hooks/useCrow";
 import { endSession, useDone } from "../hooks/useDone";
+import { useFirstRun } from "../hooks/useFirstRun";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { useMyTasks, useOdinTasks } from "../hooks/useOdinTasks";
@@ -430,6 +431,7 @@ import { type TodayCard, TodayOverview, TodayWarm } from "./TodayOverview";
 import { shouldShowToday } from "./today";
 import { TRANSIENT_RETRY, transientRetryKey } from "./transient-retry";
 import { moveToVsCode } from "./vscode-move";
+import { FirstTaskStopped, Welcome } from "./Welcome";
 
 /**
  * The same marks the feed tabs use, so a section header reads as its source at
@@ -457,8 +459,15 @@ const SECTION_ICON: Record<BoardSection, IconType> = {
 };
 
 export const Route = createFileRoute("/_authenticated/_odin/board/")({
-	component: DevBoardPage,
+	component: BoardOrWelcome,
 });
+
+/** A profile with no session and no task gets the welcome screen here. */
+function BoardOrWelcome() {
+	const { stage, isWelcome } = useFirstRun();
+	if (stage === "checking") return null;
+	return isWelcome ? <Welcome /> : <DevBoardPage />;
+}
 
 /**
  * Dev Board - kanban over live agent state, styled per the agreed mock.
@@ -9195,6 +9204,7 @@ function DevBoardPage() {
 					}}
 				/>
 			)}
+			<FirstTaskStopped />
 			<div
 				className={cn(
 					"flex min-h-0 flex-1 gap-3 overflow-x-auto px-[18px] pb-[18px] pt-1",
