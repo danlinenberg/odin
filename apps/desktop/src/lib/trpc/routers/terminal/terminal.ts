@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { observable } from "@trpc/server/observable";
 import { eq } from "drizzle-orm";
 import { appState } from "main/lib/app-state";
+import { claudeModelNames } from "main/lib/claude-models";
 import { localDb } from "main/lib/local-db";
 import { restartDaemon as restartDaemonShared } from "main/lib/terminal";
 import {
@@ -344,6 +345,9 @@ export const createTerminalRouter = () => {
 			.query(async ({ input }) => ({
 				text: await terminal.readScreen(input),
 			})),
+
+		// Odin fork: "Opus 5.6" for `opus`, as Claude's own /model menu names it.
+		claudeModelNames: publicProcedure.query(claudeModelNames),
 
 		// Odin fork: a `!local` command for the session's Shell that keeps its
 		// output, and that output once it ends, for the board to hand Claude.

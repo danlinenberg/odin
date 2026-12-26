@@ -43,6 +43,7 @@ import {
 	localCommand,
 	messageAttachments,
 	modelAlias,
+	modelVersion,
 	movedHere,
 	needsClaudeLogin,
 	nextHostStep,
@@ -1530,6 +1531,22 @@ describe("modelAlias", () => {
 
 	test("an id with no alias stays as it is", () => {
 		expect(modelAlias("gpt-x")).toBe("gpt-x");
+	});
+});
+
+describe("modelVersion", () => {
+	test("names the version a model id stands for", () => {
+		expect(modelVersion("claude-opus-5-5")).toBe("Opus 5.5");
+		expect(modelVersion("us.anthropic.claude-sonnet-5-5-v1:0")).toBe(
+			"Sonnet 5.5",
+		);
+		expect(modelVersion("claude-fable-5")).toBe("Fable 5");
+		expect(modelVersion("claude-haiku-4-5-20251001")).toBe("Haiku 4.5");
+		expect(modelVersion("claude-sonnet-4-20250514")).toBe("Sonnet 4");
+	});
+
+	test("an id without one has none", () => {
+		expect(modelVersion("gpt-x")).toBeNull();
 	});
 });
 
