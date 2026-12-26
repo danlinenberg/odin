@@ -1192,8 +1192,17 @@ function AgentTalkMark({ paneId }: { paneId: string }) {
 }
 
 /** "Agent to agent" on a card whose session talks with a teammate's agent: the drawer shows the conversation. */
-function AgentTalkPill({ card }: { card: BoardCard }) {
+function AgentTalkPill({
+	card,
+	title,
+	contact,
+}: {
+	card: BoardCard;
+	title: string;
+	contact: string | null;
+}) {
 	const talk = useAgentTalk(card.pane.id);
+	const shown = useCardTeammate(card, title, contact);
 	if (!talk) return null;
 	// The outer span takes the row's "·" separator, so it sits before the chip, not inside it.
 	return (
@@ -1206,7 +1215,11 @@ function AgentTalkPill({ card }: { card: BoardCard }) {
 				)}
 			>
 				<AgentTalkIcon className="size-3 shrink-0" aria-hidden />
-				<TeammateFaces name={talk.name} className="size-3.5" />
+				<TeammateFaces
+					name={talk.name}
+					except={shown?.name}
+					className="size-3.5"
+				/>
 				<span className="truncate">Agent to agent · {talk.name}</span>
 			</span>
 		</span>
@@ -3223,6 +3236,19 @@ function StatusIcon({ status }: { status: PaneStatus }) {
 	);
 }
 
+/** The teammate whose face CardPerson shows. */
+function useCardTeammate(
+	card: BoardCard,
+	title: string,
+	contact: string | null,
+) {
+	const { odinSource, odinBrief } = card.pane;
+	return useTeammate(
+		contact,
+		contact || odinSource ? [] : [title, odinBrief ?? ""],
+	);
+}
+
 /**
  * Who the card's work is with: who it came from, else, on a task I wrote
  * myself, the teammate it names or links - as its Tasks row shows.
@@ -3236,17 +3262,13 @@ function CardPerson({
 	title: string;
 	contact: string | null;
 }) {
-	const { odinSource, odinBrief } = card.pane;
-	const about = useTeammate(
-		contact,
-		contact || odinSource ? [] : [title, odinBrief ?? ""],
-	);
+	const about = useCardTeammate(card, title, contact);
 	const name = contact ?? about?.name;
 	if (!name) return null;
 	// A pull request's contact is its author's GitHub login.
 	const photo =
 		about?.photo ??
-		(odinSource === "pr"
+		(card.pane.odinSource === "pr"
 			? `https://github.com/${encodeURIComponent(name)}.png?size=48`
 			: undefined);
 	return (
@@ -3427,7 +3449,7 @@ const BoardCardTile = memo(
 							<RepoPill card={card} />
 							<PrPill card={card} live={card.status === "working"} />
 							<AgentsPill card={card} />
-							<AgentTalkPill card={card} />
+							<AgentTalkPill card={card} title={title} contact={contact} />
 							{!!ciChecks && (
 								<span
 									title={`CI running: ${ciChecks}`}
