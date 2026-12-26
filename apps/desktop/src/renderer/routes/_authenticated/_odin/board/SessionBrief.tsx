@@ -446,12 +446,15 @@ function StateChip({
 
 /**
  * A pull request as the brief shows it: "#12 Its title", then its state and
- * its checks as chips. Today's session lines show the same line.
+ * its checks as chips. Today's session lines show the same line. The rest of
+ * the props go on the button: a tooltip around it hears the pointer, and finds
+ * where to open, through them.
  */
 export function PrLine({
 	pr,
 	status,
-}: {
+	...button
+}: Omit<React.ComponentProps<"button">, "onClick"> & {
 	pr: PullRequestLink;
 	status:
 		| (NonNullable<Parameters<typeof StateChip>[0]["status"]> &
@@ -463,6 +466,7 @@ export function PrLine({
 }) {
 	return (
 		<button
+			{...button}
 			type="button"
 			onClick={() => openUrl(pr.url)}
 			className="flex min-w-0 items-center gap-1.5 text-left text-[12px] text-link hover:underline"
