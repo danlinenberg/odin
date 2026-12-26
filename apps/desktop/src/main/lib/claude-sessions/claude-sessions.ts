@@ -520,6 +520,7 @@ export async function searchSessions({
 	titles = {},
 	cursor = 0,
 	includes = () => true,
+	fromOdin = true,
 }: {
 	query?: string;
 	limit?: number;
@@ -534,6 +535,8 @@ export async function searchSessions({
 	titles?: Record<string, string>;
 	/** Which sessions to list at all - the active profile's, from the router. */
 	includes?: (sessionId: string) => boolean;
+	/** false: only the sessions Odin did not launch, for a new user's first screen. */
+	fromOdin?: boolean;
 } = {}): Promise<{
 	sessions: SessionSummary[];
 	scanned: number;
@@ -597,7 +600,7 @@ export async function searchSessions({
 			if (!summary.aiTitle && !summary.prompt) continue;
 			// Not launched from Odin - a conversation from some other terminal,
 			// which this board never tracked and can't resume into a card.
-			if (!summary.fromOdin) continue;
+			if (summary.fromOdin !== fromOdin) continue;
 			const depth = assetDepth(urlIds, digest.digest.ids);
 			if (urlIds.length > 0 && depth === 0) continue;
 			// Matched only in injected context or tool output - not a real hit.

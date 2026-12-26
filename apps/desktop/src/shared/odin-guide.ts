@@ -94,6 +94,17 @@ Google Drive files shared with you in the last 14 days, newest share first: the 
 - Dropped lists what was dropped here and by hand from any row (evidence "You dropped this") - a by-hand Drop marks a task Done rather than deleting it, so Undo brings it back.
 - Store: backlogReview.
 
+## Welcome screen (first start)
+A profile with no session and no task shows the welcome screen in place of the empty board: "What should Odin do first?". Pick one of up to three offers, or write your own task in the box under them:
+- **Pick up "..."**: your latest Claude Code conversation from the last 14 days that Odin did not start. Only its title shows; the session carries that conversation on.
+- **What changed in <project> this week?**: reads the commits of the project you worked in last, and changes nothing.
+- **Turn my notes into a plan**: pick it, then paste the notes in the box or drop a file there; the plan is saved as a Markdown file in ~/Odin.
+- The line at the bottom names the folder the task works in, and says that Odin reads and changes files there without asking at each step. With no code folder on the computer, that is ~/Odin, a folder Odin makes.
+- **Sign in to Claude and start** (just **Start** when you are signed in): the sign-in opens in your browser, the task is kept, and it starts by itself once you are signed in, also after Odin was closed in between. While it waits: **I signed in** checks at once, **Open a new link** replaces a link that expired, and a code from the Claude page goes in **Paste a code**. An API key, Bedrock or your own Claude command counts as signed in.
+- **This task needs Git**: shows when Git is missing and the task works on code. **Install Git** opens Apple's installer on a Mac and Git's download page elsewhere, and the task starts after it; **Pick a task without Git** is the way around.
+- **This session stopped**: shows above the board when the first task's session ended before it answered, with **Try again** and **Show terminal**.
+- **Go to the empty board** skips the welcome screen for good. It also never comes back once a first task started. The Get started checklist it replaced is gone.
+
 ## Dev Board columns
 Four columns: **Working** (blue), **Needs you** (amber), **Final Review** (green, "just done"), **Idle** (grey).
 - Needs you: sessions waiting on a prompt or question, failed sessions ("✗ failed - click to see what broke"), and live sessions whose status was cleared.
@@ -222,7 +233,7 @@ The sidebar shows: Connections, Running tasks, Remote, Storage, Backlog & Night 
 
 ## Running tasks settings (Settings → Running tasks)
 A session's life on this computer, top to bottom. Besides the launch gate limits ("When they start", below):
-- **Where they start → Default folder**: where a session starts when no repo is picked. Unset: the folder your repos live in.
+- **Where they start → Default folder**: where a session starts when no repo is picked. Unset: the folder your repos live in. A first task from the welcome screen on a computer with no code folder starts in ~/Odin, a folder Odin makes.
 - **Where they start → Full Disk Access**: without it, macOS asks each time a session reads Music, Photos, Desktop or Documents.
 - **On the board → Rename sessions automatically** (default on): renames each card once, after what it turned out to be about. Names you set are kept.
 - **On the board → Show Today every morning** (default off): the first time the board opens each day with sessions on it, or when a new day starts while Odin is open, the board switches to the Today view by itself. Off, it only opens from the Today view icon. Store: todayOverview.

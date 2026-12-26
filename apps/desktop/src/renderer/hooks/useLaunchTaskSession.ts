@@ -273,6 +273,7 @@ export function useLaunchTaskSession() {
 		tags,
 		skill,
 		resumeSessionId,
+		carryOn,
 		repoPath,
 		key,
 		now,
@@ -302,6 +303,11 @@ export function useLaunchTaskSession() {
 		 * conversation id.
 		 */
 		resumeSessionId?: string;
+		/**
+		 * With `resumeSessionId`: send the title and description as the next
+		 * message, so the conversation goes on instead of opening at an idle prompt.
+		 */
+		carryOn?: boolean;
 		/**
 		 * Images/videos to cite in the prompt. `dataUrl` bytes get written into
 		 * the workspace; a `path` (a file already on disk, e.g. a video) is cited
@@ -628,7 +634,8 @@ export function useLaunchTaskSession() {
 			// 1. Prompt file in the workspace (survives quoting, keeps history)
 			let promptArg = "";
 			let remotePrompt: string | null = null;
-			if (!noPrompt && !resumeSessionId) {
+			const isIdle = noPrompt || (!!resumeSessionId && !carryOn);
+			if (!isIdle) {
 				const slug = slugify(title);
 				const promptDir = `${worktreePath}/.odin`;
 				const promptPath = `${promptDir}/task-${slug}.md`;
@@ -715,9 +722,9 @@ export function useLaunchTaskSession() {
 			// unreliable across PTY backends, and a wrong cwd sends the agent
 			// to the wrong repo.
 			//
-			// Resuming reuses the old conversation's id and sends no prompt: it
-			// reopens the conversation at an idle prompt, it doesn't set the agent
-			// working again. What to do next is yours to type.
+			// Resuming reuses the old conversation's id and, without `carryOn`, sends
+			// no prompt: it reopens the conversation at an idle prompt, it doesn't
+			// set the agent working again. What to do next is yours to type.
 			// Hooks live in the launch flags, not the conversation, so a resume
 			// has to be handed them again - with today's rules, not the old ones.
 			let settingsArg = "";
@@ -745,7 +752,7 @@ export function useLaunchTaskSession() {
 				}
 			}
 			const claudeArgs = resumeSessionId
-				? `--resume ${resumeSessionId}${settingsArg}`
+				? `--resume ${resumeSessionId}${settingsArg}${promptArg}`
 				: `--session-id ${sessionId}${settingsArg}${promptArg}`;
 			// A remote session's tmux session is named after its conversation, so
 			// Resume reattaches to it, or resumes it there if tmux is gone.
@@ -806,10 +813,7 @@ export function useLaunchTaskSession() {
 
 			setTabAutoTitle(tabId, card.title);
 			setPaneAutoTitle(paneId, card.title);
-			setPaneStatus(
-				paneId,
-				queuedReason || noPrompt || resumeSessionId ? "idle" : "working",
-			);
+			setPaneStatus(paneId, queuedReason || isIdle ? "idle" : "working");
 			const kept = resumeSessionId
 				? usePaneMeta.getState().keptBySession[resumeSessionId]
 				: undefined;
