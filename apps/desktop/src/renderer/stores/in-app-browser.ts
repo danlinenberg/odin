@@ -86,6 +86,26 @@ export function slackThread(url: string): SlackThread | null {
 }
 
 /**
+ * The Slack app's own link to the conversation the browser shows, or null when
+ * the page is no Slack conversation. The web client keeps an open thread out
+ * of its address, so the message comes from `link`, the link you opened, while
+ * the page is still on that link's channel.
+ */
+export function slackAppUrl(page: string, link: string): string | null {
+	const match = page.match(
+		/^https:\/\/app\.slack\.com\/client\/(\w+)\/([CDG]\w+)(?:[/?#]|$)/,
+	);
+	if (!match) return null;
+	const [, team, channel] = match;
+	const thread = slackThread(link);
+	const message =
+		thread?.channel === channel
+			? `&message=${thread.replyTs}&thread_ts=${thread.threadTs}`
+			: "";
+	return `slack://channel?team=${team}&id=${channel}${message}`;
+}
+
+/**
  * What the browser's address bar loads for what you typed: a web address as
  * is, a bare host (`github.com/x`, `localhost:3000`) over https (http for
  * localhost), and anything else as a Google search. Null for blank input.
