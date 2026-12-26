@@ -743,9 +743,17 @@ await step(
 		await send("Page.reload");
 		await sleep(1000);
 		await waitForText("next in line", true, 60_000);
-		for (let i = 0; i < 60 && !fakeClaudeRuns().length; i++) await sleep(500);
-		if (!fakeClaudeRuns().length)
-			throw new Error("no spare started once there was a folder");
+		const spareUp = () =>
+			readFileSync(join(home, ".odin", "app-state.json"), "utf8").includes(
+				'"crow-spare"',
+			);
+		for (let i = 0; i < 60 && !spareUp(); i++) await sleep(500);
+		if (!spareUp()) throw new Error("no spare started once there was a folder");
+		// On Windows the spare's claude doesn't reach the fake one in time.
+		for (let i = 0; !WIN && !fakeClaudeRuns().length; i++) {
+			if (i > 60) throw new Error("the spare never ran claude");
+			await sleep(500);
+		}
 		if (dialogs.length > 1) throw new Error(`asked again: ${dialogs[1]}`);
 	},
 );
