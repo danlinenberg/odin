@@ -927,7 +927,7 @@ export function NextInLine() {
 				{...drag?.attributes}
 				{...drag?.listeners}
 				className={cn(
-					"group relative flex gap-2 bg-card px-2.5 py-2 transition-colors hover:bg-secondary",
+					"group relative flex gap-2 bg-card px-2.5 py-2 hover:bg-secondary",
 					drag && "cursor-grab active:cursor-grabbing",
 					drag?.dragging && "z-10 shadow-lg",
 					isTicked && "bg-[color-mix(in_oklab,var(--primary)_12%,var(--card))]",
@@ -1022,10 +1022,11 @@ export function NextInLine() {
 						/>
 					</HoverCardContent>
 				</HoverCard>
-				{/* In the grey line's place, so showing them never moves a card. */}
+				{/* In the grey line's place, so showing them never moves a card.
+				    A narrow column wraps them up over the title. */}
 				<div
 					className={cn(
-						"absolute right-2.5 bottom-2 left-[42px] flex h-6 items-center justify-end gap-0.5 opacity-0 group-has-[:focus-visible]:opacity-100 group-hover:opacity-100",
+						"absolute right-2.5 bottom-2 left-[42px] flex min-h-6 flex-wrap items-center bg-inherit justify-end gap-0.5 opacity-0 group-has-[:focus-visible]:opacity-100 group-hover:opacity-100",
 						"pointer-events-none group-has-[:focus-visible]:pointer-events-auto group-hover:pointer-events-auto",
 						launching && "opacity-100",
 					)}
@@ -1073,7 +1074,7 @@ export function NextInLine() {
 						label="Mark done - take it off Next in line"
 						onClick={() => doneWithUndo(item)}
 					/>
-					{view !== "tonight" && (
+					{view !== "tonight" && !drop && (
 						<RowAction
 							Icon={inToday ? LuArrowRightToLine : LuSun}
 							label={
