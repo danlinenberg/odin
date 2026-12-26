@@ -280,6 +280,14 @@ describe("backgroundShellsOnScreen", () => {
 		).toBeUndefined();
 	});
 
+	it("sees the count when Claude words it as background tasks", () => {
+		const tasks = SHELL_OUT.replace(
+			"· 1 shell · ↓ to manage",
+			"· 4 background tasks · ⧉ Some artifact…",
+		);
+		expect(backgroundShellsOnScreen(tasks)).toBe(true);
+	});
+
 	it("ignores the count above the box, and a prompt with no shells", () => {
 		const done = SHELL_OUT.replace(" · 1 shell · ↓ to manage", "");
 		expect(backgroundShellsOnScreen(done)).toBe(false);

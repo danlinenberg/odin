@@ -16,6 +16,7 @@ import {
 	type Shell,
 } from "renderer/routes/_authenticated/_odin/board/shell-output";
 import { toolDescription } from "renderer/routes/_authenticated/_odin/board/tool-description";
+import { isValidCron, nextRun } from "shared/cron";
 import { PR_RULES_HEADER } from "shared/odin-rules";
 import { quietCheckReader } from "shared/ping-check";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
@@ -2130,6 +2131,19 @@ export interface ActiveLoop {
 
 /** Recurring cron jobs expire on their own after this long. */
 const CRON_LIFETIME_MS = 7 * 86_400_000;
+/**
+ * Whether a cron still has a run ahead of it. One made for a single night
+ * ("13,43 0-7 24 12 *") expires long before its date comes round again: read
+ * as a loop for the rest of its week, it kept the session's card in Idle.
+ */
+function cronLives(schedule: string, createdAt: number, now: number): boolean {
+	const left = createdAt + CRON_LIFETIME_MS - now;
+	if (left < 0) return false;
+	return (
+		!isValidCron(schedule) ||
+		nextRun(schedule, new Date(now), left / 86_400_000) !== null
+	);
+}
 /** A woken turn can run a while before it books the next wakeup. */
 const WAKEUP_GRACE_MS = 15 * 60_000;
 
@@ -2201,7 +2215,7 @@ function loopReader(): LineReader & { result(now: number): ActiveLoop | null } {
 			const crons: ActiveLoop[] = [];
 			for (const call of cronCalls) {
 				if (call === "delete") crons.shift();
-				else if (call.recurring && now - call.at <= CRON_LIFETIME_MS)
+				else if (call.recurring && cronLives(call.loop.schedule, call.at, now))
 					crons.push(call.loop);
 			}
 			if (crons.length) return crons[crons.length - 1] as ActiveLoop;
