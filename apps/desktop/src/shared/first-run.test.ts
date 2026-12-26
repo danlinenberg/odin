@@ -127,7 +127,7 @@ const COMPUTERS: [
 	["every session is Done", { hasHistory: true }, undefined, "board", [], []],
 	[
 		"the kept task failed to start",
-		{ hasHistory: true },
+		{ hasHistory: true, claude: "signed-in" },
 		{ first: codeTask },
 		"start",
 		[],
