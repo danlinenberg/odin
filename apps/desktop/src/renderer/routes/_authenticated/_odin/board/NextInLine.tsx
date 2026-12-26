@@ -927,7 +927,7 @@ export function NextInLine() {
 				{...drag?.attributes}
 				{...drag?.listeners}
 				className={cn(
-					"group relative flex gap-2 bg-card px-2.5 py-2 hover:bg-secondary",
+					"group relative flex gap-2 bg-card bg-none px-2.5 py-2 hover:bg-secondary",
 					drag && "cursor-grab active:cursor-grabbing",
 					drag?.dragging && "z-10 shadow-lg",
 					isTicked && "bg-[color-mix(in_oklab,var(--primary)_12%,var(--card))]",
