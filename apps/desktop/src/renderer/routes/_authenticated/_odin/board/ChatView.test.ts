@@ -57,6 +57,7 @@ import {
 	slackDraftText,
 	splitActionItems,
 	splitEarlier,
+	startsTurn,
 	ToolGroup,
 	tokenLabel,
 	toolDescription,
@@ -1750,5 +1751,21 @@ describe("needsClaudeLogin", () => {
 				"Please run /login · API Error: 403 Attention Required!",
 			),
 		).toBe(false);
+	});
+});
+
+describe("startsTurn", () => {
+	const sent = { text: "fix the tests", at: 5_000 };
+	test("a message sent since the last status change is working at once", () => {
+		expect(startsTurn(sent, 1_000, 5_001)).toBe(true);
+		expect(startsTurn(sent, undefined, 5_001)).toBe(true);
+	});
+	test("the hooks have the word once they speak, and it gives up without them", () => {
+		expect(startsTurn(sent, 6_000, 6_001)).toBe(false);
+		expect(startsTurn(sent, 1_000, 15_000)).toBe(false);
+	});
+	test("a command that may run no turn doesn't count", () => {
+		expect(startsTurn({ ...sent, text: "/clear" }, 0, 5_001)).toBe(false);
+		expect(startsTurn({ ...sent, text: "!ls" }, 0, 5_001)).toBe(false);
 	});
 });
