@@ -310,3 +310,24 @@ test("a cluster: a host that doesn't answer has its sessions named as unavailabl
 	expect(none.elsewhere.map((s) => s.paneId)).toEqual(["p2", "p3", "p4"]);
 	expect(none.via.host).toBe("one");
 });
+
+test("a cluster: a session whose host the board named goes straight there, with no board asked first", async () => {
+	const { clusterFetch } = await import("./odin-fetch");
+	const calls: string[] = [];
+	const host = (name: string) => async (input: RequestInfo | URL) => {
+		calls.push(`${name} ${String(input).split("?")[0]}`);
+		return ok(name);
+	};
+	const main = host("main");
+	const two = host("two");
+	// A host that is down answers nothing for seconds: nobody waits for it.
+	const down = () => new Promise<Response>(() => {});
+	const fetch = clusterFetch(main, [two, down], (paneId) =>
+		paneId === "p1" ? main : paneId === "p2" ? two : undefined,
+	);
+	const session = (paneId: string) =>
+		`/trpc/session?input=${encodeURIComponent(JSON.stringify({ json: { paneId } }))}`;
+	expect(await (await fetch(session("p1"))).text()).toBe("main");
+	expect(await (await fetch(session("p2"))).text()).toBe("two");
+	expect(calls).toEqual(["main /trpc/session", "two /trpc/session"]);
+});
