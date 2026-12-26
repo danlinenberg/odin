@@ -560,6 +560,11 @@ await step("boots straight onto the Dev Board, no sign-in", async () => {
 	await waitForText("next in line", true, 60_000);
 	for (const column of ["working", "needs you", "done", "idle"])
 		await waitForText(column);
+	// Next in line starts open. Folded for the steps after this one: its rows
+	// repeat the task titles they look for on the board.
+	await page(
+		`document.querySelector('button[title="Fold Next in line"]').click()`,
+	);
 	const hash = await page<string>("location.hash");
 	if (!hash.startsWith("#/board")) throw new Error(`landed on ${hash}`);
 });
@@ -994,10 +999,10 @@ await step(
 );
 
 await step("Tonight on a task row picks it for the Night Agent", async () => {
-	// Next in line is a column you open on the board; a fresh home has it shut.
+	// Folded since the first step.
 	const openNextInLine = () =>
 		page(
-			`document.querySelector('button[title="Show the tasks worth starting next"]')?.click()`,
+			`document.querySelector('button[title="Open Next in line"]')?.click()`,
 		);
 	await rail("Tasks");
 	// One grid column per row item: one short and Done wraps under the checkbox.
@@ -1014,16 +1019,18 @@ await step("Tonight on a task row picks it for the Night Agent", async () => {
 	await click("button", "Got it");
 	await rail("Dev Board");
 	await openNextInLine();
-	await waitForText("tonight · 1");
+	await waitForText("tonight 1");
 	await rail("Tasks");
 	if (!(await clickOnTaskRow("Take off tonight")))
 		throw new Error("Tonight didn't toggle back on the task's row");
 	await rail("Dev Board");
 	await openNextInLine();
-	await waitForText("click the moon on a task to run it tonight");
+	await waitForText("tonight 1", false);
+	await click('[aria-pressed="false"]', "tonight");
+	await waitForText("click the moon on a task");
 	// Leave the board as the later steps expect it.
 	await page(
-		`document.querySelector('button[title="Hide the Next in line column"]')?.click()`,
+		`document.querySelector('button[title="Fold Next in line"]')?.click()`,
 	);
 });
 
@@ -2098,7 +2105,9 @@ await step(
 				.find((c) => c.textContent.includes(${JSON.stringify(title)}))
 				?.click();
 		})()`);
-		for (const end = Date.now() + 30_000; ; await sleep(250)) {
+		// Past 30s: the session can be the one already open and stopped, and
+		// Odin looks for a stopped session's subagents every 30s.
+		for (const end = Date.now() + 45_000; ; await sleep(250)) {
 			const shown = await page<boolean>(
 				`[...document.querySelectorAll("button")].some((b) => b.textContent.startsWith("Agents"))`,
 			);

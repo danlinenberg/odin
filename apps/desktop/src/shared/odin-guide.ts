@@ -44,12 +44,17 @@ Tabs, in two groups split by a hairline: Odin's own (All, Tasks, Docs, Done), th
 - Any Claude session Odin starts can add a task here: ask it to "open an Odin task" and it adds one with a title, notes, a due date and an Up next place if you give them. Ask it to "start a new Odin session" for some work and it adds the task and starts a session on it on the board; ask it for "a session for every open task" and it starts one on each task already on the list. The same task asked for again within half an hour (a session retrying a call that timed out) is not added or started a second time. A session reads this guide before it says Odin can't do something.
 - Store: tasks.
 
-## Next in line (Dev Board column)
+## Next in line (panel on the left of the Dev Board)
+- **Where it is**: a panel down the left side of the Dev Board, beside the session columns and their header. It is open from the start. The button at its top right, **Fold Next in line**, folds it to a thin strip that still shows how many tasks are picked for tonight; click the strip (**Open Next in line**) to open it again. Odin remembers which one you left it on.
 Tasks waiting to start, from Tasks, Slack, Jira, GitHub and Notion only (not Email, ClickUp, Calendar, Drive, Airtable or Determ). Anything with a live session, ever started, or Done drops out.
-- "Newest first" until you click **Sort with AI**; then it reads "Sorted by AI · undo" with Re-sort. The sort words live in Settings → Backlog ("How to sort it"). Rows the AI hides come back with "show hidden (N)".
-- **Drag a card** (below Tonight and Due, when those show) to put it in your own order. It then reads "Your order · reset", stays across reloads, and the Night Agent works through it in that order. A task that arrives later goes at the end. Sort with AI replaces your order with the AI's; reset goes back to the AI's order (if it was on) or Newest first. Tonight's picks keep pick order and Due stays soonest first.
-- Sections: **Tonight** (your picks, at most 20), then **Due** (dated tasks; overdue ones stay pinned up to 30 days by default, "Pin overdue tasks for"), then **Everything else**.
-- **Select several**: tick the box at the left of a card's hover row (shift-click ticks every card between). While any are ticked the boxes stay shown and a bar over the cards reads "N selected" with "all N", **✓ Done**, **Drop**, **▶ Start N** (one Start ask, here or remote, then a session each) and Clear. Done and Drop give one Undo for the lot.
+- **Today / Tonight / Later**: the switch at the top picks what the panel lists, each with its count. It opens on Today.
+- **Today** has two groups: **To do now** (late, due today, or a direct ask from the last 4 hours) and **To do today** (older asks, reviews, high priority, and what you put on Up next). **Later** has three: **Waiting for others** (tasks marked Waiting on someone else), **With a date** (soonest first) and **Any time**. A date overdue by more than 30 days ("Pin overdue tasks for") no longer counts as late. Click a heading to fold its group.
+- **Tonight** lists your picks for the Night Agent (at most 20), in the order it starts them, with the start time and what it does after them ("stops" or "goes on with the rest", click to switch). When the Night Agent is off it says so, with Turn on.
+- **A card** shows who it is from (their picture, else the source's icon), the title, one grey line (ticket or PR number and person) and its date: "Late, <day>" in red, "Today" in amber. Hover it for the details and the actions: **▶ Start**, Done, "Not today - move it to Later" (due tomorrow, or back to Later when you had moved it to today; Undo on the toast), Tonight (moon), Drop and Open. In Later that action is "Do it today", which puts it on Up next.
+- **Drop suggestions**: a task the Review sweep says to drop reads "Drop? <reason>" and is dimmed; its hover has **Drop** and **Keep** first, and no "Not today". "Odin thinks you can drop N of these. Select them" ticks them all.
+- **Sort and filter** (the button beside its title): "Newest first" until you pick **Sort with AI**; then "Sorted by AI", with "Sort with AI again" and "Back to newest first". The sort words live in Settings → Backlog ("How to sort it", also "Tell AI how to sort…" here). Rows the AI hides come back with "Show hidden (N)".
+- **Drag a card** without a date inside its group to put it in your own order. It stays across reloads, and the Night Agent works through it in that order. A task that arrives later goes at the end. Sort with AI replaces your order with the AI's; "Back to the AI's order" or "Back to newest first" in Sort and filter drops it.
+- **Select several**: hover a card and tick the box over its picture (shift-click ticks every card between). A bar at the bottom of the panel reads "N selected" with "all N", **✓ Done**, **Drop**, **▶ Start N** (one Start ask, here or remote, then a session each) and Clear. Done and Drop give one Undo for the lot.
 - Suspected duplicates are dimmed, and the Night Agent skips them: the same ticket, PR link or title as a session already run, or one still open, including a session on one of your own tasks. A task of your own that says the same thing as an older open task in other words is marked too, as a duplicate of that one ("added" with its date).
 - Store: nightAgent.
 
@@ -111,7 +116,7 @@ Four columns: **Working** (blue), **Needs you** (amber), **Final Review** (green
 
 ## Board header
 - **+ New Task**, **Search tasks** (title, brief, tags, person, repo, PRs), and a filter (Starred / Groups / Tags / Repos / People).
-- **Next in line** toggle shows that column; ▶ Start launches a row, the moon picks it for tonight.
+- **Next in line** is the panel on the left; ▶ Start launches a row, the moon picks it for tonight.
 - **Reminders strip**: reminders whose day came and unread "New reply" pings, with Resume/Open, Snooze and ✕. Nothing shows for finished work: Done on a task hides its reminder, and Done on a session (also Move to Docs and Remind me) stops its pings; Undo or resuming the session brings them back. Hover a reminder to see its whole text; you can select and copy it there or in the strip.
 
 ## Cards
