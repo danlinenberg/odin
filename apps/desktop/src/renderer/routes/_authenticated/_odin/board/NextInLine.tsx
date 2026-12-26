@@ -951,34 +951,23 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 							: undefined
 				}
 			>
-				{/* The picture turns into the checkbox on hover, and for good while any
-				    card is ticked. */}
-				<span className="relative mt-0.5 size-6 shrink-0">
-					<span
+				{/* The checkbox shows under the picture, level with the actions, so who
+				    the task is from stays in view. A click on either ticks the card. */}
+				<label className="relative mt-0.5 w-6 shrink-0 cursor-pointer">
+					<RowFace item={item} />
+					<input
+						type="checkbox"
+						aria-label={`Select ${cleanTitle(item.title)}`}
+						title="Select - then Start, Done or Drop them all at once. Shift-click selects a range"
+						checked={isTicked}
+						onChange={() => {}}
+						onClick={(event) => tick(item.key, event.shiftKey)}
 						className={cn(
-							"block group-has-[:focus-visible]:invisible group-hover:invisible",
-							picks.length > 0 && "invisible",
-						)}
-					>
-						<RowFace item={item} />
-					</span>
-					<label
-						className={cn(
-							"absolute inset-0 flex cursor-pointer items-center justify-center opacity-0 group-has-[:focus-visible]:opacity-100 group-hover:opacity-100",
+							"absolute bottom-0 left-1 size-4 cursor-pointer opacity-0 accent-primary group-has-[:focus-visible]:opacity-100 group-hover:opacity-100",
 							picks.length > 0 && "opacity-100",
 						)}
-					>
-						<input
-							type="checkbox"
-							aria-label={`Select ${cleanTitle(item.title)}`}
-							title="Select - then Start, Done or Drop them all at once. Shift-click selects a range"
-							checked={isTicked}
-							onChange={() => {}}
-							onClick={(event) => tick(item.key, event.shiftKey)}
-							className="size-4 cursor-pointer accent-primary"
-						/>
-					</label>
-				</span>
+					/>
+				</label>
 				<HoverCard openDelay={400} closeDelay={80}>
 					<HoverCardTrigger asChild>
 						<div
