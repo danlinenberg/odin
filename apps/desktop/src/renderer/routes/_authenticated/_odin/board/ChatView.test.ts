@@ -51,6 +51,7 @@ import {
 	opensTerminalScreen,
 	outputTokens,
 	queuedAfterAll,
+	rewindable,
 	segments,
 	shownTldr,
 	shrankBelow,
@@ -66,6 +67,7 @@ import {
 	turnNotRecorded,
 	userText,
 	withoutAttachments,
+	withoutDeleted,
 	withoutDraftCopies,
 	withoutMediaPaths,
 	yourQueued,
@@ -1519,6 +1521,76 @@ test("a Run label keeps the underscores inside a word", () => {
 	expect(
 		commandLabel("Delete the old venv, node_modules and _build_ folders:"),
 	).toBe("Delete the old venv, node_modules and build folders");
+});
+
+describe("editing and deleting what you sent", () => {
+	const you = (uuid: string, parentUuid: string | null, content: string) => ({
+		type: "user",
+		uuid,
+		parentUuid,
+		timestamp: "2026-01-01T10:00:00Z",
+		message: { content },
+	});
+	const reply = (uuid: string, text: string) => ({
+		type: "assistant",
+		uuid,
+		message: { id: uuid, content: [{ type: "text", text }] },
+	});
+	const ids = (items: { id: string }[]) => items.map((item) => item.id);
+	const chat = [
+		you("u1", null, "start"),
+		reply("a1", "started"),
+		you("u2", "a1", "old words"),
+		reply("a2", "old answer"),
+		you("u3", "a2", "later"),
+	];
+
+	test("the message sent after a /rewind takes the place of the old one", () => {
+		const items = applyLines(applyLines([], chat), [
+			you("u4", "a1", "new words"),
+			reply("a4", "new answer"),
+		]);
+		expect(ids(items)).toEqual(["u1", "a1:0", "u4", "a4:0"]);
+	});
+
+	test("the blocks of one message stay together", () => {
+		const items = applyLines(
+			[],
+			[
+				{
+					...you("u1", "a0", ""),
+					message: {
+						content: [
+							{ type: "text", text: "one" },
+							{ type: "text", text: "two" },
+						],
+					},
+				},
+			],
+		);
+		expect(ids(items)).toEqual(["u1:0", "u1:1"]);
+	});
+
+	test("a deleted message goes with what followed it, not what comes next", () => {
+		const items = applyLines([], chat);
+		const deleted = { from: "u2", to: "u3" };
+		expect(ids(withoutDeleted(items, deleted))).toEqual(["u1", "a1:0"]);
+		const next = applyLines(items, [reply("a9", "after")]);
+		expect(ids(withoutDeleted(next, deleted))).toEqual(["u1", "a1:0", "a9:0"]);
+		expect(withoutDeleted(items, null)).toBe(items);
+	});
+
+	test("only messages /rewind can reach have the buttons", () => {
+		const items = applyLines(applyLines([], chat), [
+			you("c1", "u3", "/model opus"),
+		]);
+		expect([...rewindable(items)]).toEqual(["u2", "u3"]);
+		const compacted = applyLines(items, [
+			{ type: "system", subtype: "compact_boundary", uuid: "k1" },
+			you("u5", "k1", "after it"),
+		]);
+		expect([...rewindable(compacted)]).toEqual(["u5"]);
+	});
 });
 
 describe("modelAlias", () => {
