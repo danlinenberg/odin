@@ -1,3 +1,4 @@
+import { electronTrpc } from "renderer/lib/electron-trpc";
 import { Face } from "./TeammateFaces";
 
 /**
@@ -18,7 +19,41 @@ export function personColor(name: string): { fg: string } {
 	return { fg: `oklch(0.76 0.12 ${HUES[Math.abs(hash) % HUES.length]})` };
 }
 
-/** `photo` takes the dot's place when there is one. */
+const FRESH_MS = 10 * 60_000;
+
+/**
+ * The teammate this name is, else the first one the texts name or link, with
+ * their photo (main/lib/task-person.ts). Null when it isn't clear who.
+ */
+export function useTeammate(person: string | null, texts: string[] = []) {
+	const { data } = electronTrpc.work.taskPerson.useQuery(
+		{ person, texts: texts.map((text) => text.slice(0, 3000)) },
+		{
+			enabled: !!person || texts.length > 0,
+			staleTime: FRESH_MS,
+			refetchInterval: FRESH_MS,
+		},
+	);
+	return data ?? null;
+}
+
+/**
+ * A person's photo from Slack, else `photo`, else a dot in their colour: the
+ * mark before their name.
+ */
+export function PersonMark({ name, photo }: { name: string; photo?: string }) {
+	const src = useTeammate(name)?.photo ?? photo;
+	if (src) return <Face name={name} photo={src} />;
+	const { fg } = personColor(name);
+	return (
+		<span
+			className="size-1.5 shrink-0 rounded-full"
+			style={{ backgroundColor: fg, boxShadow: `0 0 5px ${fg}` }}
+		/>
+	);
+}
+
+/** `photo` is their picture in the source, for one who isn't in my Slack. */
 export function PersonChip({
 	name,
 	photo,
@@ -38,14 +73,7 @@ export function PersonChip({
 				backgroundImage: `linear-gradient(to right, color-mix(in oklab, ${fg} 18%, transparent), transparent 70%)`,
 			}}
 		>
-			{photo ? (
-				<Face name={name} photo={photo} className="-ml-[3px]" />
-			) : (
-				<span
-					className="size-1.5 shrink-0 rounded-full"
-					style={{ backgroundColor: fg, boxShadow: `0 0 5px ${fg}` }}
-				/>
-			)}
+			<PersonMark name={name} photo={photo} />
 			{/* The name gives, not the chip: a long GitHub login gets an ellipsis
 			    rather than being cut mid-word by the column edge. */}
 			<span className="truncate">{name}</span>
