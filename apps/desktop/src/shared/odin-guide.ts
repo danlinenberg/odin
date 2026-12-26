@@ -98,7 +98,7 @@ Google Drive files shared with you in the last 14 days, newest share first: the 
 A profile with no session and no task shows the welcome screen in place of the empty board: "What should Odin do first?". Pick one of up to three offers, or write your own task in the box under them:
 - **Pick up "..."**: your latest Claude Code conversation from the last 14 days that Odin did not start. Only its title shows; the session carries that conversation on.
 - **What changed in <project> this week?**: reads the commits of the project you worked in last, and changes nothing.
-- **Turn my notes into a plan**: paste the notes in the box or drop a file there; the plan is saved as a Markdown file in ~/Odin.
+- **Turn my notes into a plan**: pick it, then paste the notes in the box or drop a file there; the plan is saved as a Markdown file in ~/Odin.
 - The line at the bottom names the folder the task works in, and says that Odin reads and changes files there without asking at each step. With no code folder on the computer, that is ~/Odin, a folder Odin makes.
 - **Sign in to Claude and start** (just **Start** when you are signed in): the sign-in opens in your browser, the task is kept, and it starts by itself once you are signed in, also after Odin was closed in between. While it waits: **I signed in** checks at once, **Open a new link** replaces a link that expired, and a code from the Claude page goes in **Paste a code**. An API key, Bedrock or your own Claude command counts as signed in.
 - **This task needs Git**: shows when Git is missing and the task works on code. **Install Git** opens Apple's installer on a Mac and Git's download page elsewhere, and the task starts after it; **Pick a task without Git** is the way around.

@@ -83,7 +83,8 @@ export function Welcome() {
 						taskId={first.taskId}
 						isWaiting={isSigningIn || computer.signIn.state === "waiting"}
 						awaitingCode={computer.signIn.awaitingCode}
-						hasFailed={blockers.includes("sign-in-failed")}
+						hasFailed={blockers.includes("sign-in-failed") || !!signIn.failed}
+						failure={signIn.failed}
 						onSignIn={() => signIn.login.mutate()}
 						onCheck={async () =>
 							(await refetch()).data?.claude !== "signed-out"
@@ -105,7 +106,9 @@ export function Welcome() {
 	const offer =
 		picked === "own"
 			? own
-			: (offers.find(({ id }) => id === picked) ?? offers[0] ?? own);
+			: // The box is for notes only once that offer is picked, so never by default.
+				(offers.find(({ id }) => (picked ? id === picked : id !== "notes")) ??
+				own);
 	const needsGit = blockers.includes("git-missing") && offer.needsGit;
 	const isSignedOut =
 		blockers.includes("signed-out") || blockers.includes("sign-in-failed");
@@ -130,7 +133,7 @@ export function Welcome() {
 						key={id}
 						type="button"
 						aria-pressed={id === offer.id}
-						onClick={() => setPicked(id)}
+						onClick={() => setPicked(id === offer.id ? "own" : id)}
 						className={cn(
 							"rounded-[10px] border px-3.5 py-2.5 text-left transition-colors",
 							id === offer.id
@@ -218,6 +221,7 @@ function SignIn({
 	isWaiting,
 	awaitingCode,
 	hasFailed,
+	failure,
 	onSignIn,
 	onCheck,
 	around,
@@ -227,6 +231,8 @@ function SignIn({
 	isWaiting: boolean;
 	awaitingCode: boolean;
 	hasFailed: boolean;
+	/** Why, in words the user can act on. */
+	failure: string | null;
 	onSignIn: () => void;
 	onCheck: () => Promise<boolean>;
 	around: { label: string; onClick: () => void };
@@ -243,7 +249,7 @@ function SignIn({
 		return hasFailed ? (
 			<FixCard
 				title="That sign-in did not finish"
-				body={`The link may have expired. "${title}" is still here, and starts once you are signed in.`}
+				body={`${failure ?? "The link may have expired."} "${title}" is still here, and starts once you are signed in.`}
 				fix={{ label: "Open a new link", onClick: onSignIn }}
 				around={around}
 			/>

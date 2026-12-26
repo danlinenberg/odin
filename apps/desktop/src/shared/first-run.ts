@@ -193,7 +193,8 @@ export function plan(
 		return show("board", facts.firstStopped ? ["session-stopped"] : []);
 	if (facts.sessions > 0 || facts.tasks > 0) return show("board");
 	if (!computer) return show("checking");
-	if (computer.hasHistory) return show("board");
+	// A start that failed leaves a trace too, and its task still waits here.
+	if (computer.hasHistory && !seen?.first) return show("board");
 	// Nothing kept for this profile, yet it has an account (or that check gave
 	// no answer): it was in use before, and its board stays as it was.
 	if (!seen && computer.connections !== 0) return show("board");

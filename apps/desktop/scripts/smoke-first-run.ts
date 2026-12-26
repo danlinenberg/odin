@@ -61,7 +61,11 @@ type CdpResult = {
 
 class Computer {
 	// Short root: Darwin caps a unix socket path at 104 bytes.
-	home = mkdtempSync(join(WIN ? tmpdir() : "/tmp", "odin-first-"));
+	// Real path: a session's folder must not sit behind a link, as /tmp does on
+	// a Mac.
+	home = realpathSync(
+		mkdtempSync(join(WIN ? tmpdir() : "/tmp", "odin-first-")),
+	);
 	log = "";
 	private vars: Record<string, string | undefined>;
 	private app?: ReturnType<typeof spawn>;
@@ -359,11 +363,11 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.shoot("welcome");
 		if (existsSync(join(pc.home, "Odin")))
 			throw new Error("~/Odin was made before a task needed it");
+		await pc.click("Turn my notes into a plan");
 		await pc.write("Smoke note: ship on Friday");
 		await pc.click("Start");
 		const { cwd } = await pc.session("ship on Friday");
-		// Git Bash prints its own form of the path.
-		if (!WIN && realpathSync(cwd) !== realpathSync(join(pc.home, "Odin")))
+		if (cwd !== join(pc.home, "Odin"))
 			throw new Error(`the session runs in ${cwd}`);
 		await pc.sees("next in line");
 	},
@@ -396,8 +400,6 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		pc.touch("login-ok");
 		const { pid } = await pc.session(TASK);
 		await pc.sees("next in line");
-		// Git Bash's pid is not a Windows one.
-		if (WIN) return;
 		// It ends with no answer: the card says so, and starts it again.
 		process.kill(pid, "SIGKILL");
 		rmSync(join(pc.home, `ran-${pid}`));
@@ -408,12 +410,28 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 	},
 };
 
+/**
+ * Windows runs claude.exe only, so the stand-in cannot sign in or start a
+ * session there: this one stops at the sign-in.
+ */
+const WINDOWS_FLOWS: typeof FLOWS = {
+	"Windows, no Claude": async (pc) => {
+		await pc.boot();
+		await pc.sees(WELCOME, 60_000);
+		await pc.write(TASK);
+		await pc.click(SIGN_IN);
+		await pc.sees(`"${TASK}" is still here`);
+		await pc.shoot("no-claude");
+		await pc.quit();
+		await pc.boot();
+		await pc.sees("Claude is signed out", 60_000);
+		await pc.sees(TASK);
+	},
+};
+
 const only = process.argv[2] ?? "";
-const flows = Object.entries(FLOWS).filter(
-	([name]) =>
-		name.includes(only) &&
-		// The fake git is a shell script, which Windows does not run as git.exe.
-		!(WIN && name === "no Git"),
+const flows = Object.entries(WIN ? WINDOWS_FLOWS : FLOWS).filter(([name]) =>
+	name.includes(only),
 );
 let broken = 0;
 async function run(name: string, flow: (computer: Computer) => Promise<void>) {

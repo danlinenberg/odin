@@ -162,7 +162,7 @@ export function useFirstRun() {
 		isUsed:
 			sessions > 0 ||
 			tasks > 0 ||
-			!!computer?.hasHistory ||
+			(!!computer?.hasHistory && !first) ||
 			(!seen && !!computer?.connections),
 		busy,
 		error,
@@ -285,7 +285,7 @@ export function FirstRunRunner() {
 
 	useEffect(() => {
 		// A launch puts its card up before it can fail, so wait for its end.
-		if (isLoading || busy) return;
+		if (isLoading || busy || error) return;
 		// Over, or its task was deleted while it waited.
 		if (isFirstOver || (first && !first.paneId && !hasTask))
 			update(activeId, { first: undefined });
@@ -294,6 +294,7 @@ export function FirstRunRunner() {
 	}, [
 		isLoading,
 		busy,
+		error,
 		isFirstOver,
 		first,
 		hasTask,
