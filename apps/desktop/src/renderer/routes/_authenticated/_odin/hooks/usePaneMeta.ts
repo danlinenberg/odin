@@ -1,6 +1,7 @@
 import type { Pane } from "shared/tabs-types";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { Watch } from "../components/ReplyWatch";
 
 export interface BriefLink {
 	url: string;
@@ -68,6 +69,8 @@ interface KeptBrief {
 	names?: Record<string, string>;
 	/** Its star and priority: the launch that resumes it puts them back. */
 	card?: CardMarks;
+	/** Its Ping me watches: off while it is closed, back on when resumed. */
+	watches?: Record<string, Watch>;
 }
 
 export const usePaneMeta = create<{
@@ -123,6 +126,7 @@ export const usePaneMeta = create<{
 		paneId: string,
 		sessionId?: string | null,
 		card?: CardMarks,
+		watches?: Record<string, Watch>,
 	) => void;
 	/** A resumed conversation's new pane takes back what you wrote on it. */
 	adoptSession: (paneId: string, sessionId: string) => void;
@@ -278,7 +282,7 @@ export const usePaneMeta = create<{
 				set((s) => ({
 					paneByPage: { ...s.paneByPage, [pageId]: paneId },
 				})),
-			forgetPane: (paneId, sessionId, card) =>
+			forgetPane: (paneId, sessionId, card, watches) =>
 				set((s) => {
 					const drop = <T>(map: Record<string, T>) => {
 						const { [paneId]: _, ...rest } = map;
@@ -292,6 +296,8 @@ export const usePaneMeta = create<{
 						hidden: s.hiddenByPane[paneId],
 						names: s.namesByPane[paneId],
 						card: card?.odinStarred || card?.odinPriority ? card : undefined,
+						watches:
+							watches && Object.keys(watches).length ? watches : undefined,
 					};
 					const hasKept =
 						kept.notes ||
@@ -299,7 +305,8 @@ export const usePaneMeta = create<{
 						kept.links ||
 						kept.hidden ||
 						kept.names ||
-						kept.card;
+						kept.card ||
+						kept.watches;
 					return {
 						keptBySession:
 							sid && hasKept

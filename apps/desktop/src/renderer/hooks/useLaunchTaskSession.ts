@@ -5,6 +5,7 @@ import {
 	currentLaunchBlocker,
 } from "renderer/hooks/useTaskQueue";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useReplyWatch } from "renderer/routes/_authenticated/_odin/components/ReplyWatch";
 import { usePaneMeta } from "renderer/routes/_authenticated/_odin/hooks/usePaneMeta";
 import { claudeLaunch } from "renderer/stores/claude-command";
 import {
@@ -852,6 +853,7 @@ export function useLaunchTaskSession() {
 			}));
 			// Done dropped the old pane; what you wrote on its brief waited under
 			// the conversation id for exactly this.
+			if (kept?.watches) useReplyWatch.getState().restore(kept.watches, paneId);
 			if (resumeSessionId)
 				usePaneMeta.getState().adoptSession(paneId, resumeSessionId);
 			// A row per external item I actually started an agent on, kept even

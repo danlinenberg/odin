@@ -7736,6 +7736,8 @@ function DevBoardPage() {
 		useTabsStore.setState((state) => ({
 			panes: withPlaceOf(state.panes, card.pane.id, result.paneId),
 		}));
+		const { release, restore } = useReplyWatch.getState();
+		restore(release(card.pane.id), result.paneId);
 		// The new card replaces the lost one: left behind, every start-over
 		// added a card and the board filled with copies of one task.
 		useTabsStore.getState().removePane(card.pane.id);
