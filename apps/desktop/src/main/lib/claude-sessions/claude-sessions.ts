@@ -1760,6 +1760,11 @@ const TURN_STEPS = 40;
  * The turn under way, as the board's chat shows it while Claude works
  * (currentTurn in ChatView): it begins at your last message - typed, or
  * queued by a human - and holds every tool call since, named the board's way.
+ *
+ * A turn Claude finished is not under way: a session working after it has a
+ * message Claude hasn't written down yet, or was woken by a background task.
+ * Null then, until its first step starts the new turn: the phone counted from
+ * the turn before, "10h" and its steps, on a reply sent a second ago.
  */
 export function turnSteps(jsonl: string): Turn | null {
 	let turn: {
@@ -1767,6 +1772,7 @@ export function turnSteps(jsonl: string): Turn | null {
 		steps: TurnStep[];
 		out: Map<string, number>;
 	} | null = null;
+	let ended = false;
 	const byId = new Map<string, TurnStep>();
 	for (const line of jsonl.split("\n")) {
 		if (!line) continue;
@@ -1783,19 +1789,28 @@ export function turnSteps(jsonl: string): Turn | null {
 			| undefined;
 		if (entry.type === "attachment" && queued?.type === "queued_command") {
 			const human = !queued.origin?.kind || queued.origin.kind === "human";
-			if (human && spokenText(messageText(queued.prompt).trim()))
+			if (human && spokenText(messageText(queued.prompt).trim())) {
 				turn = { start: at, steps: [], out: new Map() };
+				ended = false;
+			}
 			continue;
 		}
 		const message = entry.message as
-			| { id?: string; content?: unknown; usage?: { output_tokens?: number } }
+			| {
+					id?: string;
+					content?: unknown;
+					usage?: { output_tokens?: number };
+					stop_reason?: string | null;
+			  }
 			| undefined;
 		if (entry.type === "user") {
 			const raw = messageText(message?.content).trim();
 			if (raw && isTypedByUser(entry, raw) && spokenText(raw)) {
 				turn = { start: at, steps: [], out: new Map() };
+				ended = false;
 				continue;
 			}
+			if (isInterruptMarker(raw)) ended = true;
 			if (!Array.isArray(message?.content)) continue;
 			for (const block of message.content as {
 				type?: string;
@@ -1814,6 +1829,12 @@ export function turnSteps(jsonl: string): Turn | null {
 			continue;
 		}
 		if (entry.type !== "assistant" || !turn) continue;
+		if (message?.stop_reason && message.stop_reason !== "tool_use")
+			ended = true;
+		else if (ended) {
+			turn = { start: at, steps: [], out: new Map() };
+			ended = false;
+		}
 		if (message?.id && message.usage?.output_tokens)
 			turn.out.set(
 				message.id,
@@ -1843,7 +1864,7 @@ export function turnSteps(jsonl: string): Turn | null {
 			turn.steps.push(step);
 		}
 	}
-	if (!turn) return null;
+	if (!turn || ended) return null;
 	let tokens = 0;
 	for (const out of turn.out.values()) tokens += out;
 	return {
