@@ -44,8 +44,10 @@ import {
 	LuLoaderCircle,
 	LuMic,
 	LuMonitor,
+	LuPencil,
 	LuSmartphone,
 	LuSquareTerminal,
+	LuTrash2,
 	LuWrench,
 	LuX,
 	LuZap,
@@ -230,6 +232,7 @@ import { launchRequest } from "./launch-request";
 import { holdForMove, isMoving } from "./moving-home";
 import { PLAN_LIMIT_OPENING } from "./plan-limit-resume";
 import { answerKeys, answerText, type Question } from "./prompt-keys";
+import { rewindTo, type Tui, takeBackQueue } from "./rewind";
 import {
 	cursorReached,
 	menuKeys,
@@ -259,6 +262,8 @@ type Item =
 			images?: string[];
 			/** When you sent it (ms) - a turn's start. Unset for a mid-turn queued message. */
 			at?: number;
+			/** The line it follows. Claude's /rewind gives the next message the parent of the one it goes back to. */
+			parent?: string;
 			/** A `!` command or a built-in command's output: a terminal card, not your bubble. */
 			shell?: Shell;
 	  }
@@ -308,6 +313,7 @@ type Block = {
 type Line = {
 	type?: string;
 	uuid?: string;
+	parentUuid?: string | null;
 	isMeta?: boolean;
 	isSidechain?: boolean;
 	subtype?: string;
@@ -458,6 +464,71 @@ function itemRefs(item: Item): [string, string][] {
 	return pairs;
 }
 
+/**
+ * Your messages of one line share its uuid (`<uuid>:<block>`); two lines with
+ * one parent are a message and what replaced it after a /rewind. The first and
+ * everything after it is no longer in the conversation, so it goes.
+ */
+export function withoutRewound(items: Item[]): Item[] {
+	const kept: Item[] = [];
+	const at = new Map<string, number>();
+	const line = (item: Item) => item.id.split(":")[0];
+	for (const item of items) {
+		if (item.kind === "user" && item.parent) {
+			const index = at.get(item.parent);
+			const twin = index === undefined ? undefined : kept[index];
+			if (
+				index !== undefined &&
+				twin?.kind === "user" &&
+				twin.parent === item.parent
+			) {
+				if (line(twin) !== line(item)) kept.length = index;
+			}
+			if (!twin || kept.length === index) at.set(item.parent, kept.length);
+		}
+		kept.push(item);
+	}
+	return kept.length === items.length ? items : kept;
+}
+
+/** What a delete took: your message, up to the last item there was. */
+type Deleted = { from: string; to: string };
+
+/** Without what you deleted, for as long as Claude's file still has it. */
+export function withoutDeleted(items: Item[], deleted: Deleted | null): Item[] {
+	const from = deleted
+		? items.findIndex((item) => item.id === deleted.from)
+		: -1;
+	if (from < 0) return items;
+	const to = items.findLastIndex((item) => item.id === deleted?.to);
+	return items.filter((_, i) => i < from || i > to);
+}
+
+/**
+ * Your messages Claude's /rewind can go back to: sent as a turn since the last
+ * compaction, with words to edit. Not the launch prompt, a command, or one of
+ * Odin's own notes.
+ */
+export function rewindable(items: Item[]): Set<string> {
+	const since = items.findLastIndex((item) => item.kind === "compact") + 1;
+	return new Set(
+		items
+			.slice(since)
+			.flatMap((item) =>
+				item.kind === "user" &&
+				item.parent &&
+				item.at &&
+				!item.shell &&
+				item.text &&
+				!item.text.startsWith("/") &&
+				isOwnMessage(item.text) &&
+				launchRequest(item.text) === null
+					? [item.id]
+					: [],
+			),
+	);
+}
+
 export function applyLines(items: Item[], lines: Line[]): Item[] {
 	const next = [...items];
 	const toolIndex = new Map<string, number>();
@@ -490,6 +561,7 @@ export function applyLines(items: Item[], lines: Line[]): Item[] {
 		if (!line.message) return;
 		const content = line.message.content;
 		const at = line.timestamp ? Date.parse(line.timestamp) : undefined;
+		const parent = line.parentUuid ?? undefined;
 		if (line.type === "user") {
 			if (typeof content === "string") {
 				// Claude logs your /compact and its "Compacted ..." output after
@@ -503,7 +575,7 @@ export function applyLines(items: Item[], lines: Line[]): Item[] {
 				}
 				const text = userText(content);
 				if (compacted && text === "/compact") return;
-				if (text) next.push({ kind: "user", id, text, at });
+				if (text) next.push({ kind: "user", id, text, at, parent });
 				return;
 			}
 			// A pasted image is an image block beside "[Image #N] ..." text.
@@ -539,12 +611,14 @@ export function applyLines(items: Item[], lines: Line[]): Item[] {
 						id: `${id}:${i}`,
 						text,
 						at,
+						parent,
 						...(imagesShown ? {} : { images }),
 					});
 					imagesShown = true;
 				}
 			}
-			if (!imagesShown) next.push({ kind: "user", id, text: "", images, at });
+			if (!imagesShown)
+				next.push({ kind: "user", id, text: "", images, at, parent });
 		} else if (line.type === "assistant" && Array.isArray(content)) {
 			const msg = line.message.id;
 			const out = line.message.usage?.output_tokens;
@@ -572,7 +646,7 @@ export function applyLines(items: Item[], lines: Line[]): Item[] {
 			}
 		}
 	});
-	return next;
+	return withoutRewound(next);
 }
 
 /**
@@ -862,6 +936,13 @@ interface LiveState {
 	isQuiet: ReturnType<typeof quietCheckReader>;
 }
 const liveCache = new Map<string, LiveState>();
+/**
+ * Sends you took back out of Claude's queue. Claude did get them: without this
+ * the check for a message that never arrived restarts the session to resend.
+ */
+const takenBack = new Set<number>();
+/** Per pane: Claude's file keeps a deleted message until your next one. */
+const deletedIn = new Map<string, Deleted>();
 
 /**
  * An earlier chunk of the transcript, joined to `head` - the first half of the
@@ -1065,7 +1146,7 @@ function useLiveItems(path: string | null, workspaceId: string) {
 					[],
 					parseLines(split.lines).filter((line) => !quietBefore(line)),
 				);
-				shown = [...rows, ...shown];
+				shown = withoutRewound([...rows, ...shown]);
 				setItems(shown);
 				setEarlierLoads((n) => n + 1);
 				setHasEarlier(from > 0);
@@ -1439,6 +1520,8 @@ interface ItemViewProps {
 	hideActions?: boolean;
 	/** The latest reply's TL;DR, once the brief has read this very reply. */
 	tldr?: Tldr | null;
+	/** Your message can be changed (or deleted: null) - see `rewrite`. */
+	onRewrite?: (id: string, text: string | null) => void;
 	/** The card's reply has no `!` commands: the latest earlier reply that has (earlierCommandsText). */
 	earlierText?: string;
 }
@@ -1457,6 +1540,7 @@ function sameItemView(prev: ItemViewProps, next: ItemViewProps): boolean {
 		prev.tldr?.last === next.tldr?.last &&
 		prev.tldr?.urgency === next.tldr?.urgency &&
 		prev.tldr?.long === next.tldr?.long &&
+		prev.onRewrite === next.onRewrite &&
 		prev.earlierText === next.earlierText
 	);
 }
@@ -1884,6 +1968,7 @@ function YourBubble({
 	onShowTerminal,
 	onDismiss,
 	onResend,
+	onRewrite,
 	workspaceId,
 	fromPhone,
 	at,
@@ -1905,6 +1990,8 @@ function YourBubble({
 	onDismiss?: () => void;
 	/** Types a lost message into Claude again. */
 	onResend?: () => void;
+	/** Sends it again as `text`, or deletes it (null). */
+	onRewrite?: (text: string | null) => void;
 	workspaceId?: string;
 }) {
 	// A launch prompt (task + standing rules + reply format) fills the screen;
@@ -1926,10 +2013,24 @@ function YourBubble({
 				? text
 				: withoutMediaPaths(request, hidden);
 	const long = shown.length > 300 || shown.split("\n").length > 4;
+	const [editing, setEditing] = useState(false);
+	const [deleting, setDeleting] = useState(false);
+	if (editing && onRewrite)
+		return (
+			<EditBubble
+				text={text}
+				queued={pending}
+				onCancel={() => setEditing(false)}
+				onSend={(changed) => {
+					setEditing(false);
+					onRewrite(changed);
+				}}
+			/>
+		);
 	return (
 		<div
 			className={cn(
-				"mt-5 mb-1 ml-auto max-w-[75%] select-text cursor-text break-words rounded-2xl rounded-br-md border border-primary/30 bg-primary/15 px-4 py-2.5 text-[14px] leading-relaxed text-foreground shadow-sm first:mt-0",
+				"group/yours mt-5 mb-1 ml-auto max-w-[75%] select-text cursor-text break-words rounded-2xl rounded-br-md border border-primary/30 bg-primary/15 px-4 py-2.5 text-[14px] leading-relaxed text-foreground shadow-sm first:mt-0",
 				pending && !lost && !starting && "opacity-60",
 				pending && ENTER,
 				lost && "border-danger/50",
@@ -1979,7 +2080,61 @@ function YourBubble({
 					from phone
 				</div>
 			)}
-			<MessageTime at={at} className="mt-1 text-right" />
+			<div className="mt-1 flex items-center justify-end gap-1">
+				{onRewrite && (
+					<div className="flex opacity-0 transition-opacity focus-within:opacity-100 group-hover/yours:opacity-100">
+						{/* A pasted image has no path to send again. */}
+						{!images?.length && (
+							<button
+								type="button"
+								title="Edit message"
+								aria-label="Edit message"
+								onClick={() => setEditing(true)}
+								className={BUBBLE_BUTTON}
+							>
+								<LuPencil className="size-3.5" />
+							</button>
+						)}
+						<button
+							type="button"
+							title="Delete message"
+							aria-label="Delete message"
+							// A queued one was never read: nothing else goes with it.
+							onClick={() => (pending ? onRewrite(null) : setDeleting(true))}
+							className={BUBBLE_BUTTON}
+						>
+							<LuTrash2 className="size-3.5" />
+						</button>
+					</div>
+				)}
+				<MessageTime at={at} />
+			</div>
+			<AlertDialog open={deleting} onOpenChange={setDeleting}>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle>Delete this message?</AlertDialogTitle>
+						<AlertDialogDescription>
+							The conversation goes back to before it: this message and
+							everything after it are gone from what Odin remembers. Files
+							changed since stay as they are.
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<Button variant="outline" onClick={() => setDeleting(false)}>
+							Cancel
+						</Button>
+						<Button
+							variant="destructive"
+							onClick={() => {
+								setDeleting(false);
+								onRewrite?.(null);
+							}}
+						>
+							Delete
+						</Button>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 			{onTheWay && !lost && (
 				<div className="mt-1.5 flex items-center justify-end gap-1.5 text-[12px] text-muted-foreground">
 					<BsCloud className="size-3 shrink-0" />
@@ -2018,6 +2173,68 @@ function YourBubble({
 					</button>
 				</div>
 			)}
+		</div>
+	);
+}
+
+const BUBBLE_BUTTON =
+	"flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground";
+
+/** Your message as a box to change it in: Enter sends it, Esc leaves it as it was. */
+function EditBubble({
+	text,
+	queued,
+	onCancel,
+	onSend,
+}: {
+	text: string;
+	queued?: boolean;
+	onCancel: () => void;
+	onSend: (text: string) => void;
+}) {
+	const [draft, setDraft] = useState(text);
+	const changed = draft.trim();
+	const send = () => {
+		if (!changed) return;
+		if (changed === text.trim()) onCancel();
+		else onSend(changed);
+	};
+	return (
+		<div className="mt-5 mb-1 ml-auto w-[75%] rounded-2xl rounded-br-md border border-primary bg-primary/15 px-4 py-2.5 first:mt-0">
+			<textarea
+				// biome-ignore lint/a11y/noAutofocus: opened by the Edit click
+				autoFocus
+				aria-label="Edit message"
+				value={draft}
+				onChange={(event) => setDraft(event.target.value)}
+				onKeyDown={(event) => {
+					if (event.key === "Escape") {
+						event.stopPropagation();
+						onCancel();
+					} else if (
+						event.key === "Enter" &&
+						!event.shiftKey &&
+						!event.nativeEvent.isComposing
+					) {
+						event.preventDefault();
+						send();
+					}
+				}}
+				className="block max-h-[320px] w-full resize-none bg-transparent text-[14px] leading-relaxed text-foreground outline-none [field-sizing:content]"
+			/>
+			<div className="mt-2 flex flex-wrap items-center justify-end gap-2 text-[12px] text-muted-foreground">
+				{!queued && (
+					<span className="mr-auto">
+						Everything after this message goes. Files stay as they are.
+					</span>
+				)}
+				<Button variant="outline" size="sm" onClick={onCancel}>
+					Cancel
+				</Button>
+				<Button size="sm" disabled={!changed} onClick={send}>
+					Send
+				</Button>
+			</div>
 		</div>
 	);
 }
@@ -3990,6 +4207,7 @@ const ItemView = memo(function ItemView({
 	hideActions = false,
 	tldr,
 	earlierText,
+	onRewrite,
 }: ItemViewProps) {
 	// A long latest reply opens on its TL;DR; this shows it whole.
 	const [full, setFull] = useState(false);
@@ -4037,6 +4255,7 @@ const ItemView = memo(function ItemView({
 				workspaceId={workspaceId}
 				fromPhone={cameFromPhone(item.text, fromPhone.data ?? [])}
 				at={item.at}
+				onRewrite={onRewrite && ((text) => onRewrite(item.id, text))}
 			/>
 		);
 	// `!local` is for a session on the remote host: in one running here, its
@@ -4257,7 +4476,7 @@ export function ChatView({
 			? transcriptPath(home, startCwd, sessionId)
 			: null);
 	const {
-		items,
+		items: allItems,
 		queued,
 		missing,
 		poke,
@@ -4265,6 +4484,22 @@ export function ChatView({
 		earlierLoads,
 		loadEarlier,
 	} = useLiveItems(path, workspaceId);
+	const [deleted, setDeleted] = useState(() => deletedIn.get(paneId) ?? null);
+	// Claude resumes from its file, which keeps a deleted message until you send
+	// the next one: once this Claude is gone the message is back.
+	const live = !!onShowTerminal;
+	useEffect(() => {
+		if (live) return;
+		deletedIn.delete(paneId);
+		setDeleted(null);
+	}, [live, paneId]);
+	const items = useMemo(
+		() => withoutDeleted(allItems, deleted),
+		[allItems, deleted],
+	);
+	// Odin is in Claude's /rewind menu, or taking its queue back: nothing else
+	// may type, and the menu is not yours to answer.
+	const [rewriting, setRewriting] = useState(false);
 	// The rows stream live, but the model picker reads `transcript.usage`: a
 	// /model or a finished turn re-reads it, or the picker kept the old model.
 	// Not mid-turn - each read parses the whole file.
@@ -4337,7 +4572,8 @@ export function ChatView({
 		{ paneId },
 		{ enabled: !!onShowTerminal && !prompt, refetchInterval: POLL_MS },
 	);
-	const screenText = onShowTerminal && !prompt ? screen.data?.text : null;
+	const screenText =
+		onShowTerminal && !prompt && !rewriting ? screen.data?.text : null;
 	// A remote session reaching the host: the transcript says nothing until it's there.
 	const connecting = screenText ? remoteConnectLine(screenText) : undefined;
 	// The helper gave up reconnecting and waits on a pick: no spinner, actions.
@@ -4559,6 +4795,7 @@ export function ChatView({
 		setPending((list) => [...list, { id, text, previews, seen }]);
 		// Read from the view showing the pane now: this one may be gone by then.
 		const taken = () => {
+			if (takenBack.has(id)) return true;
 			const view = liveViews.get(paneId);
 			return arrived(
 				(view?.items ?? itemsRef).current,
@@ -4718,7 +4955,7 @@ export function ChatView({
 				toast.error(error instanceof Error ? error.message : String(error));
 			if (useTabsStore.getState().panes[paneId]?.odinRemote) {
 				const handle = onSentRef.current(text, undefined, true);
-				void deliverOnHost(
+				return deliverOnHost(
 					paneId,
 					{
 						...handle,
@@ -4730,13 +4967,103 @@ export function ChatView({
 					handle.lost();
 					fail(error);
 				});
-				return;
 			}
 			onSentRef.current(text);
-			void typeIntoClaude(write.mutateAsync, paneId, text).catch(fail);
+			return typeIntoClaude(write.mutateAsync, paneId, text).catch(fail);
 		},
 		[paneId, write.mutateAsync],
 	);
+	const tui: Tui = {
+		...hostDeps(paneId),
+		read: hostDeps(paneId).readScreen,
+		write: (data) => write.mutateAsync({ paneId, data }),
+	};
+	// Changes a message you sent (null: deletes it): Claude's own /rewind takes
+	// the conversation back to before it, then the new words go as a message.
+	const rewriteRef = useRef<ItemViewProps["onRewrite"]>(undefined);
+	rewriteRef.current = async (id, text) => {
+		const index = items.findIndex((item) => item.id === id);
+		const item = items[index];
+		if (item?.kind !== "user") return;
+		const later = items
+			.slice(index + 1)
+			.flatMap((other) =>
+				other.kind === "user" && other.at && !other.shell ? [other.text] : [],
+			);
+		setRewriting(true);
+		try {
+			if (!(await rewindTo(tui, item.text, later))) {
+				toast.error(
+					"Couldn't go back to that message, so nothing changed. Type /rewind in Terminal View to pick it there.",
+				);
+				return;
+			}
+			const gone = { from: id, to: allItems.at(-1)?.id ?? id };
+			deletedIn.set(paneId, gone);
+			setDeleted(gone);
+			if (text) await sendToClaude(text);
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : String(error));
+		} finally {
+			setRewriting(false);
+		}
+	};
+	const rewrite = useCallback(
+		(id: string, text: string | null) => rewriteRef.current?.(id, text),
+		[],
+	);
+	// The same for a message Claude still holds in its queue. It gives back the
+	// whole queue at once, so the others go in again, in their order.
+	const rewriteQueued = async (target: string, changed: string | null) => {
+		const held = yourQueued(queued);
+		const seen = new Set(items.map((item) => item.id));
+		setRewriting(true);
+		try {
+			await takeBackQueue(tui);
+			for (let waited = 0; waited < 5_000; waited += 250) {
+				poke();
+				await tui.sleep(250);
+				if (yourQueued(queuedRef.current).length === 0) break;
+			}
+			if (yourQueued(queuedRef.current).length > 0) {
+				toast.error("Couldn't take that message back - it is still queued");
+				return;
+			}
+			// The turn can end meanwhile, and Claude takes what it held.
+			const taken = itemsRef.current.flatMap((item) =>
+				item.kind === "user" && !seen.has(item.id) ? [item.text] : [],
+			);
+			const left = held.filter((text) => !taken.includes(text));
+			const back = pending.filter((sent) =>
+				left.some((text) => text.includes(sent.text)),
+			);
+			for (const sent of back) takenBack.add(sent.id);
+			setPending((list) => list.filter((sent) => !takenBack.has(sent.id)));
+			const index = left.indexOf(target);
+			if (index < 0) toast.info("Odin had already started on that message");
+			for (const [i, text] of left.entries()) {
+				const words = i === index ? changed : text;
+				if (!words) continue;
+				await sendToClaude(
+					i !== index && sentAsBash.has(text) ? `!${text}` : words,
+				);
+			}
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : String(error));
+		} finally {
+			setRewriting(false);
+		}
+	};
+	// The queue goes in again as text: with a pasted image in it, that would
+	// lose the image.
+	const canTakeBack =
+		!!onShowTerminal &&
+		!noTerminal &&
+		!onSend &&
+		!rewriting &&
+		!queued.some((text) => /\[Image #\d+\]/.test(text)) &&
+		!pending.some((sent) => sent.previews?.length);
+	const rewindableIds = useMemo(() => rewindable(items), [items]);
 	const runInClaude = useCallback(
 		(command: string) => runInClaudePrompt(write.mutateAsync, paneId, command),
 		[paneId, write.mutateAsync],
@@ -5123,6 +5450,16 @@ export function ChatView({
 	const lastKind = items.at(-1)?.kind;
 	const waitingOnMenu = !!prompt || !!screenMenu || !!screenDialog;
 	const sending = pending.some((sent) => !sent.lost);
+	// /rewind needs Claude at its prompt with nothing on its way to it.
+	const canRewrite =
+		!!onShowTerminal &&
+		!noTerminal &&
+		!onSend &&
+		!working &&
+		!rewriting &&
+		!waitingOnMenu &&
+		!sending &&
+		yourQueued(queued).length === 0;
 	// A reply Autopilot already went through and left items on says so, also
 	// in a chat opened after the background runner handled it.
 	const leftForYou =
@@ -5641,6 +5978,11 @@ export function ChatView({
 											refsKey={refsKey}
 											workspaceId={workspaceId}
 											paneId={paneId}
+											onRewrite={
+												canRewrite && rewindableIds.has(segment.id)
+													? rewrite
+													: undefined
+											}
 										/>
 									);
 								const key = Array.isArray(segment)
@@ -5720,6 +6062,12 @@ export function ChatView({
 									starting={sentStarts(sent)}
 									lost={sent.lost}
 									onTheWay={onItsWay(sent, host ?? "the host")}
+									onRewrite={
+										canTakeBack && yourQueued(queued).includes(sent.text.trim())
+											? (changed) =>
+													void rewriteQueued(sent.text.trim(), changed)
+											: undefined
+									}
 									onShowTerminal={onShowTerminal}
 									onDismiss={() =>
 										setPending((list) =>
@@ -5763,6 +6111,11 @@ export function ChatView({
 										key={`queued-${index}`}
 										text={text}
 										pending
+										onRewrite={
+											canTakeBack
+												? (changed) => void rewriteQueued(text, changed)
+												: undefined
+										}
 									/>
 								);
 							})}
