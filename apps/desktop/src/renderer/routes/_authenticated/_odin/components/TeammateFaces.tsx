@@ -38,20 +38,23 @@ export function Face({
 
 /**
  * The photos of the teammates a conversation names ("Alex", or "Alex and
- * Riley" for a group), before that name. Nothing for one without a photo.
+ * Riley" for a group), before that name. Nothing for one without a photo, nor
+ * for `except`, whose face is already beside it.
  */
 export function TeammateFaces({
 	name,
+	except,
 	className,
 }: {
 	name: string;
+	except?: string;
 	className?: string;
 }) {
 	const { data } = electronTrpc.agentTalk.settings.useQuery();
 	const named = new Set(name.split(/, | and /));
 	const people = new Map(
 		data?.teammates
-			.filter((t) => t.photo && named.has(t.name))
+			.filter((t) => t.photo && t.name !== except && named.has(t.name))
 			.map((t) => [t.name, t.photo]),
 	);
 	if (!people.size) return null;
