@@ -89,6 +89,8 @@ writeFileSync(
 					type: "terminal",
 					name: QUESTION,
 					claudeSessionId: crypto.randomUUID(),
+					// Its workspace is made up, so nothing else can say where it ran.
+					initialCwd: home,
 					odinTags: ["question"],
 				},
 				// What a late change leaves when its pane has closed: no id, tab
@@ -171,11 +173,9 @@ writeFileSync(
 
 // Sam's session is about a topic this Odin follows: Huginn asks to connect.
 const TOPIC = "Smoke onboarding topic";
+const odinConfig = join(home, ".config", "odin.json");
 mkdirSync(join(home, ".config"), { recursive: true });
-writeFileSync(
-	join(home, ".config", "odin.json"),
-	JSON.stringify({ agentTalk: { topics: [TOPIC] } }),
-);
+writeFileSync(odinConfig, JSON.stringify({ agentTalk: { topics: [TOPIC] } }));
 writeFileSync(
 	join(home, ".odin", "agent-overlap.json"),
 	JSON.stringify({
@@ -217,7 +217,9 @@ writeFileSync(
 // A checkout for sessions to start in, and a stand-in for Claude Code: it
 // records how Odin invoked it and the pane it runs in, then stays alive the
 // way a working session does.
-const repo = join(home, "dev", "smoke-repo");
+// Directly in home, so Odin doesn't detect a default folder from it: the first
+// start has none, and the step on that sets this one after.
+const repo = join(home, "smoke-repo");
 mkdirSync(repo, { recursive: true });
 writeFileSync(
 	join(home, ".gitconfig"),
@@ -228,7 +230,7 @@ for (const args of [
 	["commit", "-q", "--allow-empty", "-m", "init"],
 ])
 	Bun.spawnSync(["git", "-C", repo, ...args], { env: { ...env } });
-env.DAN_DEFAULT_REPO = repo;
+delete env.DAN_DEFAULT_REPO;
 // Either would point the app at the real config or shell setup.
 delete env.ODIN_CONFIG_PATH;
 delete env.ZDOTDIR;
@@ -337,6 +339,8 @@ if (!target?.webSocketDebuggerUrl) {
 }
 
 const exceptions: string[] = [];
+/** Every alert or confirm the page opened, each answered with Cancel. */
+const dialogs: string[] = [];
 const ws = new WebSocket(target?.webSocketDebuggerUrl as string);
 let nextId = 1;
 const pending = new Map<number, (m: CdpReply) => void>();
@@ -351,6 +355,10 @@ ws.onmessage = (e) => {
 	if (m.method === "Runtime.exceptionThrown") {
 		const d = m.params.exceptionDetails;
 		exceptions.push(d.exception?.description ?? d.text);
+	}
+	if (m.method === "Page.javascriptDialogOpening") {
+		dialogs.push(m.params.message);
+		void send("Page.handleJavaScriptDialog", { accept: false });
 	}
 	pending.get(m.id)?.(m);
 	pending.delete(m.id);
@@ -367,7 +375,16 @@ function send(method: string, params: object = {}): Promise<CdpResult> {
 		),
 	);
 }
-await send("Runtime.enable");
+// A system box opened before this attached blocks the page, and with it every
+// call below: say so now rather than at the smoke's own time limit.
+const attached = await Promise.race([
+	Promise.all([send("Page.enable"), send("Runtime.enable")]),
+	sleep(30_000),
+]);
+if (!attached) {
+	console.error("FAIL the page is blocked: did a dialog open at launch?");
+	await quit(1);
+}
 
 // Helpers for page expressions, re-declared on every call so a renderer
 // reload can't drop them. CDP can attach before <body> exists, so nothing here
@@ -697,6 +714,41 @@ await step("the Today view opens from the top bar and back", async () => {
 	await click("button", "Board view");
 	await todayShown(false);
 });
+
+await step(
+	"no folder yet: only the user's own ask opens the question",
+	async () => {
+		// Started again with the page watched: the first start may have been over
+		// before this script attached.
+		await send("Page.reload");
+		await sleep(1000);
+		await waitForText("next in line", true, 60_000);
+		await sleep(5000);
+		if (dialogs.length) throw new Error(`asked at launch: ${dialogs[0]}`);
+		await click("button", "Ask the raven");
+		await fill('textarea[placeholder="Got a job for me?"]', "Smoke no folder");
+		await click("button", "Send");
+		for (let i = 0; i < 50 && !dialogs.length; i++) await sleep(200);
+		if (!dialogs[0]?.startsWith("Pick the folder"))
+			throw new Error(`the ask opened ${dialogs[0] ?? "no question"}`);
+		await click("button", "Ask the raven");
+		// The rest runs with a folder, as after a pick. The spare starts by itself.
+		writeFileSync(
+			odinConfig,
+			JSON.stringify({
+				...JSON.parse(readFileSync(odinConfig, "utf8")),
+				defaultRepo: repo,
+			}),
+		);
+		await send("Page.reload");
+		await sleep(1000);
+		await waitForText("next in line", true, 60_000);
+		for (let i = 0; i < 60 && !fakeClaudeRuns().length; i++) await sleep(500);
+		if (!fakeClaudeRuns().length)
+			throw new Error("no spare started once there was a folder");
+		if (dialogs.length > 1) throw new Error(`asked again: ${dialogs[1]}`);
+	},
+);
 
 await step("Tasks: every feed tab opens", async () => {
 	await rail("Tasks");

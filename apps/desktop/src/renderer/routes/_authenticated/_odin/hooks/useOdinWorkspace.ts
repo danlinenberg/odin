@@ -110,6 +110,8 @@ export function useOdinWorkspace() {
 	return {
 		workspaces,
 		launchWorkspace,
+		/** False while `ensureWorkspace` would have to ask for a folder. */
+		hasFolder: !!(defaultRepo || launchWorkspace),
 		setSelectedWorkspaceId,
 		ensureWorkspace,
 	};
