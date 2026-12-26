@@ -70,7 +70,12 @@ export async function downloadFile(
 				const reader = response.body.getReader();
 				for (;;) {
 					const { done, value } = await network(reader.read());
-					if (done) return;
+					if (done) {
+						// A dropped connection can also read as a normal end.
+						if (received < total)
+							throw new LostConnection("The download ended early");
+						return;
+					}
 					stall.refresh();
 					await file.appendFile(value);
 					received += value.length;
