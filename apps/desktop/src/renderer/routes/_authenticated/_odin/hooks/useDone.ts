@@ -12,6 +12,7 @@ import {
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { CROW_TAG } from "shared/odin-tags";
 import { useReminders } from "../components/Reminders";
+import { useReplyWatch } from "../components/ReplyWatch";
 import { useBacklogReview } from "./useBacklogReview";
 import { useSetSlackDone } from "./useOdinFeeds";
 import { useOdinProfile } from "./useOdinProfile";
@@ -52,10 +53,13 @@ export function endSession(paneId: string) {
 			.mutate({ paneId })
 			.catch(() => {});
 	useTabsStore.getState().removePane(paneId);
-	usePaneMeta.getState().forgetPane(paneId, sessionId, {
-		odinStarred: pane?.odinStarred,
-		odinPriority: pane?.odinPriority,
-	});
+	usePaneMeta.getState().forgetPane(
+		paneId,
+		sessionId,
+		{ odinStarred: pane?.odinStarred, odinPriority: pane?.odinPriority },
+		// Done is done: nothing pings about it, unless it is resumed.
+		useReplyWatch.getState().release(paneId),
+	);
 	useReminders.getState().clear(`session:${paneId}`);
 	useClaudeCommand.setState((s) => ({
 		remotePanes: s.remotePanes.filter((id) => id !== paneId),

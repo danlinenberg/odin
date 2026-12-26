@@ -65,6 +65,12 @@ export const useReplyWatch = create<{
 	toggle: (keys: string[], title: string, paneId: string) => void;
 	/** Stop every watch the session has, "Ping me when..." included. */
 	stop: (paneId: string) => void;
+	/** Take the session's watches off, and hand them over for a later resume. */
+	release: (paneId: string) => Record<string, Watch>;
+	/** A resumed session's new pane takes back the watches `release` gave. */
+	restore: (watches: Record<string, Watch>, paneId: string) => void;
+	/** Drop the watches of sessions that are no longer on the board. */
+	dropClosed: (panes: Record<string, unknown>) => void;
 	/** A watched session found more to watch - a draft it left since. */
 	add: (keys: string[], paneId: string) => void;
 	setStamps: (
@@ -87,7 +93,7 @@ export const useReplyWatch = create<{
 	dismiss: (key: string) => void;
 }>()(
 	persist(
-		(set) => ({
+		(set, get) => ({
 			watches: {},
 			toggle: (keys, title, paneId) =>
 				set((s) => {
@@ -117,6 +123,35 @@ export const useReplyWatch = create<{
 						Object.entries(s.watches).filter(([, w]) => w.paneId !== paneId),
 					),
 				})),
+			release: (paneId) => {
+				const released = Object.fromEntries(
+					Object.entries(get().watches).filter(([, w]) => w.paneId === paneId),
+				);
+				if (Object.keys(released).length) get().stop(paneId);
+				return released;
+			},
+			restore: (watches, paneId) =>
+				set((s) => ({
+					watches: {
+						...Object.fromEntries(
+							Object.entries(watches).map(([key, w]) => [
+								key,
+								{ ...w, paneId },
+							]),
+						),
+						// Another session may have started watching the same thread since.
+						...s.watches,
+					},
+				})),
+			dropClosed: (panes) =>
+				set((s) => {
+					const open = Object.entries(s.watches).filter(
+						([, w]) => !w.paneId || panes[w.paneId],
+					);
+					return open.length === Object.keys(s.watches).length
+						? s
+						: { watches: Object.fromEntries(open) };
+				}),
 			add: (keys, paneId) =>
 				set((s) => {
 					// Only a session you turned Ping me on for: a "Ping me when..."
@@ -506,6 +541,9 @@ export function useReplyWatcher(openSession: (paneId: string) => void): void {
 	open.current = openSession;
 	useEffect(() => {
 		const tick = async () => {
+			// An empty board may be one that hasn't loaded: it closes nothing.
+			const { panes } = useTabsStore.getState();
+			if (Object.keys(panes).length) useReplyWatch.getState().dropClosed(panes);
 			void checkConditions((paneId) => open.current(paneId));
 			const { watches, setStamps } = useReplyWatch.getState();
 			const keys = Object.keys(watches).filter((k) => !k.startsWith(WHEN));

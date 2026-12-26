@@ -12,6 +12,7 @@ import {
 	startedWorking,
 	stopWatchPrompt,
 	unreadPing,
+	unreadPings,
 	useReplyWatch,
 	watchConditions,
 	watchEvent,
@@ -474,4 +475,40 @@ test("the stop prompt names the watch and asks Claude to cancel its checks", () 
 	expect(prompt).toContain("- the mail arrives");
 	expect(prompt).toContain("CronDelete");
 	expect(prompt).toContain("Don't reply ODIN PING");
+});
+
+test("a closed session's pings go with it, and come back when it is resumed", () => {
+	useReplyWatch.setState({ watches: {} });
+	const s = () => useReplyWatch.getState();
+	s().toggle(["slack:C0123:1.1"], "Thread", "pane-old");
+	s().watchFor("the deploy is done", "Deploy", "pane-old");
+	s().toggle(["slack:C0123:2.2"], "Other", "pane-other");
+	s().setStamps({ "slack:C0123:1.1": "5" }, { "slack:C0123:1.1": "news" });
+	const titles = () => unreadPings(s().watches, "default").map((w) => w.title);
+	expect(titles()).toEqual(["Thread"]);
+
+	const released = s().release("pane-old");
+	expect(titles()).toEqual([]);
+	expect(Object.keys(s().watches)).toEqual(["slack:C0123:2.2"]);
+
+	s().restore(released, "pane-new");
+	expect(s().watches["slack:C0123:1.1"]).toMatchObject({
+		paneId: "pane-new",
+		stamp: "5",
+	});
+	expect(watchConditions(s().watches, "pane-new")).toEqual([
+		"the deploy is done",
+	]);
+	s().stop("pane-new");
+	s().stop("pane-other");
+});
+
+test("watches left by sessions closed before are dropped, open ones stay", () => {
+	useReplyWatch.setState({ watches: {} });
+	const s = () => useReplyWatch.getState();
+	s().toggle(["jira:G-1"], "Gone", "pane-gone");
+	s().toggle(["jira:H-1"], "Here", "pane-here");
+	s().dropClosed({ "pane-here": {} });
+	expect(Object.keys(s().watches)).toEqual(["jira:H-1"]);
+	s().stop("pane-here");
 });

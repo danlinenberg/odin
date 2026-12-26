@@ -1,6 +1,7 @@
 import { cn } from "@odin/ui/utils";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { LuCalendarPlus, LuCalendarX } from "react-icons/lu";
+import { type DoneRow, useDoneStore } from "renderer/stores/done";
 import { DEFAULT_PROFILE_ID } from "shared/odin-profile";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -171,6 +172,28 @@ export function dayOf(now: number): string {
 		String(d.getMonth() + 1).padStart(2, "0"),
 		String(d.getDate()).padStart(2, "0"),
 	].join("-");
+}
+
+/**
+ * The reminders whose task isn't done. The date stays on a done row, so Undo
+ * brings it back. Reading material is put away, not finished: it still reminds.
+ */
+export function notDone<T>(
+	reminders: Record<string, T>,
+	done: Record<string, Pick<DoneRow, "reading">>,
+): Record<string, T> {
+	return Object.fromEntries(
+		Object.entries(reminders).filter(
+			([key]) => !done[key] || done[key].reading,
+		),
+	);
+}
+
+/** The active profile's reminders, without the ones on done tasks. */
+export function useOpenReminders(): Record<string, Reminder> {
+	const reminders = useReminders((s) => s.reminders);
+	const done = useDoneStore((s) => s.done);
+	return useMemo(() => notDone(reminders, done), [reminders, done]);
 }
 
 /** The input's value as a local Date, rather than the UTC one `new Date(iso)` gives. */
@@ -448,7 +471,10 @@ export function useDueReminders(upstream: UpstreamDue[]): void {
 				useReminders.getState();
 			const now = Date.now();
 			const today = dayOf(now);
-			const all = mergeUpstream(reminders, latest.current);
+			const all = notDone(
+				mergeUpstream(reminders, latest.current),
+				useDoneStore.getState().done,
+			);
 			const keys = dueToFire(all, notified, now, notifyAt);
 			const firing = keys.flatMap((key) => all[key] ?? []);
 			if (!firing.length) return;

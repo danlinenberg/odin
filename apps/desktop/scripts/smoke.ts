@@ -1626,6 +1626,8 @@ await step(
 		// questioned: is it needed, is there a way around it.
 		// Odin's own message is one quiet line in the chat; opened, it reads in full.
 		await waitForText("autopilot told odin to carry on", true, 30_000);
+		// No Start hook comes from the fake: the row is up from the send itself.
+		await waitForText("working…", true, 5_000);
 		// The line is drawn again once the message reaches the transcript,
 		// closed: open it until its text stays.
 		for (const end = Date.now() + 30_000; ; ) {
@@ -1743,6 +1745,31 @@ if (!WIN)
 		},
 	);
 
+const PING = "Smoke deploy ping";
+await step("a Ping me when... that happened shows in the bar", async () => {
+	const [port, paneId] = readFileSync(join(home, `pane-${sessionPid}`), "utf8")
+		.trim()
+		.split(" ");
+	const run = async (fn: string, args: unknown[]) => {
+		const response = await fetch(`http://127.0.0.1:${port}/odin`, {
+			method: "POST",
+			body: new URLSearchParams({
+				action: "run",
+				store: "replyWatch",
+				fn,
+				args: JSON.stringify(args),
+			}),
+		});
+		return response.text();
+	};
+	const id = JSON.parse(await run("watchFor", ["it is live", PING, paneId]));
+	await run("fire", [
+		`when:${paneId}:${id}`,
+		{ event: "Happened", detail: "", at: Date.now() },
+	]);
+	await waitForText(PING);
+});
+
 await step(
 	"Done on the card ends the session and clears the board",
 	async () => {
@@ -1756,6 +1783,8 @@ await step(
 		// A session still Working asks "Done anyway"; click through if it does.
 		await confirmDoneAnyway();
 		await waitForText(SESSION, false);
+		// A finished session's ping goes with it.
+		await waitForText(PING, false);
 		if (!sessionPid) throw new Error("the session's claude never started");
 		for (
 			const end = Date.now() + 15_000;
@@ -1778,6 +1807,10 @@ await step("⌘Z after Done resumes the session onto the board", async () => {
 		if (fakeClaudeRuns().some((r) => r.args.includes("--resume"))) break;
 		if (Date.now() > end) throw new Error("no claude --resume ran");
 	}
+	// Its ping is back with it.
+	await waitForText(PING);
+	await click("button", "Mark this ping read");
+	await waitForText(PING, false);
 });
 
 await step(
