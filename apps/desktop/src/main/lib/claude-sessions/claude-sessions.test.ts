@@ -1404,6 +1404,18 @@ describe("activeLoop", () => {
 		).toBeNull();
 	});
 
+	test("a cron with no run left before it expires is no loop", () => {
+		// "Tonight only": recurring, but its date comes round again in a year.
+		const at = (day: number) => new Date(2026, 8, day, 12);
+		const tonight = call(
+			"CronCreate",
+			{ cron: "13,43 0-7 24 9 *", prompt: "p" },
+			at(23).toISOString(),
+		);
+		expect(activeLoop(tonight, at(23).getTime())?.kind).toBe("cron");
+		expect(activeLoop(tonight, at(24).getTime())).toBeNull();
+	});
+
 	test("a self-paced wakeup holds until it's overdue or stopped", () => {
 		const wake = call("ScheduleWakeup", { delaySeconds: 600, prompt: "go" });
 		expect(activeLoop(wake, now)?.kind).toBe("wakeup");

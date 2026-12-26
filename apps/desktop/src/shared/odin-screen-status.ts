@@ -176,7 +176,8 @@ export function backgroundAgentsOnScreen(screen: string): boolean {
 
 /**
  * Background commands are still running: Claude's status line counts them
- * ("bypass permissions on · 1 shell · ↓ to manage"). A turn that ended on a
+ * ("bypass permissions on · 1 shell · ↓ to manage", or "4 background tasks"
+ * once a monitor or an agent runs beside them). A turn that ended on a
  * CI watch sits at its prompt like this until the command reports back, and
  * the Stop hook keeps its card on Working (notify.sh); read as a finished
  * turn, the scan took it off Working two minutes in, and the chat showed
@@ -189,7 +190,7 @@ export function backgroundShellsOnScreen(screen: string): boolean {
 	if (boxBottom === undefined || rules.length < 2) return false;
 	return lines
 		.slice(boxBottom + 1)
-		.some((line) => /·[ \t]*\d+ shells?\b/.test(line));
+		.some((line) => /·[ \t]*\d+ (?:shell|background task)s?\b/.test(line));
 }
 
 /**
