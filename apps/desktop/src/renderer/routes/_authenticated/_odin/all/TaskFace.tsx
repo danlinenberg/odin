@@ -1,8 +1,6 @@
-import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useTeammate } from "../components/PersonChip";
 import { Face } from "../components/TeammateFaces";
 import type { AllItem } from "./all-items";
-
-const FRESH_MS = 10 * 60_000;
 
 /**
  * The teammate a task is about, with their picture: who it is from, else who
@@ -11,19 +9,13 @@ const FRESH_MS = 10 * 60_000;
 export function useTaskPerson(item: AllItem) {
 	// A task of mine merged with a ticket is from the ticket's reporter.
 	const from = [item, ...(item.also ?? [])].find((row) => row.person);
-	const { data } = electronTrpc.work.taskPerson.useQuery(
-		{
-			person: from?.person ?? null,
-			// Only my own tasks are read for names: a ticket cites many people.
-			texts:
-				!from && item.source === "Tasks"
-					? [item.title, (item.body ?? "").slice(0, 3000)]
-					: [],
-		},
-		{ staleTime: FRESH_MS, refetchInterval: FRESH_MS },
+	// Only my own tasks are read for names: a ticket cites many people.
+	const teammate = useTeammate(
+		from?.person ?? null,
+		!from && item.source === "Tasks" ? [item.title, item.body ?? ""] : [],
 	);
 	return (
-		data ??
+		teammate ??
 		(from?.person && from.photo
 			? { name: from.person, photo: from.photo }
 			: null)

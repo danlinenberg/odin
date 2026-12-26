@@ -240,7 +240,7 @@ import {
 	sessionTitle,
 	untruncatedTitle,
 } from "../components/OdinPromptDialog";
-import { PersonChip, personColor } from "../components/PersonChip";
+import { PersonChip, PersonMark, useTeammate } from "../components/PersonChip";
 import { BUTTON, PILL } from "../components/pill";
 import {
 	DueChip,
@@ -3223,6 +3223,40 @@ function StatusIcon({ status }: { status: PaneStatus }) {
 	);
 }
 
+/**
+ * Who the card's work is with: who it came from, else, on a task I wrote
+ * myself, the teammate it names or links - as its Tasks row shows.
+ */
+function CardPerson({
+	card,
+	title,
+	contact,
+}: {
+	card: BoardCard;
+	title: string;
+	contact: string | null;
+}) {
+	const { odinSource, odinBrief } = card.pane;
+	const about = useTeammate(
+		contact,
+		contact || odinSource ? [] : [title, odinBrief ?? ""],
+	);
+	const name = contact ?? about?.name;
+	if (!name) return null;
+	// A pull request's contact is its author's GitHub login.
+	const photo =
+		about?.photo ??
+		(odinSource === "pr"
+			? `https://github.com/${encodeURIComponent(name)}.png?size=48`
+			: undefined);
+	return (
+		<span className="inline-flex min-w-0 items-center gap-1 font-medium text-soft-foreground">
+			<PersonMark name={name} photo={photo} />
+			<span className="truncate">{name}</span>
+		</span>
+	);
+}
+
 const BoardCardTile = memo(
 	function BoardCardTile({
 		card,
@@ -3389,17 +3423,7 @@ const BoardCardTile = memo(
 									{merged ? "Dropped: PR merged" : "Dropped: PR closed"}
 								</span>
 							)}
-							{contact && (
-								<span className="inline-flex min-w-0 items-center gap-1 font-medium text-soft-foreground">
-									<span
-										className="size-1.5 shrink-0 rounded-full"
-										style={{
-											backgroundColor: personColor(contact as string).fg,
-										}}
-									/>
-									<span className="truncate">{contact}</span>
-								</span>
-							)}
+							<CardPerson card={card} title={title} contact={contact} />
 							<RepoPill card={card} />
 							<PrPill card={card} live={card.status === "working"} />
 							<AgentsPill card={card} />
