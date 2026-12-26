@@ -922,6 +922,23 @@ describe("mergeReady", () => {
 			),
 		).toBe(true);
 	});
+	it("is false while a (you only) item other than the merge is left", () => {
+		expect(
+			mergeReady(
+				[
+					opened,
+					turn("ACTION ITEMS\n1. Connect the VPN, then say copy (you only)"),
+				],
+				{ [a]: approved, [b]: approved },
+			),
+		).toBe(false);
+		expect(
+			mergeReady([opened, turn("ACTION ITEMS\n1. Merge #12 (you only)")], {
+				[a]: approved,
+				[b]: approved,
+			}),
+		).toBe(true);
+	});
 	it("ignores a teammate's PR the session only linked", () => {
 		expect(
 			mergeReady([opened, items], {
