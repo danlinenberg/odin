@@ -2105,7 +2105,9 @@ await step(
 				.find((c) => c.textContent.includes(${JSON.stringify(title)}))
 				?.click();
 		})()`);
-		for (const end = Date.now() + 30_000; ; await sleep(250)) {
+		// Past 30s: the session can be the one already open and stopped, and
+		// Odin looks for a stopped session's subagents every 30s.
+		for (const end = Date.now() + 45_000; ; await sleep(250)) {
 			const shown = await page<boolean>(
 				`[...document.querySelectorAll("button")].some((b) => b.textContent.startsWith("Agents"))`,
 			);
