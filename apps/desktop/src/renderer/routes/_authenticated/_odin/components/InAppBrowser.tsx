@@ -20,6 +20,7 @@ import {
 	LuRefreshCw,
 	LuX,
 } from "react-icons/lu";
+import { SiSlack } from "react-icons/si";
 import { useZoomFactor } from "renderer/hooks/useZoomFactor";
 import {
 	getDispatchChord,
@@ -30,6 +31,7 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import {
 	addressToUrl,
 	type SlackThread,
+	slackAppUrl,
 	slackThread,
 	slackWebClientUrl,
 	useInAppBrowser,
@@ -354,6 +356,13 @@ export function InAppBrowser() {
 	const showSlackSidebar = useInAppBrowser((state) => state.slackSidebar);
 	const [resizing, setResizing] = useState(false);
 	const openExternal = electronTrpc.external.openUrl.useMutation();
+	const openSlackApp = electronTrpc.external.openSlackApp.useMutation({
+		onSuccess: close,
+		onError: (error) =>
+			toast.error("Couldn't open the Slack app", {
+				description: error.message,
+			}),
+	});
 	const { mutate: copyText } = electronTrpc.external.copyText.useMutation();
 	const copyLinkKeys = useHotkeyDisplay("ODIN_COPY_LINK").text;
 	const importCookies = electronTrpc.browser.importCookies.useMutation();
@@ -420,6 +429,7 @@ export function InAppBrowser() {
 	const zoomFactor = browserZoomFor(windowZoom, textSize);
 	const site = url ? siteOf(url) : null;
 	const page = (site && pages[site]) || { title: "", url: "" };
+	const slackApp = url && slackAppUrl(page.url || url, url);
 	// What you're typing in the address bar; null while it shows the page's URL.
 	const [address, setAddress] = useState<string | null>(null);
 	// The find bar's text; null while it's hidden.
@@ -801,6 +811,20 @@ export function InAppBrowser() {
 					>
 						<LuLink className="size-4" />
 					</button>
+					{slackApp && (
+						<button
+							type="button"
+							title="Open this conversation in the Slack app"
+							onClick={() => openSlackApp.mutate(slackApp)}
+							className={cn(
+								"flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium",
+								BUTTON.secondary,
+							)}
+						>
+							<SiSlack className="size-3.5" />
+							Open in Slack
+						</button>
+					)}
 					<div className="flex">
 						<button
 							type="button"
