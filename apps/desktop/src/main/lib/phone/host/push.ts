@@ -1,7 +1,7 @@
 import { hostPorts } from "../../remote-host/host-service";
 import { CHECK_MS, createPusher } from "../push-send";
 import type { Trust } from "../trust";
-import { askedSince, endedTimes } from "./router";
+import { askedSince, endedTurns } from "./router";
 
 /**
  * The iPhone's notification and lock screen count with the laptop away: its
@@ -31,7 +31,7 @@ export function createHostPush(trust: Pick<Trust, "phones">) {
 	const pusher = createPusher({
 		phones: () =>
 			trust.phones().filter((d) => d.push && !gone.has(d.push.token)),
-		ended: endedTimes,
+		ended: endedTurns,
 		answered: (_key, target, answer) => {
 			if ("gone" in answer) gone.add(target.token);
 		},

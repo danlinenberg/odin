@@ -82,7 +82,8 @@ cannot pretend to be your Odin or your phone.
 One thing leaves the channel: the lock screen widget's silent push
 (`main/lib/phone/push.ts`). When a turn ends, Odin sends Odin's own relay the
 phone's push token and the end times of the sessions that ended in the last
-hour - no title, no text, no session ID. The relay signs the push with the
+hour, and how many of those you drive from the phone (the notification's
+count) - no title, no text, no session ID. The relay signs the push with the
 App Store app's APNs key and hands it to Apple (`packages/odin-relay/src/push.ts`).
 It stores nothing, and its topic is fixed to the Odin app. So Odin's relay and
 Apple see those times and the token. The phone sends Odin that token over the

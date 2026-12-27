@@ -42,6 +42,8 @@ import {
 } from "../../claude-sessions/claude-sessions";
 import { namedMessages, namedText } from "../mention-names";
 import { menuKey, menuKeys, rawKey, terminalText } from "../menu-keys";
+import { endedForPhone } from "../phone-use";
+import type { Ended } from "../push-send";
 import { hostRows, serviceCall } from "./feeds";
 import { addTask, doneMarks, markDone } from "./inbox";
 import {
@@ -54,6 +56,7 @@ import {
 	hostSessions,
 	hostStatus,
 	markStar,
+	phoneUse,
 	ranRows,
 	readAway,
 	readScreen,
@@ -230,15 +233,24 @@ async function statusOf(session: HostSession) {
 	return { screen, status, statusAt: statusAtOf(session, status, ended) };
 }
 
-/** The end times the phone's lock screen counts, for the sessions here (push.ts). */
-export async function endedTimes(now = Date.now()): Promise<number[]> {
+/** The turns the phone's lock screen counts, for the sessions here (push.ts). */
+export async function endedTurns(now = Date.now()): Promise<Ended[]> {
+	const used = phoneUse.all();
 	const rows = await Promise.all(
 		(await hostSessions()).map(async (session) => {
 			const { status, statusAt } = await statusOf(session);
-			return { column: status, statusAt };
+			// The phone drove it through this host, or through the laptop before it left.
+			const phoneAt = Math.max(
+				used[session.sessionId] ?? 0,
+				session.card?.phoneAt ?? 0,
+			);
+			return { column: status, statusAt, phoneAt };
 		}),
 	);
-	return recentlyEnded(rows, now).map((row) => row.statusAt);
+	return recentlyEnded(rows, now).map((row) => ({
+		at: row.statusAt,
+		forPhone: endedForPhone(row.statusAt, row.phoneAt),
+	}));
 }
 
 async function sessionOrThrow(paneId: string) {
@@ -359,8 +371,11 @@ async function startHere(id: string) {
 			code: "INTERNAL_SERVER_ERROR",
 			message: "The remote host couldn't start it.",
 		});
+	// The runner prints the session's id.
+	const paneId = out.split("\n").pop() as string;
+	phoneUse.mark(paneId);
 	return {
-		paneId: out.split("\n").pop() as string,
+		paneId,
 		via: { host: hostName() },
 	};
 }
@@ -511,6 +526,7 @@ export const hostPhoneRouter = t.router({
 				.join("\n");
 			if (!text) throw new TRPCError({ code: "BAD_REQUEST" });
 			const session = await sessionOrThrow(input.paneId);
+			phoneUse.mark(session.sessionId);
 			const code = await shell.run(
 				hostReplyScript(session.sessionId, text, input.now),
 			);
@@ -537,6 +553,7 @@ export const hostPhoneRouter = t.router({
 		.input(paneInput.extend({ keys: menuKeys }))
 		.mutation(async ({ input }) => {
 			const session = await sessionOrThrow(input.paneId);
+			phoneUse.mark(session.sessionId);
 			for (const key of input.keys) {
 				await typeKey(session.tmux, key);
 				await new Promise((resolve) => setTimeout(resolve, 250));
@@ -558,6 +575,7 @@ export const hostPhoneRouter = t.router({
 		.input(paneInput.extend({ key: menuKey }))
 		.mutation(async ({ input }) => {
 			const session = await sessionOrThrow(input.paneId);
+			phoneUse.mark(session.sessionId);
 			await typeKey(session.tmux, rawKey(input.key));
 			return { via: { host: hostName() } };
 		}),

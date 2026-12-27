@@ -64,7 +64,7 @@ import { namedMessages } from "./mention-names";
 import { menuKey, menuKeys, rawKey, terminalText } from "./menu-keys";
 import { readableTitle, readableTitles } from "./readable-title";
 import { readScreens } from "./screens";
-import { rememberFromPhone } from "./sent";
+import { phoneUse, rememberFromPhone } from "./sent";
 import { startedPane, waitingTasks } from "./started-pane";
 
 /**
@@ -304,6 +304,13 @@ export async function deliverToSession(
 	);
 	if (answer !== "resumed" && answer !== "delivered")
 		await typeIntoClaude(paneId, text, []);
+}
+
+/** A task the phone started: its pane, which notifies the phone from now on. */
+function startedHere(text: string, saved?: string) {
+	const started = startedPane(text, saved);
+	if (started.paneId) phoneUse.mark(started.paneId);
+	return started;
 }
 
 /** The remote host's copy of a message's files, from the board's own procedure. */
@@ -641,6 +648,7 @@ export const phoneRouter = t.router({
 				.refine((input) => input.text.trim() || input.paths.length),
 		)
 		.mutation(async ({ input }) => {
+			phoneUse.mark(input.paneId);
 			const pane = appState.data.tabsState.panes?.[input.paneId];
 			const sent = await forSession(
 				pane,
@@ -782,6 +790,7 @@ export const phoneRouter = t.router({
 					code: "INTERNAL_SERVER_ERROR",
 					message: answer.error ?? "Odin couldn't resume it.",
 				});
+			phoneUse.mark(answer.paneId);
 			return { paneId: answer.paneId };
 		}),
 
@@ -819,6 +828,7 @@ export const phoneRouter = t.router({
 					code: "BAD_REQUEST",
 					message: "That command isn't in Odin's latest reply.",
 				});
+			phoneUse.mark(input.paneId);
 			const local = localCommand(input.command);
 			if (local) {
 				await board("run-local", { paneId: input.paneId, command: local });
@@ -842,6 +852,7 @@ export const phoneRouter = t.router({
 			}),
 		)
 		.mutation(async ({ input }) => {
+			phoneUse.mark(input.paneId);
 			for (const key of input.keys) {
 				terminal().write({ paneId: input.paneId, data: key });
 				await pause(250);
@@ -893,6 +904,7 @@ export const phoneRouter = t.router({
 	key: t.procedure
 		.input(paneInput.extend({ key: menuKey }))
 		.mutation(({ input }) => {
+			phoneUse.mark(input.paneId);
 			terminal().write({ paneId: input.paneId, data: rawKey(input.key) });
 		}),
 
@@ -919,7 +931,7 @@ export const phoneRouter = t.router({
 				...(input.onHost !== undefined && { host: String(input.onHost) }),
 			});
 			return input.start
-				? startedPane(text, "Saved to your tasks, but it didn't start: ")
+				? startedHere(text, "Saved to your tasks, but it didn't start: ")
 				: {};
 		}),
 
@@ -970,7 +982,7 @@ export const phoneRouter = t.router({
 			}),
 		)
 		.mutation(async ({ input }) =>
-			startedPane(
+			startedHere(
 				await board("start", {
 					ids: input.id,
 					open: "true",
@@ -982,6 +994,7 @@ export const phoneRouter = t.router({
 
 	/** The drawer's Start now on a session the launch gate held back. */
 	startQueued: t.procedure.input(paneInput).mutation(async ({ input }) => {
+		phoneUse.mark(input.paneId);
 		const answer = await board(
 			"start-queued",
 			{ paneId: input.paneId },
