@@ -1440,6 +1440,24 @@ await step(
 	},
 );
 
+await step("Simple mode: off by default, on and back off", async () => {
+	const simple = () =>
+		page<boolean>(`!!document.querySelector("[data-simple-mode]")`);
+	if (await simple()) throw new Error("Simple mode is on in a fresh home");
+	await rail("Settings");
+	await click("a", "Appearance");
+	await click("#simple-mode", "");
+	await click("a", "Back");
+	await waitForText("Ask Raven");
+	if (!(await simple())) throw new Error("the switch did not turn it on");
+	await click("button", "Repeats");
+	await expectHealthy();
+	await click("button", "Full Odin");
+	await rail("Tasks");
+	await waitForText("waiting on you");
+	if (await simple()) throw new Error("the switch did not turn it off");
+});
+
 await step("The raven opens its panel in place", async () => {
 	await rail("Dev Board");
 	await waitForText("next in line");

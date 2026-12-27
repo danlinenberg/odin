@@ -9,6 +9,7 @@ import {
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useInAppBrowser } from "renderer/stores/in-app-browser";
 import { useSessionView } from "renderer/stores/session-view";
+import { useSimpleMode } from "renderer/stores/simple-mode";
 import { LINK_HOSTS } from "shared/in-odin-links";
 import {
 	DEFAULT_TEXT_SIZE,
@@ -53,6 +54,7 @@ export function AppearanceSettings({ visibleItems }: AppearanceSettingsProps) {
 			title="Appearance"
 			description="How Odin looks, how a session shows in its drawer, and where links open."
 		>
+			<SimpleModeSection />
 			{showThemeSection && (
 				<SettingsSection title="Theme">
 					<ThemeSection />
@@ -62,6 +64,23 @@ export function AppearanceSettings({ visibleItems }: AppearanceSettingsProps) {
 			<SessionDisplaySection />
 			<LinksSection />
 		</SettingsPage>
+	);
+}
+
+/** Fewer, calmer screens over the same tasks. */
+function SimpleModeSection() {
+	const on = useSimpleMode((s) => s.on);
+	const setOn = useSimpleMode((s) => s.setOn);
+	return (
+		<SettingsSection title="Layout">
+			<SettingRow
+				label="Simple mode"
+				htmlFor="simple-mode"
+				description="One screen, built around your tasks. Autopilot, Night Agent, Review, Remote and Agent to agent are on each task instead of on their own pages. Press Full Odin at the top to get every screen back."
+			>
+				<Switch id="simple-mode" checked={on} onCheckedChange={setOn} />
+			</SettingRow>
+		</SettingsSection>
 	);
 }
 

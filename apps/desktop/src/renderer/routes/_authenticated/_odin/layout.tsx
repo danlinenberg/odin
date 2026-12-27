@@ -16,6 +16,7 @@ import { useZoomFactor } from "renderer/hooks/useZoomFactor";
 import { parseBinding, useBinding, useHotkey } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useLaunchLimits } from "renderer/stores/launch-limits";
+import { useSimpleMode } from "renderer/stores/simple-mode";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import {
 	type LaunchLimits,
@@ -69,6 +70,7 @@ import { useSlackAutoLaunch } from "./hooks/useStartReaction";
 import { NewProjectDialog } from "./projects/NewProjectDialog";
 import { useApplyProjectRules } from "./projects/project-rules";
 import { useReviewRows } from "./review/use-review-rows";
+import { SimpleShell } from "./simple/SimpleShell";
 
 /**
  * Odin's shell - minimal chrome for the Dev Board, My Tasks, Slack, Session
@@ -78,7 +80,7 @@ import { useReviewRows } from "./review/use-review-rows";
  */
 
 export const Route = createFileRoute("/_authenticated/_odin")({
-	component: OdinShell,
+	component: Shell,
 });
 
 /**
@@ -280,6 +282,19 @@ const ShellRunners = memo(function ShellRunners({
 	useRemoteAutoStart();
 	return null;
 });
+
+/** Simple mode (Settings > Appearance, off by default) swaps the whole shell. */
+function Shell() {
+	const simple = useSimpleMode((s) => s.on);
+	if (!simple) return <OdinShell />;
+	return (
+		<SimpleShell
+			renderRunners={({ id, isLoading }) => (
+				<ShellRunners activeProfileId={id} isProfileLoading={isLoading} />
+			)}
+		/>
+	);
+}
 
 function OdinShell() {
 	const navigate = useNavigate();
