@@ -51,6 +51,7 @@ import {
 	retryCopy,
 	type StuckChoice,
 	settleWithin,
+	translateNewlines,
 	untilReady,
 } from "./reconnect";
 
@@ -702,7 +703,10 @@ async function attach(
 			const resize = () => stream.setWindow(paneRows(), paneCols(), 0, 0);
 			stdin.setRawMode?.(true);
 			stdin.pipe(stream);
-			stream.pipe(stdout, { end: false });
+			// tmux's first bytes wait for it: the stream holds them until piped.
+			void translateNewlines(false).then(() =>
+				stream.pipe(stdout, { end: false }),
+			);
 			stream.stderr.pipe(process.stderr, { end: false });
 			stdout.on("resize", resize);
 			// A resize while the channel opened had no stream to go to, and the
@@ -722,6 +726,7 @@ async function attach(
 				stopMirror();
 				stopLoad();
 				client.end();
+				void translateNewlines(true);
 				stdout.write(LEAVE_TMUX_SCREEN);
 				resolve(!exited);
 			};

@@ -8,6 +8,8 @@
  * STUCK_RETRY_MAX_MS, so a host that comes back is picked up without a click.
  */
 
+import { spawn } from "node:child_process";
+
 /** Failed tries in a row before the pane stops and asks what to do. */
 export const MAX_TRIES = 6;
 /** One login (SSM stream, key push, SSH handshake) may take this long. */
@@ -70,6 +72,25 @@ export const MAX_CRASHES = 5;
  */
 export const retryCopy = (err: Error & { code?: unknown }, tries: number) =>
 	err.code !== "ENOENT" && tries < FILE_TRIES;
+
+/**
+ * Whether this pane's terminal turns "\n" into "\r\n" on its way out. Node's
+ * raw mode leaves that on, but tmux on the host sends a bare "\n" for "down one
+ * row, same column": the text after it landed in column 0, over other text, and
+ * what it should have replaced stayed. Off while tmux draws, on for the
+ * helper's own lines. A Windows pane runs on pipes, which translate nothing.
+ */
+export function translateNewlines(on: boolean): Promise<void> {
+	if (!process.stdin.isTTY || process.platform === "win32")
+		return Promise.resolve();
+	return new Promise((resolve) => {
+		const stty = spawn("stty", [on ? "onlcr" : "-onlcr"], {
+			stdio: ["inherit", "ignore", "ignore"],
+		});
+		stty.once("error", () => resolve());
+		stty.once("close", () => resolve());
+	});
+}
 
 /**
  * Puts the pane's terminal back once tmux on the host is gone: scroll region,
