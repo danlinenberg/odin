@@ -3380,69 +3380,28 @@ const BoardCardTile = memo(
 								style={{ background: GROUP_HEX[card.pane.odinGroup.color] }}
 							/>
 						)}
-						<div className="flex items-start gap-2">
-							<div className="min-w-0 flex-1 break-words text-[13px] font-semibold">
-								<GroupMark group={card.pane.odinGroup} />
-								<PriorityMark priority={card.pane.odinPriority} />
-								<OverdueMark itemKey={`session:${card.pane.id}`} />
-								<WatchMark paneId={card.pane.id} />
-								<RemoteMark paneId={card.pane.id} />
-								<HostMark paneId={card.pane.id} state={hostState} />
-								<SlackText text={title} />
-								{card.place && card.place !== card.status && (
-									// Shown with its group, under another status: say its own.
+						<div className="break-words text-[13px] font-semibold">
+							<GroupMark group={card.pane.odinGroup} />
+							<PriorityMark priority={card.pane.odinPriority} />
+							<OverdueMark itemKey={`session:${card.pane.id}`} />
+							<WatchMark paneId={card.pane.id} />
+							<RemoteMark paneId={card.pane.id} />
+							<HostMark paneId={card.pane.id} state={hostState} />
+							<SlackText text={title} />
+							{card.place && card.place !== card.status && (
+								// Shown with its group, under another status: say its own.
+								<span
+									data-own-status={card.status}
+									className="ml-1.5 inline-flex items-center gap-1 align-[1px] text-[10px] font-medium text-muted-foreground"
+								>
 									<span
-										data-own-status={card.status}
-										className="ml-1.5 inline-flex items-center gap-1 align-[1px] text-[10px] font-medium text-muted-foreground"
-									>
-										<span
-											className="size-1.5 rounded-full"
-											style={{ background: PANE_STATUS[card.status].dot }}
-										/>
-										{PANE_STATUS[card.status].label}
-									</span>
-								)}
-								<LedBy paneId={card.pane.id} actions={actions} />
-							</div>
-							<button
-								type="button"
-								title={
-									card.pane.odinStarred ? "Unstar" : "Star - pin to the top"
-								}
-								aria-pressed={!!card.pane.odinStarred}
-								onClick={(event) => {
-									event.stopPropagation();
-									actions.toggleStar(card.pane.id);
-								}}
-								className={cn(
-									"shrink-0 rounded-[5px] px-1 text-[12px] text-attention hover:bg-attention/15",
-									!card.pane.odinStarred && "opacity-0 group-hover:opacity-100",
-								)}
-							>
-								{card.pane.odinStarred ? "★" : "☆"}
-							</button>
-							<button
-								type="button"
-								title="Done - remove from the board"
-								onClick={(event) => {
-									event.stopPropagation();
-									actions.markDone(card);
-								}}
-								className={cn(
-									"shrink-0 whitespace-nowrap",
-									// Final review is where a card waits for you to close it,
-									// so Done is the always-visible green pill there.
-									card.status === "review"
-										? `rounded-[7px] px-2.5 py-1 text-xs font-semibold transition-colors ${BUTTON.done}`
-										: "rounded-[5px] px-1.5 text-[11px] text-muted-foreground opacity-0 hover:bg-success/15 hover:text-success group-hover:opacity-100",
-								)}
-							>
-								✓ Done
-							</button>
-							<RemindButton
-								onPick={(day, at) => actions.remindMe(card, day, at)}
-								className="rounded-[5px] px-1.5 text-[11px] text-muted-foreground opacity-0 hover:bg-attention/15 hover:text-attention group-hover:opacity-100"
-							/>
+										className="size-1.5 rounded-full"
+										style={{ background: PANE_STATUS[card.status].dot }}
+									/>
+									{PANE_STATUS[card.status].label}
+								</span>
+							)}
+							<LedBy paneId={card.pane.id} actions={actions} />
 						</div>
 						<WatchReply paneId={card.pane.id} />
 						{/* Facts are one grey text line; chips are left only for flags that ask
@@ -3570,6 +3529,52 @@ const BoardCardTile = memo(
 							{/* Last, and blank until you set one: a deadline is yours, not
 	    something the session reports about itself. */}
 							<DueChip itemKey={`session:${card.pane.id}`} title={title} />
+							{/* Down here, not beside the title: the room they keep while hidden
+							    left it one word per line on a narrow card. Those always shown
+							    go last, at the edge. */}
+							<div className="ml-auto flex flex-wrap items-center justify-end gap-x-2">
+								<button
+									type="button"
+									title={
+										card.pane.odinStarred ? "Unstar" : "Star - pin to the top"
+									}
+									aria-pressed={!!card.pane.odinStarred}
+									onClick={(event) => {
+										event.stopPropagation();
+										actions.toggleStar(card.pane.id);
+									}}
+									className={cn(
+										"shrink-0 rounded-[5px] px-1 text-[12px] text-attention hover:bg-attention/15",
+										card.pane.odinStarred
+											? "order-last"
+											: "opacity-0 group-hover:opacity-100",
+									)}
+								>
+									{card.pane.odinStarred ? "★" : "☆"}
+								</button>
+								<button
+									type="button"
+									title="Done - remove from the board"
+									onClick={(event) => {
+										event.stopPropagation();
+										actions.markDone(card);
+									}}
+									className={cn(
+										"shrink-0 whitespace-nowrap",
+										// Final review is where a card waits for you to close it,
+										// so Done is the always-visible green pill there.
+										card.status === "review"
+											? `order-last rounded-[7px] px-2.5 py-1 text-xs font-semibold transition-colors ${BUTTON.done}`
+											: "rounded-[5px] px-1.5 text-[11px] text-muted-foreground opacity-0 hover:bg-success/15 hover:text-success group-hover:opacity-100",
+									)}
+								>
+									✓ Done
+								</button>
+								<RemindButton
+									onPick={(day, at) => actions.remindMe(card, day, at)}
+									className="rounded-[5px] px-1.5 text-[11px] text-muted-foreground opacity-0 hover:bg-attention/15 hover:text-attention group-hover:opacity-100"
+								/>
+							</div>
 						</div>
 						{card.status === "working" && (
 							<div className="mt-1.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
