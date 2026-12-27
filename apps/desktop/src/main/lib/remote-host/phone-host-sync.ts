@@ -9,6 +9,7 @@ import {
 	type SnapshotCard,
 } from "main/lib/phone/host/sessions";
 import { saveHostLink } from "main/lib/phone/host-link";
+import { phoneUse } from "main/lib/phone/sent";
 import { phoneEnabled, phoneRelay } from "main/lib/phone/server";
 import { devices } from "main/lib/phone/trust";
 import { loadSessions } from "main/lib/tray";
@@ -60,6 +61,7 @@ async function boardSnapshot(
 	const panes = appState.data.tabsState.panes ?? {};
 	const sessions: SnapshotCard[] = [];
 	const columns = await boardColumns();
+	const used = phoneUse.all();
 	for (const row of await loadSessions(true, null)) {
 		const pane = panes[row.paneId];
 		if (row.remote && pane?.claudeSessionId)
@@ -69,6 +71,7 @@ async function boardSnapshot(
 				starred: stars.get(row.paneId) ?? row.starred,
 				sessionId: pane.claudeSessionId,
 				profile: profileOf(pane.odinProfile),
+				phoneAt: used[row.paneId],
 			});
 	}
 	return { host: hostName(host), sessions };

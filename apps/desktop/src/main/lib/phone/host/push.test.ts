@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { startRelay } from "@odin/relay";
 import { pushRelay } from "../push-send";
 import { createHostPush, laptop } from "./push";
-import { askedSince, endedTimes } from "./router";
-import { hostPaths, procs, tmux } from "./sessions";
+import { askedSince, endedTurns, hostPhoneRouter, shell } from "./router";
+import { hostPaths, phoneUse, procs, tmux } from "./sessions";
 
 // A host with one session, Odin's relay with a test key, and Apple played by the test.
 const home = mkdtempSync(join(tmpdir(), "odin-host-push-"));
@@ -58,11 +58,13 @@ mkdirSync(project, { recursive: true });
 mkdirSync(hostPaths.dir, { recursive: true });
 const board = join(hostPaths.dir, "board.json");
 /** The laptop's last board: the session is Working there. */
-const sendBoard = (column: string, statusAt: number) => {
+const sendBoard = (column: string, statusAt: number, phoneAt?: number) => {
 	writeFileSync(
 		board,
 		JSON.stringify({
-			sessions: [{ paneId: "p", sessionId: SESSION, column, statusAt }],
+			sessions: [
+				{ paneId: "p", sessionId: SESSION, column, statusAt, phoneAt },
+			],
 		}),
 	);
 	utimesSync(board, now / 1000, now / 1000);
@@ -105,6 +107,7 @@ beforeEach(() => {
 	pushed.length = 0;
 	askedSince.clear();
 	sendBoard("working", now);
+	phoneUse.mark(SESSION, now);
 });
 afterAll(() => {
 	setSystemTime();
@@ -166,9 +169,44 @@ test("a question on the screen notifies too, though no turn ended", async () => 
 		"A session is waiting on you",
 	]);
 	// The same question later is the same end time.
-	const [first] = await endedTimes();
+	const first = await endedTurns();
+	expect(first).toHaveLength(1);
 	pass(120_000);
-	expect(await endedTimes()).toEqual([first as number]);
+	expect(await endedTurns()).toEqual(first);
+});
+
+test("only a session driven from the phone notifies; the lock screen counts any", async () => {
+	const endOne = async () => {
+		const tick = pushFor();
+		await tick();
+		up = false;
+		pass(60_000);
+		reply(now);
+		await tick();
+		await tick();
+		up = true;
+		return pushed.splice(0).map((p) => [!!p.aps.alert, p.ended.length]);
+	};
+	const away = () => {
+		pass(24 * 60 * 60_000);
+		sendBoard("working", now);
+	};
+	// Last driven from the phone a day ago.
+	away();
+	expect(await endOne()).toEqual([[false, 1]]);
+	// Driven through the laptop before it left.
+	away();
+	sendBoard("working", now, now);
+	expect(await endOne()).toEqual([[true, 1]]);
+	// A reply through this host.
+	away();
+	const run = shell.run;
+	shell.run = async () => 0;
+	await hostPhoneRouter
+		.createCaller({})
+		.reply({ paneId: SESSION, text: "go on" });
+	shell.run = run;
+	expect(await endOne()).toEqual([[true, 1]]);
 });
 
 test("a phone that deleted the app gets no more pushes", async () => {

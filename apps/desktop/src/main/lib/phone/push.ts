@@ -1,5 +1,7 @@
 import { recentlyEnded } from "shared/recently-ended";
-import { CHECK_MS, createPusher } from "./push-send";
+import { endedForPhone } from "./phone-use";
+import { CHECK_MS, createPusher, type Ended } from "./push-send";
+import { phoneUse } from "./sent";
 import { devices, setPush } from "./trust";
 
 /**
@@ -9,25 +11,30 @@ import { devices, setPush } from "./trust";
  * since the push goes through Apple. Odin's relay signs it with the App Store
  * app's APNs key (packages/odin-relay/src/push.ts), so nobody sets up a key.
  * The widget counts each one down an hour after it ended by itself, so aging
- * out needs no push. When a turn ends that the phone hasn't heard of, the push
- * also shows a banner with only the count ("2 sessions are waiting on you").
+ * out needs no push. When a turn ends in a session you drive from the phone
+ * (phone-use.ts), the push also shows a banner with only the count of those
+ * ("2 sessions are waiting on you"); any other session's end stays silent.
  * With this computer away, the remote host sends them (host/push.ts).
  */
 
 let timer: ReturnType<typeof setInterval> | null = null;
 
 /** The end times the widget counts: what the phone's board would list as recently ended. */
-export async function endedTimes(now = Date.now()): Promise<number[]> {
+export async function endedTurns(now = Date.now()): Promise<Ended[]> {
 	// Loaded here: the board pulls in Electron, which the phone's tests run without.
 	const { loadSessions } = await import("main/lib/tray");
 	const { activeProfileId } = await import("lib/trpc/routers/odin-config");
 	const sessions = await loadSessions(true, activeProfileId());
-	return recentlyEnded(sessions, now).map((s) => s.statusAt);
+	const used = phoneUse.all();
+	return recentlyEnded(sessions, now).map((s) => ({
+		at: s.statusAt,
+		forPhone: endedForPhone(s.statusAt, used[s.paneId]),
+	}));
 }
 
 const pusher = createPusher({
 	phones: devices,
-	ended: endedTimes,
+	ended: endedTurns,
 	answered: (key, target, answer) => {
 		if ("gone" in answer) setPush(key, null);
 		else if (target.sandbox === undefined)

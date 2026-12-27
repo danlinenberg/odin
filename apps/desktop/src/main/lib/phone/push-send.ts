@@ -18,14 +18,18 @@ const MIN_GAP_MS = 60_000;
 
 export type PushAnswer = { sent: "production" | "sandbox" } | { gone: true };
 
+/** A session whose turn ended in the last hour, and whether you drive it from the phone. */
+export type Ended = { at: number; forPhone: boolean };
+
 /**
  * One push through the relay. `sent` names the APNs that took it (an Xcode
- * build's token is the sandbox's); `gone`: the app was deleted.
+ * build's token is the sandbox's); `gone`: the app was deleted. `waiting`
+ * shows a banner that says so many sessions wait; 0 is a silent push.
  */
 export async function sendPush(
 	target: PushTarget,
 	ended: number[],
-	alert = false,
+	waiting = 0,
 ): Promise<PushAnswer | null> {
 	const answer = await fetch(pushRelay.url, {
 		method: "POST",
@@ -34,7 +38,8 @@ export async function sendPush(
 			token: target.token,
 			ended,
 			sandbox: target.sandbox,
-			alert,
+			alert: waiting > 0,
+			waiting,
 		}),
 		signal: AbortSignal.timeout(20_000),
 	});
@@ -49,10 +54,10 @@ export async function sendPush(
 
 type Phone = { key: string; push?: PushTarget };
 
-/** Tells the phones when the end times change, with a banner when one is new. */
+/** Tells the phones when the end times change, with a banner when one you drive from the phone is new. */
 export function createPusher(source: {
 	phones: () => Phone[];
-	ended: () => Promise<number[]>;
+	ended: () => Promise<Ended[]>;
 	answered: (key: string, target: PushTarget, answer: PushAnswer) => void;
 }) {
 	let lastSent = "";
@@ -64,17 +69,20 @@ export function createPusher(source: {
 		async check(): Promise<void> {
 			const phones = source.phones().filter((d) => d.push);
 			if (phones.length === 0) return;
-			const ended = await source.ended();
+			const turns = await source.ended();
+			const ended = turns.map((turn) => turn.at);
 			const signature = ended.join(",");
 			if (signature === lastSent || Date.now() - lastAt < MIN_GAP_MS) return;
 			lastSent = signature;
 			lastAt = Date.now();
-			const newest = Math.max(0, ...ended);
-			const alert = lastNewest !== null && newest > lastNewest;
+			const forPhone = turns.filter((turn) => turn.forPhone);
+			const newest = Math.max(0, ...forPhone.map((turn) => turn.at));
+			const waiting =
+				lastNewest !== null && newest > lastNewest ? forPhone.length : 0;
 			lastNewest = Math.max(lastNewest ?? 0, newest);
 			for (const phone of phones) {
 				if (!phone.push) continue;
-				const answer = await sendPush(phone.push, ended, alert).catch(
+				const answer = await sendPush(phone.push, ended, waiting).catch(
 					(error) => {
 						console.warn("[phone-push]", error);
 						return null;
