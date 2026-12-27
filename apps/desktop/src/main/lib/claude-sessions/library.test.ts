@@ -248,6 +248,76 @@ describe("viewedLinksReader", () => {
 	});
 });
 
+describe("a shared link's name", () => {
+	const share = (text: string) => {
+		const reader = viewedLinksReader();
+		for (const block of [
+			{
+				type: "tool_use",
+				id: "t",
+				name: "mcp__claude_ai_Slack__slack_read_thread",
+			},
+			{ type: "tool_result", tool_use_id: "t", content: text },
+		]) {
+			const raw = JSON.stringify({ message: { content: [block] } });
+			reader.line(raw, () => JSON.parse(raw));
+		}
+		return reader.links.map((l) => l.title || l.said);
+	};
+	const url = "https://claude.ai/artifact/aB3?sk=k-1";
+	const short = `<${url}|claude.ai/artifact/…?sk=…>`;
+
+	it("is never its own shortened address, but what the message said", () => {
+		expect(share(`> Rollout, step one. Full plan for Q3: ${short}`)).toEqual([
+			"Full plan for Q3",
+		]);
+		expect(
+			share(`Text: \n> Search service HLD\n> ${short}\n> thoughts?`),
+		).toEqual(["Search service HLD"]);
+		expect(share(`> ${short} is the new onboarding flow`)).toEqual([
+			"is the new onboarding flow",
+		]);
+		expect(
+			share(
+				`> Slides for tomorrow:\n> • Search\n> • Billing fixes\n> ${short}`,
+			),
+		).toEqual(["Slides for tomorrow"]);
+	});
+
+	it("reads a message inside JSON, and never another message or a header", () => {
+		expect(
+			share(JSON.stringify({ ts: "1", text: `The new flow\n${short}` })),
+		).toEqual(["The new flow"]);
+		expect(share(`Message TS: 1 from Alex Jones\n> ${short}`)).toEqual([
+			undefined,
+		]);
+	});
+
+	it("leaves out who sent it and when", () => {
+		expect(share(`alex 2026-01-03T00:00:00Z The new flow ${short}`)).toEqual([
+			"The new flow",
+		]);
+		expect(
+			share(`Another message here\nalex 2026-01-03T00:00:00Z ${short}`),
+		).toEqual([undefined]);
+	});
+
+	it("keeps a real label over the words around it", () => {
+		expect(share(`> I built <${url}|Team map> for us`)).toEqual(["Team map"]);
+		expect(
+			share(`> The insight page <https://example.com/a|rec-1a2b3c4d>`),
+		).toEqual(["The insight page"]);
+	});
+
+	it("drops a shared key and a shortened label from a session's line", () => {
+		const title = (text: string) =>
+			libraryLinksIn([{ role: "assistant", text, at: null }], session)[0]
+				?.title;
+		expect(title(`The plan: ${url}`)).toBe("The plan");
+		expect(title(`The plan: [claude.ai/artifact/…](${url})`)).toBe("The plan");
+	});
+});
+
 describe("artifactTitlesReader", () => {
 	const feed = (lines: unknown[]) => {
 		const reader = artifactTitlesReader();

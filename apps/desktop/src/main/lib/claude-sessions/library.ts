@@ -15,6 +15,8 @@ export interface LibraryLink {
 	url: string;
 	/** What the session called it: the line around the link, else the page title in a Notion url. */
 	title: string;
+	/** What the chat message that shared it said of it: a name when nothing better is found. */
+	said?: string;
 	sessionId: string;
 	project: string;
 	/** What the session that published it was about: its opening ask, as a title. */
@@ -42,10 +44,28 @@ function notionTitle(url: string): string | null {
 		?.replace(new RegExp(`-?${id}$`), "");
 	if (!slug || slug === "p") return null;
 	try {
-		return decodeURIComponent(slug).replace(/-+/g, " ").trim() || null;
+		return (
+			decodeURIComponent(slug)
+				.replace(/-+/g, " ")
+				// A slug drops the apostrophe: "What s new".
+				.replace(/(\w) ([st]) /g, "$1'$2 ")
+				.trim() || null
+		);
 	} catch {
 		return null;
 	}
+}
+
+/** A label that only spells its link's address out, whole or shortened: "claude.ai/artifact/…?sk=…". */
+function isAddress(label: string, url: string): boolean {
+	const bare = url.replace(/^https:\/\/(?:www\.)?/, "");
+	const text = label.replace(/^(?:https?:\/\/)?(?:www\.)?/, "");
+	const host = bare.split(/[/?#]/)[0] ?? bare;
+	return (
+		label.includes("://") ||
+		bare.startsWith(text) ||
+		(!/\s/.test(text) && text.startsWith(`${host}/`))
+	);
 }
 
 /**
@@ -56,7 +76,13 @@ function lineLabel(line: string, url: string): string {
 	const linked = new RegExp(
 		`\\[([^\\]]+)\\]\\(\\s*${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
 	).exec(line)?.[1];
-	return (linked ?? line.replace(url, ""))
+	// The rest of the address goes with it: a shared artifact's ?sk= key.
+	const at = line.indexOf(url);
+	const rest = line.slice(at + url.length).replace(/^[^\s)>\]"'`|]+/, "");
+	const label =
+		linked && !isAddress(linked, url) ? linked : line.slice(0, at) + rest;
+	return label
+		.replace(/\[[^\]\s]*…[^\]\s]*\]\(\s*\)/g, "")
 		.replace(/\[([^\]]*)\]\(\s*\)/g, "$1")
 		.replace(/[*_`#>]|^\s*[-•\d.]+\s/g, "")
 		.replace(/[\s:(-]+$/, "")
@@ -85,7 +111,7 @@ export function libraryLinksIn(
 				found.set(url, {
 					kind: "artifact",
 					url,
-					title: found.get(url)?.title ?? (lineLabel(line, url) || "Artifact"),
+					title: found.get(url)?.title || lineLabel(line, url),
 					sessionId: session.sessionId,
 					project: session.project,
 					at,
@@ -114,6 +140,8 @@ export function libraryLinksIn(
 export interface ViewedLink {
 	url: string;
 	title: string;
+	/** The words around it in the chat message that shared it. */
+	said?: string;
 	via: string;
 	at: string | null;
 }
@@ -252,7 +280,10 @@ const LOGO = /\blogo$/i;
 
 /** Labels that say nothing of the page: the page's own name says more. */
 const VAGUE =
-	/^(?:here|click here|this|this link|link|read more|learn more|see more|more|view|open|custom|download|download (?:our|the) app|website|facebook|instagram|twitter|x|linkedin|youtube|tiktok)$/i;
+	/^(?:here|click here|this|this link|link|read more|learn more|see more|more|view|open|custom|download|download (?:our|the) app|artifact|פה|כאן|לינק|קישור|website|facebook|instagram|twitter|x|linkedin|youtube|tiktok)$/i;
+
+/** A record's id, like "rec-1a2b3c4d": says nothing of the page. */
+const ID_ONLY = /^[a-z]{2,6}-(?=[a-f]*\d)[0-9a-f]{6,}$/i;
 
 /** What the text around a link calls it: Slack's <url|label>, or a markdown [label](url). */
 function viewedLabel(text: string, index: number, url: string): string {
@@ -263,13 +294,72 @@ function viewedLabel(text: string, index: number, url: string): string {
 		before.match(/\[([^\]]+)\]\(\s*$/)?.[1] ??
 		""
 	).trim();
-	// A label that only spells the address out says less than Library's own name for it.
-	const bare = url.replace(/^https:\/\/(?:www\.)?/, "");
-	return label.includes("://") ||
-		bare.startsWith(label.replace(/^www\./, "")) ||
-		VAGUE.test(label)
+	return isAddress(label, url) || VAGUE.test(label) || ID_ONLY.test(label)
 		? ""
 		: label;
+}
+
+/** Chat markup as plain words; "" for fewer than two, which name nothing. */
+function plainWords(text: string): string {
+	const plain = text
+		.replace(/<[^>|]*\|([^>]*)>/g, "$1")
+		.replace(/<[^>]*>|https?:\/\/\S+|:[a-z][\w+-]*:/g, " ")
+		.replace(/&amp;/g, "&")
+		.replace(/&[lg]t;|[*_`~]/g, " ")
+		.replace(/\s+/g, " ")
+		.replace(/^[\s>•.,:;)\]-]+|[\s:,;.([<–-]+$/g, "");
+	if (!/\p{L}\S*\s+\S*[\p{L}\d]/u.test(plain)) return "";
+	return plain.length > 100
+		? `${plain.slice(0, 100).replace(/\s+\S*$/, "")}…`
+		: plain;
+}
+
+/**
+ * What a chat message says of a link it shares: the sentence that leads to
+ * it, else the words after it, else the nearest line above in the same
+ * message. A list right above is skipped: the line over the list names it.
+ */
+export function wordsAround(text: string, index: number, url: string): string {
+	// A result is often JSON, its line breaks spelled out as \n.
+	const breaks = /\\n|\n/;
+	const above = text
+		.slice(Math.max(0, index - 1500), index)
+		.replace(/<$/, "")
+		.split(breaks);
+	// The message starts after its own "text":" key, or after "alex 2026-01-03T00:00:00Z ".
+	const start = /\\?":\s*\\?"|\d{4}-\d\d-\d\dT[\d:.]+Z?\s/;
+	const field = (line: string) => line.split(start).pop() ?? "";
+	const isField = (line: string) => field(line) !== line;
+	const lead = above.pop() ?? "";
+	// Words past another link on the line are about that one.
+	const link = /<?https?:\/\/[^\s>]+(?:[^<>\n]*>)?/;
+	const sentences = (field(lead).split(link).pop() ?? "")
+		.split(/[.!?]\s+/)
+		.map(plainWords);
+	const before = sentences.at(-1);
+	if (before) return before;
+	const after = plainWords(
+		(
+			text
+				.slice(index + url.length, index + url.length + 300)
+				.split(breaks)[0] ?? ""
+		)
+			.replace(/^(?:\|[^>]*)?>/, "")
+			.replace(/<?https?:.*$/, "")
+			.replace(/\\?".*$/, ""),
+	);
+	if (after) return after;
+	if (isField(lead)) return "";
+	// Slack's connector quotes a message with ">": a line without it is another message's or a header.
+	const quoted = (line: string) => /^\s*>/.test(line);
+	for (const line of above.reverse().slice(0, 8)) {
+		if (quoted(line) !== quoted(lead)) return "";
+		const isBullet = /^[\s>]*(?:[•*-]|\d+\.)\s/.test(field(line));
+		const words = isBullet ? "" : plainWords(field(line));
+		if (words) return words;
+		if (isField(line)) return "";
+	}
+	return "";
 }
 
 /** Most links one connector result adds: past it, the result is a listing. */
@@ -344,9 +434,15 @@ export function viewedLinksReader(): LineReader & { links: ViewedLink[] } {
 								.match(/!\[[^\]]*\]\(\s*$/)
 						)
 							continue;
+						// Chat only: the text around a mail's link is its layout.
+						const said =
+							!title && /slack/i.test(via)
+								? wordsAround(text, match.index ?? 0, match[0])
+								: "";
 						links.push({
 							url,
 							title,
+							...(said && { said }),
 							via,
 							at,
 						});
@@ -386,6 +482,7 @@ export function viewedLibraryLinks(
 					: "link",
 			url: link.url,
 			title,
+			said: seen?.said || link.said,
 			sessionId: session.sessionId,
 			project: session.project,
 			at: (link.at && Date.parse(link.at)) || session.updatedAt,
@@ -540,7 +637,13 @@ export async function libraryLinks({
 				!seen ||
 				(seen.via && !link.via) ||
 				(!seen.via === !link.via && seen.at < link.at);
-			if (outranks) byUrl.set(id, link);
+			const [kept, other] = outranks ? [link, seen] : [seen, link];
+			// Either mention's name beats a row with none.
+			byUrl.set(id, {
+				...kept,
+				title: kept.title || other?.title || "",
+				said: kept.said || other?.said,
+			});
 		}
 	}
 	return [...byUrl.values()]

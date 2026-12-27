@@ -545,7 +545,9 @@ export const createTerminalRouter = () => {
 		libraryLinks: publicProcedure.query(async () => {
 			const { libraryLinks } = await import("main/lib/claude-sessions");
 			const { profileHistory } = await import("./session-people");
-			const { linkTitles } = await import("main/lib/link-titles");
+			const { linkTitles, namesOnlySite } = await import(
+				"main/lib/link-titles"
+			);
 			const { includes } = profileHistory(activeProfileId());
 			const links = await libraryLinks({ includes });
 			// A link nothing named gets its page's own name, once Odin has read it.
@@ -554,11 +556,16 @@ export const createTerminalRouter = () => {
 					.filter((link) => link.kind === "link" && !link.title)
 					.map((link) => link.url),
 			);
-			return links.map((link) =>
-				!link.title && titles.has(link.url)
-					? { ...link, title: titles.get(link.url) as string }
-					: link,
-			);
+			return links.map((link) => {
+				if (link.title) return link;
+				const page = titles.get(link.url) ?? "";
+				// What the message that shared it said beats a page named only by its site.
+				const title =
+					page && !(link.said && namesOnlySite(page, link.url))
+						? page
+						: (link.said ?? "");
+				return { ...link, title };
+			});
 		}),
 
 		/** Library's claude.ai artifacts: the list "Refresh from claude.ai" last wrote. */

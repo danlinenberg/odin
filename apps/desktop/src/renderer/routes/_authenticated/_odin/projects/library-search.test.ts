@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { findLibraryItems, isJunk } from "./library-search";
+import { artifactId, findLibraryItems, isJunk } from "./library-search";
 
 const pool = [
 	"Notion at Imagen dashboard",
@@ -63,5 +63,15 @@ describe("isJunk", () => {
 				url: "https://example.com",
 			}),
 		).toBe(false);
+	});
+});
+
+describe("artifactId", () => {
+	it("is the same for a shared link and claude.ai's own", () => {
+		expect(artifactId("https://claude.ai/artifact/aB3?sk=k#page-2")).toBe(
+			"aB3",
+		);
+		expect(artifactId("https://claude.ai/code/artifact/aB3")).toBe("aB3");
+		expect(artifactId("https://example.com/aB3")).toBeUndefined();
 	});
 });
