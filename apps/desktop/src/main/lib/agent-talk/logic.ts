@@ -468,16 +468,16 @@ export function connectNote(name: string, about?: string): string {
 	].join("\n");
 }
 
-/** Typed into my session when I write to it about its conversation, on the Agent to agent page. */
+/** Typed into my session when I write to both agents on the Agent to agent page. */
 export function tellNote(
 	conversation: string,
 	name: string,
 	text: string,
 ): string {
 	return [
-		`About your conversation with ${name}'s agent (Agent to agent, conversation ${conversation}):`,
+		`I wrote this to you and to ${name}'s agent, in your conversation with them (Agent to agent, conversation ${conversation}):`,
 		text,
-		"When this is something they need to know, tell them, in your own words:",
+		"They have it already, so don't pass it on. When you have something to add for them:",
 		talkCommand(conversation),
 	].join("\n");
 }

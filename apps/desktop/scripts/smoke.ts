@@ -673,6 +673,10 @@ await step(
 		await waitForText("smoke answer from riley's session");
 		await waitForText("smoke refund job");
 		await waitForText("connect with this session");
+		const box = await page<boolean>(
+			`!!document.querySelector('textarea[aria-label="Write to both agents"]')`,
+		);
+		if (!box) throw new Error("no box to write to both agents");
 		// What their Odin says itself reads as their agent too.
 		await waitForText("smoke note: riley let your question in");
 		await waitForText("their odin:", false);
