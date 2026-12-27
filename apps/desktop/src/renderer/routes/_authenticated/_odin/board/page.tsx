@@ -8931,7 +8931,7 @@ function DevBoardPage() {
 								: "border-border bg-card text-muted-foreground hover:text-foreground",
 						)}
 					>
-						<option value="">All sessions</option>
+						<option value="">All tasks</option>
 						{starredCount > 0 && (
 							<option value="starred">★ Starred ({starredCount})</option>
 						)}
