@@ -56,3 +56,19 @@ test("updatePlugins still updates when a marketplace refresh fails, and says so"
 		marketplaceError: "Marketplace gitkraken failed to load",
 	});
 });
+
+test("updatePlugins skips plugins that have no marketplace to update from", async () => {
+	const updated: string[] = [];
+	const result = await updatePlugins(async (args) => {
+		if (args[1] === "list")
+			return JSON.stringify([
+				{ id: "a@m", version: "1.0.0", scope: "user", enabled: true },
+				{ id: "cc-plugin-x@builtin", version: "unknown", scope: "user" },
+				{ id: "local@skills-dir", version: "0.3.0", scope: "user" },
+			]);
+		if (args[1] === "update") updated.push(args[2] ?? "");
+		return "";
+	});
+	expect(updated).toEqual(["a@m"]);
+	expect(result.plugins.map((plugin) => plugin.id)).toEqual(["a@m"]);
+});

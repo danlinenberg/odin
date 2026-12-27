@@ -45,12 +45,23 @@ function reason(error: unknown): string {
 	return line ?? (error instanceof Error ? error.message : String(error));
 }
 
+/**
+ * Sources `plugin list` names that `plugin update` always refuses: plugins
+ * inside Claude Code itself, and folders in ~/.claude/skills.
+ */
+const SOURCES_WITHOUT_UPDATES = ["@builtin", "@skills-dir"];
+
+function hasMarketplace(id: string): boolean {
+	return !SOURCES_WITHOUT_UPDATES.some((source) => id.endsWith(source));
+}
+
 async function listUserPlugins(run: ClaudeRun): Promise<InstalledPlugin[]> {
 	const list = JSON.parse(await run(["plugin", "list", "--json"])) as unknown;
 	if (!Array.isArray(list)) return [];
 	return (list as InstalledPlugin[]).filter(
 		(plugin) =>
 			typeof plugin.id === "string" &&
+			hasMarketplace(plugin.id) &&
 			plugin.enabled !== false &&
 			(plugin.scope ?? "user") === "user",
 	);
