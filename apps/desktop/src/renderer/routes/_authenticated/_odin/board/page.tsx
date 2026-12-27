@@ -113,6 +113,7 @@ import {
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useIdleClose } from "renderer/stores/idle-close";
 import { useIdleCompact } from "renderer/stores/idle-compact";
+import { useLimitReset } from "renderer/stores/limit-reset";
 import { useRecentlyViewed } from "renderer/stores/recently-viewed";
 import { useSessionView } from "renderer/stores/session-view";
 import { useStartingPanes } from "renderer/stores/starting-panes";
@@ -372,6 +373,7 @@ import { HostScreenView } from "./HostScreenView";
 import { deliverOnHost } from "./host-delivery";
 import { hostStartDelay } from "./host-start-gap";
 import { onIdleArrival, restoreAfterCompact } from "./idle-compact";
+import { atResettableLimit, resetsSoon, takeLimitReset } from "./limit-reset";
 import { MCP_SIGNED_IN_RETRY, mcpRestartKey } from "./mcp-sign-in-restart";
 import { menuTop } from "./menu-fit";
 import {
@@ -7489,6 +7491,36 @@ function DevBoardPage() {
 	// runs Odin's Claude command again, which then picks the key.
 	const planLimitResumedRef = useRef(new Set<string>());
 	const planLimitCheckingRef = useRef(new Set<string>());
+	// One session at a time: a reset lifts the limit for all of them, and two
+	// asking at once could use up two.
+	const limitResetRef = useRef({
+		turn: Promise.resolve(false),
+		usedAt: 0,
+		triedAt: new Map<string, number>(),
+	});
+	const resetPlanLimit = (paneId: string, failedAt: number) => {
+		const state = limitResetRef.current;
+		const attempt = async () => {
+			// Another session's reset lifted the limit this one stopped at.
+			if (state.usedAt > failedAt) return true;
+			const usage = await electronTrpcClient.resourceMetrics.getClaudeUsage
+				.query()
+				.catch(() => null);
+			if (usage && resetsSoon([usage.fiveHour, usage.week], Date.now()))
+				return false;
+			const used = await takeLimitReset({
+				read: hostDeps(paneId).readScreen,
+				write: (data) =>
+					electronTrpcClient.terminal.write.mutate({ paneId, data }),
+				sleep: hostDeps(paneId).sleep,
+			});
+			if (used) state.usedAt = Date.now();
+			return used;
+		};
+		state.turn = state.turn.then(attempt, attempt);
+		return state.turn;
+	};
+	const resetPlanLimitRef = useRef(resetPlanLimit);
 	useEffect(() => {
 		const failed = [...cardsByStatus.values()]
 			.flat()
@@ -7519,6 +7551,40 @@ function DevBoardPage() {
 							sessionId,
 						}),
 					]);
+					// A free reset Claude offers comes before the API key. Once per
+					// pane in ten minutes: one that didn't help isn't tried in a loop.
+					const paneId = card.pane.id;
+					const tried = limitResetRef.current.triedAt;
+					if (
+						useLimitReset.getState().enabled &&
+						atResettableLimit(transcript.messages.at(-1)) &&
+						Date.now() - (tried.get(paneId) ?? 0) > 10 * 60_000
+					) {
+						tried.set(paneId, Date.now());
+						const reset = await resetPlanLimitRef
+							.current(paneId, card.pane.odinStatusAt ?? Date.now())
+							.catch(() => false);
+						if (reset) {
+							toast.info("Plan limit reset with a free reset from Claude", {
+								description: taskName(card),
+							});
+							// Claude goes on by itself when it was waiting for the reset.
+							await new Promise((done) => setTimeout(done, 8000));
+							const { text } =
+								await electronTrpcClient.terminal.readScreen.query({ paneId });
+							if (
+								text &&
+								odinScreenStatus(text) === "review" &&
+								inputBoxEmpty(text)
+							)
+								await typeIntoClaude(
+									(input) => electronTrpcClient.terminal.write.mutate(input),
+									paneId,
+									PLAN_LIMIT_OPENING,
+								);
+							return;
+						}
+					}
 					// The host has its own plan-limit switch: only the stale key
 					// is handled here for its sessions. The restart there runs
 					// the host's launch again, with its 401 check on the key.

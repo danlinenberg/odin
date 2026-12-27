@@ -5,6 +5,7 @@ import { useIdleClose } from "renderer/stores/idle-close";
 import { useIdleCompact } from "renderer/stores/idle-compact";
 import { useInAppBrowser } from "renderer/stores/in-app-browser";
 import { useLaunchLimits } from "renderer/stores/launch-limits";
+import { useLimitReset } from "renderer/stores/limit-reset";
 import { useMarkdownPreferencesStore } from "renderer/stores/markdown-preferences/store";
 import { useNextInLinePrompt } from "renderer/stores/next-in-line-prompt";
 import { useOdinRules } from "renderer/stores/odin-rules";
@@ -45,6 +46,7 @@ const STORES: Record<string, Store> = {
 	done: useDoneStore,
 	idleClose: useIdleClose,
 	idleCompact: useIdleCompact,
+	limitReset: useLimitReset,
 	seenEmails: useSeenEmails,
 	titleOverrides: useTitleOverrides,
 	sessionView: useSessionView,
