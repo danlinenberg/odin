@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
+import { deliver } from "./deliver";
 import { type Digest, digestPrompt, parseDigest } from "./digest";
 import {
 	cleanName,
@@ -135,6 +136,8 @@ export type Conversation = {
 	at: number;
 };
 
+export { deliver };
+
 const statePath = () => join(ODIN_HOME_DIR, "agent-talk.json");
 
 /** Sessions told their task came from a teammate, and since when Odin tells them. */
@@ -177,11 +180,6 @@ function save() {
 		JSON.stringify({ conversations: all, contacts, withdrawn }),
 		{ mode: 0o600 },
 	);
-}
-
-export async function deliver(paneId: string, text: string) {
-	const { deliverToSession } = await import("main/lib/phone/router");
-	await deliverToSession(paneId, text);
 }
 
 /** True once the window took the task: it doesn't while Settings is open. */

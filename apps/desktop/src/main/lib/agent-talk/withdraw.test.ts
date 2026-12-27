@@ -6,6 +6,7 @@ import { join } from "node:path";
 const home = mkdtempSync(join(tmpdir(), "odin-withdraw-"));
 const realEnv = { ...(await import("main/lib/app-environment")) };
 const realPeers = { ...(await import("./peers")) };
+const realDeliver = { ...(await import("./deliver")) };
 const realOverlap = { ...(await import("./overlap")) };
 
 const [gone, kept, offline] = ["c", "d", "e"].map((x) => x.repeat(24));
@@ -61,8 +62,8 @@ mock.module("./overlap", () => ({
 		return "";
 	},
 }));
-mock.module("main/lib/phone/router", () => ({
-	deliverToSession: async (pane: string, text: string) => {
+mock.module("./deliver", () => ({
+	deliver: async (pane: string, text: string) => {
 		typed.push([pane, text]);
 	},
 }));
@@ -78,6 +79,7 @@ afterAll(() => {
 	mock.module("main/lib/app-environment", () => realEnv);
 	mock.module("./peers", () => realPeers);
 	mock.module("./overlap", () => realOverlap);
+	mock.module("./deliver", () => realDeliver);
 	rmSync(home, { recursive: true, force: true });
 });
 beforeEach(() => {
