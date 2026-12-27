@@ -303,6 +303,11 @@ class Computer {
 		for (const end = Date.now() + ms; Date.now() < end; await sleep(300)) {
 			const session = this.findSession(task);
 			if (session) return session;
+			// The launch gate queues a session while the computer is busy, as a
+			// CI runner is: the card's Start now is how a person gets past it.
+			await this.page(
+				`document.querySelector('button[title="Start this session now, gate or no gate"]')?.click()`,
+			);
 		}
 		throw new Error(`no session started with "${task}"`);
 	}
