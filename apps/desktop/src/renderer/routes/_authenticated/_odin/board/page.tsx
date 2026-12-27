@@ -142,6 +142,7 @@ import {
 	backgroundShellsOnScreen,
 	escIsHandledOnScreen,
 	inputBoxEmpty,
+	limitWaitOnScreen,
 	missedStart,
 	odinScreenStatus,
 	odinScreenWrite,
@@ -4665,6 +4666,10 @@ function DevBoardPage() {
 				)
 			)
 				continue;
+			const { text } = await utils.client.terminal.readScreen
+				.query({ paneId: pane.id })
+				.catch(() => ({ text: null }));
+			if (text && limitWaitOnScreen(text)) continue;
 			const column = withMergeReady(
 				boardColumn(pane.status ?? "idle", true, pane.odinParked ?? false),
 				pane.id,
@@ -4789,7 +4794,10 @@ function DevBoardPage() {
 		const atFreePrompt = async () => {
 			const { text } = await readScreen();
 			return (
-				!!text && odinScreenStatus(text) === "review" && inputBoxEmpty(text)
+				!!text &&
+				odinScreenStatus(text) === "review" &&
+				inputBoxEmpty(text) &&
+				!limitWaitOnScreen(text)
 			);
 		};
 		if (!(await atFreePrompt())) return;

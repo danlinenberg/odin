@@ -134,6 +134,16 @@ export function odinActivity(screen: string): string | undefined {
 export const compactingOnScreen = (screen: string): boolean =>
 	/^Compacting conversation/.test(odinActivity(screen) ?? "");
 
+/**
+ * Claude stopped at a usage limit and goes on by itself when it resets ("Usage
+ * limit reached · set to continue automatically at 3pm"). Only its own process
+ * waits: closing the session, or typing into it, can cancel that.
+ */
+export const limitWaitOnScreen = (screen: string): boolean =>
+	/set to continue automatically|continuing automatically|continues automatically when/i.test(
+		footerOf(screen),
+	);
+
 export function odinScreenStatus(screen: string): PaneStatus | undefined {
 	const footer = footerOf(screen);
 	// Order matters: a permission dialog is drawn *over* the spinner, so it has
