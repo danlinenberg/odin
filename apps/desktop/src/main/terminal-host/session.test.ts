@@ -374,9 +374,10 @@ describe("Terminal Host Session emulator backlog backpressure", () => {
 		};
 
 		internals.enqueueEmulatorWrite(`${"x".repeat(8191)}😀`);
-		internals.processEmulatorWriteQueue();
+		// One run stops at its time budget, which a slow machine can hit mid-queue.
+		while (internals.emulatorWriteQueue.length > 0)
+			internals.processEmulatorWriteQueue();
 
-		expect(internals.emulatorWriteQueue).toEqual([]);
 		expect(internals.emulatorWriteQueuedBytes).toBe(0);
 	});
 

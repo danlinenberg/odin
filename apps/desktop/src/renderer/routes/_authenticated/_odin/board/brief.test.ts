@@ -463,6 +463,16 @@ describe("sourceLink", () => {
 		});
 	});
 
+	it("skips an address that is no source: this computer, or a placeholder", () => {
+		const command =
+			"Report with curl -sf http://127.0.0.1:$ODIN_PORT/odin, see http://localhost:3000 or https://<host>/x";
+		expect(sourceLink(command)).toBeNull();
+		expect(
+			sourceLink(`${command}\nhttps://acme.atlassian.net/browse/ACME-12`)
+				?.label,
+		).toBe("ACME-12");
+	});
+
 	it("says nothing when the brief carries no link", () => {
 		// Slack-sourced cards: the brief is the message text, not a URL.
 		expect(sourceLink("Morning Dan, can you check?")).toBeNull();
