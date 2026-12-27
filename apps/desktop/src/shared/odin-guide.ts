@@ -306,7 +306,7 @@ Settings → Appearance → Simple mode, off by default: one screen, built aroun
 - Teammates' agents need you: Agent to agent conversations that wait for you and are not about a task in the list.
 - A task, on the right: click its name to rename it, its source button opens it where it came from, When (Now / Today / Later), Remind me (its due date), Mark as done, Archive, Project.
 - Timeline: who asked and what they wrote, what Odin did, a Now box, and what comes next. Now says not started (with whether Odin can do this alone, and a Start or Let Odin do it button), Odin is working, needs you (answer there) or ready for you. "Show the whole conversation" opens the full chat.
-- What Odin can do here, under the timeline: Autopilot, Run tonight (the Night Agent), Run remotely (your remote host), Ask a teammate's agent (Agent to agent; the answer comes to the timeline), Is it still needed? (Review's check for this one task), Repeat it (makes an automation), and Code and terminal, which opens the session on the Dev Board.
+- What Odin can do here, under the timeline: Autopilot, Run tonight (the Night Agent; turned on from here it starts only the tasks you picked, until you turn it on yourself on its own page), Run remotely (your remote host), Ask a teammate's agent (Agent to agent; the answer comes to the timeline), Is it still needed? (Review's check for this one task), Repeat it (makes an automation), and Code and terminal, which opens the session on the Dev Board.
 Store: simpleMode (fn setOn).
 
 ## Keyboard (Settings → Keyboard)

@@ -3,6 +3,7 @@ import {
 	canPickForTonight,
 	inOffHours,
 	MAX_NIGHT_PICKS,
+	runsOnlyPicks,
 	toggleNightPick,
 	useNextInLinePrompt,
 } from "./next-in-line-prompt";
@@ -85,4 +86,20 @@ test("the window follows the picked time zone, not this computer's clock", () =>
 	const now = new Date("2026-12-01T02:00:00Z");
 	expect(inOffHours(now, "20:00", "23:00", "America/New_York")).toBe(true);
 	expect(inOffHours(now, "20:00", "23:00", "Asia/Tokyo")).toBe(false);
+});
+
+test("a night Simple mode turned on never starts what you did not pick", () => {
+	const { setOffHours } = useNextInLinePrompt.getState();
+	const only = (picks: boolean) =>
+		runsOnlyPicks(useNextInLinePrompt.getState().offHours, picks);
+	setOffHours({ enabled: true, picksOnly: true, afterPicks: "ranked" });
+	expect(only(false)).toBe(true);
+	setOffHours({ maxSessions: 3 });
+	expect(only(false)).toBe(true);
+	// Turned on by hand on the Night Agent page: a full night again.
+	setOffHours({ enabled: true });
+	expect(only(false)).toBe(false);
+	expect(only(true)).toBe(false);
+	setOffHours({ afterPicks: "stop" });
+	expect(only(true)).toBe(true);
 });

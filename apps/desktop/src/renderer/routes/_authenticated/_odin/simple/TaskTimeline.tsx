@@ -485,7 +485,6 @@ function Now({
 	// A new session sits idle for a few seconds before its first word.
 	const starting =
 		!latest?.odin &&
-		row.alive &&
 		Date.now() - Number(pane.id.split("-")[1]) < STARTING_MS;
 	if (row.status === "progress" || starting)
 		return (

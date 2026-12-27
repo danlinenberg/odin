@@ -3,6 +3,7 @@ import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useDoneStore } from "renderer/stores/done";
 import {
 	inOffHours,
+	runsOnlyPicks,
 	useNextInLinePrompt,
 	wallClock,
 } from "renderer/stores/next-in-line-prompt";
@@ -217,7 +218,7 @@ export function useNightAgentRunner() {
 				.filter((row) => row !== undefined);
 			if (waiting.length && picks.length < offHours.picked.length)
 				setOffHours({ picked: picks.map((row) => row.key) });
-			if (picks.length && offHours.afterPicks === "stop") return picks;
+			if (runsOnlyPicks(offHours, picks.length > 0)) return picks;
 			const stale =
 				night.current?.instructions !== instructions ||
 				waiting.some((row) => !night.current?.seen.has(row.key));
@@ -339,8 +340,7 @@ export function useNightAgentRunner() {
 				latest.current.taken,
 			);
 			// A night of picks only stays that way on the host too.
-			const picksOnly =
-				offHours.picked.length > 0 && offHours.afterPicks === "stop";
+			const picksOnly = runsOnlyPicks(offHours, offHours.picked.length > 0);
 			const signature = JSON.stringify([
 				window,
 				offHours.maxSessions,
@@ -593,11 +593,15 @@ export function useNightAgentRunner() {
 				}
 				// A night with picks runs only picks, unless you said to go on after them.
 				if (
-					(offHours.picked.length || offHoursFromPicks) &&
-					offHours.afterPicks === "stop"
+					runsOnlyPicks(
+						offHours,
+						offHours.picked.length > 0 || offHoursFromPicks,
+					)
 				)
 					return logNight(
-						'Picks all started, and "after picks" is set to stop: starting nothing more.',
+						offHours.picksOnly
+							? "Runs only the tasks you picked, and none is left to start."
+							: 'Picks all started, and "after picks" is set to stop: starting nothing more.',
 					);
 				const instructions = nightInstructions(prompt, offHours.instructions);
 				const stale =

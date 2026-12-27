@@ -50,7 +50,9 @@ export function useRowActions(tasks: TaskRows) {
 				toast.error(`Tonight is full (${MAX_NIGHT_PICKS} tasks at most)`);
 				return;
 			}
-			if (!offHours.enabled) setOffHours({ enabled: true });
+			if (!offHours.enabled) {
+				setOffHours({ enabled: true, picksOnly: true });
+			}
 			toggleNightPick(row.key);
 		});
 	};
