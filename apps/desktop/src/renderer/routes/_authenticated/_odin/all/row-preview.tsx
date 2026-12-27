@@ -6,8 +6,8 @@ import { TaskSidePanel } from "./TaskSidePanel";
 import { useTaskRows } from "./TaskTable";
 
 /**
- * The row a feed tab (Email, Slack, Jira, a project...) shows beside its
- * list. A title click opens it here rather than jumping to All, which lost
+ * The row a feed tab (Email, Slack, Jira, a project...) or the board's Next in
+ * line shows beside its list. A title click opens it here rather than jumping to All, which lost
  * the row you were looking at.
  */
 export const useRowPreview = create<{
@@ -30,6 +30,12 @@ export function RowPreview() {
 	useEffect(() => close(), [path, close]);
 	const { goToPane } = useTaskRows();
 	return item ? (
-		<TaskSidePanel item={item} onGoTo={goToPane} onClose={close} />
+		<TaskSidePanel
+			key={item.key}
+			item={item}
+			onGoTo={goToPane}
+			onClose={close}
+			onBoard={path === "/board"}
+		/>
 	) : null;
 }

@@ -57,6 +57,7 @@ import { create } from "zustand";
 import type { AllItem } from "../all/all-items";
 import { allItems, plainText } from "../all/all-items";
 import { applyManualMerges, useManualMerges } from "../all/manual-merges";
+import { useRowPreview } from "../all/row-preview";
 import { nextSelection, visibleSelection } from "../all/selection";
 import { cleanTitle, TaskDetails } from "../all/TaskDetails";
 import { useTaskPerson } from "../all/TaskFace";
@@ -517,6 +518,18 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 	// so the column reads top-down the way the night runs. From everything
 	// waiting, not just what's shown: the AI's hides don't apply to your picks.
 	const byKey = new Map(waiting.map((item) => [item.key, item]));
+	const {
+		item: previewed,
+		toggle: togglePreview,
+		close: closePreview,
+	} = useRowPreview();
+	// Started, done or dropped, here or in the panel: nothing left to preview.
+	const previewGone = !!previewed && !byKey.has(previewed.key);
+	useEffect(() => {
+		if (previewGone) closePreview();
+	}, [previewGone, closePreview]);
+	// Folding the panel closes its preview too.
+	useEffect(() => closePreview, [closePreview]);
 	const tonight = picked.flatMap((key) => byKey.get(key) ?? []);
 	const now = Date.now();
 	// Only a date the queue pins counts: a long-stale one is no deadline.
@@ -911,6 +924,7 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 		const pickIndex = picked.indexOf(item.key);
 		const pickFull = pickIndex < 0 && picked.length >= MAX_NIGHT_PICKS;
 		const isTicked = ticked.has(item.key);
+		const previewing = previewed?.key === item.key;
 		const due = effectiveDue(item.key, reminders, item.dueDate);
 		const tone = due && dueTone(due, now);
 		const { id, title } = splitTitle(item);
@@ -942,6 +956,7 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 					drag && "cursor-grab active:cursor-grabbing",
 					drag?.dragging && "z-10 shadow-lg",
 					isTicked && "bg-[color-mix(in_oklab,var(--primary)_12%,var(--card))]",
+					previewing && "shadow-[inset_3px_0_0_var(--primary)]",
 				)}
 				title={
 					duplicate
@@ -953,7 +968,7 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 			>
 				{/* The checkbox shows under the picture, level with the actions, so who
 				    the task is from stays in view. A click on either ticks the card. */}
-				<label className="relative mt-0.5 w-6 shrink-0 cursor-pointer">
+				<label className="relative z-[1] mt-0.5 w-6 shrink-0 cursor-pointer">
 					<RowFace item={item} />
 					<input
 						type="checkbox"
@@ -978,12 +993,20 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 						>
 							{/* dir=auto keeps a Hebrew line's characters in order; text-left
 							    keeps every card's text on the same edge. */}
-							<span
-								dir="auto"
-								className="line-clamp-2 break-words text-left text-[13px] font-medium leading-[1.4] text-foreground"
+							<button
+								type="button"
+								aria-pressed={previewing}
+								onClick={() => togglePreview(item)}
+								// Its click area is the whole card.
+								className="block w-full cursor-pointer bg-none text-left after:absolute after:inset-0"
 							>
-								{emojify(cleanTitle(title))}
-							</span>
+								<span
+									dir="auto"
+									className="line-clamp-2 break-words text-left text-[13px] font-medium leading-[1.4] text-foreground"
+								>
+									{emojify(cleanTitle(title))}
+								</span>
+							</button>
 							<div
 								className={cn(
 									"mt-0.5 flex h-6 items-center gap-1.5 text-[12px] text-muted-foreground group-has-[:focus-visible]:invisible group-hover:invisible",
@@ -1009,18 +1032,20 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 							</div>
 						</div>
 					</HoverCardTrigger>
-					<HoverCardContent
-						side="left"
-						align="start"
-						className="w-[440px] border-border bg-popover p-3"
-					>
-						<TaskHover
-							item={item}
-							swept={sweptFor(item)}
-							rank={applied ? order.get(item.key) : undefined}
-							due={due}
-						/>
-					</HoverCardContent>
+					{!previewing && (
+						<HoverCardContent
+							side="left"
+							align="start"
+							className="w-[440px] border-border bg-popover p-3"
+						>
+							<TaskHover
+								item={item}
+								swept={sweptFor(item)}
+								rank={applied ? order.get(item.key) : undefined}
+								due={due}
+							/>
+						</HoverCardContent>
+					)}
 				</HoverCard>
 				{/* In the grey line's place, so showing them never moves a card.
 				    A narrow column wraps them up over the title. */}
