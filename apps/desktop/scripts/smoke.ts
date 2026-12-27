@@ -1847,7 +1847,7 @@ await step(
 	async () => {
 		const found = await page<boolean>(`(() => {
 		const done = [...document.querySelectorAll('button[title="Done - remove from the board"]')]
-			.find((b) => b.parentElement.textContent.includes(${JSON.stringify(SESSION)}));
+			.find((b) => b.closest('[role="button"]')?.textContent.includes(${JSON.stringify(SESSION)}));
 		done?.click();
 		return !!done;
 	})()`);
