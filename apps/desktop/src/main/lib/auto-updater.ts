@@ -4,8 +4,9 @@ import { existsSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { app, dialog } from "electron";
+import { app, dialog, Notification, powerMonitor, webContents } from "electron";
 import log from "electron-log/main";
+import { readOdinConfig, updateOdinConfig } from "lib/trpc/routers/odin-config";
 import { setSkipQuitConfirmation } from "main/index";
 import { gt, valid } from "semver";
 import {
@@ -15,9 +16,13 @@ import {
 	type AutoUpdateStatusEvent,
 } from "shared/auto-update";
 import { PLATFORM } from "shared/constants";
+import { appState } from "./app-state";
 import { downloadFile } from "./download-file";
+import { isFullyIdle } from "./idle-update";
+import { phoneUsedAt } from "./phone/server";
 import { newestTagFromFeed, tagFromLocation } from "./release-tags";
 import { swapScript } from "./update-swap-script";
+import { getWorkspaceRuntimeRegistry } from "./workspace-runtime";
 
 /**
  * In-app updates, so a release can be installed without going back to a
@@ -53,6 +58,7 @@ const ASSET_NAME = PLATFORM.IS_WINDOWS
 	: "Odin-arm64.dmg";
 
 const UPDATE_CHECK_INTERVAL_MS = 1000 * 60 * 60; // 1 hour
+const IDLE_CHECK_INTERVAL_MS = 1000 * 60 * 5;
 
 /** The installed bundle - usually /Applications/Odin.app, wherever it lives. */
 function appBundlePath(): string {
@@ -247,8 +253,12 @@ async function downloadRelease(
 	return { path: mountPoint, workDir };
 }
 
-/** Download (unless already staged), then quit and swap. Only a click calls this. */
-export async function installUpdate(): Promise<void> {
+/**
+ * Download (unless already staged), then quit and swap. A click calls this, or
+ * `whenIdle` the idle check: then it installs only if Odin is still idle after
+ * the download, and reopens behind the other apps.
+ */
+export async function installUpdate({ whenIdle = false } = {}): Promise<void> {
 	if (isInstalling || isChecking) {
 		log.info("[auto-updater] Install already in progress");
 		return;
@@ -280,8 +290,27 @@ export async function installUpdate(): Promise<void> {
 			isChecking = false;
 		}
 	}
+	if (whenIdle) {
+		if (!(await odinIsIdle())) {
+			// Back to the offer: its button installs what is already downloaded.
+			emitStatus(AUTO_UPDATE_STATUS.AVAILABLE, staged.version);
+			return;
+		}
+		// A click landed while the sessions were being listed.
+		if (isInstalling) return;
+		// Written before the try: a swap that fails reopens the old version,
+		// which would restart into the same failure every hour.
+		updateOdinConfig({ idleUpdateTried: staged.version });
+		// Stays in Notification Center: the reason, for when you're back.
+		new Notification({
+			title: `Odin is updating to ${staged.version}`,
+			body: "You were away and nothing was running. Open sessions stay live.",
+		}).show();
+	}
 	isInstalling = true;
-	log.info(`[auto-updater] Installing ${staged.version} and relaunching`);
+	log.info(
+		`[auto-updater] Installing ${staged.version} and relaunching${whenIdle ? " (idle)" : ""}`,
+	);
 	// The NSIS installer waits for Odin to exit (and closes it if it lingers).
 	// These are electron-updater's flags: --updated keeps the user's shortcuts,
 	// /S runs it silently, --force-run reopens Odin when it's done.
@@ -298,6 +327,7 @@ export async function installUpdate(): Promise<void> {
 						appBundle: appBundlePath(),
 						workDir: staged.workDir,
 						mountPoint: staged.path,
+						background: whenIdle,
 					}),
 				],
 				{ detached: true, stdio: "ignore" },
@@ -323,10 +353,10 @@ async function runCheck({ userAsked }: { userAsked: boolean }): Promise<void> {
 	if (isChecking || isInstalling) return;
 
 	// Already downloaded and mounted: offer the restart again instead of
-	// pulling another 280 MB.
+	// pulling another 280 MB. AVAILABLE, as READY says it is restarting.
 	if (staged) {
 		isDismissed = false;
-		emitStatus(AUTO_UPDATE_STATUS.READY, staged.version);
+		emitStatus(AUTO_UPDATE_STATUS.AVAILABLE, staged.version);
 		if (userAsked) await offerUpdate(staged.version);
 		return;
 	}
@@ -357,8 +387,8 @@ async function runCheck({ userAsked }: { userAsked: boolean }): Promise<void> {
 		log.info(
 			`[auto-updater] Update available: ${app.getVersion()} → ${latest}`,
 		);
-		// Announce only - the renderer's banner downloads and installs on a
-		// click. Nothing updates on its own.
+		// Announce only: a click on the renderer's banner installs it, or the
+		// idle check does once nobody is using Odin.
 		availableUrl = release.url;
 		emitStatus(AUTO_UPDATE_STATUS.AVAILABLE, latest);
 		if (userAsked) await offerUpdate(latest);
@@ -414,6 +444,46 @@ export function checkForUpdatesInteractive(): void {
 	void runCheck({ userAsked: true });
 }
 
+/** Settings > Advanced > Update Odin when idle. Unset = on. */
+export const updatesWhenIdle = () => readOdinConfig().updateWhenIdle !== false;
+
+async function odinIsIdle(): Promise<boolean> {
+	try {
+		const { sessions } = await getWorkspaceRuntimeRegistry()
+			.getDefault()
+			.terminal.management.listSessions();
+		const { tabs = [], panes = {} } = appState.data.tabsState;
+		const tabIds = new Set(tabs.map((tab) => tab.id));
+		return isFullyIdle({
+			now: Date.now(),
+			inputIdleMs: powerMonitor.getSystemIdleTime() * 1000,
+			phoneUsedAt: phoneUsedAt(),
+			playingSound: webContents
+				.getAllWebContents()
+				.some((contents) => contents.isCurrentlyAudible()),
+			panes: Object.values(panes).filter((pane) => tabIds.has(pane.tabId)),
+			alive: new Set(sessions.filter((s) => s.isAlive).map((s) => s.sessionId)),
+		});
+	} catch (error) {
+		// Not known to be idle: leave it to the banner.
+		log.warn("[auto-updater] Could not tell whether Odin is idle:", error);
+		return false;
+	}
+}
+
+async function updateIfIdle(): Promise<void> {
+	if (
+		currentStatus !== AUTO_UPDATE_STATUS.AVAILABLE ||
+		// A failed download waits for the next hourly check, which clears this.
+		currentError ||
+		!updatesWhenIdle() ||
+		readOdinConfig().idleUpdateTried === currentVersion ||
+		!(await odinIsIdle())
+	)
+		return;
+	await installUpdate({ whenIdle: true });
+}
+
 export function setupAutoUpdater(): void {
 	if (!canUpdate()) return;
 
@@ -422,10 +492,17 @@ export function setupAutoUpdater(): void {
 		`[auto-updater] Initialized: version=${app.getVersion()}, exe=${app.getPath("exe")}`,
 	);
 
-	// The background check only announces: UpdateBanner in the renderer shows
-	// the offer and its button is the only thing that installs.
+	// The hourly check only announces: UpdateBanner in the renderer shows the
+	// offer, and the idle check takes it up when nobody is using Odin.
 	const interval = setInterval(checkForUpdates, UPDATE_CHECK_INTERVAL_MS);
 	interval.unref();
+	setInterval(
+		() =>
+			void updateIfIdle().catch((error) =>
+				log.error("[auto-updater] Idle update failed:", error),
+			),
+		IDLE_CHECK_INTERVAL_MS,
+	).unref();
 	app
 		.whenReady()
 		.then(() => checkForUpdates())

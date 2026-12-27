@@ -17,6 +17,7 @@ import { appState } from "../lib/app-state";
 import { browserManager } from "../lib/browser/browser-manager";
 import { getIconPath } from "../lib/dock-icon";
 import { attachEditContextMenu } from "../lib/edit-context-menu";
+import { BACKGROUND_LAUNCH_ARG } from "../lib/idle-update";
 import { createApplicationMenu } from "../lib/menu";
 import { playNotificationSound } from "../lib/notification-sound";
 import { listenForHooks, listenForTunnel } from "../lib/notifications/listen";
@@ -318,7 +319,9 @@ export async function MainWindow() {
 				window.setOpacity(0);
 				window.setIgnoreMouseEvents(true);
 				window.showInactive();
-			} else window.show();
+			} else if (process.argv.includes(BACKGROUND_LAUNCH_ARG))
+				window.showInactive();
+			else window.show();
 			initialized = true;
 			hasCompletedFirstLoad = true;
 		}

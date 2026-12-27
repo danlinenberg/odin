@@ -163,6 +163,14 @@ export const createExternalRouter = () => {
 		}),
 
 		/**
+		 * A conversation in the Slack app. Its own procedure, so openUrl still
+		 * refuses every scheme but the web's and mail's.
+		 */
+		openSlackApp: publicProcedure
+			.input(z.string().regex(/^slack:\/\/channel\?[\w=&.]+$/))
+			.mutation(({ input }) => shell.openExternal(input)),
+
+		/**
 		 * A file:/// link. Not window.open: Chromium blocks file:/// from a page
 		 * served over http, which the renderer is when Odin runs from source.
 		 */

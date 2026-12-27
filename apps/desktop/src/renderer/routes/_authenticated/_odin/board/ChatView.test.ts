@@ -43,6 +43,7 @@ import {
 	localCommand,
 	messageAttachments,
 	modelAlias,
+	modelVersion,
 	movedHere,
 	needsClaudeLogin,
 	nextHostStep,
@@ -50,6 +51,7 @@ import {
 	opensTerminalScreen,
 	outputTokens,
 	queuedAfterAll,
+	rewindable,
 	segments,
 	shownTldr,
 	shrankBelow,
@@ -57,6 +59,7 @@ import {
 	slackDraftText,
 	splitActionItems,
 	splitEarlier,
+	startsTurn,
 	ToolGroup,
 	tokenLabel,
 	toolDescription,
@@ -64,6 +67,7 @@ import {
 	turnNotRecorded,
 	userText,
 	withoutAttachments,
+	withoutDeleted,
 	withoutDraftCopies,
 	withoutMediaPaths,
 	yourQueued,
@@ -1519,6 +1523,76 @@ test("a Run label keeps the underscores inside a word", () => {
 	).toBe("Delete the old venv, node_modules and build folders");
 });
 
+describe("editing and deleting what you sent", () => {
+	const you = (uuid: string, parentUuid: string | null, content: string) => ({
+		type: "user",
+		uuid,
+		parentUuid,
+		timestamp: "2026-01-01T10:00:00Z",
+		message: { content },
+	});
+	const reply = (uuid: string, text: string) => ({
+		type: "assistant",
+		uuid,
+		message: { id: uuid, content: [{ type: "text", text }] },
+	});
+	const ids = (items: { id: string }[]) => items.map((item) => item.id);
+	const chat = [
+		you("u1", null, "start"),
+		reply("a1", "started"),
+		you("u2", "a1", "old words"),
+		reply("a2", "old answer"),
+		you("u3", "a2", "later"),
+	];
+
+	test("the message sent after a /rewind takes the place of the old one", () => {
+		const items = applyLines(applyLines([], chat), [
+			you("u4", "a1", "new words"),
+			reply("a4", "new answer"),
+		]);
+		expect(ids(items)).toEqual(["u1", "a1:0", "u4", "a4:0"]);
+	});
+
+	test("the blocks of one message stay together", () => {
+		const items = applyLines(
+			[],
+			[
+				{
+					...you("u1", "a0", ""),
+					message: {
+						content: [
+							{ type: "text", text: "one" },
+							{ type: "text", text: "two" },
+						],
+					},
+				},
+			],
+		);
+		expect(ids(items)).toEqual(["u1:0", "u1:1"]);
+	});
+
+	test("a deleted message goes with what followed it, not what comes next", () => {
+		const items = applyLines([], chat);
+		const deleted = { from: "u2", to: "u3" };
+		expect(ids(withoutDeleted(items, deleted))).toEqual(["u1", "a1:0"]);
+		const next = applyLines(items, [reply("a9", "after")]);
+		expect(ids(withoutDeleted(next, deleted))).toEqual(["u1", "a1:0", "a9:0"]);
+		expect(withoutDeleted(items, null)).toBe(items);
+	});
+
+	test("only messages /rewind can reach have the buttons", () => {
+		const items = applyLines(applyLines([], chat), [
+			you("c1", "u3", "/model opus"),
+		]);
+		expect([...rewindable(items)]).toEqual(["u2", "u3"]);
+		const compacted = applyLines(items, [
+			{ type: "system", subtype: "compact_boundary", uuid: "k1" },
+			you("u5", "k1", "after it"),
+		]);
+		expect([...rewindable(compacted)]).toEqual(["u5"]);
+	});
+});
+
 describe("modelAlias", () => {
 	test("a reply's model id gives the picker's alias", () => {
 		expect(modelAlias("claude-opus-5-5")).toBe("opus");
@@ -1529,6 +1603,22 @@ describe("modelAlias", () => {
 
 	test("an id with no alias stays as it is", () => {
 		expect(modelAlias("gpt-x")).toBe("gpt-x");
+	});
+});
+
+describe("modelVersion", () => {
+	test("names the version a model id stands for", () => {
+		expect(modelVersion("claude-opus-5-5")).toBe("Opus 5.5");
+		expect(modelVersion("us.anthropic.claude-sonnet-5-5-v1:0")).toBe(
+			"Sonnet 5.5",
+		);
+		expect(modelVersion("claude-fable-5")).toBe("Fable 5");
+		expect(modelVersion("claude-haiku-4-5-20251001")).toBe("Haiku 4.5");
+		expect(modelVersion("claude-sonnet-4-20250514")).toBe("Sonnet 4");
+	});
+
+	test("an id without one has none", () => {
+		expect(modelVersion("gpt-x")).toBeNull();
 	});
 });
 
@@ -1750,5 +1840,21 @@ describe("needsClaudeLogin", () => {
 				"Please run /login · API Error: 403 Attention Required!",
 			),
 		).toBe(false);
+	});
+});
+
+describe("startsTurn", () => {
+	const sent = { text: "fix the tests", at: 5_000 };
+	test("a message sent since the last status change is working at once", () => {
+		expect(startsTurn(sent, 1_000, 5_001)).toBe(true);
+		expect(startsTurn(sent, undefined, 5_001)).toBe(true);
+	});
+	test("the hooks have the word once they speak, and it gives up without them", () => {
+		expect(startsTurn(sent, 6_000, 6_001)).toBe(false);
+		expect(startsTurn(sent, 1_000, 15_000)).toBe(false);
+	});
+	test("a command that may run no turn doesn't count", () => {
+		expect(startsTurn({ ...sent, text: "/clear" }, 0, 5_001)).toBe(false);
+		expect(startsTurn({ ...sent, text: "!ls" }, 0, 5_001)).toBe(false);
 	});
 });

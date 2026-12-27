@@ -5,6 +5,8 @@
  * it: that process is the app it replaces.
  */
 
+import { BACKGROUND_LAUNCH_ARG } from "./idle-update";
+
 /** Single-quote a path for the swap script. */
 export function shellQuote(value: string): string {
 	return `'${value.replaceAll("'", `'\\''`)}'`;
@@ -18,11 +20,17 @@ export function swapScript({
 	appBundle,
 	mountPoint,
 	workDir,
+	background = false,
 }: {
 	appBundle: string;
 	mountPoint: string;
 	workDir: string;
+	/** Reopen Odin behind the other apps, not in front of them. */
+	background?: boolean;
 }): string {
+	const reopen = background
+		? `open -g -a "$APP" --args ${BACKGROUND_LAUNCH_ARG}`
+		: 'open -a "$APP"';
 	return `set -uo pipefail
 mkdir -p "$HOME/.odin" # a failed exec redirect would kill the script outright
 exec >>"$HOME/.odin/update.log" 2>&1
@@ -82,6 +90,7 @@ done
 STALE="$STALE_DIR/Odin-$(date +%s).app"
 if [ -d "$APP" ] && ! mv "$APP" "$STALE"; then
   echo "[$(date '+%H:%M:%S')] could not move the installed bundle aside - aborting"
+  ${reopen}
   exit 1
 fi
 if ditto "$MNT/Odin.app" "$APP"; then
@@ -97,6 +106,6 @@ else
 fi
 hdiutil detach "$MNT" -quiet >/dev/null 2>&1 || true
 rm -rf "$WORK"
-open -a "$APP"
+${reopen}
 echo "[$(date '+%H:%M:%S')] === done ==="`;
 }

@@ -182,7 +182,7 @@ export const useCrowDialog = create<{
  */
 export function useCrow() {
 	const utils = electronTrpc.useUtils();
-	const { ensureWorkspace } = useOdinWorkspace();
+	const { ensureWorkspace, hasFolder } = useOdinWorkspace();
 	const { data: daemon } = electronTrpc.terminal.listDaemonSessions.useQuery(
 		undefined,
 		{ refetchInterval: 15_000 },
@@ -259,11 +259,13 @@ export function useCrow() {
 				removePane(pane.id);
 	}, []);
 
-	// Keep one spare: on start, after each ask takes it, and if it dies.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: ensureWarm reads the store, the two deps are the triggers
+	// Keep one spare: on start, after each ask takes it, and if it dies. Not
+	// before there is a folder to start in: only the user's own ask may open the
+	// folder question, never a launch.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: ensureWarm reads the store, the three deps are the triggers
 	useEffect(() => {
-		if (daemon) void ensureWarm(daemon.sessions);
-	}, [daemon, warmId]);
+		if (daemon && hasFolder) void ensureWarm(daemon.sessions);
+	}, [daemon, warmId, hasFolder]);
 
 	/** Where a pane's Claude runs - `initialCwd` is cleared once its drawer opens. */
 	const placeOf = async (pane: Pane | undefined) => {
@@ -1502,5 +1504,5 @@ function runOdinAction(
 		endSessionAndRow(pane, deps);
 		return `Reminding you ${args.day}${args.at ? ` ${args.at}` : ""} - ${title}.`;
 	}
-	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, schedule, schedules, star, sessions, tell-parent, night, done, remind, resume, settings, setting, state, set, open, api or call.`;
+	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, schedule, schedules, star, sessions, tell-parent, night, done, remind, resume, settings, setting, state, set, run (call a store function, e.g. store=tasks fn=remove), drop, open, api or call.`;
 }

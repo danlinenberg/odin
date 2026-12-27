@@ -30,7 +30,6 @@ import { GsdBackground } from "./board/GsdBackground";
 import { ClaudeSignInBanner } from "./components/ClaudeSignInBanner";
 import { CrowButton } from "./components/CrowButton";
 import { FEED_TABS } from "./components/feed-counts";
-import { GettingStarted } from "./components/GettingStarted";
 import { InAppBrowser } from "./components/InAppBrowser";
 import { OpenTodosDialog } from "./components/OpenTodosDialog";
 import { BUTTON, PILL } from "./components/pill";
@@ -56,6 +55,7 @@ import {
 	useBoardCountsByProfile,
 } from "./hooks/useBoardCountsByProfile";
 import { crowPane, useCrow, useCrowDialog } from "./hooks/useCrow";
+import { FirstRunRunner, useFirstRun } from "./hooks/useFirstRun";
 import { useHostRulesSync } from "./hooks/useHostRulesSync";
 import { useNightAgentRunner } from "./hooks/useNightAgentRunner";
 import { useOdinFeeds } from "./hooks/useOdinFeeds";
@@ -284,6 +284,7 @@ const ShellRunners = memo(function ShellRunners({
 function OdinShell() {
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
+	const { isWelcome } = useFirstRun();
 	const zoomFactor = useZoomFactor();
 	const { data: platform } = electronTrpc.window.getPlatform.useQuery();
 	const isFeedRoute = FEED_TABS.some(
@@ -477,7 +478,7 @@ function OdinShell() {
 	// Write a task down from wherever you are - a chord too, so it reaches you
 	// inside a session's terminal, which is where most of them occur to you.
 	const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
-	const newTaskKeys = useHotkey("ODIN_NEW_TASK", () => setIsQuickAddOpen(true));
+	useHotkey("ODIN_NEW_TASK", () => setIsQuickAddOpen(true));
 	// The same chord from any other app too: Odin comes forward with the box
 	// open, and steps back once you're done with it.
 	const [hideOnQuickAddClose, setHideOnQuickAddClose] = useState(false);
@@ -693,7 +694,9 @@ function OdinShell() {
 				</ZoomStable>
 			</div>
 			<UpdateBanner />
-			<ClaudeSignInBanner />
+			{/* The welcome screen asks for the sign-in itself, with the task. */}
+			{!(isWelcome && matchRoute({ to: "/board" })) && <ClaudeSignInBanner />}
+			<FirstRunRunner />
 
 			<div className="flex min-h-0 flex-1">
 				{/* icon rail - scrolls when zoomed in past its height, or the bottom
@@ -732,10 +735,6 @@ function OdinShell() {
 						</div>
 						<RowPreview />
 					</div>
-					<GettingStarted
-						onAddTask={() => setIsQuickAddOpen(true)}
-						newTaskKeys={newTaskKeys.text}
-					/>
 					<InAppBrowser />
 					<StatusAnnouncer />
 					<GsdBackground />

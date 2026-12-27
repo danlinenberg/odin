@@ -532,6 +532,24 @@ export function agentConnectMessage(text: string): string | null {
 		.replace("\nWhat the user wants to know", "\nWhat you want to know");
 }
 
+/** Session group notes (shared/session-group.ts), CI wakes (ci-wake.ts), and localRunMessage. */
+const ODIN_NOTE =
+	/^(?:\[Odin\] |CI (?:failed|is still red) on PR #|I ran this on my computer \(exit code )/;
+
+/**
+ * A message you said yourself, not one Odin typed into the session: only
+ * yours can ask for or approve an action in Autopilot. The others can carry a
+ * teammate's agent's words, another session's reply or a CI log.
+ */
+export function isOwnMessage(text: string): boolean {
+	return (
+		!isGsdMessage(text) &&
+		!agentTalkMessage(text) &&
+		!agentConnectMessage(text) &&
+		!ODIN_NOTE.test(text.trim())
+	);
+}
+
 /**
  * What goes back to Claude once a `!local` command ran on this computer: the
  * command, its output and its exit code, fenced past any backticks inside.

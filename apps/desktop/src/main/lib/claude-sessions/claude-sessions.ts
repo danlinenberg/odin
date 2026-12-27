@@ -16,6 +16,7 @@ import {
 	type Shell,
 } from "renderer/routes/_authenticated/_odin/board/shell-output";
 import { toolDescription } from "renderer/routes/_authenticated/_odin/board/tool-description";
+import { isValidCron, nextRun } from "shared/cron";
 import { PR_RULES_HEADER } from "shared/odin-rules";
 import { quietCheckReader } from "shared/ping-check";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
@@ -519,6 +520,7 @@ export async function searchSessions({
 	titles = {},
 	cursor = 0,
 	includes = () => true,
+	fromOdin = true,
 }: {
 	query?: string;
 	limit?: number;
@@ -533,6 +535,8 @@ export async function searchSessions({
 	titles?: Record<string, string>;
 	/** Which sessions to list at all - the active profile's, from the router. */
 	includes?: (sessionId: string) => boolean;
+	/** false: only the sessions Odin did not launch, for a new user's first screen. */
+	fromOdin?: boolean;
 } = {}): Promise<{
 	sessions: SessionSummary[];
 	scanned: number;
@@ -596,7 +600,7 @@ export async function searchSessions({
 			if (!summary.aiTitle && !summary.prompt) continue;
 			// Not launched from Odin - a conversation from some other terminal,
 			// which this board never tracked and can't resume into a card.
-			if (!summary.fromOdin) continue;
+			if (summary.fromOdin !== fromOdin) continue;
 			const depth = assetDepth(urlIds, digest.digest.ids);
 			if (urlIds.length > 0 && depth === 0) continue;
 			// Matched only in injected context or tool output - not a real hit.
@@ -1760,6 +1764,11 @@ const TURN_STEPS = 40;
  * The turn under way, as the board's chat shows it while Claude works
  * (currentTurn in ChatView): it begins at your last message - typed, or
  * queued by a human - and holds every tool call since, named the board's way.
+ *
+ * A turn Claude finished is not under way: a session working after it has a
+ * message Claude hasn't written down yet, or was woken by a background task.
+ * Null then, until its first step starts the new turn: the phone counted from
+ * the turn before, "10h" and its steps, on a reply sent a second ago.
  */
 export function turnSteps(jsonl: string): Turn | null {
 	let turn: {
@@ -1767,6 +1776,7 @@ export function turnSteps(jsonl: string): Turn | null {
 		steps: TurnStep[];
 		out: Map<string, number>;
 	} | null = null;
+	let ended = false;
 	const byId = new Map<string, TurnStep>();
 	for (const line of jsonl.split("\n")) {
 		if (!line) continue;
@@ -1783,19 +1793,28 @@ export function turnSteps(jsonl: string): Turn | null {
 			| undefined;
 		if (entry.type === "attachment" && queued?.type === "queued_command") {
 			const human = !queued.origin?.kind || queued.origin.kind === "human";
-			if (human && spokenText(messageText(queued.prompt).trim()))
+			if (human && spokenText(messageText(queued.prompt).trim())) {
 				turn = { start: at, steps: [], out: new Map() };
+				ended = false;
+			}
 			continue;
 		}
 		const message = entry.message as
-			| { id?: string; content?: unknown; usage?: { output_tokens?: number } }
+			| {
+					id?: string;
+					content?: unknown;
+					usage?: { output_tokens?: number };
+					stop_reason?: string | null;
+			  }
 			| undefined;
 		if (entry.type === "user") {
 			const raw = messageText(message?.content).trim();
 			if (raw && isTypedByUser(entry, raw) && spokenText(raw)) {
 				turn = { start: at, steps: [], out: new Map() };
+				ended = false;
 				continue;
 			}
+			if (isInterruptMarker(raw)) ended = true;
 			if (!Array.isArray(message?.content)) continue;
 			for (const block of message.content as {
 				type?: string;
@@ -1814,6 +1833,12 @@ export function turnSteps(jsonl: string): Turn | null {
 			continue;
 		}
 		if (entry.type !== "assistant" || !turn) continue;
+		if (message?.stop_reason && message.stop_reason !== "tool_use")
+			ended = true;
+		else if (ended) {
+			turn = { start: at, steps: [], out: new Map() };
+			ended = false;
+		}
 		if (message?.id && message.usage?.output_tokens)
 			turn.out.set(
 				message.id,
@@ -1843,7 +1868,7 @@ export function turnSteps(jsonl: string): Turn | null {
 			turn.steps.push(step);
 		}
 	}
-	if (!turn) return null;
+	if (!turn || ended) return null;
 	let tokens = 0;
 	for (const out of turn.out.values()) tokens += out;
 	return {
@@ -2109,6 +2134,19 @@ export interface ActiveLoop {
 
 /** Recurring cron jobs expire on their own after this long. */
 const CRON_LIFETIME_MS = 7 * 86_400_000;
+/**
+ * Whether a cron still has a run ahead of it. One made for a single night
+ * ("13,43 0-7 24 12 *") expires long before its date comes round again: read
+ * as a loop for the rest of its week, it kept the session's card in Idle.
+ */
+function cronLives(schedule: string, createdAt: number, now: number): boolean {
+	const left = createdAt + CRON_LIFETIME_MS - now;
+	if (left < 0) return false;
+	return (
+		!isValidCron(schedule) ||
+		nextRun(schedule, new Date(now), left / 86_400_000) !== null
+	);
+}
 /** A woken turn can run a while before it books the next wakeup. */
 const WAKEUP_GRACE_MS = 15 * 60_000;
 
@@ -2180,7 +2218,7 @@ function loopReader(): LineReader & { result(now: number): ActiveLoop | null } {
 			const crons: ActiveLoop[] = [];
 			for (const call of cronCalls) {
 				if (call === "delete") crons.shift();
-				else if (call.recurring && now - call.at <= CRON_LIFETIME_MS)
+				else if (call.recurring && cronLives(call.loop.schedule, call.at, now))
 					crons.push(call.loop);
 			}
 			if (crons.length) return crons[crons.length - 1] as ActiveLoop;

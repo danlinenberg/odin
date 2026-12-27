@@ -33,24 +33,9 @@ import { useStartAllItem } from "../all/use-start-item";
 import { ROW_LIVE_BUTTON } from "../components/FeedChrome";
 import { BUTTON } from "../components/pill";
 import { daysUntil, effectiveDue, useReminders } from "../components/Reminders";
-import {
-	ALLOW_ONCE_REPLY,
-	isAllowOnceItem,
-	isAnswerItem,
-	isApprovalItem,
-	isDoneItem,
-	isYouOnly,
-	itemOptions,
-} from "./action-items";
-import {
-	actionItems,
-	blockerItem,
-	blockerLine,
-	linkLabel,
-	type PrBlocker,
-} from "./brief";
+import { AnswerItem } from "./AnswerItem";
+import { actionItems, blockerItem, blockerLine, type PrBlocker } from "./brief";
 import { PrepareMeeting } from "./PrepareMeeting";
-import { phoneReply } from "./phone-resume";
 import {
 	askNext,
 	dueLabel,
@@ -70,7 +55,6 @@ import {
 	todayTitle,
 } from "./today";
 import {
-	linkParts,
 	meetingPrepAsk,
 	moveSelection,
 	type SideRow,
@@ -1122,7 +1106,7 @@ function SessionItems({
 				)}
 			</p>
 			{todo.length > 0 && (
-				<ol className="flex flex-col gap-1.5">
+				<ol className="flex flex-col gap-1.5 text-[14px]">
 					{todo.map((text, i) => (
 						<AnswerItem
 							key={text}
@@ -1137,164 +1121,6 @@ function SessionItems({
 		</div>
 	);
 }
-
-/**
- * Sends a line to a session from Today: an ended one resumes with it, a
- * running remote one gets it once Claude is back, a running one has it typed in.
- */
-function useSendToSession() {
-	const write = electronTrpc.terminal.write.useMutation();
-	return async (paneId: string, text: string) => {
-		if (phoneReply(paneId, text) === "live") {
-			const { typeIntoClaude } = await import("./ChatView");
-			await typeIntoClaude(write.mutateAsync, paneId, text);
-		}
-	};
-}
-
-/**
- * One action item with what answers it, as in the session's Action items
- * card: Approve, Done for a "tell me when", a button per choice for a
- * question, Do it for the rest, no button for "(you only)". Every item also
- * has a reply box, to answer it in your own words.
- */
-function AnswerItem({
-	paneId,
-	item,
-	number,
-	onSent,
-}: {
-	paneId: string;
-	item: string;
-	number: number;
-	onSent?: () => void;
-}) {
-	const send = useSendToSession();
-	const [sent, setSent] = useState(false);
-	const [answer, setAnswer] = useState("");
-	const { text, options } = itemOptions(item);
-	const asks = isAnswerItem(item) || options.length > 0;
-	// No button beside the reply box: a plain question, or a "(you only)" item.
-	const bare =
-		!isApprovalItem(item) &&
-		!isDoneItem(item) &&
-		!options.length &&
-		(asks || (isYouOnly(item) && !isAllowOnceItem(item)));
-	const reply = (message: string) => {
-		setSent(true);
-		send(paneId, message)
-			.then(() => {
-				toast.success("Sent to the session");
-				onSent?.();
-			})
-			.catch((error) => {
-				setSent(false);
-				toast.error("Couldn't send it", {
-					description: error instanceof Error ? error.message : String(error),
-				});
-			});
-	};
-	const button = ITEM_BUTTON;
-	const answerWith = (said: string) =>
-		reply(`Action item ${number} (${item}): ${said}`);
-	return (
-		<li className="flex flex-col gap-1.5 rounded-lg border border-attention/35 bg-attention/[0.07] px-3 py-2">
-			<p className="flex items-baseline gap-2 select-text cursor-text text-[14px] leading-snug">
-				<span className="font-semibold text-attention-ink">{number}.</span>
-				<span className="min-w-0 break-words">
-					{linkParts(text).map((part, i) =>
-						i % 2 ? (
-							<button
-								// biome-ignore lint/suspicious/noArrayIndexKey: parts of one fixed sentence
-								key={i}
-								type="button"
-								title={part}
-								onClick={() => openUrl(part)}
-								className="text-link hover:underline"
-							>
-								{linkLabel(part)}
-							</button>
-						) : (
-							part
-						),
-					)}
-				</span>
-			</p>
-			{sent ? (
-				<p className="pl-5 text-[12px] text-muted-foreground">Sent.</p>
-			) : (
-				<div className="flex flex-wrap items-center gap-1.5 pl-5">
-					{isApprovalItem(item) ? (
-						<button
-							type="button"
-							className={button}
-							onClick={() =>
-								reply(`Approved - go ahead with action item ${number}: ${item}`)
-							}
-						>
-							Approve
-						</button>
-					) : isDoneItem(item) ? (
-						<button
-							type="button"
-							className={button}
-							onClick={() => answerWith("Done")}
-						>
-							Done
-						</button>
-					) : asks ? (
-						options.map((option) => (
-							<button
-								key={option}
-								type="button"
-								className={button}
-								onClick={() => answerWith(option)}
-							>
-								{option}
-							</button>
-						))
-					) : isAllowOnceItem(item) ? (
-						<button
-							type="button"
-							className={button}
-							onClick={() => answerWith(ALLOW_ONCE_REPLY)}
-						>
-							Allow once
-						</button>
-					) : isYouOnly(item) ? null : (
-						<button
-							type="button"
-							className={button}
-							onClick={() => reply(`Do action item ${number} for me: ${item}`)}
-						>
-							Do it
-						</button>
-					)}
-					<form
-						className="flex min-w-[200px] flex-1 items-center gap-1.5"
-						onSubmit={(event) => {
-							event.preventDefault();
-							if (answer.trim()) answerWith(answer.trim());
-						}}
-					>
-						<input
-							value={answer}
-							onChange={(event) => setAnswer(event.target.value)}
-							placeholder={bare ? "Your answer" : "Or type your own"}
-							className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-0.5 text-[13px]"
-						/>
-						<button type="submit" disabled={!answer.trim()} className={button}>
-							Send
-						</button>
-					</form>
-				</div>
-			)}
-		</li>
-	);
-}
-
-const ITEM_BUTTON =
-	"shrink-0 rounded-md border border-attention/40 px-2 py-0.5 text-[12px] font-medium text-attention-ink hover:bg-attention/15 disabled:opacity-50";
 
 /** Open on board, Done and Snooze until tomorrow, for the task's first session. */
 function TaskButtons({

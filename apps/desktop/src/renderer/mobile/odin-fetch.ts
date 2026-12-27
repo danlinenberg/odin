@@ -526,8 +526,16 @@ const LEARN_MS = 10_000;
  * host it runs on. The rest (the backlog, a new task) is the main host's. A
  * cluster host that doesn't answer has its sessions left in `elsewhere`, by
  * name, for the board to show as unavailable. `via` names the hosts that did.
+ *
+ * `hostOf(paneId)` is the host the last board named for a session, the Mac's
+ * board included. Without it, a session these boards hadn't listed waited for
+ * every other host's board first, again every LEARN_MS.
  */
-export function clusterFetch(main: OdinFetch, others: OdinFetch[]): OdinFetch {
+export function clusterFetch(
+	main: OdinFetch,
+	others: OdinFetch[],
+	hostOf?: (paneId: string) => OdinFetch | undefined,
+): OdinFetch {
 	if (!others.length) return main;
 	const owner = new Map<string, OdinFetch>();
 	let learnedAt = 0;
@@ -590,9 +598,12 @@ export function clusterFetch(main: OdinFetch, others: OdinFetch[]): OdinFetch {
 		}
 		const paneId = await paneOf(url, init);
 		if (!paneId) return main(input, init);
-		if (!owner.has(paneId) && Date.now() - learnedAt > LEARN_MS)
+		let to = owner.get(paneId) ?? hostOf?.(paneId);
+		if (!to && Date.now() - learnedAt > LEARN_MS) {
 			await othersBoards();
-		const to = owner.get(paneId) ?? main;
+			to = owner.get(paneId);
+		}
+		to ??= main;
 		const answer = await to(input, init);
 		// Not the main host refusing: its link stays.
 		if (answer.status === 401 && to !== main)

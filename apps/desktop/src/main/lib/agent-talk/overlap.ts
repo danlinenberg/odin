@@ -14,9 +14,12 @@ import { claudePrint } from "main/lib/claude-sessions/summarize";
 import { CONNECT_NOTE_START } from "shared/session-group";
 import {
 	askNote,
+	autoTopicsPrompt,
 	isTopicId,
+	MIN_AUTO_SESSIONS,
 	matchIdFor,
 	overlapPrompt,
+	parseAutoTopics,
 	parseMatches,
 	parseRelated,
 	plainLine,
@@ -33,8 +36,8 @@ import {
 import { ask, handle, peerName, talkSession, team } from "./peers";
 
 /**
- * Find teammates working on the same thing (Settings > Remote > Agent to
- * agent): Odins on one team swap a few lines about each open session over
+ * Find teammates working on the same thing (Settings on the Agent to
+ * agent page): Odins on one team swap a few lines about each open session over
  * the encrypted line (./peers.ts). The Odin that gets them asks Claude
  * whether one of its own sessions works on the same thing, and answers with
  * an opaque match id only. Both people are asked, in Huginn's bubble and the
@@ -43,7 +46,8 @@ import { ask, handle, peerName, talkSession, team } from "./peers";
  * talk only after both say yes. A "no" stays changeable to a yes later, and
  * is sent only with a reason the user wrote for it.
  *
- * A person can also follow topics in their own words: a teammate's session
+ * A person also follows topics, in their own words or, until they write any,
+ * the areas Odin sees they keep working on: a teammate's session
  * about one is a match too, with the topic in place of a session of mine
  * (its id is the match's paneId). After both yeses my Odin asks their agent
  * about it, as Ask a teammate's agent does.
@@ -53,6 +57,10 @@ const RESEND_MS = 6 * 3600_000;
 const KEEP_MS = 7 * 24 * 3600_000;
 const MAX_SESSIONS = 20;
 const MAX_REASON = 300;
+/** Odin's own topics are looked at again after this; sooner while there are none, or Claude failed. */
+const AUTO_TOPICS_MS = 7 * 24 * 3600_000;
+const AUTO_RETRY_MS = 24 * 3600_000;
+const AUTO_FAILED_MS = 3600_000;
 
 type MatchState = {
 	peer: string;
@@ -62,6 +70,8 @@ type MatchState = {
 	follows?: string;
 	/** Both said yes to a topic of mine: the next tick asks their agent. */
 	toAsk?: boolean;
+	/** A topic of mine: the conversation where my Odin asked their agent. */
+	conversation?: string;
 	/** Their session's id on their Odin, so their yes finds this match among several. */
 	theirSession?: string;
 	/** Filled once they said yes: their summary. */
@@ -92,6 +102,8 @@ interface OverlapState {
 	matches: Record<string, MatchState>;
 	/** `peer mySession theirSession` pairs already matched once. */
 	pairs: Record<string, number>;
+	/** What Odin follows for me while I wrote no topics of my own. */
+	auto?: { topics: string[]; at: number };
 }
 
 const statePath = () => join(ODIN_HOME_DIR, "agent-overlap.json");
@@ -141,11 +153,62 @@ function mySessions(local = false): (Summary & { paneId: string })[] {
 	}));
 }
 
-const myTopics = () =>
-	topicSummaries(readOdinConfig().agentTalk?.topics ?? []).map((t) => ({
-		...t,
-		paneId: t.id,
-	}));
+/** What I follow: my own words, else what Odin picked from my work. */
+export function followedTopics(): {
+	on: boolean;
+	topics: string[];
+	auto: boolean;
+} {
+	const saved = readOdinConfig().agentTalk;
+	const auto = !saved?.topics?.length;
+	return {
+		on: saved?.topicsOn !== false,
+		topics: (auto ? load().auto?.topics : saved?.topics) ?? [],
+		auto,
+	};
+}
+
+function myTopics() {
+	const { on, topics } = followedTopics();
+	return on ? topicSummaries(topics).map((t) => ({ ...t, paneId: t.id })) : [];
+}
+
+let picking = false;
+let pickFailedAt = 0;
+/**
+ * Picks my topics from my remote sessions, open and finished: their
+ * summaries go to teammates' Odins already, so a topic tells nothing new.
+ */
+async function pickTopics(): Promise<void> {
+	const { on, auto, topics } = followedTopics();
+	const at = load().auto?.at ?? 0;
+	const age = Date.now() - at;
+	if (picking || !on || !auto || !Object.keys(team().peers).length) return;
+	if (age < (topics.length ? AUTO_TOPICS_MS : AUTO_RETRY_MS)) return;
+	if (Date.now() - pickFailedAt < AUTO_FAILED_MS) return;
+	const sessions = recentSessions(
+		Object.values(appState.data.tabsState.panes ?? {}).filter(
+			(p) => p.odinTaskTitle && talkSession(p),
+		),
+		2 * MAX_SESSIONS,
+	).map((p) => summaryOf(p.odinTaskTitle ?? "", p.odinBrief ?? ""));
+	if (sessions.length < MIN_AUTO_SESSIONS) return;
+	picking = true;
+	try {
+		const found = parseAutoTopics(
+			await askSonnet(autoTopicsPrompt(sessions, topics)),
+		);
+		if (!found) throw new Error("unreadable answer");
+		const state = load();
+		state.auto = { topics: found, at: Date.now() };
+		save(state);
+	} catch (error) {
+		pickFailedAt = Date.now();
+		console.warn("[agent-talk] topics", error);
+	} finally {
+		picking = false;
+	}
+}
 
 /** My side of a match, while it is still there: an open session, or a topic I follow. */
 const mySide = (id: string) =>
@@ -293,8 +356,9 @@ handle("/sessions", async (key, body) => {
 	// A session of mine on the same thing asks already: its topic doesn't ask again.
 	const onTopic = about.filter((p) => !same.some((s) => s.theirs === p.theirs));
 	for (const pair of [...same, ...onTopic]) {
-		const pairKey = `${key} ${pair.mine} ${pair.theirs}`;
 		const topic = topics.find((t) => t.id === pair.mine)?.summary;
+		// Once per session of theirs, whatever the topic is called by then.
+		const pairKey = `${key} ${topic ? "topic" : pair.mine} ${pair.theirs}`;
 		if (topic && state.pairs[pairKey]) {
 			// Still open: keep it known, so an answered topic isn't asked again next week.
 			state.pairs[pairKey] = Date.now();
@@ -467,6 +531,22 @@ export function pendingMatches(): {
 }
 
 /**
+ * Where a match I said yes to leads, for the Agent to agent page: no id until
+ * both said yes and the first turn is written. Null when no yes of mine stands.
+ */
+export async function matchConversation(
+	id: string,
+): Promise<{ id?: string } | null> {
+	const m = load().matches[id];
+	if (!m?.myYes) return null;
+	if (!m.told) return {};
+	if (isTopicId(m.paneId)) return { id: m.conversation };
+	return {
+		id: (await import("./index")).conversationOf(m.paneId, m.peer),
+	};
+}
+
+/**
  * The user's Connect or No, from Huginn's bubble or the session's bar. A no
  * stays in the bar, so Connect still works later; it reaches them only with
  * a reason (a second no adds or changes the reason). A no while my yes waits
@@ -555,13 +635,16 @@ async function sendYes(id: string) {
 export async function overlapTick(): Promise<void> {
 	if (!overlapOn()) return;
 	const { askMyself, talksWith } = await import("./index");
+	// On its own: a slow Claude must not hold up the matches.
+	void pickTopics();
 	const state = load();
 	for (const m of Object.values(state.matches)) {
 		const topic = m.toAsk && mySide(m.paneId)?.summary;
 		if (!topic || !m.theirs || !team().peers[m.peer]) continue;
 		m.toAsk = undefined;
 		save(state);
-		askMyself(m.peer, topicQuestion(topic, m.theirs));
+		m.conversation = askMyself(m.peer, topicQuestion(topic, m.theirs));
+		save(state);
 	}
 	const sessions = mySessions();
 	const hash = JSON.stringify(sessions.map((s) => [s.id, s.summary]));

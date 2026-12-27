@@ -47,8 +47,6 @@ import {
 	LuCode,
 	LuCoffee,
 	LuCornerDownRight,
-	LuEye,
-	LuEyeOff,
 	LuFileText,
 	LuFlame,
 	LuGitMerge,
@@ -115,6 +113,7 @@ import {
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useIdleClose } from "renderer/stores/idle-close";
 import { useIdleCompact } from "renderer/stores/idle-compact";
+import { useLimitReset } from "renderer/stores/limit-reset";
 import { useRecentlyViewed } from "renderer/stores/recently-viewed";
 import { useSessionView } from "renderer/stores/session-view";
 import { useStartingPanes } from "renderer/stores/starting-panes";
@@ -144,6 +143,7 @@ import {
 	backgroundShellsOnScreen,
 	escIsHandledOnScreen,
 	inputBoxEmpty,
+	limitWaitOnScreen,
 	missedStart,
 	odinScreenStatus,
 	odinScreenWrite,
@@ -240,7 +240,7 @@ import {
 	sessionTitle,
 	untruncatedTitle,
 } from "../components/OdinPromptDialog";
-import { PersonChip, personColor } from "../components/PersonChip";
+import { PersonChip, PersonMark, useTeammate } from "../components/PersonChip";
 import { BUTTON, PILL } from "../components/pill";
 import {
 	DueChip,
@@ -277,6 +277,7 @@ import {
 } from "../hooks/useBacklogReview";
 import { CROW_TAG } from "../hooks/useCrow";
 import { endSession, useDone } from "../hooks/useDone";
+import { useFirstRun } from "../hooks/useFirstRun";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { useMyTasks, useOdinTasks } from "../hooks/useOdinTasks";
@@ -372,6 +373,7 @@ import { HostScreenView } from "./HostScreenView";
 import { deliverOnHost } from "./host-delivery";
 import { hostStartDelay } from "./host-start-gap";
 import { onIdleArrival, restoreAfterCompact } from "./idle-compact";
+import { atResettableLimit, resetsSoon, takeLimitReset } from "./limit-reset";
 import { MCP_SIGNED_IN_RETRY, mcpRestartKey } from "./mcp-sign-in-restart";
 import { menuTop } from "./menu-fit";
 import {
@@ -381,7 +383,7 @@ import {
 	startMove,
 	withHeld,
 } from "./moving-home";
-import { BOARD_COLUMN_MIN_W, NextInLine, TonightCount } from "./NextInLine";
+import { NextInLine, NextInLineStrip } from "./NextInLine";
 import { NightAgentLive } from "./NightAgentLive";
 import {
 	PING_WHEN_TITLE,
@@ -430,6 +432,7 @@ import { type TodayCard, TodayOverview, TodayWarm } from "./TodayOverview";
 import { shouldShowToday } from "./today";
 import { TRANSIENT_RETRY, transientRetryKey } from "./transient-retry";
 import { moveToVsCode } from "./vscode-move";
+import { FirstTaskStopped, Welcome } from "./Welcome";
 
 /**
  * The same marks the feed tabs use, so a section header reads as its source at
@@ -457,8 +460,15 @@ const SECTION_ICON: Record<BoardSection, IconType> = {
 };
 
 export const Route = createFileRoute("/_authenticated/_odin/board/")({
-	component: DevBoardPage,
+	component: BoardOrWelcome,
 });
+
+/** A profile with no session and no task gets the welcome screen here. */
+function BoardOrWelcome() {
+	const { stage, isWelcome } = useFirstRun();
+	if (stage === "checking") return null;
+	return isWelcome ? <Welcome /> : <DevBoardPage />;
+}
 
 /**
  * Dev Board - kanban over live agent state, styled per the agreed mock.
@@ -1192,8 +1202,17 @@ function AgentTalkMark({ paneId }: { paneId: string }) {
 }
 
 /** "Agent to agent" on a card whose session talks with a teammate's agent: the drawer shows the conversation. */
-function AgentTalkPill({ card }: { card: BoardCard }) {
+function AgentTalkPill({
+	card,
+	title,
+	contact,
+}: {
+	card: BoardCard;
+	title: string;
+	contact: string | null;
+}) {
 	const talk = useAgentTalk(card.pane.id);
+	const shown = useCardTeammate(card, title, contact);
 	if (!talk) return null;
 	// The outer span takes the row's "·" separator, so it sits before the chip, not inside it.
 	return (
@@ -1206,7 +1225,11 @@ function AgentTalkPill({ card }: { card: BoardCard }) {
 				)}
 			>
 				<AgentTalkIcon className="size-3 shrink-0" aria-hidden />
-				<TeammateFaces name={talk.name} className="size-3.5" />
+				<TeammateFaces
+					name={talk.name}
+					except={shown?.name}
+					className="size-3.5"
+				/>
 				<span className="truncate">Agent to agent · {talk.name}</span>
 			</span>
 		</span>
@@ -3223,6 +3246,49 @@ function StatusIcon({ status }: { status: PaneStatus }) {
 	);
 }
 
+/** The teammate whose face CardPerson shows. */
+function useCardTeammate(
+	card: BoardCard,
+	title: string,
+	contact: string | null,
+) {
+	const { odinSource, odinBrief } = card.pane;
+	return useTeammate(
+		contact,
+		contact || odinSource ? [] : [title, odinBrief ?? ""],
+	);
+}
+
+/**
+ * Who the card's work is with: who it came from, else, on a task I wrote
+ * myself, the teammate it names or links - as its Tasks row shows.
+ */
+function CardPerson({
+	card,
+	title,
+	contact,
+}: {
+	card: BoardCard;
+	title: string;
+	contact: string | null;
+}) {
+	const about = useCardTeammate(card, title, contact);
+	const name = contact ?? about?.name;
+	if (!name) return null;
+	// A pull request's contact is its author's GitHub login.
+	const photo =
+		about?.photo ??
+		(card.pane.odinSource === "pr"
+			? `https://github.com/${encodeURIComponent(name)}.png?size=48`
+			: undefined);
+	return (
+		<span className="inline-flex min-w-0 items-center gap-1 font-medium text-soft-foreground">
+			<PersonMark name={name} photo={photo} />
+			<span className="truncate">{name}</span>
+		</span>
+	);
+}
+
 const BoardCardTile = memo(
 	function BoardCardTile({
 		card,
@@ -3389,21 +3455,11 @@ const BoardCardTile = memo(
 									{merged ? "Dropped: PR merged" : "Dropped: PR closed"}
 								</span>
 							)}
-							{contact && (
-								<span className="inline-flex min-w-0 items-center gap-1 font-medium text-soft-foreground">
-									<span
-										className="size-1.5 shrink-0 rounded-full"
-										style={{
-											backgroundColor: personColor(contact as string).fg,
-										}}
-									/>
-									<span className="truncate">{contact}</span>
-								</span>
-							)}
+							<CardPerson card={card} title={title} contact={contact} />
 							<RepoPill card={card} />
 							<PrPill card={card} live={card.status === "working"} />
 							<AgentsPill card={card} />
-							<AgentTalkPill card={card} />
+							<AgentTalkPill card={card} title={title} contact={contact} />
 							{!!ciChecks && (
 								<span
 									title={`CI running: ${ciChecks}`}
@@ -4621,6 +4677,10 @@ function DevBoardPage() {
 				)
 			)
 				continue;
+			const { text } = await utils.client.terminal.readScreen
+				.query({ paneId: pane.id })
+				.catch(() => ({ text: null }));
+			if (text && limitWaitOnScreen(text)) continue;
 			const column = withMergeReady(
 				boardColumn(pane.status ?? "idle", true, pane.odinParked ?? false),
 				pane.id,
@@ -4745,7 +4805,10 @@ function DevBoardPage() {
 		const atFreePrompt = async () => {
 			const { text } = await readScreen();
 			return (
-				!!text && odinScreenStatus(text) === "review" && inputBoxEmpty(text)
+				!!text &&
+				odinScreenStatus(text) === "review" &&
+				inputBoxEmpty(text) &&
+				!limitWaitOnScreen(text)
 			);
 		};
 		if (!(await atFreePrompt())) return;
@@ -4989,12 +5052,12 @@ function DevBoardPage() {
 	const { ref: searchRef, hint: searchHint } = useSearchHotkey();
 	// Highlight the Idle column while a card is dragged over it.
 	const [dragOverIdle, setDragOverIdle] = useState(false);
-	// "Next in line" column - hidden until you ask for it; remembered per machine.
+	// The "Next in line" panel - open until you fold it; remembered per machine.
 	const [isNextOpen, setIsNextOpen] = useState(() => {
 		try {
-			return localStorage.getItem("odin:board-next-open") === "1";
+			return localStorage.getItem("odin:board-next-open") !== "0";
 		} catch {
-			return false;
+			return true;
 		}
 	});
 	const toggleNext = () => {
@@ -7394,13 +7457,13 @@ function DevBoardPage() {
 		const resume = async () => {
 			// The list is polled: a session that started since the last poll isn't
 			// on it, and resuming that one ends the Claude that just started.
-			if (died) {
+			if (!alivePaneIds.has(card.pane.id)) {
 				const now = await utils.client.terminal.listDaemonSessions
 					.query()
 					.catch(() => null);
 				if (now) utils.terminal.listDaemonSessions.setData(undefined, now);
 				if (
-					now?.sessions.some((s) => s.sessionId === died.pane.id && s.isAlive)
+					now?.sessions.some((s) => s.sessionId === card.pane.id && s.isAlive)
 				)
 					return;
 			}
@@ -7428,6 +7491,36 @@ function DevBoardPage() {
 	// runs Odin's Claude command again, which then picks the key.
 	const planLimitResumedRef = useRef(new Set<string>());
 	const planLimitCheckingRef = useRef(new Set<string>());
+	// One session at a time: a reset lifts the limit for all of them, and two
+	// asking at once could use up two.
+	const limitResetRef = useRef({
+		turn: Promise.resolve(false),
+		usedAt: 0,
+		triedAt: new Map<string, number>(),
+	});
+	const resetPlanLimit = (paneId: string, failedAt: number) => {
+		const state = limitResetRef.current;
+		const attempt = async () => {
+			// Another session's reset lifted the limit this one stopped at.
+			if (state.usedAt > failedAt) return true;
+			const usage = await electronTrpcClient.resourceMetrics.getClaudeUsage
+				.query()
+				.catch(() => null);
+			if (usage && resetsSoon([usage.fiveHour, usage.week], Date.now()))
+				return false;
+			const used = await takeLimitReset({
+				read: hostDeps(paneId).readScreen,
+				write: (data) =>
+					electronTrpcClient.terminal.write.mutate({ paneId, data }),
+				sleep: hostDeps(paneId).sleep,
+			});
+			if (used) state.usedAt = Date.now();
+			return used;
+		};
+		state.turn = state.turn.then(attempt, attempt);
+		return state.turn;
+	};
+	const resetPlanLimitRef = useRef(resetPlanLimit);
 	useEffect(() => {
 		const failed = [...cardsByStatus.values()]
 			.flat()
@@ -7458,6 +7551,40 @@ function DevBoardPage() {
 							sessionId,
 						}),
 					]);
+					// A free reset Claude offers comes before the API key. Once per
+					// pane in ten minutes: one that didn't help isn't tried in a loop.
+					const paneId = card.pane.id;
+					const tried = limitResetRef.current.triedAt;
+					if (
+						useLimitReset.getState().enabled &&
+						atResettableLimit(transcript.messages.at(-1)) &&
+						Date.now() - (tried.get(paneId) ?? 0) > 10 * 60_000
+					) {
+						tried.set(paneId, Date.now());
+						const reset = await resetPlanLimitRef
+							.current(paneId, card.pane.odinStatusAt ?? Date.now())
+							.catch(() => false);
+						if (reset) {
+							toast.info("Plan limit reset with a free reset from Claude", {
+								description: taskName(card),
+							});
+							// Claude goes on by itself when it was waiting for the reset.
+							await new Promise((done) => setTimeout(done, 8000));
+							const { text } =
+								await electronTrpcClient.terminal.readScreen.query({ paneId });
+							if (
+								text &&
+								odinScreenStatus(text) === "review" &&
+								inputBoxEmpty(text)
+							)
+								await typeIntoClaude(
+									(input) => electronTrpcClient.terminal.write.mutate(input),
+									paneId,
+									PLAN_LIMIT_OPENING,
+								);
+							return;
+						}
+					}
 					// The host has its own plan-limit switch: only the stale key
 					// is handled here for its sessions. The restart there runs
 					// the host's launch again, with its 401 check on the key.
@@ -7712,6 +7839,8 @@ function DevBoardPage() {
 		useTabsStore.setState((state) => ({
 			panes: withPlaceOf(state.panes, card.pane.id, result.paneId),
 		}));
+		const { release, restore } = useReplyWatch.getState();
+		restore(release(card.pane.id), result.paneId);
 		// The new card replaces the lost one: left behind, every start-over
 		// added a card and the board filled with copies of one task.
 		useTabsStore.getState().removePane(card.pane.id);
@@ -8791,7 +8920,19 @@ function DevBoardPage() {
 	);
 
 	return (
-		<div className="flex h-full flex-col">
+		<div
+			className={cn(
+				"flex h-full flex-col pl-(--next-w)",
+				isNextOpen ? "[--next-w:clamp(220px,22vw,320px)]" : "[--next-w:36px]",
+			)}
+		>
+			{/* Beside the whole board, header included: what to start next is not a
+			    session status, so it must not read as one more column. */}
+			{isNextOpen ? (
+				<NextInLine onFold={toggleNext} />
+			) : (
+				<NextInLineStrip onOpen={toggleNext} />
+			)}
 			{hostsDown.map(({ host, sessions }) => (
 				<HostDownBanner key={host} host={host} sessions={sessions} />
 			))}
@@ -8856,7 +8997,7 @@ function DevBoardPage() {
 								: "border-border bg-card text-muted-foreground hover:text-foreground",
 						)}
 					>
-						<option value="">All sessions</option>
+						<option value="">All tasks</option>
 						{starredCount > 0 && (
 							<option value="starred">★ Starred ({starredCount})</option>
 						)}
@@ -8935,31 +9076,6 @@ function DevBoardPage() {
 						/>,
 						viewToggleSlot,
 					)}
-				{/* A view toggle, not a filter - kept apart from search and the dropdown. */}
-				<button
-					type="button"
-					onClick={toggleNext}
-					aria-pressed={isNextOpen}
-					title={
-						isNextOpen
-							? "Hide the Next in line column"
-							: "Show the tasks worth starting next"
-					}
-					className={cn(
-						"flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium",
-						isNextOpen
-							? "border-primary bg-primary/15 text-foreground"
-							: "border-border bg-card text-muted-foreground hover:text-foreground",
-					)}
-				>
-					{isNextOpen ? (
-						<LuEye className="size-3.5" aria-hidden />
-					) : (
-						<LuEyeOff className="size-3.5" aria-hidden />
-					)}
-					Next in line
-					<TonightCount />
-				</button>
 			</div>
 
 			<SessionReminders />
@@ -9147,6 +9263,7 @@ function DevBoardPage() {
 					}}
 				/>
 			)}
+			<FirstTaskStopped />
 			<div
 				className={cn(
 					"flex min-h-0 flex-1 gap-3 overflow-x-auto px-[18px] pb-[18px] pt-1",
@@ -9251,8 +9368,9 @@ function DevBoardPage() {
 								// The column wears its status: a hairline of the hue along the
 								// top and a wash that fades out under the header. The cards
 								// stay neutral - the colour says where they are, not what.
-								BOARD_COLUMN_MIN_W,
-								"relative flex flex-1 flex-col overflow-hidden rounded-xl border bg-tertiary/85 bg-[linear-gradient(to_bottom,color-mix(in_oklab,var(--col)_9%,transparent),transparent_160px)]",
+								// A low floor, so zooming in narrows every column instead of
+								// pushing the last ones off screen.
+								"relative flex min-w-[120px] flex-1 flex-col overflow-hidden rounded-xl border bg-tertiary/85 bg-[linear-gradient(to_bottom,color-mix(in_oklab,var(--col)_9%,transparent),transparent_160px)]",
 								isDropTarget && dragOverIdle
 									? "border-primary bg-primary/15"
 									: "border-border",
@@ -9352,8 +9470,6 @@ function DevBoardPage() {
 						</div>
 					);
 				})}
-				{/* Last, so it opens under its toggle at the header's right end. */}
-				{isNextOpen && <NextInLine />}
 			</div>
 
 			{/* No Completed strip and no link to one: the Task History pane in the

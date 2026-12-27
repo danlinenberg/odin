@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { addressToUrl, slackThread, slackWebClientUrl } from "./in-app-browser";
+import {
+	addressToUrl,
+	slackAppUrl,
+	slackThread,
+	slackWebClientUrl,
+} from "./in-app-browser";
 
 describe("slackThread", () => {
 	it("reads a reply's thread off its link", () => {
@@ -58,6 +63,30 @@ describe("slackWebClientUrl", () => {
 		]) {
 			expect(slackWebClientUrl(url)).toBe(url);
 		}
+	});
+});
+
+describe("slackAppUrl", () => {
+	const page = "https://app.slack.com/client/T0123/C0123";
+
+	it("opens the channel the page is on", () => {
+		expect(slackAppUrl(page, page)).toBe("slack://channel?team=T0123&id=C0123");
+	});
+
+	it("opens the message you came for, while its channel is still shown", () => {
+		const link =
+			"https://acme.slack.com/archives/C0123/p1700000000123456?thread_ts=1690000000.000100";
+		expect(slackAppUrl(page, link)).toBe(
+			"slack://channel?team=T0123&id=C0123&message=1700000000.123456&thread_ts=1690000000.000100",
+		);
+		expect(slackAppUrl("https://app.slack.com/client/T0123/D0456", link)).toBe(
+			"slack://channel?team=T0123&id=D0456",
+		);
+	});
+
+	it("has nothing for a page that is no Slack conversation", () => {
+		expect(slackAppUrl("https://github.com/acme/app", page)).toBeNull();
+		expect(slackAppUrl("https://acme.slack.com/signin", page)).toBeNull();
 	});
 });
 

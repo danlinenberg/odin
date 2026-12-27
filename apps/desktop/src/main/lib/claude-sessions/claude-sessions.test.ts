@@ -1404,6 +1404,18 @@ describe("activeLoop", () => {
 		).toBeNull();
 	});
 
+	test("a cron with no run left before it expires is no loop", () => {
+		// "Tonight only": recurring, but its date comes round again in a year.
+		const at = (day: number) => new Date(2026, 8, day, 12);
+		const tonight = call(
+			"CronCreate",
+			{ cron: "13,43 0-7 24 9 *", prompt: "p" },
+			at(23).toISOString(),
+		);
+		expect(activeLoop(tonight, at(23).getTime())?.kind).toBe("cron");
+		expect(activeLoop(tonight, at(24).getTime())).toBeNull();
+	});
+
 	test("a self-paced wakeup holds until it's overdue or stopped", () => {
 		const wake = call("ScheduleWakeup", { delaySeconds: 600, prompt: "go" });
 		expect(activeLoop(wake, now)?.kind).toBe("wakeup");
@@ -1875,6 +1887,48 @@ describe("turnSteps - what Claude ran since your last message", () => {
 	});
 	test("no message of yours in the log: no turn", () => {
 		expect(turnSteps(call("a", "Read", { file_path: "/x" }))).toBeNull();
+	});
+	const said = (text: string, stop: string, at: string) =>
+		JSON.stringify({
+			type: "assistant",
+			timestamp: at,
+			message: {
+				id: "end",
+				stop_reason: stop,
+				content: [{ type: "text", text }],
+			},
+		});
+	const finished = [
+		typed("first", "2026-10-23T01:00:00Z"),
+		call("a", "Read", { file_path: "/x/old.ts" }),
+		result("a"),
+		said("Done.", "end_turn", "2026-10-23T01:05:00Z"),
+	];
+	test("a finished turn is not the one under way: your next message isn't in the log yet", () => {
+		expect(turnSteps(finished.join("\n"))).toBeNull();
+	});
+	test("words before a tool call don't end the turn", () => {
+		const turn = turnSteps(
+			[...finished.slice(0, 3), said("Next.", "tool_use", "x")].join("\n"),
+		);
+		expect(turn?.start).toBe("2026-10-23T01:00:00Z");
+	});
+	test("an interrupted turn is over too", () => {
+		const stopped = JSON.stringify({
+			type: "user",
+			message: { content: "[Request interrupted by user]" },
+		});
+		expect(turnSteps([...finished.slice(0, 3), stopped].join("\n"))).toBeNull();
+	});
+	test("Claude woken by a background task hours later counts from there", () => {
+		const woken = JSON.stringify({
+			...JSON.parse(call("b", "Bash", { command: "ls" }, "m9", 50)),
+			timestamp: "2026-10-23T11:00:00Z",
+		});
+		const turn = turnSteps([...finished, woken].join("\n"));
+		expect(turn?.start).toBe("2026-10-23T11:00:00Z");
+		expect(turn?.total).toBe(1);
+		expect(turn?.tokens).toBe(50);
 	});
 });
 

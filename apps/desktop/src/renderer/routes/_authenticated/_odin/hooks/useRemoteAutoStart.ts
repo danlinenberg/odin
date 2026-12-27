@@ -7,6 +7,7 @@ import { AUTO_START_SOURCES } from "shared/auto-start";
 import { QUEUE_STARTED_TAG } from "shared/odin-tags";
 import { type AllItem, livePanesOn } from "../all/all-items";
 import { useNextInLineQueue } from "../board/NextInLine";
+import { dayOf, useReminders } from "../components/Reminders";
 import { startedOnHost } from "./host-started";
 
 /** How often the waiting rows are handed to the main process. */
@@ -37,10 +38,18 @@ export function useRemoteAutoStart(): void {
 				// Every row, not only the waiting ones: an old task whose session
 				// ended would otherwise come back as new and start again.
 				const { rows: all, slackTaken, loaded } = latest.current;
+				// Only a day you set in Odin holds a task back: a due date from Jira
+				// or Notion is a deadline, and the work starts before it.
+				const { reminders } = useReminders.getState();
+				const today = dayOf(Date.now());
 				const rows = [
 					...all
 						.filter((item) => SOURCES.has(item.source))
-						.map((item) => ({ source: item.source, key: item.key })),
+						.map((item) => ({
+							source: item.source,
+							key: item.key,
+							later: (reminders[item.key]?.due ?? "") > today,
+						})),
 					...slackTaken.map((key) => ({ source: "Slack", key })),
 				];
 				// No rows and no feed answered yet: still loading, nothing to learn.

@@ -11,6 +11,7 @@ import { useIdleClose } from "renderer/stores/idle-close";
 import { useIdleCompact } from "renderer/stores/idle-compact";
 import { useInAppBrowser } from "renderer/stores/in-app-browser";
 import { useLaunchLimits } from "renderer/stores/launch-limits";
+import { useLimitReset } from "renderer/stores/limit-reset";
 import {
 	MAX_NIGHT_SESSIONS,
 	useNextInLinePrompt,
@@ -229,6 +230,12 @@ export function huginnSettings(utils: Utils): HuginnSetting[] {
 			kind: { type: "number", min: 0, max: 168, step: 0.5, unit: "hours" },
 			read: () => useIdleClose.getState().hours,
 			write: (value) => useIdleClose.getState().setHours(value as number),
+		},
+		{
+			label: "Use free limit resets",
+			kind: { type: "switch" },
+			read: () => useLimitReset.getState().enabled,
+			write: (value) => useLimitReset.getState().setEnabled(value as boolean),
 		},
 		gsdGlobal,
 		gsdLimit("Merge pull requests", "merge"),

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
 	GSD_ALLOW_NOTHING,
+	GSD_ASKED,
 	GSD_NEVER_SEND,
 	GSD_NO_QUIT,
 	GSD_NO_WINDOWS,
@@ -9,6 +10,7 @@ import {
 	gsdBrief,
 	gsdHeld,
 	gsdLimitsLine,
+	gsdNever,
 	isForbiddenItem,
 	isMergeItem,
 	isSendItem,
@@ -82,14 +84,22 @@ test("some commands stay held with every setting on", () => {
 	])
 		expect(gsdHeld(command, all)).toContain("never");
 	expect(gsdHeld("rm -rf ~/dev/app/dist", all)).toBeNull();
+	// Asking for it yourself lifts a setting, never these.
+	expect(gsdNever("rm -rf ~")).toContain("never");
+	expect(gsdNever("gh pr merge 12")).toBeNull();
+	expect(gsdNever("open https://example.com")).toBeNull();
 });
 
 test("the limits are told in words, and nothing when all are lifted", () => {
-	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain("don't merge");
-	expect(gsdLimitsLine(all)).toBe(
-		`${GSD_READS} ${GSD_OWN_RULES} ${GSD_NEVER_SEND} ${GSD_NO_WINDOWS} ${GSD_NO_QUIT}`,
+	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain(
+		"don't, unless I asked for it, merge",
 	);
-	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain("never send or submit");
+	expect(gsdLimitsLine(all)).toBe(
+		`${GSD_READS} ${GSD_ASKED} ${GSD_OWN_RULES} ${GSD_NEVER_SEND} ${GSD_NO_WINDOWS} ${GSD_NO_QUIT}`,
+	);
+	expect(gsdLimitsLine(GSD_ALLOW_NOTHING)).toContain(
+		"never send or submit anything I didn't ask you to send",
+	);
 	expect(isMergeItem("Merge PR #12")).toBe(true);
 	expect(isMergeItem("Tell me the export format [CSV | page]")).toBe(false);
 	expect(isMergeItem("Approve pushing the v1.2.3 release tag")).toBe(true);

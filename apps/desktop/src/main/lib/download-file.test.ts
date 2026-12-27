@@ -66,6 +66,28 @@ describe("downloadFile", () => {
 		expect(d.progress.at(-1)).toEqual([BODY.length, BODY.length]);
 	});
 
+	test("resumes when the body ends short of its length without an error", async () => {
+		const realFetch = globalThis.fetch;
+		let calls = 0;
+		globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+			if (calls++ > 0) return realFetch(...args);
+			return new Response(BODY.subarray(0, CUT), {
+				headers: { "content-length": String(BODY.length), etag: '"a"' },
+			});
+		}) as typeof fetch;
+		try {
+			const d = await download((res) => {
+				res.writeHead(206, { "content-length": BODY.length - CUT });
+				res.end(BODY.subarray(CUT));
+			});
+			await d.done;
+			expect(readFileSync(d.path).equals(BODY)).toBe(true);
+			expect(d.seen).toEqual([`bytes=${CUT}-`]);
+		} finally {
+			globalThis.fetch = realFetch;
+		}
+	});
+
 	test("resumes a connection that goes silent instead of hanging", async () => {
 		const d = await download(partial(() => {}));
 		await d.done;

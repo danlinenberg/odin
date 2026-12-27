@@ -24,6 +24,21 @@ describe("newAutoStartRows", () => {
 		expect(again.changed).toBe(false);
 	});
 
+	test("a row due on a later day is new on that day, not before", () => {
+		const row = { source: "Tasks", key: "task:1" };
+		const before = newAutoStartRows({ Tasks: [] }, [{ ...row, later: true }]);
+		expect(before.fresh).toEqual([]);
+		expect(before.changed).toBe(false);
+		const onTheDay = newAutoStartRows(before.seen, [row]);
+		expect(onTheDay.fresh).toEqual([row]);
+	});
+
+	test("a row due later that already waited at the baseline never starts", () => {
+		const row = { source: "Tasks", key: "task:1" };
+		const { seen } = newAutoStartRows(undefined, [{ ...row, later: true }]);
+		expect(newAutoStartRows(seen, [row]).fresh).toEqual([]);
+	});
+
 	test("a source seen for the first time later still gets a baseline", () => {
 		const { fresh, seen } = newAutoStartRows({ Jira: ["jira:A-1"] }, [
 			{ source: "GitHub", key: "pr:1" },

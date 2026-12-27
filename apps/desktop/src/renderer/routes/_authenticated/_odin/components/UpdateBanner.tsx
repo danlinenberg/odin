@@ -6,9 +6,9 @@ import {
 } from "shared/auto-update";
 
 /**
- * A full-width strip under the top bar while a newer release is out. Nothing
- * installs on its own: the button downloads, quits and swaps. "Later" hides it
- * until the next hourly check finds the release again.
+ * A full-width strip under the top bar while a newer release is out. The
+ * button downloads, quits and swaps; the updater does the same by itself once
+ * Odin is fully idle. "Later" hides it until the next hourly check.
  */
 export function UpdateBanner() {
 	const [update, setUpdate] = useState<AutoUpdateStatusEvent>();

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 import { app, dialog } from "electron";
 import { quitApp } from "main/index";
+import { BACKGROUND_LAUNCH_ARG } from "main/lib/idle-update";
 import { getDaemonTerminalManager, restartDaemon } from "main/lib/terminal";
 import { signedUnlike } from "main/lib/terminal-host/parked-bundle";
 
@@ -12,7 +13,12 @@ import { signedUnlike } from "main/lib/terminal-host/parked-bundle";
  */
 export function restartOdin(): void {
 	if (process.env.NODE_ENV !== "development") {
-		app.relaunch();
+		// An idle update's launch flag is for that one launch only.
+		app.relaunch({
+			args: process.argv
+				.slice(1)
+				.filter((arg) => arg !== BACKGROUND_LAUNCH_ARG),
+		});
 		quitApp();
 		return;
 	}

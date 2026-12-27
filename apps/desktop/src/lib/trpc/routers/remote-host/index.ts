@@ -1684,7 +1684,8 @@ export const createRemoteHostRouter = () =>
 		/**
 		 * Every row the feeds show, waiting or not, handed in on every look:
 		 * answers the ones to start now - new since the last look, from a source
-		 * switched on, while the host is on. Every row is recorded either way,
+		 * switched on, while the host is on. Every row but one due on a later day
+		 * is recorded either way,
 		 * so a source switched on later starts only what arrives after, and a
 		 * task whose session ended is not new when it waits again. Here, not in the
 		 * window, so a reload can't start a row twice.
@@ -1692,7 +1693,13 @@ export const createRemoteHostRouter = () =>
 		claimNewTasks: publicProcedure
 			.input(
 				z.object({
-					rows: z.array(z.object({ source: z.string(), key: z.string() })),
+					rows: z.array(
+						z.object({
+							source: z.string(),
+							key: z.string(),
+							later: z.boolean().optional(),
+						}),
+					),
 					/** Sources whose feed has answered, even with no rows. */
 					loaded: z.array(z.string()).optional(),
 				}),

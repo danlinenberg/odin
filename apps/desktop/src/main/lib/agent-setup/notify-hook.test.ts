@@ -308,13 +308,23 @@ describe("getNotifyScriptContent", () => {
 			message: { content: `Output is being written to: ${out}. You will…` },
 			toolUseResult: { backgroundTaskId: "b1" },
 		});
-		const stopOn = async (lines: string[]) => {
+		// A ps that says every process has run for two hours.
+		const bin = path.join(dir, "bin");
+		mkdirSync(bin);
+		writeFileSync(path.join(bin, "ps"), "#!/bin/bash\necho 02:00:00\n", {
+			mode: 0o755,
+		});
+		const hoursOld = { PATH: `${bin}:${process.env.PATH}` };
+		const stopOn = async (lines: string[], env?: Record<string, string>) => {
 			writeFileSync(transcript, `${lines.join("\n")}\n`);
-			const result = await runNotifyHook({
-				hook_event_name: "Stop",
-				transcript_path: transcript,
-				last_assistant_message: "Waiting on CI.",
-			});
+			const result = await runNotifyHook(
+				{
+					hook_event_name: "Stop",
+					transcript_path: transcript,
+					last_assistant_message: "Waiting on CI.",
+				},
+				{ env },
+			);
 			return result.stderr.toString();
 		};
 		// The poll holds its output file open while it runs.
@@ -327,12 +337,26 @@ describe("getNotifyScriptContent", () => {
 			expect(await stopOn([launch, "<task-id>b1</task-id>"])).toContain(
 				"event=Stop ",
 			);
-			// Launched in an earlier turn (a dev server): this turn is over.
 			const prompt = JSON.stringify({
 				type: "user",
 				message: { role: "user", content: "Which one should I use?" },
 			});
-			expect(await stopOn([launch, prompt])).toContain("event=Stop ");
+			// You asked something during the wait: the wait is still on.
+			expect(await stopOn([launch, prompt])).toContain("event=Start ");
+			// Up for hours since an earlier turn (a dev server): this turn is over.
+			expect(await stopOn([launch, prompt], hoursOld)).toContain("event=Stop ");
+			// Another command's end woke Claude: not your prompt, still this turn.
+			const woken = JSON.stringify({
+				type: "user",
+				message: {
+					role: "user",
+					content: "<task-notification>\n<task-id>b0</task-id>",
+				},
+				origin: { kind: "task-notification", producer: "session-task" },
+			});
+			expect(await stopOn([prompt, launch, woken], hoursOld)).toContain(
+				"event=Start ",
+			);
 			// A tool result after the prompt is still this turn.
 			expect(await stopOn([prompt, launch])).toContain("event=Start ");
 		} finally {

@@ -16,6 +16,7 @@ import {
 	odinScreenStatus,
 } from "shared/odin-screen-status";
 import type { PaneStatus } from "shared/tabs-types";
+import { createPhoneUse } from "../phone-use";
 import { doneMarks } from "./inbox";
 
 /**
@@ -49,6 +50,8 @@ export const hostPaths = {
 export type SnapshotCard = ActiveSession & {
 	sessionId: string;
 	profile?: string;
+	/** When the phone last drove it through the laptop (phone-use.ts). */
+	phoneAt?: number;
 };
 
 /** What the laptop sends: its remote cards on this host, and the host's name. */
@@ -101,6 +104,11 @@ export function starMarks(): Map<string, boolean> {
 		return new Map();
 	}
 }
+
+/** When the phone last drove each session through this host, by Claude session. */
+export const phoneUse = createPhoneUse(() =>
+	join(hostPaths.dir, "phone-used.json"),
+);
 
 /** tmux session name -> the laptop card's id, from the run scripts' files. */
 export function readPaneFiles(): Map<string, string> {

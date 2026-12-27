@@ -204,6 +204,18 @@ function hostFetch(link: string): OdinFetch | null {
 	return fetch;
 }
 
+/** The sessions the board says live on a remote host, with that host's name. */
+const paneHosts = new Map<string, string>();
+/** That host's channel; undefined for one this phone has no link to. */
+function hostOfPane(paneId: string): OdinFetch | undefined {
+	const name = paneHosts.get(paneId);
+	if (!name) return undefined;
+	const link = [awayLink(localStorage), ...awayClusterLinks(localStorage)].find(
+		(each) => each && parsePairLink(each)?.remoteHost === name,
+	);
+	return (link && hostFetch(link)) || undefined;
+}
+
 const clusterFetches = new Map<string, OdinFetch>();
 /**
  * The remote host that answers with the Mac away: the one of the profile
@@ -221,6 +233,7 @@ function awayHost(): OdinFetch | null {
 		fetch = clusterFetch(
 			main,
 			others.flatMap((l) => hostFetch(l) ?? []),
+			hostOfPane,
 		);
 		clusterFetches.set(key, fetch);
 	}
@@ -252,9 +265,8 @@ const demoFetch: OdinFetch = async (input, init) => {
 
 const pairing = devToken || demo ? null : savedPairing();
 const hostPairing = devToken || demo ? null : savedHostPairing();
-/** Paneids the board says live on the host: a GET about one skips the Mac. */
-const panesOnHost = new Set<string>();
-const isPaneOnHost = (paneId: string) => panesOnHost.has(paneId);
+/** A GET about a session on a host this phone reaches skips the Mac. */
+const isPaneOnHost = (paneId: string) => !!hostOfPane(paneId);
 /**
  * Odin's API: through the channel (the Mac's, with the remote host's for its
  * sessions while the Mac is away), the demo's samples, or fake-odin in dev.
@@ -322,7 +334,15 @@ function useFoldedGroups(): [string[], (name: string) => void] {
 	return [folded, fold];
 }
 
-const SLOW_QUERIES = new Set(["brief", "links", "screens", "search"]);
+const SLOW_QUERIES = new Set([
+	"brief",
+	"links",
+	"screens",
+	"search",
+	// The Mac's window answers it, in seconds when it is busy: batched with
+	// `session`, it held the conversation back as the screen opened.
+	"dismissed",
+]);
 const phone = createTRPCReact<PhoneRouter>();
 const client = phone.createClient({
 	links: [
@@ -856,10 +876,11 @@ function Home() {
 	// straight there, so the Mac's ssh to the host is one round trip saved.
 	useEffect(() => {
 		if (!board.data) return;
-		panesOnHost.clear();
-		for (const row of board.data.sessions)
-			if ((row as { remote?: string | null }).remote)
-				panesOnHost.add(row.paneId);
+		paneHosts.clear();
+		for (const row of board.data.sessions) {
+			const { remote } = row as { remote?: string | null };
+			if (remote) paneHosts.set(row.paneId, remote);
+		}
 	}, [board.data]);
 	// The Mac's last board is its own profile's: not another one picked here.
 	const onMacOnly =
@@ -1677,7 +1698,13 @@ function Session({ paneId }: { paneId: string }) {
 	// Every render: no deps on purpose.
 	useEffect(stick);
 	const data = session.data;
-	const status = (data?.status ?? "idle") as PaneStatus;
+	// Until this visit's first answer, `data` is the last visit's: its Working
+	// row span on a session that had long answered. The board's card is newer.
+	const caughtUp = session.isFetchedAfterMount;
+	const row = caughtUp
+		? undefined
+		: utils.board.getData()?.sessions.find((each) => each.paneId === paneId);
+	const status = (row?.column ?? data?.status ?? "idle") as PaneStatus;
 	// The last poll failed: what's on screen is the last answer, not now.
 	const offline = session.isError && !!data;
 	const line = statusLine(status, offline);
@@ -1798,7 +1825,7 @@ function Session({ paneId }: { paneId: string }) {
 					</div>
 				</div>
 				<div className="mt-1 truncate text-[17px] font-semibold">
-					{data?.title ?? "…"}
+					{data?.title ?? row?.title ?? "…"}
 				</div>
 				{/* The status, with the card's chips beside it on the same row. */}
 				<div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -1912,7 +1939,13 @@ function Session({ paneId }: { paneId: string }) {
 						</div>
 					))}
 				</div>
-				{status === "working" && !offline && (
+				{!caughtUp && (
+					<div className="my-3 flex items-center gap-2 px-1 text-sm text-muted-foreground">
+						<LuLoaderCircle className="size-4 shrink-0 animate-spin" />
+						{data ? "Getting the latest…" : "Opening the conversation…"}
+					</div>
+				)}
+				{caughtUp && status === "working" && !offline && (
 					<WorkingCard
 						activity={odinActivity(data?.screen ?? "")}
 						turn={data && "turn" in data ? data.turn : null}

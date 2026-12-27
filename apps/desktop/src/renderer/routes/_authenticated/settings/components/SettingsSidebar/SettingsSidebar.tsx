@@ -24,7 +24,11 @@ export function SettingsSidebar() {
 
 	const open = (entry: SettingEntry) => {
 		setQuery("");
-		void navigate({ to: entry.to }).then(() => revealSetting(entry.label));
+		void navigate(
+			entry.to === "/agent-talk"
+				? { to: entry.to, search: { view: "settings" } }
+				: { to: entry.to },
+		).then(() => revealSetting(entry.label));
 	};
 
 	return (

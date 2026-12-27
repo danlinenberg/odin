@@ -95,15 +95,20 @@ export function cronMatches(cron: Cron, date: Date): boolean {
 }
 
 /**
- * The next minute this fires, searching forward from `from` (exclusive).
+ * The next minute this fires, searching forward from `from` (exclusive), for
+ * `days` at most.
  */
-export function nextRun(expr: string, from: Date = new Date()): Date | null {
+export function nextRun(
+	expr: string,
+	from: Date = new Date(),
+	days = 366,
+): Date | null {
 	const cron = parseCron(expr);
 	if (!cron) return null;
 	const at = new Date(from);
 	at.setSeconds(0, 0);
 	at.setMinutes(at.getMinutes() + 1);
-	for (let i = 0; i < 366 * 24 * 60; i++) {
+	for (let i = 0; i < days * 24 * 60; i++) {
 		if (cronMatches(cron, at)) return at;
 		at.setMinutes(at.getMinutes() + 1);
 	}

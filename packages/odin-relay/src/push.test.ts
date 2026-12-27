@@ -90,6 +90,20 @@ test("with alert, the push shows a banner with only the count", async () => {
 		},
 		ended: [1, 2],
 	});
+	// Odin's own count of the sessions to name.
+	await push(
+		post({
+			token: "ef".repeat(32),
+			ended: [1, 2],
+			sandbox: false,
+			alert: true,
+			waiting: 1,
+		}),
+		"ip",
+	);
+	expect(JSON.parse(sent.pop()?.body ?? "").aps.alert.body).toBe(
+		"A session is waiting on you",
+	);
 	// Nothing waits: no banner, whatever Odin asked.
 	const other = "cd".repeat(32);
 	await push(

@@ -34,6 +34,7 @@ import {
 	websocketPipe,
 } from "@odin/channel";
 import electronBinary from "electron";
+import { topicSummaries } from "../src/main/lib/agent-talk/overlap-logic";
 import { CONNECT_NOTE_START } from "../src/shared/session-group";
 
 const APP_DIR = join(import.meta.dir, "..");
@@ -88,6 +89,8 @@ writeFileSync(
 					type: "terminal",
 					name: QUESTION,
 					claudeSessionId: crypto.randomUUID(),
+					// Its workspace is made up, so nothing else can say where it ran.
+					initialCwd: home,
 					odinTags: ["question"],
 				},
 				// What a late change leaves when its pane has closed: no id, tab
@@ -168,6 +171,26 @@ writeFileSync(
 	}),
 );
 
+// Sam's session is about a topic this Odin follows: Huginn asks to connect.
+const TOPIC = "Smoke onboarding topic";
+const odinConfig = join(home, ".config", "odin.json");
+mkdirSync(join(home, ".config"), { recursive: true });
+writeFileSync(odinConfig, JSON.stringify({ agentTalk: { topics: [TOPIC] } }));
+writeFileSync(
+	join(home, ".odin", "agent-overlap.json"),
+	JSON.stringify({
+		matches: {
+			eeeeeeeeeeeeeeeeeeeeeeee: {
+				peer: "teammate-sam",
+				paneId: topicSummaries([TOPIC])[0].id,
+				theirSession: "pane-s1",
+				about: "Smoke shorter sign-up",
+				at: now,
+			},
+		},
+	}),
+);
+
 // A teammate to ask, whose Odin never answers.
 writeFileSync(
 	join(home, ".odin", "agent-team.json"),
@@ -194,7 +217,9 @@ writeFileSync(
 // A checkout for sessions to start in, and a stand-in for Claude Code: it
 // records how Odin invoked it and the pane it runs in, then stays alive the
 // way a working session does.
-const repo = join(home, "dev", "smoke-repo");
+// Directly in home, so Odin doesn't detect a default folder from it: the first
+// start has none, and the step on that sets this one after.
+const repo = join(home, "smoke-repo");
 mkdirSync(repo, { recursive: true });
 writeFileSync(
 	join(home, ".gitconfig"),
@@ -205,7 +230,7 @@ for (const args of [
 	["commit", "-q", "--allow-empty", "-m", "init"],
 ])
 	Bun.spawnSync(["git", "-C", repo, ...args], { env: { ...env } });
-env.DAN_DEFAULT_REPO = repo;
+delete env.DAN_DEFAULT_REPO;
 // Either would point the app at the real config or shell setup.
 delete env.ODIN_CONFIG_PATH;
 delete env.ZDOTDIR;
@@ -314,6 +339,8 @@ if (!target?.webSocketDebuggerUrl) {
 }
 
 const exceptions: string[] = [];
+/** Every alert or confirm the page opened, each answered with Cancel. */
+const dialogs: string[] = [];
 const ws = new WebSocket(target?.webSocketDebuggerUrl as string);
 let nextId = 1;
 const pending = new Map<number, (m: CdpReply) => void>();
@@ -328,6 +355,10 @@ ws.onmessage = (e) => {
 	if (m.method === "Runtime.exceptionThrown") {
 		const d = m.params.exceptionDetails;
 		exceptions.push(d.exception?.description ?? d.text);
+	}
+	if (m.method === "Page.javascriptDialogOpening") {
+		dialogs.push(m.params.message);
+		void send("Page.handleJavaScriptDialog", { accept: false });
 	}
 	pending.get(m.id)?.(m);
 	pending.delete(m.id);
@@ -344,7 +375,16 @@ function send(method: string, params: object = {}): Promise<CdpResult> {
 		),
 	);
 }
-await send("Runtime.enable");
+// A system box opened before this attached blocks the page, and with it every
+// call below: say so now rather than at the smoke's own time limit.
+const attached = await Promise.race([
+	Promise.all([send("Page.enable"), send("Runtime.enable")]),
+	sleep(30_000),
+]);
+if (!attached) {
+	console.error("FAIL the page is blocked: did a dialog open at launch?");
+	await quit(1);
+}
 
 // Helpers for page expressions, re-declared on every call so a renderer
 // reload can't drop them. CDP can attach before <body> exists, so nothing here
@@ -419,6 +459,17 @@ async function fill(selector: string, value: string) {
 		return true;
 	})()`);
 	if (!found) throw new Error(`no field ${selector}`);
+}
+/** The New Task shortcut, which writes a task down from any screen. */
+async function openQuickAdd() {
+	const keys =
+		process.platform === "darwin"
+			? "metaKey: true"
+			: "ctrlKey: true, altKey: true";
+	await page(
+		`document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", shiftKey: true, ${keys}, bubbles: true }))`,
+	);
+	await sleep(400);
 }
 /** Fill the New task dialog and start it, with Start now switched on. */
 async function startNewTask(prompt: string) {
@@ -533,10 +584,18 @@ async function step(name: string, flow: () => Promise<void>) {
 	}
 }
 
-await step("boots straight onto the Dev Board, no sign-in", async () => {
-	await waitForText("next in line", true, 60_000);
-	for (const column of ["working", "needs you", "done", "idle"])
+await step("a new profile's welcome screen leads to the board", async () => {
+	// The first starts themselves are in smoke-first-run.ts.
+	await waitForText("What should Odin do first?", true, 60_000);
+	await click("button", "Go to the empty board");
+	await waitForText("next in line");
+	for (const column of ["working", "needs you", "final review", "idle"])
 		await waitForText(column);
+	// Next in line starts open. Folded for the steps after this one: its rows
+	// repeat the task titles they look for on the board.
+	await page(
+		`document.querySelector('button[title="Fold Next in line"]').click()`,
+	);
 	const hash = await page<string>("location.hash");
 	if (!hash.startsWith("#/board")) throw new Error(`landed on ${hash}`);
 });
@@ -552,6 +611,37 @@ const SCREENS: [string, string][] = [
 	["Done", "every session odin launched"],
 	["Dev Board", "next in line"],
 ];
+await step(
+	"Agent to agent: Connect opens the page on that match, until the teammate says yes",
+	async () => {
+		await waitForText(`about "${TOPIC}", a topic you follow`);
+		const clicked = await page<boolean>(`(() => {
+			const e = [...document.querySelectorAll("[data-sonner-toast] button[data-action]")]
+				.find((b) => b.textContent === "Connect");
+			e?.click();
+			return !!e;
+		})()`);
+		if (!clicked) throw new Error("no Connect in Huginn's bubble");
+		await waitForText("the conversation opens here once they say yes too");
+		await waitForText("waiting to connect to someone's agent");
+		if (SHOTS) {
+			const { data } = await send("Page.captureScreenshot");
+			await Bun.write(
+				join(SHOTS, "agent-connect.png"),
+				Buffer.from(data as string, "base64"),
+			);
+		}
+		// My yes taken back: the page goes on to the other conversations.
+		await click("button", "Take back your yes");
+		await waitForText(
+			"the conversation opens here once they say yes too",
+			false,
+		);
+		await waitForText("smoke migration question");
+		await rail("Dev Board");
+	},
+);
+
 for (const [label, line] of SCREENS) {
 	await step(`rail: ${label} opens`, async () => {
 		await rail(label);
@@ -639,6 +729,49 @@ await step("the Today view opens from the top bar and back", async () => {
 	await todayShown(false);
 });
 
+await step(
+	"no folder yet: only the user's own ask opens the question",
+	async () => {
+		// Started again with the page watched: the first start may have been over
+		// before this script attached.
+		await send("Page.reload");
+		await sleep(1000);
+		await waitForText("next in line", true, 60_000);
+		await sleep(5000);
+		if (dialogs.length) throw new Error(`asked at launch: ${dialogs[0]}`);
+		await click("button", "Ask the raven");
+		await fill('textarea[placeholder="Got a job for me?"]', "Smoke no folder");
+		await click("button", "Send");
+		for (let i = 0; i < 50 && !dialogs.length; i++) await sleep(200);
+		if (!dialogs[0]?.startsWith("Pick the folder"))
+			throw new Error(`the ask opened ${dialogs[0] ?? "no question"}`);
+		await click("button", "Ask the raven");
+		// The rest runs with a folder, as after a pick. The spare starts by itself.
+		writeFileSync(
+			odinConfig,
+			JSON.stringify({
+				...JSON.parse(readFileSync(odinConfig, "utf8")),
+				defaultRepo: repo,
+			}),
+		);
+		await send("Page.reload");
+		await sleep(1000);
+		await waitForText("next in line", true, 60_000);
+		const spareUp = () =>
+			readFileSync(join(home, ".odin", "app-state.json"), "utf8").includes(
+				'"crow-spare"',
+			);
+		for (let i = 0; i < 60 && !spareUp(); i++) await sleep(500);
+		if (!spareUp()) throw new Error("no spare started once there was a folder");
+		// On Windows the spare's claude doesn't reach the fake one in time.
+		for (let i = 0; !WIN && !fakeClaudeRuns().length; i++) {
+			if (i > 60) throw new Error("the spare never ran claude");
+			await sleep(500);
+		}
+		if (dialogs.length > 1) throw new Error(`asked again: ${dialogs[1]}`);
+	},
+);
+
 await step("Tasks: every feed tab opens", async () => {
 	await rail("Tasks");
 	await waitForText("waiting on you");
@@ -692,7 +825,7 @@ for (const [label, line] of [
 
 await step("Esc closes New task from outside the text box", async () => {
 	await rail("Dev Board");
-	await click("button", "Add task");
+	await openQuickAdd();
 	// Focus on nothing, as after a click on the box itself: Esc used to need
 	// the text box focused.
 	const open = await page<boolean>(`(() => {
@@ -712,7 +845,7 @@ await step("Esc closes New task from outside the text box", async () => {
 await step(
 	"New task's Advanced fields pair up and scroll above the footer",
 	async () => {
-		await click("button", "Add task");
+		await openQuickAdd();
 		const dialog = '[role="dialog"][aria-label="New task"]';
 		await click(`${dialog} button`, "Advanced");
 		const problem = await page<string>(`(() => {
@@ -734,12 +867,9 @@ await step(
 const TASK = `Smoke task ${Date.now()}`;
 await step("a task written down lands in Tasks", async () => {
 	await rail("Dev Board");
-	await click("button", "Add task");
+	await openQuickAdd();
 	await fill('textarea[placeholder="What needs doing?"]', TASK);
-	// The dialog's submit is the last "Add task" - the checklist has one too.
-	await page(
-		`[...document.querySelectorAll("button")].filter((e) => __label(e) === "Add task").at(-1).click()`,
-	);
+	await click('[role="dialog"][aria-label="New task"] button', "Add task");
 	await rail("Tasks");
 	await waitForText(TASK);
 });
@@ -959,10 +1089,10 @@ await step(
 );
 
 await step("Tonight on a task row picks it for the Night Agent", async () => {
-	// Next in line is a column you open on the board; a fresh home has it shut.
+	// Folded since the first step.
 	const openNextInLine = () =>
 		page(
-			`document.querySelector('button[title="Show the tasks worth starting next"]')?.click()`,
+			`document.querySelector('button[title="Open Next in line"]')?.click()`,
 		);
 	await rail("Tasks");
 	// One grid column per row item: one short and Done wraps under the checkbox.
@@ -979,16 +1109,18 @@ await step("Tonight on a task row picks it for the Night Agent", async () => {
 	await click("button", "Got it");
 	await rail("Dev Board");
 	await openNextInLine();
-	await waitForText("tonight · 1");
+	await waitForText("tonight 1");
 	await rail("Tasks");
 	if (!(await clickOnTaskRow("Take off tonight")))
 		throw new Error("Tonight didn't toggle back on the task's row");
 	await rail("Dev Board");
 	await openNextInLine();
-	await waitForText("click the moon on a task to run it tonight");
+	await waitForText("tonight 1", false);
+	await click('[aria-pressed="false"]', "tonight");
+	await waitForText("click the moon on a task");
 	// Leave the board as the later steps expect it.
 	await page(
-		`document.querySelector('button[title="Hide the Next in line column"]')?.click()`,
+		`document.querySelector('button[title="Fold Next in line"]')?.click()`,
 	);
 });
 
@@ -1298,9 +1430,28 @@ await step("Settings: exactly its ten screens, and each opens", async () => {
 	await waitForText("next session", false);
 	await waitForText("undo the last done");
 	await fill('input[aria-label="Search shortcuts"]', "");
+	// Back to the screen Settings was opened from.
 	await click("a", "Back");
-	await waitForText("waiting on you");
+	await waitForText("add automation");
 });
+
+await step(
+	"Agent to agent: its settings open on its own page, and Search settings finds them there",
+	async () => {
+		await rail("Agent to agent");
+		await click("a", "Settings");
+		await waitForText("match me on topics");
+		await waitForText("your team link");
+		await click("a", "Close settings");
+		await waitForText("your team link", false);
+		await rail("Settings");
+		await fill('input[aria-label="Search settings"]', "topics you follow");
+		await click("nav button", "Topics you follow");
+		await waitForText("close settings");
+		await expectHealthy();
+		await rail("Dev Board");
+	},
+);
 
 await step("The raven opens its panel in place", async () => {
 	await rail("Dev Board");
@@ -1566,6 +1717,8 @@ await step(
 		// questioned: is it needed, is there a way around it.
 		// Odin's own message is one quiet line in the chat; opened, it reads in full.
 		await waitForText("autopilot told odin to carry on", true, 30_000);
+		// No Start hook comes from the fake: the row is up from the send itself.
+		await waitForText("working…", true, 5_000);
 		// The line is drawn again once the message reaches the transcript,
 		// closed: open it until its text stays.
 		for (const end = Date.now() + 30_000; ; ) {
@@ -1683,6 +1836,31 @@ if (!WIN)
 		},
 	);
 
+const PING = "Smoke deploy ping";
+await step("a Ping me when... that happened shows in the bar", async () => {
+	const [port, paneId] = readFileSync(join(home, `pane-${sessionPid}`), "utf8")
+		.trim()
+		.split(" ");
+	const run = async (fn: string, args: unknown[]) => {
+		const response = await fetch(`http://127.0.0.1:${port}/odin`, {
+			method: "POST",
+			body: new URLSearchParams({
+				action: "run",
+				store: "replyWatch",
+				fn,
+				args: JSON.stringify(args),
+			}),
+		});
+		return response.text();
+	};
+	const id = JSON.parse(await run("watchFor", ["it is live", PING, paneId]));
+	await run("fire", [
+		`when:${paneId}:${id}`,
+		{ event: "Happened", detail: "", at: Date.now() },
+	]);
+	await waitForText(PING);
+});
+
 await step(
 	"Done on the card ends the session and clears the board",
 	async () => {
@@ -1696,6 +1874,8 @@ await step(
 		// A session still Working asks "Done anyway"; click through if it does.
 		await confirmDoneAnyway();
 		await waitForText(SESSION, false);
+		// A finished session's ping goes with it.
+		await waitForText(PING, false);
 		if (!sessionPid) throw new Error("the session's claude never started");
 		for (
 			const end = Date.now() + 15_000;
@@ -1718,6 +1898,10 @@ await step("⌘Z after Done resumes the session onto the board", async () => {
 		if (fakeClaudeRuns().some((r) => r.args.includes("--resume"))) break;
 		if (Date.now() > end) throw new Error("no claude --resume ran");
 	}
+	// Its ping is back with it.
+	await waitForText(PING);
+	await click("button", "Mark this ping read");
+	await waitForText(PING, false);
 });
 
 await step(
@@ -2012,7 +2196,9 @@ await step(
 				.find((c) => c.textContent.includes(${JSON.stringify(title)}))
 				?.click();
 		})()`);
-		for (const end = Date.now() + 30_000; ; await sleep(250)) {
+		// Past 30s: the session can be the one already open and stopped, and
+		// Odin looks for a stopped session's subagents every 30s.
+		for (const end = Date.now() + 45_000; ; await sleep(250)) {
 			const shown = await page<boolean>(
 				`[...document.querySelectorAll("button")].some((b) => b.textContent.startsWith("Agents"))`,
 			);

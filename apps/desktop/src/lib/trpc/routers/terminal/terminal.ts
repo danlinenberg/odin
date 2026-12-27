@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { observable } from "@trpc/server/observable";
 import { eq } from "drizzle-orm";
 import { appState } from "main/lib/app-state";
+import { claudeModelNames } from "main/lib/claude-models";
 import { localDb } from "main/lib/local-db";
 import { restartDaemon as restartDaemonShared } from "main/lib/terminal";
 import {
@@ -345,6 +346,9 @@ export const createTerminalRouter = () => {
 				text: await terminal.readScreen(input),
 			})),
 
+		// Odin fork: "Opus 5.6" for `opus`, as Claude's own /model menu names it.
+		claudeModelNames: publicProcedure.query(claudeModelNames),
+
 		// Odin fork: a `!local` command for the session's Shell that keeps its
 		// output, and that output once it ends, for the board to hand Claude.
 		startLocalRun: publicProcedure
@@ -387,12 +391,15 @@ export const createTerminalRouter = () => {
 					reply: z.string(),
 					// Your own latest messages: the only place an approval can come from.
 					said: z.array(z.string()).max(10).default([]),
+					// Why your limits hold each command, null for one they don't.
+					held: z.array(z.string().nullable()).max(50).default([]),
 				}),
 			)
 			.mutation(async ({ input }) => {
 				const { judgeGsdCommands } = await import("main/lib/gsd-judge");
 				return judgeGsdCommands(input.commands, input.allow, input.reply, {
 					said: input.said,
+					held: input.held,
 				});
 			}),
 

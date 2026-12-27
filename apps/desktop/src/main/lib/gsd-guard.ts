@@ -9,7 +9,7 @@ import {
 	gsdHookDeny,
 	gsdTriage,
 } from "shared/gsd-guard";
-import { GSD_OFF_NOTE } from "shared/gsd-policy";
+import { GSD_ALLOW_NOTHING, GSD_OFF_NOTE } from "shared/gsd-policy";
 
 /**
  * Which sessions are in Autopilot. The renderer owns that (Settings and each
@@ -66,8 +66,13 @@ function forgetDeclined(paneId: string): void {
 		if (key.startsWith(`${paneId}\n`)) declined.delete(key);
 }
 
-/** How long Odin's Allow / Don't allow waits for you: under the hook's own 110s curl limit. */
-export const GSD_ASK_MS = 95_000;
+/**
+ * How long the reviewer gets to say you asked for a call, and Odin's Allow /
+ * Don't allow then waits for you: together under the hook's own 110s curl
+ * limit, past which the call would run.
+ */
+const GSD_ASKED_MS = 12_000;
+export const GSD_ASK_MS = 92_000;
 
 /** Asks you in Odin's window whether a held call may run. True only on Allow. */
 export type GsdAsk = (
@@ -87,6 +92,40 @@ const askInWindow: GsdAsk = async (paneId, call, why) => {
 	return answer === "allow";
 };
 
+/** Whether your own messages in the session plainly ask for this very call. */
+export type GsdAsked = (
+	paneId: string,
+	call: GsdToolCall,
+	why: string,
+) => Promise<boolean>;
+
+/** The most of a call the reviewer reads: a longer one it can't vouch for, so you are asked. */
+const MAX_CALL_CHARS = 20_000;
+
+const askedInChat: GsdAsked = async (paneId, call, why) => {
+	const text = `${call.tool_name} ${JSON.stringify(call.tool_input)}`;
+	if (text.length > MAX_CALL_CHARS) return false;
+	const { appState } = await import("./app-state");
+	const sessionId = appState.data.tabsState.panes?.[paneId]?.claudeSessionId;
+	if (!sessionId) return false;
+	const { readTranscript } = await import("./claude-sessions/claude-sessions");
+	const { isOwnMessage } = await import(
+		"renderer/routes/_authenticated/_odin/board/action-items"
+	);
+	const said = (await readTranscript({ sessionId })).messages
+		.filter((message) => message.role === "user" && isOwnMessage(message.text))
+		.map((message) => message.text)
+		.slice(-10);
+	if (!said.length) return false;
+	const { judgeGsdCommands } = await import("./gsd-judge");
+	const held = await judgeGsdCommands([text], GSD_ALLOW_NOTHING, "", {
+		said,
+		held: [why],
+		timeoutMs: GSD_ASKED_MS,
+	});
+	return !held[0];
+};
+
 /** permissions.allow in Claude's settings on this computer (a remote host gets a copy of them). */
 function settingsAllowRules(): unknown {
 	try {
@@ -101,7 +140,8 @@ function settingsAllowRules(): unknown {
 /**
  * The PreToolUse hook's answer for one call: "" lets it run, else Claude
  * Code's deny JSON. A session not in Autopilot always runs. A call the guard
- * would hold asks you first (Allow / Don't allow): Allow runs it, now and
+ * would hold runs when you asked for it in the session: asking is approving.
+ * Else, or when the reviewer can't tell, Odin asks you (Allow / Don't allow): Allow runs it, now and
  * whenever the session makes the same call again; anything else - Don't
  * allow, no answer, no window - holds it, and holds that kind of call
  * without asking until the session's next prompt.
@@ -111,9 +151,11 @@ export async function guardToolCall(
 	call: GsdToolCall & { cwd?: string },
 	{
 		ask = askInWindow,
+		asked = askedInChat,
 		allowRules = settingsAllowRules,
 	}: {
 		ask?: GsdAsk;
+		asked?: GsdAsked;
 		allowRules?: () => unknown;
 	} = {},
 ): Promise<string> {
@@ -124,6 +166,7 @@ export async function guardToolCall(
 	const key = `${paneId}\n${call.tool_name}\n${JSON.stringify(call.tool_input)}`;
 	if (allowed.has(key)) return "";
 	const { why } = triage;
+	if (await asked(paneId, call, why).catch(() => false)) return "";
 	if (declined.has(declinedKey(paneId, why))) return gsdHookDeny(why);
 	if (!(await ask(paneId, call, why).catch(() => false))) {
 		declined.add(declinedKey(paneId, why));

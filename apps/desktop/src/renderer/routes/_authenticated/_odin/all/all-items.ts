@@ -60,6 +60,8 @@ export interface AllItem {
 	image?: string;
 	/** Who it's from - the reporter, the author, the person who asked. */
 	person: string | null;
+	/** Their picture in the source, shown when they aren't in my Slack. */
+	photo?: string;
 	/** Where it stands upstream. My own tasks have no status but done. */
 	status: string | null;
 	/** Where it lives - the project, the repo, the channel. */
@@ -317,6 +319,7 @@ export function allItems(
 			status: string;
 			priority?: string | null;
 			reporter?: string | null;
+			reporterPhoto?: string;
 			updated: string | null;
 			dueDate?: string | null;
 			mention?: {
@@ -336,6 +339,7 @@ export function allItems(
 			repo: string;
 			number: number;
 			author: string;
+			authorPhoto?: string;
 			kind: "review" | "mine" | "mentioned";
 			updated: string | null;
 			draft?: boolean;
@@ -517,6 +521,7 @@ export function allItems(
 					title: `${issue.key}: ${issue.title}`,
 					url: issue.url,
 					person: issue.reporter ?? null,
+					photo: issue.reporterPhoto,
 					status: issue.status,
 					// An @-mention is someone asking me directly - High, like a reaction.
 					priority: issue.mention ? "High" : (issue.priority ?? null),
@@ -569,6 +574,7 @@ export function allItems(
 					title: `${pull.repo}#${pull.number}: ${pull.title}`,
 					url: pull.url,
 					person: pull.author,
+					photo: pull.authorPhoto,
 					status: null,
 					priority: null,
 					urgency: null,

@@ -91,15 +91,21 @@ has_running_background_agents() {
   # Same for a run_in_background Bash (a CI poll): "backgroundTaskId":"<id>" at
   # launch, the same <task-id> at the end. It's running while its process still
   # holds the output file open - a silent poll never touches the file's mtime.
-  # Only one this turn launched counts: a dev server or watcher started turns
-  # ago runs for hours, and kept every later turn's card on Working. The turn
-  # starts at your last prompt - a user line that isn't a tool result or meta.
-  local turn
-  turn=$(grep -n '"type":"user"' "$transcript" | grep -v '"tool_result"\|"toolUseResult"\|"isMeta":true' | tail -1 | cut -d: -f1)
-  for id in $(tail -n +"${turn:-1}" "$transcript" | grep -oE '"backgroundTaskId":"[^"]+"' | sed 's/.*:"//; s/"$//'); do
+  # One an earlier turn launched counts for its first hour only: you can ask
+  # something while a test runs, but a dev server or watcher runs for hours, and
+  # kept every later turn's card on Working. The turn starts at your last
+  # prompt - a user line that isn't a tool result, meta, or the notification
+  # that another command ended.
+  local turn launch pids
+  turn=$(grep -n '"type":"user"' "$transcript" | grep -v '"tool_result"\|"toolUseResult"\|"isMeta":true\|"origin":{"kind":"task-notification"' | tail -1 | cut -d: -f1)
+  for launch in $(grep -noE '"backgroundTaskId":"[^"]+"' "$transcript" | sed 's/"backgroundTaskId":"//; s/"$//' | tail -20); do
+    id=${launch#*:}
     grep -q "<task-id>$id</task-id>" "$transcript" && continue
     out=$(grep -oE "[^\" ]*/tasks/$id\.output" "$transcript" | head -1)
-    [ -n "$out" ] && lsof -t "$out" >/dev/null 2>&1 && return 0
+    [ -n "$out" ] && pids=$(lsof -t "$out" 2>/dev/null | paste -sd, -) && [ -n "$pids" ] || continue
+    [ "${launch%%:*}" -ge "${turn:-1}" ] && return 0
+    # etime is [[dd-]hh:]mm:ss, so two colons is an hour or more.
+    ps -o etime= -p "$pids" | grep -q ':.*:' || return 0
   done
   return 1
 }

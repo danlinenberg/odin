@@ -7,8 +7,11 @@ import {
 	dismissUpdate,
 	getUpdateStatus,
 	installUpdate,
+	updatesWhenIdle,
 } from "main/lib/auto-updater";
+import { z } from "zod";
 import { publicProcedure, router } from "../..";
+import { updateOdinConfig } from "../odin-config";
 
 export const createAutoUpdateRouter = () => {
 	return router({
@@ -43,6 +46,16 @@ export const createAutoUpdateRouter = () => {
 		install: publicProcedure.mutation(() => {
 			void installUpdate();
 		}),
+
+		/** Settings > Advanced: install a new release while Odin is fully idle. */
+		getWhenIdle: publicProcedure.query(() => updatesWhenIdle()),
+
+		setWhenIdle: publicProcedure
+			.input(z.object({ enabled: z.boolean() }))
+			.mutation(({ input }) => {
+				updateOdinConfig({ updateWhenIdle: input.enabled });
+				return { ok: true };
+			}),
 
 		dismiss: publicProcedure.mutation(() => {
 			dismissUpdate();

@@ -21,6 +21,7 @@ import {
 	dueLabel,
 	isDue,
 	isNote,
+	useOpenReminders,
 	useReminders,
 } from "../components/Reminders";
 import { unreadPings, useReplyWatch } from "../components/ReplyWatch";
@@ -316,7 +317,7 @@ export function showsBar(
  * shows here too, until its session is opened.
  */
 export function SessionReminders() {
-	const reminders = useReminders((s) => s.reminders);
+	const reminders = useOpenReminders();
 	// A ping changes only this: read it, so the bar shows up with the ping.
 	useReminders((s) => s.notified);
 	const clear = useReminders((s) => s.clear);

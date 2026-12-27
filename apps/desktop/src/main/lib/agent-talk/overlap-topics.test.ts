@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanTopics, topicSummaries } from "./overlap-logic";
+import { cleanTopics, parseAutoTopics, topicSummaries } from "./overlap-logic";
 
 const home = mkdtempSync(join(tmpdir(), "odin-topics-"));
 const paths = {
@@ -26,6 +26,10 @@ type Body = Record<string, unknown>;
 const handlers = new Map<string, (key: string, body: Body) => Promise<Body>>();
 const topic = topicSummaries(["Everything about onboarding"])[0];
 let topics: string[] = [];
+let topicsOn: boolean | undefined;
+/** What Claude picks as my topics, and how often it was asked. */
+let picks: string[] = [];
+let picked = 0;
 let panes: Record<string, unknown> = {};
 /** What Claude answers to the topic prompt and to the same-work prompt. */
 let onTopic: { a: string; b: string }[] = [];
@@ -46,15 +50,21 @@ mock.module(paths.state, () => ({
 }));
 mock.module(paths.config, () => ({
 	...real.config,
-	readOdinConfig: () => ({ agentTalk: { topics } }),
+	readOdinConfig: () => ({ agentTalk: { topics, topicsOn } }),
 }));
 mock.module(paths.claude, () => ({
 	...real.claude,
-	claudePrint: async (_bin: string, [, prompt]: string[]) => ({
-		stdout: JSON.stringify({
-			matches: prompt.startsWith("A person follows") ? onTopic : same,
-		}),
-	}),
+	claudePrint: async (_bin: string, [, prompt]: string[]) => {
+		if (prompt.startsWith("Below are one person's")) {
+			picked++;
+			return { stdout: JSON.stringify({ topics: picks }) };
+		}
+		return {
+			stdout: JSON.stringify({
+				matches: prompt.startsWith("A person follows") ? onTopic : same,
+			}),
+		};
+	},
 }));
 mock.module(paths.peers, () => ({
 	...real.peers,
@@ -72,7 +82,11 @@ mock.module(paths.index, () => ({
 	deliver: async (_pane: string, text: string) => void notes.push(text),
 	hostedConversation: () => undefined,
 	talksWith: () => false,
-	askMyself: (_key: string, about: string) => questions.push(about),
+	askMyself: (_key: string, about: string) => {
+		questions.push(about);
+		return "c".repeat(24);
+	},
+	conversationOf: (paneId: string, peer: string) => `${paneId} ${peer}`,
 }));
 // A copy of its own: another test file may have loaded it before these mocks.
 const overlap = (await import(
@@ -91,6 +105,7 @@ afterAll(() => {
 });
 beforeEach(() => {
 	topics = [topic.summary];
+	topicsOn = undefined;
 	panes = {};
 	onTopic = [];
 	same = [];
@@ -113,7 +128,10 @@ test("a teammate's session on my topic asks me with no session of mine, then ask
 	expect(notes).toEqual([]);
 
 	answer = (path) => (path === "/yes" ? { summary: "Shorter sign-up" } : {});
-	await overlap.answerMatch(overlap.pendingMatches()[0].id, true);
+	const { id } = overlap.pendingMatches()[0];
+	expect(await overlap.matchConversation(id)).toBeNull();
+	await overlap.answerMatch(id, true);
+	expect(await overlap.matchConversation(id)).toEqual({ id: undefined });
 	// I always start it: their Odin must not wait for its own session to.
 	expect(sent.at(-1)?.body).toMatchObject({
 		session: topic.id,
@@ -125,6 +143,7 @@ test("a teammate's session on my topic asks me with no session of mine, then ask
 	await overlap.overlapTick();
 	expect(questions).toHaveLength(1);
 	expect(questions[0]).toContain(topic.summary);
+	expect(await overlap.matchConversation(id)).toEqual({ id: "c".repeat(24) });
 	expect(overlap.matchedPane("alex")).toBeUndefined();
 	expect(
 		(await call("/sessions", { sessions: [session("s1")] })).matches,
@@ -194,6 +213,69 @@ test("the matched session learns which topic it touches, not who follows it", as
 	expect(notes[0]).not.toContain("Alex");
 });
 
+test("a yes leads to the session's conversation with them, only once both said yes", async () => {
+	topics = [];
+	panes = { "pane-3": { id: "pane-3", odinTaskTitle: "Sign-up form" } };
+	same = [{ a: "s6", b: "pane-3" }];
+	await call("/sessions", { sessions: [session("s6")] });
+	const { id } = overlap.pendingMatches()[0];
+	await overlap.answerMatch(id, true);
+	expect(await overlap.matchConversation(id)).toEqual({});
+	await overlap.answerMatch(id, false);
+	expect(await overlap.matchConversation(id)).toBeNull();
+	await overlap.answerMatch(id, true);
+	await call("/yes", { id, session: "s6", summary: "Shorter sign-up" });
+	expect(await overlap.matchConversation(id)).toEqual({ id: "pane-3 alex" });
+});
+
 test("topics are trimmed, without blanks or repeats", () => {
 	expect(cleanTopics([" a  b ", "", "a b", "c"])).toEqual(["a b", "c"]);
+});
+
+test("with no topics of mine Odin picks them from my work once; mine win, and off follows none", async () => {
+	topics = [];
+	picks = ["Onboarding emails", "Billing API", "Search", "One too many"];
+	const work = (n: number) =>
+		Object.fromEntries(
+			[...Array(n).keys()].map((i) => [
+				`pane-9${i}`,
+				{ id: `pane-9${i}`, odinTaskTitle: `Welcome email ${i}` },
+			]),
+		);
+	const tick = async () => {
+		await overlap.overlapTick();
+		await new Promise((r) => setTimeout(r, 20));
+	};
+	panes = work(2);
+	await tick();
+	expect(picked).toBe(0);
+	panes = work(3);
+	await tick();
+	await tick();
+	expect(picked).toBe(1);
+	expect(overlap.followedTopics()).toEqual({
+		on: true,
+		auto: true,
+		topics: picks.slice(0, 3),
+	});
+
+	const mine = topicSummaries(["Onboarding emails"])[0];
+	onTopic = [{ a: "s9", b: mine.id }];
+	await call("/sessions", { sessions: [session("s9")] });
+	expect(asking()).toContain("Onboarding emails");
+
+	topicsOn = false;
+	expect(asking()).not.toContain("Onboarding emails");
+	topicsOn = undefined;
+	topics = ["Mine"];
+	expect(overlap.followedTopics()).toEqual({
+		on: true,
+		auto: false,
+		topics: ["Mine"],
+	});
+});
+
+test("an answer that can't be read picks nothing, and an empty one is an answer", () => {
+	expect(parseAutoTopics("sorry")).toBeNull();
+	expect(parseAutoTopics('{"topics":[]}')).toEqual([]);
 });

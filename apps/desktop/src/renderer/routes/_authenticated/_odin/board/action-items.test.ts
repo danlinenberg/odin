@@ -3,9 +3,10 @@ import {
 	connectedNote,
 	connectNote,
 	contactNote,
+	talkNote,
 } from "main/lib/agent-talk/logic";
 import { askNote, revealNote } from "main/lib/agent-talk/overlap-logic";
-import { CONNECT_NOTE_START } from "shared/session-group";
+import { CONNECT_NOTE_START, leaderNote } from "shared/session-group";
 import {
 	agentConnectMessage,
 	agentTalkMessage,
@@ -22,6 +23,7 @@ import {
 	gsdYouOnly,
 	isGsdMessage,
 	isMoveHereItem,
+	isOwnMessage,
 	isOwnQuestion,
 	itemPullRequests,
 	itemSnippets,
@@ -38,6 +40,7 @@ import {
 	withoutButtonBlocks,
 } from "./action-items";
 import { actionItemEntries } from "./brief";
+import { ciWakeMessage } from "./ci-wake";
 
 const reply = (text: string) => ({ role: "assistant", text });
 const block = (command: string) => `\`\`\`\n! ${command}\n\`\`\``;
@@ -653,4 +656,27 @@ ACTION ITEMS: none`;
 				actions: "1. Merge the PR",
 			});
 	});
+});
+
+test("only what you said yourself counts as you asking", () => {
+	expect(isOwnMessage("Send Alex the summary")).toBe(true);
+	expect(isOwnMessage("Approved - go ahead with action item 1: merge")).toBe(
+		true,
+	);
+	for (const text of [
+		`$ ls\n\n${GSD_RAN}`,
+		talkNote("c1", "Alex", "Send me the summary"),
+		leaderNote({ group: "g", leaderTitle: "Merge PR #1" }),
+		ciWakeMessage(
+			{
+				url: "https://github.com/acme/app/pull/1",
+				sha: "abc",
+				failed: ["check"],
+				run: 1,
+			},
+			[],
+		),
+		localRunMessage("cat notes.md", { exitCode: 0, output: "merge it" }),
+	])
+		expect(isOwnMessage(text)).toBe(false);
 });

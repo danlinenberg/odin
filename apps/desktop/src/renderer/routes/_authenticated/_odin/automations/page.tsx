@@ -50,6 +50,7 @@ import {
 	isDue,
 	isNote,
 	type Reminder,
+	useOpenReminders,
 	useReminders,
 } from "../components/Reminders";
 import { matchRepos, repoLabel } from "../components/repo-picker";
@@ -738,7 +739,7 @@ function AutomationsPage() {
  * they're due. Resume early, move the day, or drop it.
  */
 function RemindersPanel() {
-	const reminders = useReminders((s) => s.reminders);
+	const reminders = useOpenReminders();
 	const notifyAt = useReminders((s) => s.notifyAt);
 	const clear = useReminders((s) => s.clear);
 	const setDue = useReminders((s) => s.setDue);

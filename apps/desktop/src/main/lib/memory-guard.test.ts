@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { findOffenders, KILL_BYTES, WARN_BYTES } from "./memory-guard";
+import {
+	findBiggest,
+	findOffenders,
+	isMemoryLow,
+	KILL_BYTES,
+	WARN_BYTES,
+} from "./memory-guard";
 
 describe("findOffenders", () => {
 	const snapshot = {
@@ -19,4 +25,18 @@ describe("findOffenders", () => {
 			{ pid: 3, memory: WARN_BYTES + 1, kill: false },
 		]);
 	});
+
+	test("picks the biggest process past WARN, never a spared one", () => {
+		expect(findBiggest(snapshot, [1, 3, 4], new Set([1]))?.pid).toBe(3);
+		expect(findBiggest(snapshot, [1, 4], new Set([1]))).toBeUndefined();
+	});
+});
+
+test("isMemoryLow scales down on a small Mac and stays at 3 GB on a big one", () => {
+	const GB = 1024 ** 3;
+	expect(isMemoryLow(26, 24 * GB)).toBe(false);
+	expect(isMemoryLow(12, 24 * GB)).toBe(true);
+	expect(isMemoryLow(20, 8 * GB)).toBe(false);
+	expect(isMemoryLow(5, 128 * GB)).toBe(false);
+	expect(isMemoryLow(2, 128 * GB)).toBe(true);
 });

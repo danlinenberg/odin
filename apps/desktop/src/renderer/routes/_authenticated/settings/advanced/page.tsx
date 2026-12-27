@@ -1,4 +1,6 @@
 import { Button } from "@odin/ui/button";
+import { toast } from "@odin/ui/sonner";
+import { Switch } from "@odin/ui/switch";
 import { Textarea } from "@odin/ui/textarea";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
@@ -26,7 +28,7 @@ function AdvancedSettingsPage() {
 	return (
 		<SettingsPage
 			title="Advanced"
-			description="What a session runs: the command that starts Claude, and the instructions every task ends with."
+			description="What a session runs, the plugins and tools it uses, and how Odin updates itself."
 		>
 			<SettingsSection
 				title="What they run"
@@ -47,7 +49,35 @@ function AdvancedSettingsPage() {
 			>
 				<OssToolRows />
 			</SettingsSection>
+			<SettingsSection title="Updates">
+				<UpdateWhenIdleRow />
+			</SettingsSection>
 		</SettingsPage>
+	);
+}
+
+/** Main's updater reads it on every idle check (main/lib/auto-updater). */
+function UpdateWhenIdleRow() {
+	const utils = electronTrpc.useUtils();
+	const { data: enabled, isLoading } =
+		electronTrpc.autoUpdate.getWhenIdle.useQuery();
+	const setEnabled = electronTrpc.autoUpdate.setWhenIdle.useMutation({
+		onSuccess: () => void utils.autoUpdate.getWhenIdle.invalidate(),
+		onError: (error) => toast.error(error.message),
+	});
+	return (
+		<SettingRow
+			label="Update Odin when idle"
+			htmlFor="update-when-idle"
+			description="Installs a new version and reopens Odin once you've been away from this computer and the phone app for an hour, with no session working or queued and nothing playing. Open sessions stay live. Off: only the update strip's button installs."
+		>
+			<Switch
+				id="update-when-idle"
+				checked={enabled ?? true}
+				onCheckedChange={(on) => setEnabled.mutate({ enabled: on })}
+				disabled={isLoading || setEnabled.isPending}
+			/>
+		</SettingRow>
 	);
 }
 

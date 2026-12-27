@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { feedFile } from "main/lib/claude-sessions/lines";
 import { githubAccountTokens } from "main/lib/github-token";
 import { execWithShellEnv } from "../workspaces/utils/shell-env";
+import { ghOverHttp, PR_STATE_FIELDS } from "./gh-http";
 
 /**
  * Odin fork: has this PR shipped, and is its CI done? The brief lists the PRs a
@@ -64,7 +65,40 @@ export type GhExec = (
 	env?: Record<string, string>,
 ) => Promise<{ stdout: string }>;
 
-const gh: GhExec = (args, env) => execWithShellEnv("gh", args, { env });
+const TOKEN_MS = 5 * 60_000;
+let active: { at: number; token: Promise<string | null> } | null = null;
+
+/** The active gh account's token, kept for a few minutes: gh reads the keychain. */
+function activeToken(): Promise<string | null> {
+	if (active && Date.now() - active.at < TOKEN_MS) return active.token;
+	const token = execWithShellEnv("gh", [
+		"auth",
+		"token",
+		"--hostname",
+		"github.com",
+	]).then(
+		({ stdout }) => stdout.trim() || null,
+		() => null,
+	);
+	active = { at: Date.now(), token };
+	return token;
+}
+
+/** gh as a process only for what ghOverHttp can't answer. */
+const gh: GhExec = async (args, env) => {
+	try {
+		const answer = await ghOverHttp(args, async () =>
+			env ? (env.GH_TOKEN ?? null) : activeToken(),
+		);
+		if (answer) return answer;
+	} catch (error) {
+		// Signed out or switched since: ask gh for its token again next time.
+		if (!env && error instanceof Error && error.message.startsWith("HTTP 401"))
+			active = null;
+		throw error;
+	}
+	return execWithShellEnv("gh", args, { env });
+};
 
 /** `✓ Logged in to github.com account NAME (keyring)` - one per account. */
 const ACCOUNT = /Logged in to \S+ account (\S+)/g;
@@ -257,15 +291,10 @@ export function isOffline(error: unknown): boolean {
  * read the keychain, and a busy board asked for them on every missed poll, so
  * Odin's own gh keeps the list for a few minutes.
  */
-const ACCOUNT_TOKENS_MS = 5 * 60_000;
 let defaultTokens: { at: number; tokens: Promise<string[]> } | null = null;
 
 function accountTokens(exec: GhExec): Promise<string[]> {
-	if (
-		exec === gh &&
-		defaultTokens &&
-		Date.now() - defaultTokens.at < ACCOUNT_TOKENS_MS
-	)
+	if (exec === gh && defaultTokens && Date.now() - defaultTokens.at < TOKEN_MS)
 		return defaultTokens.tokens;
 	const tokens = (async () => {
 		const { stdout } = await exec(["auth", "status"]);
@@ -514,13 +543,7 @@ export async function pullRequestState(
 ): Promise<PullRequestStatus | null> {
 	const pr =
 		(await ghAsAnyAccount(
-			[
-				"pr",
-				"view",
-				url,
-				"--json",
-				"state,isDraft,reviewDecision,latestReviews,statusCheckRollup,mergeable,mergeStateStatus,baseRefName,author,title,body,headRefOid,baseRefOid,headRefName",
-			],
+			["pr", "view", url, "--json", PR_STATE_FIELDS],
 			status,
 			exec,
 		)) ?? (await restPullRequest(url, exec));

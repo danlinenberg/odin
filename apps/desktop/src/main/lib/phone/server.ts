@@ -94,6 +94,9 @@ type Running = {
 let running: Running | null = null;
 let failure: string | null = null;
 let relayState: RelayState = "connecting";
+let usedAt = 0;
+/** When a phone last asked this Odin for something, epoch ms; 0 for never. */
+export const phoneUsedAt = () => usedAt;
 /** Open channels by phone key, so removing a phone cuts it off at once. */
 const live = new Map<string, Set<Pipe>>();
 
@@ -248,6 +251,7 @@ function forward(loopbackPort: number, token: string) {
 		if (!/^\/(trpc\/|upload\?)/.test(request.path)) return status(404);
 		const method = request.method.toUpperCase();
 		const asked = Date.now();
+		usedAt = asked;
 		const response = await fetch(
 			`http://127.0.0.1:${loopbackPort}${request.path}`,
 			{

@@ -11,6 +11,7 @@ import {
 	isDue,
 	isNote,
 	mergeUpstream,
+	notDone,
 	useReminders,
 } from "./Reminders";
 
@@ -77,6 +78,16 @@ test("the ping runs on Jira's dates too, with mine laid over them", () => {
 		"jira:BUGT-1",
 		"jira:BUGT-2",
 	]);
+});
+
+test("a done task's reminder is silent; reading material still reminds", () => {
+	const reminders = {
+		"task:a": { due: "2026-09-20", title: "done" },
+		"task:b": { due: "2026-09-20", title: "open" },
+		"task:c": { due: "2026-09-20", title: "to read" },
+	};
+	const done = { "task:a": {}, "task:c": { reading: true } };
+	expect(Object.keys(notDone(reminders, done))).toEqual(["task:b", "task:c"]);
 });
 
 test("a row pings once a day, and again the next day it's still late", () => {

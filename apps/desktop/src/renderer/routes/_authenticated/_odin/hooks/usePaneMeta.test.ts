@@ -150,6 +150,14 @@ describe("Done keeps the star and priority for a resume", () => {
 		expect(usePaneMeta.getState().keptBySession["sess-10"]).toBeUndefined();
 	});
 
+	it("keeps its Ping me watches too", () => {
+		const watches = { "jira:A-1": { title: "t", paneId: "old" } };
+		usePaneMeta.getState().forgetPane("old", "sess-12", {}, watches);
+		expect(usePaneMeta.getState().keptBySession["sess-12"].watches).toEqual(
+			watches,
+		);
+	});
+
 	it("keeps nothing for a card with neither", () => {
 		usePaneMeta.getState().forgetPane("plain", "sess-11", {});
 		expect(usePaneMeta.getState().keptBySession["sess-11"]).toBeUndefined();

@@ -538,32 +538,34 @@ interface DeviceCodeResponse {
 	error_description?: string;
 }
 
+/** Every provider's live status, probed in parallel. */
+export async function connectionStatuses(): Promise<ConnectionStatus[]> {
+	return Promise.all([
+		probeSlack(),
+		probeJira(),
+		probeGithub(),
+		probeNotion(),
+		probeGmail(),
+		probeClickup(),
+		probeCalendar(),
+		probeLinked(
+			"airtable",
+			await airtableAccessToken(),
+			readOdinConfig().airtableViews,
+			airtableWhoami,
+		),
+		probeLinked(
+			"determ",
+			readOdinConfig().determToken,
+			readOdinConfig().determFeeds,
+			determWhoami,
+		),
+	]);
+}
+
 export const createConnectionsRouter = () => {
 	return router({
-		/** Every provider's live status, probed in parallel. */
-		status: publicProcedure.query(async (): Promise<ConnectionStatus[]> => {
-			return Promise.all([
-				probeSlack(),
-				probeJira(),
-				probeGithub(),
-				probeNotion(),
-				probeGmail(),
-				probeClickup(),
-				probeCalendar(),
-				probeLinked(
-					"airtable",
-					await airtableAccessToken(),
-					readOdinConfig().airtableViews,
-					airtableWhoami,
-				),
-				probeLinked(
-					"determ",
-					readOdinConfig().determToken,
-					readOdinConfig().determFeeds,
-					determWhoami,
-				),
-			]);
-		}),
+		status: publicProcedure.query(connectionStatuses),
 
 		/**
 		 * The profiles on this machine and which one is live. Every other Odin

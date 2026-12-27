@@ -106,6 +106,19 @@ export async function scanRepos(
 	return [...new Set(stdout.split("\n").filter(Boolean).map(dirname))].sort();
 }
 
+let scanned: Promise<string[]> | undefined;
+/** The checkouts on this machine, scanned once per start. */
+export const machineRepos = () => {
+	scanned ??= scanRepos();
+	return scanned;
+};
+
+/** Where sessions start when nothing names a folder: picked in Settings, else where the repos live. */
+export const defaultFolder = async () =>
+	readOdinConfig().defaultRepo ??
+	process.env.DAN_DEFAULT_REPO ??
+	detectReposFolder(await machineRepos());
+
 /**
  * The folders added as projects. The scan can't see a checkout under a
  * TCC-protected folder (~/Documents/GitHub/...), so without these the picker
@@ -651,7 +664,7 @@ export async function wholePullRequestFiles(
 export const createReposRouter = (
 	added: () => Promise<string[]> = projectRepos,
 ) => {
-	const repos = scanRepos();
+	const repos = machineRepos();
 	return router({
 		list: publicProcedure.query(async () =>
 			[...new Set([...(await repos), ...(await added())])].sort(),
@@ -663,12 +676,7 @@ export const createReposRouter = (
 		 * picked in the UI is never shadowed by a stale shell export. Neither set:
 		 * the folder the repos live in, detected.
 		 */
-		getDefault: publicProcedure.query(
-			async () =>
-				readOdinConfig().defaultRepo ??
-				process.env.DAN_DEFAULT_REPO ??
-				detectReposFolder(await repos),
-		),
+		getDefault: publicProcedure.query(defaultFolder),
 
 		setDefault: publicProcedure
 			.input(z.object({ path: z.string().nullable() }))

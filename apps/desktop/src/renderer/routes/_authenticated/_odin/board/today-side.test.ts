@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-	linkParts,
 	meetingPrepAsk,
 	moveSelection,
 	type PrepRow,
@@ -148,22 +147,6 @@ describe("moveSelection", () => {
 	});
 	test("an empty page picks nothing", () => {
 		expect(moveSelection(1, -1, 0)).toBeNull();
-	});
-});
-
-describe("linkParts", () => {
-	test("cuts a url out of the sentence, without its closing punctuation", () => {
-		expect(
-			linkParts("Merge https://github.com/acme/web/pull/2 (you only)"),
-		).toEqual(["Merge ", "https://github.com/acme/web/pull/2", " (you only)"]);
-		expect(linkParts("See (https://example.com/a).")).toEqual([
-			"See (",
-			"https://example.com/a",
-			").",
-		]);
-	});
-	test("text with no link is one part", () => {
-		expect(linkParts("Approve the plan")).toEqual(["Approve the plan"]);
 	});
 });
 

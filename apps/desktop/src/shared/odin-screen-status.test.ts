@@ -11,6 +11,7 @@ import {
 	escIsHandledOnScreen,
 	inputBoxEmpty,
 	inputBoxRows,
+	limitWaitOnScreen,
 	missedStart,
 	odinActivity,
 	odinScreenStatus,
@@ -278,6 +279,14 @@ describe("backgroundShellsOnScreen", () => {
 		expect(
 			odinScreenWrite("review", "working", backgroundShellsOnScreen(SHELL_OUT)),
 		).toBeUndefined();
+	});
+
+	it("sees the count when Claude words it as background tasks", () => {
+		const tasks = SHELL_OUT.replace(
+			"· 1 shell · ↓ to manage",
+			"· 4 background tasks · ⧉ Some artifact…",
+		);
+		expect(backgroundShellsOnScreen(tasks)).toBe(true);
 	});
 
 	it("ignores the count above the box, and a prompt with no shells", () => {
@@ -552,6 +561,35 @@ describe("compactingOnScreen", () => {
 	it("is false for any other turn, and for the words in the transcript", () => {
 		const screen = `⏺ Compacting conversation… (it said)\n${"\nline".repeat(12)}\n✻ Cogitating… (5m 0s · ↑ 12.1k tokens)\n${box}\n> \n${box}`;
 		expect(compactingOnScreen(screen)).toBe(false);
+	});
+});
+
+describe("limitWaitOnScreen", () => {
+	const box = "─".repeat(40);
+	const at = (line: string) =>
+		`${line}\n${box}\n❯ \n${box}\n⏵⏵ bypass permissions on (shift+tab to cycle)`;
+	it("sees Claude waiting to continue when the limit resets", () => {
+		for (const line of [
+			"Usage limit reached · set to continue automatically at 3pm",
+			"Usage limit reached again · set to continue automatically at 3pm",
+			"Continuing automatically at 3pm",
+			"Goal paused · usage limit reached · continues automatically when it resets",
+		])
+			expect(limitWaitOnScreen(at(line))).toBe(true);
+	});
+	it("is false at a limit with no wait, and once it is cancelled", () => {
+		for (const line of [
+			"You've hit your weekly limit · resets Oct 21, 9am",
+			"Automatic continue cancelled. Your session will wait for you instead; /rate-limit-options can arm it again.",
+		])
+			expect(limitWaitOnScreen(at(line))).toBe(false);
+	});
+	it("is false for the words far up in the transcript", () => {
+		expect(
+			limitWaitOnScreen(
+				at(`set to continue automatically at 3pm${"\nline".repeat(12)}`),
+			),
+		).toBe(false);
 	});
 });
 

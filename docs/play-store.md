@@ -44,9 +44,11 @@ can't replace each other: a user has to uninstall one to install the other.
 A new app starts with a key Google makes, so this has to be changed by hand,
 before the first build goes to testers: someone who installed a build signed
 with Google's key has to uninstall it after the change. In Play Console > the
-app, open the Play app signing page > Change key > provide a copy of your app
-signing key, and follow the steps there with the same PKCS12 file that is in
-`ODIN_ANDROID_KEYSTORE`, alias `odin` (RSA 4096; Play asks for 2048 or more).
+app > Protected with Play > App signing: Change key > Change app signing key >
+"Provide a copy of your app signing key". Download Google's encryption key and
+the PEPK tool there, and run the command it shows on the same PKCS12 file that
+is in `ODIN_ANDROID_KEYSTORE`, alias `odin` (RSA 4096; Play asks for 2048 or
+more). Upload the zip it makes, and save.
 Then the same key is both the app signing key and the upload key, so
 `Odin.aab` from `release.yml` uploads as it is. The key can't be changed once
 a release is in open testing or production.
@@ -107,7 +109,7 @@ All in `apps/mobile/store`, none with an alpha channel:
 |---|---|---|
 | App icon | `play/icon-512.png` | 512 x 512 PNG |
 | Feature graphic | `play/feature-graphic.png` | 1024 x 500 |
-| Phone screenshots | `screenshots/android-phone/01-board.png` to `05-pair.png`, in that order | 2 to 8, sides no more than 2:1 (these are 1080 x 2160) |
+| Phone screenshots | `screenshots/android-phone/01-board.png` to `05-pair.png`, in that order | 2 to 8. The form says 9:16, but it takes these (1080 x 2160) |
 
 The icon and feature graphic come from `apps/desktop/scripts/render-icons.py`.
 The screenshots come from `bun run screenshots android` in `apps/mobile`, from
@@ -124,21 +126,21 @@ only when tablet screenshots are added.
 |---|---|
 | Privacy policy | https://danlinenberg.github.io/odin/privacy.html (it names the Android app) |
 | Ads | No, the app contains no ads |
-| App access | All or some functionality is restricted: see the instructions below |
-| Content rating | Category "All other app types". No to every question (violence, sexuality, language, controlled substances, gambling, user interaction and sharing, location sharing, digital purchases). Result: Everyone / PEGI 3 / IARC 3+ |
+| Sign in details | Yes, part of the app is restricted: see the instructions below |
+| Content rating | Category "All other app types". Yes to "Online content" (Google counts generated AI content, and Odin shows agents' replies). No to every other question (ratings-relevant content in the download, user content sharing, violence, sexuality, language, controlled substances, age-restricted sales, location sharing, digital purchases, cash rewards, browser, news). Result: Everyone / PEGI 3 / 3+ |
 | Target audience | 18 and over. Not designed for children; no appeal to children |
-| News app | No |
-| COVID-19 contact tracing | No |
+| Advertising ID | No (the bundle has no `AD_ID` permission) |
 | Data safety | See below |
 | Government app | No |
 | Financial features | None |
 | Health | None |
 
-### App access instructions
+### Sign in details
 
-> Odin for Android is a companion to Odin, a source-available app that runs coding agents on the user's own Mac. It pairs with that Mac by scanning a QR code and has no account system, so no login is needed.
->
-> To review it without a Mac: on the Pair screen, tap "Try the demo". The app then shows a sample board with sessions that need attention, are working and are ready for review. Open "Fix HDR grouping test" to see a session as a chat, its action items (tap one) and its brief. Replies and new tasks in the demo stay on the device. "Pair with Odin" in the banner at the top leaves the demo.
+Name: Demo mode (no login needed). No username or password. "Any other
+information" (500 characters at most):
+
+> No account or login. Odin pairs with the user's own Mac by QR code. To review it without a Mac: on the Pair screen, tap "Try the demo". It opens a sample board with sessions that need attention, are working and are ready for review. Open "Fix HDR grouping test" to see a session as a chat, tap its action items and read its brief. Replies and new tasks in the demo stay on the device. "Pair with Odin" in the banner at the top leaves the demo.
 
 ### Data safety
 

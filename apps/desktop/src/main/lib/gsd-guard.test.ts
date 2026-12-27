@@ -79,6 +79,31 @@ test("an action you allowed in the session runs again without asking", async () 
 	).toContain("deny");
 });
 
+test("a call you asked for in the chat runs without a question", async () => {
+	setGsdPanes(["pane-asked"]);
+	const none = () => [];
+	expect(
+		await guardToolCall("pane-asked", send, {
+			ask: never,
+			asked: async () => true,
+			allowRules: none,
+		}),
+	).toBe("");
+	// Not asked for, or the reviewer failed: Odin asks you, as before.
+	for (const asked of [async () => false, never]) {
+		briefForPrompt("pane-asked");
+		let questions = 0;
+		const ask = async () => {
+			questions++;
+			return false;
+		};
+		expect(
+			await guardToolCall("pane-asked", send, { ask, asked, allowRules: none }),
+		).toContain("deny");
+		expect(questions).toBe(1);
+	}
+});
+
 test("a call that is not a send runs without asking; a session not in Autopilot is never checked", async () => {
 	setGsdPanes(["pane-1"]);
 	const call = {

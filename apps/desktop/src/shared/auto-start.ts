@@ -27,6 +27,8 @@ const SEEN_CAP = 2000;
 export interface AutoStartRow {
 	source: string;
 	key: string;
+	/** Due on a later day: not new, and not recorded, until that day comes. */
+	later?: boolean;
 }
 
 /**
@@ -60,7 +62,10 @@ export function newAutoStartRows(
 	for (const [source, sourceRows] of bySource) {
 		const known = next[source];
 		const keys = new Set(known);
-		const added = sourceRows.filter((row) => !keys.has(row.key));
+		// A baseline takes later rows too: what already waited never starts.
+		const added = sourceRows.filter(
+			(row) => !keys.has(row.key) && !(known && row.later),
+		);
 		if (added.length === 0) continue;
 		changed = true;
 		if (known) fresh.push(...added);

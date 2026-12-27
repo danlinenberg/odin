@@ -10,6 +10,7 @@ import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
 import { useIdleClose } from "renderer/stores/idle-close";
 import { useIdleCompact } from "renderer/stores/idle-compact";
 import { useLaunchLimits } from "renderer/stores/launch-limits";
+import { useLimitReset } from "renderer/stores/limit-reset";
 import { useTodayOverview } from "renderer/stores/today-overview";
 import type { LaunchLimits } from "shared/machine-load";
 import {
@@ -95,6 +96,7 @@ function SessionsSettingsPage() {
 				<TodayOverviewRow />
 				<IdleCompactRow />
 				<IdleCloseRow />
+				<LimitResetRow />
 				<FixConflictsRow />
 			</SettingsSection>
 
@@ -478,6 +480,21 @@ function IdleCompactRow() {
 				checked={enabled}
 				onCheckedChange={(checked) => setEnabled(checked)}
 			/>
+		</SettingRow>
+	);
+}
+
+/** Whether a session at the plan's limit uses a free reset Claude offers. */
+function LimitResetRow() {
+	const enabled = useLimitReset((s) => s.enabled);
+	const setEnabled = useLimitReset((s) => s.setEnabled);
+	return (
+		<SettingRow
+			label="Use free limit resets"
+			htmlFor="limit-reset"
+			description="When a session stops at your Claude plan's usage limit and Claude offers a free reset, Odin uses it and the session goes on. A used reset can't be taken back. Odin leaves it when the limit resets by itself within 30 minutes."
+		>
+			<Switch id="limit-reset" checked={enabled} onCheckedChange={setEnabled} />
 		</SettingRow>
 	);
 }
