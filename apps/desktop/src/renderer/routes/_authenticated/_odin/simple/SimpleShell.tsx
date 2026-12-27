@@ -124,11 +124,7 @@ export function SimpleShell({
 				>
 					<LuSettings className="size-[18px]" aria-hidden />
 				</button>
-				<Btn
-					title="The board and every other screen"
-					onClick={() => openInFull()}
-					className="h-[34px]"
-				>
+				<Btn onClick={() => openInFull()} className="h-[34px]">
 					Full Odin
 				</Btn>
 			</TopBar>
