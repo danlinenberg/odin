@@ -333,6 +333,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		keywords: "idle timeout hours close card",
 	},
 	{
+		label: "Use free limit resets",
+		to: "/settings/sessions",
+		section: "On the board",
+		keywords: "usage limit plan reset free weekly 5-hour claude",
+	},
+	{
 		label: "Autopilot for every session",
 		to: "/settings/sessions",
 		section: "Autopilot",

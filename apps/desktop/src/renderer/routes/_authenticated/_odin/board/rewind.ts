@@ -1,5 +1,10 @@
 import { inputBoxRows } from "shared/odin-screen-status";
-import { cursorReached, menuKeys, parseScreenMenu } from "./screen-menu";
+import {
+	cursorReached,
+	menuKeys,
+	parseScreenMenu,
+	type ScreenMenu,
+} from "./screen-menu";
 
 /** The session's terminal: what it shows, and a way to press keys in it. */
 export interface Tui {
@@ -49,7 +54,7 @@ export function rewindQuote(screen: string): string | null {
 /** The list alone: what is above it on the screen can change by itself. */
 const listed = (screen: string) => screen.slice(screen.search(LIST));
 
-async function until(
+export async function until(
 	tui: Tui,
 	done: (screen: string) => boolean,
 	ms = 4_000,
@@ -60,6 +65,26 @@ async function until(
 		if (waited >= ms) return null;
 		await tui.sleep(100);
 	}
+}
+
+/** Moves the cursor to `target`, then Enter once the screen shows it there. */
+export async function pickOption(
+	tui: Tui,
+	menu: ScreenMenu,
+	target: number,
+): Promise<boolean> {
+	const [enter, ...arrows] = menuKeys(menu, target).reverse();
+	for (const key of arrows) {
+		await tui.write(key);
+		await tui.sleep(150);
+	}
+	if (
+		!enter ||
+		!(await until(tui, (text) => cursorReached(text, menu, target)))
+	)
+		return false;
+	await tui.write(enter);
+	return true;
 }
 
 /** Ctrl+U empties a row of Claude's input box, Backspace joins the row above. */
@@ -119,17 +144,7 @@ export async function rewindTo(
 	const quote = screen && rewindQuote(screen);
 	if (!menu || target < 0 || !quote || !isPrompt(quote, prompt))
 		return giveUp();
-	const [enter, ...arrows] = menuKeys(menu, target).reverse();
-	for (const key of arrows) {
-		await tui.write(key);
-		await tui.sleep(150);
-	}
-	if (
-		!enter ||
-		!(await until(tui, (text) => cursorReached(text, menu, target)))
-	)
-		return giveUp();
-	await tui.write(enter);
+	if (!(await pickOption(tui, menu, target))) return giveUp();
 	if (!(await until(tui, (text) => !CONFIRM.test(text) && !LIST.test(text))))
 		return giveUp();
 	// Claude puts the message back in its box a moment after the menu goes, so
