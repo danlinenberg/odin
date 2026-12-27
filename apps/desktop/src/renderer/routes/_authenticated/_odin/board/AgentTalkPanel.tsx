@@ -149,7 +149,7 @@ type Conversation = ElectronRouterOutputs["agentTalk"]["conversations"][number];
 /**
  * A conversation's turns as chat bubbles: mine on the right, theirs on the
  * left naming the session of theirs that wrote it. A note Odin wrote itself
- * reads as that person's agent.
+ * reads as that person's agent; words a person wrote themselves carry only their name.
  * In a conversation I started, a turn from one of their sessions offers
  * Connect: from then on only that session answers. The drawer and the Agent to agent page both show this.
  */
@@ -195,11 +195,13 @@ export function ConversationTurns({
 								m.mine ? "text-primary" : AGENT_TALK.text,
 							)}
 						>
-							{!(m.mine && c.myself) && <LuBot className="size-3.5 shrink-0" />}
+							{!m.user && !(m.mine && c.myself) && (
+								<LuBot className="size-3.5 shrink-0" />
+							)}
 							{!m.mine && <TeammateFaces name={m.from ?? c.name} />}
 							{!m.mine
-								? `${m.from ?? c.name}'s agent`
-								: c.myself
+								? `${m.from ?? c.name}${m.user ? "" : "'s agent"}`
+								: c.myself || m.user
 									? "You"
 									: "My agent"}
 							{m.session && (

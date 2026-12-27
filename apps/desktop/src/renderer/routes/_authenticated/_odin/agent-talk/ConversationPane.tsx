@@ -51,6 +51,14 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 				: c.myself
 					? "you asked"
 					: null;
+	const mineReads = inSession || !!c.asked?.length || c.tasked;
+	const writeTo = !mineReads
+		? c.group
+			? `the agents of ${c.name}`
+			: `${c.name}'s agent`
+		: c.group
+			? "all the agents"
+			: "both agents";
 	const newer = c.digest ? c.messages.length - c.digest.turns : 0;
 	return (
 		<article className="flex h-full min-w-0 flex-col">
@@ -189,9 +197,26 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 				)}
 			</header>
 			<ConversationTurns c={c} className="min-h-0 flex-1 px-6 py-4" />
-			{live && (inSession || c.myself) && !c.paused && !c.outOfTurns && (
-				<TellBox key={c.id} id={c.id} name={c.name} myself={c.myself} />
-			)}
+			{live &&
+				!c.outOfTurns &&
+				(c.paused ? (
+					<div className="flex items-center gap-3 border-t border-border px-6 py-3 text-[12px] text-muted-foreground">
+						<span className="min-w-0 flex-1">
+							Replies are paused. Resume them to write to {writeTo}.
+						</span>
+						<button
+							type="button"
+							disabled={pause.isPending}
+							onClick={() => pause.mutate({ id: c.id, paused: false })}
+							className={cn(SMALL, BUTTON.secondary)}
+						>
+							<LuPlay className="size-3" aria-hidden />
+							Resume replies
+						</button>
+					</div>
+				) : (
+					<TellBox key={c.id} id={c.id} to={writeTo} />
+				))}
 		</article>
 	);
 }
@@ -213,24 +238,14 @@ function Callout({ text, children }: { text: string; children?: ReactNode }) {
 	);
 }
 
-/** My own words to my session in this conversation, which passes on what they need to know; to their agent when I asked it myself. */
-function TellBox({
-	id,
-	name,
-	myself,
-}: {
-	id: string;
-	name: string;
-	myself: boolean;
-}) {
+/** My own words to everyone's agent in this conversation, mine included. */
+function TellBox({ id, to }: { id: string; to: string }) {
 	const [text, setText] = useState("");
 	const utils = electronTrpc.useUtils();
-	const to = myself ? `${name}'s agent` : "your session";
 	const tell = electronTrpc.agentTalk.tell.useMutation({
 		onSuccess: () => {
 			setText("");
-			if (myself) void utils.agentTalk.invalidate();
-			else toast.success("Sent to your session");
+			void utils.agentTalk.invalidate();
 		},
 		onError: (error) => toast.error(error.message),
 	});
@@ -257,11 +272,7 @@ function TellBox({
 					e.preventDefault();
 					send();
 				}}
-				placeholder={
-					myself
-						? `Write to ${to}`
-						: `Write to your session. It tells ${name}'s agent what they need to know.`
-				}
+				placeholder={`Write to ${to}`}
 				className="min-w-0 flex-1 resize-none rounded-lg border border-border bg-background px-3 py-2 text-[13px] text-foreground outline-none focus:border-primary/60"
 			/>
 			<button

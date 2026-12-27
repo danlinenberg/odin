@@ -28,6 +28,9 @@ writeFileSync(
 type Handler = (key: string, body: Record<string, unknown>) => Promise<unknown>;
 const handlers = new Map<string, Handler>();
 const asked: string[] = [];
+const sent: Record<string, unknown>[] = [];
+const typed: [string, string][] = [];
+let matched: string | undefined;
 let answer: () => Promise<Record<string, unknown>> = async () => ({});
 
 mock.module("main/lib/app-environment", () => ({
@@ -40,17 +43,27 @@ mock.module("./peers", () => ({
 	peerName: () => "Alex",
 	talkOn: () => true,
 	team: () => ({ peers: { alex: { name: "Alex" } }, requests: {} }),
-	ask: async (_key: string, path: string) => {
+	ask: async (
+		_key: string,
+		path: string,
+		body: Record<string, unknown> = {},
+	) => {
 		asked.push(path);
+		sent.push(body);
 		return answer();
 	},
 }));
 mock.module("./overlap", () => ({
 	...realOverlap,
-	matchedPane: () => undefined,
+	matchedPane: () => matched,
 	askSonnet: async () => {
 		asked.push("claude");
 		return "";
+	},
+}));
+mock.module("main/lib/phone/router", () => ({
+	deliverToSession: async (pane: string, text: string) => {
+		typed.push([pane, text]);
 	},
 }));
 // A copy of its own: another test file may have loaded it before these mocks.
@@ -69,6 +82,8 @@ afterAll(() => {
 });
 beforeEach(() => {
 	asked.length = 0;
+	sent.length = 0;
+	typed.length = 0;
 	answer = async () => ({});
 });
 
@@ -121,7 +136,7 @@ test("a question I ask myself needs no session: its answer stays on the page, an
 		conversation: id,
 		text: "Staging",
 	});
-	await talk.tellMine(id, "And prod?");
+	talk.tellBoth(id, "And prod?");
 	await settle();
 	expect(landed).toEqual({ inSession: true });
 	const c = (await talk.allConversations()).find((x) => x.id === id);
@@ -145,4 +160,35 @@ test("a question I said no to stays", async () => {
 		kept: true,
 	});
 	expect(await ids()).toContain(id);
+});
+
+test("what I write goes to both agents, as my own words", async () => {
+	const id = "f".repeat(24);
+	matched = "pane-1";
+	await call("/talk", "alex", { conversation: id, text: "Which env?" });
+	matched = undefined;
+	await settle();
+	typed.length = 0;
+	talk.tellBoth(id, "It is staging");
+	await settle();
+	expect(sent).toMatchObject([
+		{ conversation: id, text: "It is staging", user: true },
+	]);
+	expect(typed.map(([pane]) => pane)).toEqual(["pane-1"]);
+	expect(typed[0]?.[1]).toContain("It is staging");
+
+	// Theirs reach my session as the person's words, not their agent's.
+	await call("/talk", "alex", { conversation: id, text: "Thanks", user: true });
+	await settle();
+	expect(typed[1]?.[1]).toContain("They wrote this themselves");
+
+	await talk.setPaused(id, true);
+	expect(() => talk.tellBoth(id, "More")).toThrow("Paused");
+});
+
+test("what I write never goes into a question I have not let in", async () => {
+	const id = "9".repeat(24);
+	await call("/talk", "alex", { conversation: id, text: "Which env?" });
+	expect(() => talk.tellBoth(id, "Staging")).toThrow("not open");
+	expect(asked).toEqual([]);
 });

@@ -353,9 +353,10 @@ describe("what I write on the Agent to agent page", () => {
 		expect(connectNote("Alex")).not.toContain("What the user wants");
 	});
 
-	test("my words to my session carry how to pass them on", () => {
+	test("my words to both agents tell my session the other one has them", () => {
 		const note = tellNote("abc123", "Alex", "Use staging");
 		expect(note).toContain("Use staging");
+		expect(note).toContain("They have it already");
 		expect(note).toContain("conversation=abc123");
 	});
 });

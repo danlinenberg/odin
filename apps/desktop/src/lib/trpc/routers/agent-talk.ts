@@ -163,13 +163,13 @@ export const createAgentTalkRouter = () =>
 		askOthers: publicProcedure
 			.input(z.object({ id: z.string() }))
 			.mutation(async ({ input }) => (await talk()).askOthers(input.id)),
-		/** My own words to my session about its conversation, or to their agent when I asked it myself. */
+		/** My own words in a conversation, to both agents. */
 		tell: publicProcedure
 			.input(
 				z.object({ id: z.string(), text: z.string().trim().min(1).max(4000) }),
 			)
 			.mutation(async ({ input }) =>
-				(await talk()).tellMine(input.id, input.text),
+				(await talk()).tellBoth(input.id, input.text),
 			),
 		pause: publicProcedure
 			.input(z.object({ id: z.string(), paused: z.boolean() }))
