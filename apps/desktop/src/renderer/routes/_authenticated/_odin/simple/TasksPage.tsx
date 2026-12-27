@@ -1,11 +1,12 @@
 import { Checkbox } from "@odin/ui/checkbox";
 import { cn } from "@odin/ui/utils";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
 	LuArchive,
 	LuBot,
 	LuChevronDown,
 	LuCircleCheck,
+	LuClipboardCheck,
 	LuClock,
 	LuExternalLink,
 	LuListFilter,
@@ -26,7 +27,9 @@ import { useAgentInbox } from "../agent-talk/use-agent-inbox";
 import { useMetaOptions } from "../all/MetaOptionSelect";
 import type { TaskRows } from "../all/TaskTable";
 import { useTaskMeta } from "../all/task-meta";
+import { useTeammate } from "../components/PersonChip";
 import { dueLabel, dueTone } from "../components/Reminders";
+import { Face } from "../components/TeammateFaces";
 import { useReview } from "../hooks/useBacklogReview";
 import { useDone } from "../hooks/useDone";
 import { useMyTasks } from "../hooks/useOdinTasks";
@@ -133,6 +136,19 @@ export function TasksPage({
 		open && open !== "new" && "key" in open
 			? rows.find((row) => row.key === open.key)
 			: null;
+	// The first task is open from the start, and the next one after you close it.
+	const first = groups[0]?.rows[0]?.key;
+	const openKey = open && open !== "new" && "key" in open ? open.key : null;
+	const wasOpen = useRef<string | null>(null);
+	useEffect(() => {
+		if (selected) {
+			wasOpen.current = selected.key;
+			return;
+		}
+		// One just added is not in the list yet: leave it open.
+		const closed = openKey !== null && openKey === wasOpen.current;
+		if ((open === null || closed) && first && isWide()) onOpen({ key: first });
+	}, [selected, open, openKey, first, onOpen]);
 	const openTalk =
 		open && open !== "new" && "talk" in open
 			? talks.find((c) => c.id === open.talk)
@@ -435,6 +451,9 @@ export function TasksPage({
 	);
 }
 
+/** Room for the list and a task side by side (the md breakpoint). */
+const isWide = () => window.matchMedia("(min-width: 768px)").matches;
+
 /** Your own tasks have no app behind them. */
 const sourceName = (source: string) =>
 	source === "Tasks" ? "Added in Odin" : source;
@@ -496,15 +515,25 @@ function TaskRow({
 			)}
 			style={{ borderLeftColor: STATUS_COLOR[row.status] }}
 		>
-			<Checkbox
-				aria-label={`Pick ${title}`}
-				checked={ticked}
-				onCheckedChange={onTick}
-				className={cn(
-					"border-input opacity-0 focus-visible:opacity-100 group-hover:opacity-100",
-					anyTicked && "opacity-100",
-				)}
-			/>
+			<span className="relative flex size-7 shrink-0 items-center justify-center">
+				<span
+					className={cn(
+						"flex group-focus-within:invisible group-hover:invisible",
+						anyTicked && "invisible",
+					)}
+				>
+					<RowMark person={row.person} />
+				</span>
+				<Checkbox
+					aria-label={`Pick ${title}`}
+					checked={ticked}
+					onCheckedChange={onTick}
+					className={cn(
+						"absolute border-input opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
+						anyTicked && "opacity-100",
+					)}
+				/>
+			</span>
 			<button
 				type="button"
 				aria-current={selected || undefined}
@@ -561,6 +590,22 @@ function TaskRow({
 				/>
 			</div>
 		</li>
+	);
+}
+
+/** Who the task is with; one you added yourself has a clipboard. */
+function RowMark({ person }: { person: string | null }) {
+	const photo = useTeammate(person)?.photo;
+	return person ? (
+		<Face
+			name={person}
+			photo={photo}
+			className="size-7 bg-accent text-[12px]"
+		/>
+	) : (
+		<span className="flex size-7 items-center justify-center rounded-full bg-secondary text-muted-foreground">
+			<LuClipboardCheck className="size-3.5" aria-hidden />
+		</span>
 	);
 }
 

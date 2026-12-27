@@ -130,7 +130,9 @@ export function TaskTimeline({
 function nextWords(row: SimpleRow, autopilot: boolean): string {
 	if (row.tonight && !row.pane)
 		return "Next: Odin works on it tonight. The result waits here in the morning.";
-	if (row.status === "review" || (row.pane && row.status === "todo"))
+	if (row.pane && row.status === "todo")
+		return "Next: write to Odin to go on, or mark it as done.";
+	if (row.status === "review")
 		return "Next: tell Odin what to change, or mark it as done.";
 	if (row.status === "needs") return "Next: Odin goes on with your answer.";
 	return autopilot
@@ -512,12 +514,14 @@ function Now({
 			</Event>
 		);
 	const waits = asks.length > 0 || row.status === "needs";
+	const [tone, label, dot] = waits
+		? (["attention", "Now: needs you", "bg-attention"] as const)
+		: row.status === "todo"
+			? (["plain", "Now: paused", "bg-muted-foreground"] as const)
+			: (["success", "Now: ready for you", "bg-success"] as const);
 	return (
-		<Event dot={<Dot className={waits ? "bg-attention" : "bg-success"} />}>
-			<NowBox
-				tone={waits ? "attention" : "success"}
-				label={waits ? "Now: needs you" : "Now: ready for you"}
-			>
+		<Event dot={<Dot className={dot} />}>
+			<NowBox tone={tone} label={label}>
 				<YouSaid text={latest?.you ?? null} />
 				{latest?.odin ? (
 					body && <Words text={body} />
