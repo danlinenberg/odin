@@ -126,7 +126,7 @@ Four columns: **Working** (blue), **Needs you** (amber), **Final Review** (green
 - Search all is ⌘K (Ctrl+K on Windows and Linux), from any screen, also inside an agent terminal: one box over every feed row, board card, Library item (artifacts, Notion pages, docs, links) and past session. ⌘K on a highlighted result shows its actions. Clear Terminal moved to ⌘⇧K. Rebind both in Settings → Keyboard.
 
 ## Board header
-- **+ New Task**, **Search tasks** (title, brief, tags, person, repo, PRs), and a filter (Starred / Groups / Tags / Repos / People).
+- **+ New Task**, **Search tasks** (title, brief, tags, person, repo, PRs), and a filter ("All tasks" by default; Starred / Groups / Tags / Repos / People).
 - **Next in line** is the panel on the left; ▶ Start launches a row, the moon picks it for tonight.
 - **Reminders strip**: reminders whose day came and unread "New reply" pings, with Resume/Open, Snooze and ✕. Nothing shows for finished work: Done on a task hides its reminder, and Done on a session (also Move to Docs and Remind me) stops its pings; Undo or resuming the session brings them back. Hover a reminder to see its whole text; you can select and copy it there or in the strip.
 
