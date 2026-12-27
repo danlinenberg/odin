@@ -1091,6 +1091,12 @@ await step("Tonight on a task row picks it for the Night Agent", async () => {
 	await rail("Dev Board");
 	await openNextInLine();
 	await waitForText("tonight 1");
+	// A click on a card opens the task beside the board.
+	await click('[aria-pressed="false"]', "tonight");
+	await click('aside[aria-label="Next in line"] button', TASK);
+	await waitForText("start task");
+	await click("button", "Close details");
+	await waitForText("start task", false);
 	await rail("Tasks");
 	if (!(await clickOnTaskRow("Take off tonight")))
 		throw new Error("Tonight didn't toggle back on the task's row");
