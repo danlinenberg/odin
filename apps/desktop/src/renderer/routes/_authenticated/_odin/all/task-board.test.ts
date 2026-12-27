@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { AllItem } from "./all-items";
-import { groupTasks, toggleFold, turnOfTask } from "./task-board";
+import {
+	finishedColumn,
+	groupTasks,
+	toggleFold,
+	turnOfTask,
+} from "./task-board";
 import type { TaskType } from "./task-meta";
 
 const row = (key: string, extra: Partial<AllItem> = {}) =>
@@ -96,4 +101,12 @@ test("turnOfTask: the session decides, then a wait, then whether Odin can do it 
 	expect(at(null)).toBe("others");
 	expect(turnOfTask({ session: null, alone: true, waits: false })).toBe("odin");
 	expect(turnOfTask({ session: null, alone: false, waits: false })).toBe("you");
+});
+
+test("a finished session stays ready when its terminal is gone", () => {
+	expect(finishedColumn("idle", "review", false)).toBe("review");
+	// Died mid-turn, or put in Idle on purpose while alive: not finished.
+	expect(finishedColumn("idle", "working", false)).toBe("idle");
+	expect(finishedColumn("idle", "review", true)).toBe("idle");
+	expect(finishedColumn("permission", "permission", false)).toBe("permission");
 });

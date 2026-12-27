@@ -77,6 +77,7 @@ import {
 	waitLine,
 } from "./TaskTable";
 import {
+	finishedColumn,
 	groupTasks,
 	type TaskSection,
 	turnOfTask,
@@ -486,7 +487,12 @@ function AllFeedPage() {
 		if (!pane) return null;
 		if (pane.odinQueued)
 			return { column: "working", label: "Waiting for its turn to start" };
-		const column = cardColumn(pane, rows.sessionAlive(pane.id), flags);
+		const alive = rows.sessionAlive(pane.id);
+		const column = finishedColumn(
+			cardColumn(pane, alive, flags),
+			pane.status,
+			alive,
+		);
 		if (
 			(column === "idle" || (pane.status ?? "idle") === "idle") &&
 			now - (handedAt[item.key] ?? 0) < 60_000

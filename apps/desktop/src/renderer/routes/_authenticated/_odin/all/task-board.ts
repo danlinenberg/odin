@@ -110,6 +110,21 @@ export function turnOfTask({
 	return alone ? "odin" : "you";
 }
 
+/**
+ * A session that finished its turn is still ready for you once its terminal is
+ * gone (Odin restarted). The Dev Board calls every ended session Idle, for its
+ * Resume.
+ */
+export function finishedColumn(
+	column: PaneStatus,
+	status: PaneStatus | undefined,
+	alive: boolean | undefined,
+): PaneStatus {
+	return column === "idle" && status === "review" && alive === false
+		? "review"
+		: column;
+}
+
 /** The list's group headings, by the id their fold is kept under. */
 export type TaskSection =
 	| "in-progress"
