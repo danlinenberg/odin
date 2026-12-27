@@ -10,6 +10,7 @@ import {
 	getDefaultBranch,
 	hasOriginRemote,
 } from "lib/trpc/routers/workspaces/utils/git";
+import { inGitRepo } from "main/lib/git-check";
 
 const run = promisify(execFile);
 
@@ -106,6 +107,7 @@ export async function trustForClaude(
 
 // Null outside a git repo.
 export async function mainCheckoutOf(dir: string): Promise<string | null> {
+	if (!inGitRepo(dir)) return null;
 	const { stdout } = await run("git", [
 		"-C",
 		dir,

@@ -271,7 +271,9 @@ const TASKS = [
 ];
 
 try {
-	await waitForText("next in line", true, 60_000);
+	await waitForText("What should Odin do first?", true, 60_000);
+	await click("button", "Go to the empty board");
+	await waitForText("next in line");
 	await send("Emulation.setDeviceMetricsOverride", {
 		width: 1600,
 		height: 1000,
@@ -352,10 +354,6 @@ try {
 	await pressEscape();
 	await rail("Dev Board");
 	await waitForText("next in line");
-	// A first-run checklist, not the board.
-	await page(
-		`document.querySelector('button[aria-label="Close Get started"]')?.click()`,
-	);
 	// The ended session leaves Working once the daemon poll sees it gone.
 	await sleep(6000);
 	await shoot("board.png");

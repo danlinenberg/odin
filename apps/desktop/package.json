@@ -36,7 +36,7 @@
 		"pretypecheck": "bun run generate:icons && bun run generate:routes",
 		"typecheck": "tsc --noEmit",
 		"test": "bun test --timeout 30000",
-		"smoke": "bun run scripts/smoke.ts",
+		"smoke": "bun run scripts/smoke.ts && bun run scripts/smoke-first-run.ts",
 		"site-shots": "bun run scripts/site-shots.ts",
 		"site-demo": "bun run scripts/site-demo.ts",
 		"chrome-extension:zip": "bun run scripts/chrome-extension-zip.ts"

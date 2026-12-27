@@ -16,6 +16,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, not } from "drizzle-orm";
 import type { BrowserWindow } from "electron";
 import { dialog } from "electron";
 import { track } from "main/lib/analytics";
+import { inGitRepo } from "main/lib/git-check";
 import { localDb } from "main/lib/local-db";
 import {
 	deleteProjectIcon,
@@ -184,11 +185,10 @@ async function ensureMainWorkspace(project: Project): Promise<void> {
 		return;
 	}
 
-	const branch =
-		(await getCurrentBranch(project.mainRepoPath)) ??
-		(existsSync(join(project.mainRepoPath, ".git"))
-			? null
-			: project.defaultBranch);
+	// A plain folder never runs Git: on a Mac without it, that opens Apple's installer.
+	const branch = existsSync(join(project.mainRepoPath, ".git"))
+		? await getCurrentBranch(project.mainRepoPath)
+		: project.defaultBranch;
 	if (!branch) {
 		console.warn(
 			`[ensureMainWorkspace] Could not determine current branch for project ${project.id}`,
@@ -1163,7 +1163,9 @@ export const createProjectsRouter = (getWindow: () => BrowserWindow | null) => {
 				let mainRepoPath = selectedPath;
 				let isGitRepo = true;
 				try {
-					mainRepoPath = await getGitRoot(selectedPath);
+					if (inGitRepo(selectedPath))
+						mainRepoPath = await getGitRoot(selectedPath);
+					else isGitRepo = false;
 				} catch (error) {
 					if (!(error instanceof NotGitRepoError)) throw error;
 					isGitRepo = false;
