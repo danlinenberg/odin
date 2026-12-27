@@ -14,7 +14,7 @@ import { linkKind } from "./link-kind";
 
 /** A title a page gives everyone who isn't signed in, or a block page: says nothing of the link. */
 const NO_NAME =
-	/^(?:(?:[^:|]{1,40}[:|] ?)?(?:sign ?in|log ?in|login|sign up|404|page not found|access denied|just a moment|attention required)\b|(?:not found|forbidden|redirecting|loading\W*|error|untitled)$)/i;
+	/^(?:(?:[^:|]{1,40}[:|] ?)?(?:sign ?in|log ?in|login|sign up|404|page not found|access denied|just a moment|attention required)\b|(?:not found|forbidden|redirecting|loading\W*|error|untitled|x|claude artifact)$)/i;
 
 /** Links a GET may act on (unsubscribe, confirm, a sign-in token): never fetched. */
 const ACTS =
@@ -41,7 +41,13 @@ export function titleOfHtml(html: string): string | null {
 		)?.[1] ??
 		/<title[^>]*>([^<]+)<\/title>/i.exec(html)?.[1];
 	if (!raw) return null;
-	const title = raw
+	const title = cleanTitle(raw.replace(/^GitHub - /, ""));
+	return title && !NO_NAME.test(title) ? title : null;
+}
+
+/** Entities decoded, on one line, cut to a row's length. */
+function cleanTitle(text: string): string {
+	return text
 		.replace(/&(#?\w+);/g, (whole, name: string) =>
 			name.startsWith("#x")
 				? String.fromCodePoint(Number.parseInt(name.slice(2), 16))
@@ -52,7 +58,37 @@ export function titleOfHtml(html: string): string | null {
 		.replace(/\s+/g, " ")
 		.trim()
 		.slice(0, 140);
-	return title && !NO_NAME.test(title) ? title : null;
+}
+
+/**
+ * Whether a page's title only names its site, the way an app gives every page
+ * of it one title: "Acme Console" on console.acme.com/users/7.
+ */
+export function namesOnlySite(title: string, url: string): boolean {
+	try {
+		const { hostname, pathname } = new URL(url);
+		if (pathname === "/") return false;
+		const host = hostname.replace(/[^\p{L}\d]/gu, "");
+		const words = title.toLowerCase().match(/[\p{L}\d]+/gu) ?? [];
+		return words.length > 0 && words.every((word) => host.includes(word));
+	} catch {
+		return false;
+	}
+}
+
+/** A post on X as "Author: what it says", from X's public embed answer; its page is titled only "X". */
+export function titleOfPost(embed: {
+	author_name?: string;
+	html?: string;
+}): string | null {
+	const author = embed.author_name?.trim();
+	if (!author) return null;
+	const words = (/<p[^>]*>([\s\S]*?)<\/p>/.exec(embed.html ?? "")?.[1] ?? "")
+		.replace(/<br\s*\/?>/g, " ")
+		.replace(/<[^>]+>/g, "")
+		.replace(/https:\/\/t\.co\/\w+|pic\.twitter\.com\/\w+/g, "");
+	const said = cleanTitle(words);
+	return said ? cleanTitle(`${author}: ${said}`) : `Post by ${author} on X`;
 }
 
 /** Whether Odin may GET a link to read its name: https, and nothing a visit could act on. */
@@ -97,6 +133,17 @@ async function pageTitle(url: string): Promise<string | null> {
 		const summary = ((await res.json()) as { fields?: { summary?: string } })
 			.fields?.summary;
 		return summary ? `${link.key}: ${summary}` : null;
+	}
+	const post =
+		/^https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(\w+\/status\/\d+)/.exec(
+			url,
+		)?.[1];
+	if (post) {
+		const res = await fetch(
+			`https://publish.twitter.com/oembed?omit_script=1&url=https://x.com/${post}`,
+			{ signal: AbortSignal.timeout(6000) },
+		);
+		return res.ok ? titleOfPost(await res.json()) : null;
 	}
 	if (!mayFetchTitle(url)) return null;
 	const res = await fetch(url, {
@@ -173,7 +220,8 @@ export function linkTitles(urls: string[]): Map<string, string> {
 		if (hit?.title && !NO_NAME.test(hit.title)) found.set(url, hit.title);
 		else if (
 			!running.has(url) &&
-			(!hit || Date.now() - hit.at > RETRY_MS) &&
+			// A saved name NO_NAME now refuses is looked up again right away.
+			(!hit || hit.title || Date.now() - hit.at > RETRY_MS) &&
 			due.length < PER_CALL
 		)
 			due.push(url);

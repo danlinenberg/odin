@@ -38,3 +38,8 @@ export function isJunk(item: {
 		return false;
 	}
 }
+
+/** The artifact a link opens, without the key (?sk=) or place (#page-2) a shared link adds. */
+export function artifactId(url: string): string | undefined {
+	return /^https:\/\/claude\.ai\/(?:code\/)?artifact\/([\w-]+)/.exec(url)?.[1];
+}

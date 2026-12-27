@@ -25,7 +25,7 @@ import { BUTTON } from "../components/pill";
 import { useDone } from "../hooks/useDone";
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
 import { useResumeSession } from "../hooks/useResumeSession";
-import { findLibraryItems, isJunk } from "./library-search";
+import { artifactId, findLibraryItems, isJunk } from "./library-search";
 import { readLaterLink } from "./read-later";
 import { useProjectItems } from "./use-project-items";
 
@@ -221,7 +221,11 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 			open: () => (target ? openUrl(target) : navigate({ to: "/docs" })),
 		});
 	}
-	for (const artifact of account?.artifacts ?? [])
+	const claudeTitles = new Map<string, string>();
+	for (const artifact of account?.artifacts ?? []) {
+		const id = artifactId(artifact.url);
+		if (id && artifact.title !== "Artifact")
+			claudeTitles.set(id, artifact.title);
 		all.push({
 			key: artifact.url,
 			url: artifact.url,
@@ -231,12 +235,16 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 			at: artifact.at,
 			open: () => openUrl(artifact.url),
 		});
+	}
 	for (const link of links)
 		all.push({
 			key: link.url,
 			url: link.url,
 			source: link.kind,
-			title: link.title || linkLabel(link.url),
+			title:
+				claudeTitles.get(artifactId(link.url) ?? "") ||
+				link.title ||
+				linkLabel(link.url),
 			from: `${link.via ? `in ${link.via}, ` : ""}${
 				link.session
 					? `from "${link.session}"`
