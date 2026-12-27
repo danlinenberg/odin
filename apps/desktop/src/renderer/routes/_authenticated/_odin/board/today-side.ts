@@ -140,11 +140,6 @@ export function prepGuidelines(
 		.join("\n\n");
 }
 
-/** Text cut at its links, so each one can be shown by name: odd parts are urls. */
-export function linkParts(text: string): string[] {
-	return text.split(/(https?:\/\/[^\s)\]]*[^\s)\].,;:!?])/);
-}
-
 /** The task picked after a step down (1) or up (-1); null on an empty page. */
 export function moveSelection(
 	step: 1 | -1,

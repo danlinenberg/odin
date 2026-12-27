@@ -46,6 +46,7 @@ import {
 	siteOf,
 	useLibraryItems,
 } from "../projects/library";
+import { AnswerItem, Inline, useSendToSession } from "./AnswerItem";
 import {
 	actionItemPullRequests,
 	actionItems,
@@ -81,7 +82,6 @@ import {
 	sourceLink,
 } from "./brief";
 import type { CatchUpSuggestion } from "./catch-up";
-import { phoneReply } from "./phone-resume";
 
 /**
  * Session brief - the drawer's side panel. Answers "what did I walk into?".
@@ -339,51 +339,6 @@ function Section({
 			</div>
 		</div>
 	);
-}
-
-/** The model writes markdown: show `code` and **bold** as such, not as raw
- *  backticks and asterisks. Anything else stays plain text. */
-// `code`, **bold**, [text](url) and bare URLs - the markdown the brief's model
-// and the agent's ACTION ITEMS actually write.
-const INLINE =
-	/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|https?:\/\/[^\s<>()[\]]*[^\s<>()[\].,;:!?'"])/;
-
-function Inline({ text }: { text: string }) {
-	return text.split(INLINE).map((part, i) => {
-		const md = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
-		const url = md?.[2] ?? (/^https?:\/\//.test(part) ? part : null);
-		if (url)
-			return (
-				<button
-					// biome-ignore lint/suspicious/noArrayIndexKey: parts never reorder
-					key={i}
-					type="button"
-					title={url}
-					onClick={() => openUrl(url)}
-					className="text-link hover:underline"
-				>
-					{md?.[1] ?? linkLabel(url)}
-				</button>
-			);
-		if (part.startsWith("`") && part.length > 2)
-			return (
-				<code
-					// biome-ignore lint/suspicious/noArrayIndexKey: parts never reorder
-					key={i}
-					className="rounded bg-secondary px-1 py-px font-mono text-[12px] text-foreground"
-				>
-					{part.slice(1, -1)}
-				</code>
-			);
-		if (part.startsWith("**") && part.length > 4)
-			return (
-				// biome-ignore lint/suspicious/noArrayIndexKey: parts never reorder
-				<strong key={i} className="font-semibold text-foreground">
-					{part.slice(2, -2)}
-				</strong>
-			);
-		return part;
-	});
 }
 
 /** GitHub's own colours, so merged/open/closed read without a legend. */
@@ -695,20 +650,14 @@ function PrMenu({
 	children: React.ReactNode;
 }) {
 	const utils = electronTrpc.useUtils();
-	const write = electronTrpc.terminal.write.useMutation();
+	const send = useSendToSession();
 	const name = shortPr(url);
 	const state = status?.state;
 	const conflicting = state === "OPEN" && !!status?.conflicting;
 	const fixConflicts = async () => {
 		const text = fixConflictsMessage(url, status?.base ?? null);
 		try {
-			// An exited session resumes with it; a running one gets it typed in.
-			if (phoneReply(paneId, text) === "live") {
-				// Loaded on use: the chat view's module sets up stores the brief
-				// has no need of, and the brief is imported far more widely.
-				const { typeIntoClaude } = await import("./ChatView");
-				await typeIntoClaude(write.mutateAsync, paneId, text);
-			}
+			await send(paneId, text);
 			toast.success(`Asked the session to fix ${name}'s conflicts`);
 		} catch (error) {
 			toast.error(`Couldn't ask the session about ${name}`, {
@@ -954,6 +903,9 @@ export function SessionBrief({
 	// The agent's own ACTION ITEMS list, verbatim - the model paraphrasing it
 	// came out as "execute the six action items", which tells you nothing.
 	const todo = transcript ? actionItems(transcript.messages) : [];
+	const askedAt = transcript?.messages.findLast(
+		(m) => m.role === "assistant",
+	)?.at;
 	// `links` is missing until main restarts onto it; the tail still has most.
 	const linkSource = transcript
 		? (transcript.links ?? transcript.messages)
@@ -1579,11 +1531,15 @@ export function SessionBrief({
 								)}
 								{todo.length > 0 ? (
 									<Section label="Your action items">
-										<ol className="list-decimal space-y-0.5 whitespace-normal pl-4">
-											{todo.map((item) => (
-												<li key={item}>
-													<Inline text={item} />
-												</li>
+										<ol className="flex flex-col gap-1.5 whitespace-normal">
+											{todo.map((item, i) => (
+												<AnswerItem
+													// A newer reply that lists the item again asks again.
+													key={`${askedAt}:${item}`}
+													paneId={paneId}
+													item={item}
+													number={i + 1}
+												/>
 											))}
 										</ol>
 										<AddToMyTodos paneId={paneId} items={todo} />
