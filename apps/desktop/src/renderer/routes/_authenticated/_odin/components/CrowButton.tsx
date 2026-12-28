@@ -1,7 +1,7 @@
 import { toast } from "@odin/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
-import { useEffect, useRef, useState } from "react";
-import { LuMic } from "react-icons/lu";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { LuAudioLines, LuMic } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { usePersistedDraft } from "renderer/stores/chat-drafts";
@@ -373,7 +373,7 @@ function TalkButton({ talk }: { talk: ReturnType<typeof useCrowTalk> }) {
 			onClick={() => void talk.start()}
 			className="flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
 		>
-			<LuMic className="size-3.5" aria-hidden="true" />
+			<LuAudioLines className="size-3.5" aria-hidden="true" />
 			Talk
 		</button>
 	);
@@ -523,27 +523,27 @@ function CrowPanel({
 				<div className="flex shrink-0 items-center gap-2 px-2.5 pt-2.5">
 					{icon}
 					{seen && <LookingAt title={seen} />}
-					<div className="ml-auto flex shrink-0 items-center gap-1.5">
-						<TalkButton talk={talk} />
-						<button
-							type="button"
-							title="Start a fresh conversation - this one stays under Earlier chats"
-							onClick={() => endSession(conversation.id)}
-							className="rounded-md px-2 py-0.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
-						>
-							New chat
-						</button>
-					</div>
+					<button
+						type="button"
+						title="Start a fresh conversation - this one stays under Earlier chats"
+						onClick={() => endSession(conversation.id)}
+						className="ml-auto shrink-0 rounded-md px-2 py-0.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
+					>
+						New chat
+					</button>
 				</div>
-				{talking && (
-					<div className="shrink-0 px-2.5 pt-2">
-						<TalkBar talk={talk} />
-					</div>
-				)}
 				<CrowChat
 					pane={conversation}
 					onAsk={onAsk}
 					onShowOnBoard={(paneId) => onShowOnBoard(paneId, talking)}
+					talkButton={<TalkButton talk={talk} />}
+					talkBar={
+						talking && (
+							<div className="shrink-0 px-4 pb-2">
+								<TalkBar talk={talk} />
+							</div>
+						)
+					}
 				/>
 			</div>
 		);
@@ -561,12 +561,8 @@ function CrowPanel({
 					<div className="font-semibold">Hi{name && ` ${name}`},</div>
 					<div className="text-foreground/85">How can I help you today?</div>
 				</div>
-				<div className="flex shrink-0 flex-col items-end gap-1">
-					<CrowModelPicker />
-					<TalkButton talk={talk} />
-				</div>
+				<CrowModelPicker />
 			</div>
-			<TalkBar talk={talk} />
 			<div className="flex flex-col gap-2">
 				{(seen ? [SCREEN_ASK, ...SUGGESTIONS] : SUGGESTIONS).map((ask) => (
 					<button
@@ -649,6 +645,7 @@ function CrowPanel({
 					))}
 				</div>
 			)}
+			<TalkBar talk={talk} />
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
@@ -685,6 +682,7 @@ function CrowPanel({
 					// Grows with the text, Shift+Enter for a new line, like the chat's reply box.
 					className="max-h-40 min-w-0 flex-1 resize-none self-center bg-transparent py-0.5 text-[13px] text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
 				/>
+				<TalkButton talk={talk} />
 				<button
 					type="submit"
 					aria-label="Send"
@@ -703,10 +701,14 @@ function CrowChat({
 	pane,
 	onAsk,
 	onShowOnBoard,
+	talkButton,
+	talkBar,
 }: {
 	pane: Pane;
 	onAsk: (text: string, files: PromptImage[]) => Promise<boolean>;
 	onShowOnBoard: (paneId: string) => void;
+	talkButton: ReactNode;
+	talkBar: ReactNode;
 }) {
 	const utils = electronTrpc.useUtils();
 	const workspaceId = useTabsStore(
@@ -725,6 +727,8 @@ function CrowChat({
 				noTerminal
 				tldrOnly
 				placeholder="What else can I do for you?"
+				talkButton={talkButton}
+				talkBar={talkBar}
 				// Through ask: it resumes a PTY a daemon restart killed, where
 				// typing straight in would vanish.
 				onSend={(text) => void onAsk(text, [])}
