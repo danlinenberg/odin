@@ -250,6 +250,22 @@ test("their question goes to my open sessions by itself once the one that had it
 	expect(typed.map(([pane]) => pane)).toEqual(["pane-new", "pane-3", "pane-3"]);
 	expect(typed[2]?.[1]).toContain("Still waiting");
 
+	// My session's turn: the answer promises replies only while it isn't DONE.
+	const say = (text: string) =>
+		talk.talk({ paneId: "pane-3", conversation: id, text });
+	expect(await say("Which one?")).toContain("Odin types their replies");
+	const done = await say("Thanks. DONE");
+	expect(done).toStartWith("Sent to Alex");
+	expect(done).not.toContain("replies");
+	answer = async () => {
+		throw new Error("closed");
+	};
+	expect(await say("Which one?")).toContain("Odin types their replies");
+	const waits = await say("Thanks. DONE");
+	expect(waits).toContain("the turn waits");
+	expect(waits).not.toContain("replies");
+	answer = async () => ({});
+
 	// Settled by their DONE: a closed session changes nothing.
 	await call("/talk", "alex", { conversation: id, text: "Found it. DONE" });
 	await settle();

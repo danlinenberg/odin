@@ -22,6 +22,7 @@ import {
 	pickPerson,
 	questionNote,
 	quietSince,
+	repliesNote,
 	secretIn,
 	sendTurns,
 	talkNote,
@@ -660,11 +661,11 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	const readers = [...who.map(peerName), ...(c.others ?? [])];
 	const agents = `${readers.join(", ")}${readers.length > 1 ? " (each one's agent)" : "'s agent"}`;
 	if (sent)
-		return `Sent to ${agents} (conversation ${id}). ${c.inSession === false ? `${landedNote(names(who), false)} ` : ""}Odin types their replies into this session when they come.`;
+		return `Sent to ${agents} (conversation ${id}).${c.inSession === false ? ` ${landedNote(names(who), false)}` : ""}${repliesNote(text)}`;
 	for (const turn of c.messages)
 		if (turn.mine && turn.pending) turn.waiting = true;
 	save();
-	return `Not every Odin in it is open right now: the turn waits and goes to ${agents} once each one is (conversation ${id}); Odin tells this session when it does. Odin types their replies into this session when they come.`;
+	return `Not every Odin in it is open right now: the turn waits and goes to ${agents} once each one is (conversation ${id}); Odin tells this session when it does.${repliesNote(text)}`;
 }
 
 /**
