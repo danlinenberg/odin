@@ -1212,6 +1212,26 @@ describe("an earlier reply's commands in the action items card", () => {
 		).toBe(-1);
 	});
 
+	test("a page an earlier reply opens is not a command to run", () => {
+		const checks = "Checks.\n\n```\n!local ls -la\n```";
+		const pages =
+			"Up.\n\n```\n!port 4001 /docs\n```\n\n```\n!port 4001 /\n```\n\nACTION ITEMS\n1. Look at the page";
+		const ask = "Ready.\n\nACTION ITEMS\n1. Run the delete command above";
+		const asked = ["Run the delete command above"];
+		expect(earlierCommandItem("port 4001 /docs", asked)).toBe(-1);
+		expect(earlierCommandItem("view 5901 pass", asked)).toBe(-1);
+		expect(
+			earlierCommandsText([text("p", pages), text("q", ask)], "q"),
+		).toBeUndefined();
+		// The reply with the commands is found past the one with only pages.
+		expect(
+			earlierCommandsText(
+				[text("c", checks), text("p", pages), text("q", ask)],
+				"q",
+			),
+		).toBe(checks);
+	});
+
 	test("an item that only shares words with an old command never takes it", () => {
 		// A dropped plan's commands landed under an unrelated item on "prod", "profile", "host".
 		const items = [
