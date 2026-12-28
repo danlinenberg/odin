@@ -192,6 +192,8 @@ export function TasksPage({
 					value={view}
 					onChange={(next) => {
 						setView(next);
+						// A narrow window shows the open task in the list's place.
+						if (!isWide()) onOpen(null);
 						setClosable(false);
 						setTicked(new Set());
 					}}
@@ -529,7 +531,7 @@ function TaskRow({
 				type="button"
 				aria-current={selected || undefined}
 				onClick={onOpen}
-				className="min-w-0 flex-1 py-2 text-left outline-none focus-visible:underline"
+				className="min-w-0 flex-1 py-2 text-left outline-none focus-visible:underline hover:bg-none!"
 			>
 				<span className="flex items-baseline gap-2">
 					<span
