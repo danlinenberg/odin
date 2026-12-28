@@ -624,6 +624,8 @@ await step(
 		if (!clicked) throw new Error("no Connect in Huginn's bubble");
 		await waitForText("the conversation opens here once they say yes too");
 		await waitForText("waiting to connect to someone's agent");
+		// Still says which session it is: two matches on one topic look alike without it.
+		await waitForText("their session: smoke shorter sign-up");
 		if (SHOTS) {
 			const { data } = await send("Page.captureScreenshot");
 			await Bun.write(
