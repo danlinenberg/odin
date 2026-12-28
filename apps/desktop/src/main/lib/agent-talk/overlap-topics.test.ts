@@ -92,10 +92,10 @@ mock.module(paths.index, () => ({
 const overlap = (await import(
 	`./overlap?${"topics"}`
 )) as typeof import("./overlap");
-const call = (path: string, body: Body) => {
+const call = (path: string, body: Body, from = "alex") => {
 	const handler = handlers.get(path);
 	if (!handler) throw new Error(`no ${path}`);
-	return handler("alex", body);
+	return handler(from, body);
 };
 
 afterAll(() => {
@@ -226,6 +226,32 @@ test("a yes leads to the session's conversation with them, only once both said y
 	await overlap.answerMatch(id, true);
 	await call("/yes", { id, session: "s6", summary: "Shorter sign-up" });
 	expect(await overlap.matchConversation(id)).toEqual({ id: "pane-3 alex" });
+});
+
+test("a second teammate on the same session waits until the first question is settled", async () => {
+	topics = [];
+	panes = { "pane-4": { id: "pane-4", odinTaskTitle: "Sign-up form" } };
+	same = [{ a: "s7", b: "pane-4" }];
+	await call("/sessions", { sessions: [session("s7")] });
+	const { id } = overlap.pendingMatches()[0];
+	same = [{ a: "s8", b: "pane-4" }];
+	await call("/sessions", { sessions: [session("s8")] }, "riley");
+	expect(overlap.pendingMatches().map((m) => m.id)).toEqual([id]);
+
+	// My yes waits for theirs: still the only one, and one note.
+	await overlap.answerMatch(id, true);
+	await overlap.overlapTick();
+	expect(overlap.pendingMatches().map((m) => m.id)).toEqual([id]);
+	const asks = () => notes.filter((n) => n.includes("Odin asks the user"));
+	expect(asks()).toHaveLength(1);
+
+	await call("/yes", { id, session: "s7", summary: "Shorter sign-up" });
+	expect(overlap.pendingMatches()).toMatchObject([
+		{ about: session("s8").summary, waiting: false },
+	]);
+	await overlap.overlapTick();
+	await overlap.overlapTick();
+	expect(asks()).toHaveLength(2);
 });
 
 test("topics are trimmed, without blanks or repeats", () => {

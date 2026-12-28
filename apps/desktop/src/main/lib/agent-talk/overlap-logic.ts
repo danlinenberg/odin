@@ -266,3 +266,44 @@ export function matchIdFor<
 	if (theirs.length) return theirs.length === 1 ? theirs[0] : undefined;
 	return open.length === 1 ? open[0] : undefined;
 }
+
+/** A yes of mine that got no answer in this long no longer holds the next question back. */
+const HOLD_MS = 24 * 3600_000;
+
+/**
+ * Questions that wait their turn: a session asks about one teammate at a
+ * time, whoever they are. Names are hidden, so a second teammate's question
+ * reads as the same one again. The first unanswered one asks, unless a yes of
+ * mine still waits for theirs. A topic's questions are each their own.
+ */
+export function heldMatches(
+	matches: Record<
+		string,
+		{
+			paneId: string;
+			at: number;
+			told?: boolean;
+			myYes?: boolean;
+			yesAt?: number;
+			myNo?: boolean;
+			theirNo?: string;
+		}
+	>,
+	now = Date.now(),
+): Set<string> {
+	const held = new Set<string>();
+	const taken = new Set<string>();
+	const open = Object.entries(matches).filter(
+		([, m]) => !m.told && !m.myNo && !isTopicId(m.paneId),
+	);
+	for (const [, m] of open)
+		if (m.myYes && !m.theirNo && (m.yesAt ?? m.at) > now - HOLD_MS)
+			taken.add(m.paneId);
+	for (const [id, m] of open
+		.filter(([, m]) => !m.myYes)
+		.sort(([, a], [, b]) => a.at - b.at)) {
+		if (taken.has(m.paneId)) held.add(id);
+		taken.add(m.paneId);
+	}
+	return held;
+}
