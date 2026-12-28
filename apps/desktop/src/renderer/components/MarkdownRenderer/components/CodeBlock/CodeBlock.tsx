@@ -185,6 +185,8 @@ export function QuoteBlock({ children }: { children?: ReactNode }) {
 			<TuneVoice
 				draft={() => quoteText(ref.current)}
 				prose={() => proseOf(ref.current)}
+				copied={isCopied}
+				onCopy={copy}
 			/>
 			<CopyButton copied={isCopied} onClick={copy} className="end-0 top-0" />
 		</div>
@@ -266,13 +268,24 @@ function CopyButton({
 			size="sm"
 			variant="ghost"
 		>
-			{copied ? (
-				<CheckIcon className="size-3.5" />
-			) : (
-				<CopyIcon className="size-3.5" />
-			)}
-			{copied ? "Copied" : "Copy"}
+			<CopyLabel copied={copied} iconClass="size-3.5" />
 		</Button>
+	);
+}
+
+function CopyLabel({
+	copied,
+	iconClass,
+}: {
+	copied: boolean;
+	iconClass: string;
+}) {
+	const Icon = copied ? CheckIcon : CopyIcon;
+	return (
+		<>
+			<Icon className={iconClass} />
+			{copied ? "Copied" : "Copy"}
+		</>
 	);
 }
 
@@ -311,9 +324,13 @@ export function redraftMessage(draft: string, language: string): string {
 function TuneVoice({
 	draft,
 	prose = draft,
+	copied,
+	onCopy,
 }: {
 	draft: () => string;
 	prose?: () => string;
+	copied: boolean;
+	onCopy: () => void;
 }) {
 	const send = useContext(SendToSession);
 	// Read after render: a quote's text isn't in the DOM on its first one.
@@ -379,6 +396,9 @@ function TuneVoice({
 	if (mode === "closed")
 		return (
 			<div className="-ms-1.5 mt-2 flex items-center gap-1">
+				<button type="button" onClick={onCopy} className={linkClass}>
+					<CopyLabel copied={copied} iconClass="size-3" />
+				</button>
 				<button
 					type="button"
 					onClick={() => {
@@ -551,7 +571,7 @@ export function PasteBlock({ text }: { text: string }) {
 					),
 				)}
 			</div>
-			<TuneVoice draft={() => text} />
+			<TuneVoice draft={() => text} copied={isCopied} onCopy={copy} />
 			<CopyButton copied={isCopied} onClick={copy} className="end-2 top-2" />
 		</div>
 	);
