@@ -23,8 +23,7 @@ export type TalkStage =
 /**
  * A spoken conversation with the raven: he listens until you pause, answers,
  * says the answer, and listens again, until you end it. Claude Code's own
- * voice input takes your words down (useHoldToTalk) and the computer's voice
- * says his. He never listens while he speaks: he would hear himself.
+ * voice input takes your words down (useHoldToTalk) and crow-voice says his. He never listens while he speaks: he would hear himself.
  */
 export function useCrowTalk({
 	listenIn,
@@ -39,6 +38,14 @@ export function useCrowTalk({
 	const askedAt = useRef(0);
 	// Each start and end makes a new run, so what an ended one still awaits is dropped.
 	const run = useRef(0);
+
+	const sayAloud = useCallback(
+		(text: string, onDone: () => void) =>
+			speak(text, onDone, (sentence) =>
+				utils.client.voice.huginnSays.mutate({ text: sentence }),
+			),
+		[utils],
+	);
 
 	const end = useCallback(() => {
 		run.current++;
@@ -72,6 +79,17 @@ export function useCrowTalk({
 			await new Promise((resolve) => setTimeout(resolve, 100));
 		// Chromium loads the voices on the first ask, in time for the first answer.
 		globalThis.speechSynthesis?.getVoices();
+		void utils.client.voice.prepareHuginn
+			.mutate()
+			.then((voice) => {
+				if (voice === "downloading")
+					toast.info(
+						"Getting the raven's voice (100 MB, once). Until it's here he uses your computer's.",
+						{ id: "huginn-voice" },
+					);
+			})
+			// He still speaks, with the computer's voice.
+			.catch((error) => console.warn("[huginn-voice]", error));
 		const id = await listenIn().catch((error) => {
 			toast.error(String(error));
 			return null;
@@ -106,7 +124,7 @@ export function useCrowTalk({
 		let over = false;
 		const say = (text: string) => {
 			setStage("speaking");
-			speak(spokenWords(text), () => setStage("listening"));
+			void sayAloud(spokenWords(text), () => setStage("listening"));
 		};
 		const look = async () => {
 			const pane = useTabsStore.getState().panes[paneId];
@@ -118,7 +136,7 @@ export function useCrowTalk({
 			}
 			if (pane.status === "permission" || pane.status === "failed") {
 				end();
-				speak("I need you to look at the screen.", () => {});
+				void sayAloud("I need you to look at the screen.", () => {});
 				return;
 			}
 			doneAt ||= Date.now();
@@ -146,7 +164,7 @@ export function useCrowTalk({
 			over = true;
 			clearInterval(timer);
 		};
-	}, [stage, paneId, utils, end]);
+	}, [stage, paneId, utils, end, sayAloud]);
 
 	// Closing his panel ends it: no microphone stays on out of sight.
 	useEffect(() => end, [end]);

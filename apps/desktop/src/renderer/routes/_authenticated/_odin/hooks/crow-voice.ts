@@ -1,6 +1,7 @@
 /**
- * Huginn's voice: what he says of a reply, and saying it with the renderer's
- * own speech synthesis (built into macOS, nothing to install).
+ * Huginn's voice: what he says of a reply, and saying it, sentence by sentence,
+ * in his own voice (main/lib/huginn-voice). Until that is downloaded, or when it
+ * fails, the computer's own speech synthesis says the rest.
  */
 
 /**
@@ -73,16 +74,51 @@ export function bestVoice(
 	return best;
 }
 
+/** The most letters handed to his voice at once: it takes about 500 sounds. */
+const MAX_SENTENCE = 250;
+
+/** The text one sentence at a time, a long one cut at a comma or a space. */
+export function sentences(text: string): string[] {
+	const parts: string[] = [];
+	for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
+		let rest = sentence.trim();
+		while (rest.length > MAX_SENTENCE) {
+			const head = rest.slice(0, MAX_SENTENCE);
+			const at = head.lastIndexOf(", ") + 1 || head.lastIndexOf(" ");
+			const cut = at > 0 ? at : MAX_SENTENCE;
+			parts.push(rest.slice(0, cut));
+			rest = rest.slice(cut).trim();
+		}
+		if (rest) parts.push(rest);
+	}
+	return parts;
+}
+
 // Held so its end is ours to hear: Chromium lets go of an utterance nobody
 // references mid-sentence, and its onend never fires.
-let current: SpeechSynthesisUtterance | null = null;
+let current: SpeechSynthesisUtterance | HTMLAudioElement | null = null;
+// Each speak and stop makes a new turn, so what a cut one still awaits is dropped.
+let turn = 0;
 
-/** Say `text`, in place of whatever was being said. `onDone` is not called once cut. */
-export function speak(text: string, onDone: () => void): void {
-	stopSpeaking();
+/** Play a WAV file; false when it can't be played. Never answers once cut. */
+function play(wav: string): Promise<boolean> {
+	return new Promise((resolve) => {
+		const audio = new Audio(`data:audio/wav;base64,${wav}`);
+		const mine = turn;
+		const over = (played: boolean) => {
+			if (turn === mine) resolve(played);
+		};
+		audio.onended = () => over(true);
+		audio.onerror = () => over(false);
+		current = audio;
+		audio.play().catch(() => over(false));
+	});
+}
+
+function speakBuiltIn(text: string, onDone: () => void): void {
 	const voices = globalThis.speechSynthesis?.getVoices() ?? [];
 	// No voice installed: nothing would play, and no end would come.
-	if (!text || voices.length === 0) {
+	if (voices.length === 0) {
 		onDone();
 		return;
 	}
@@ -99,7 +135,38 @@ export function speak(text: string, onDone: () => void): void {
 	speechSynthesis.speak(utterance);
 }
 
+/**
+ * Say `text`, in place of whatever was being said. `say` makes one sentence a
+ * WAV file in his voice, null when it can't. `onDone` is not called once cut.
+ */
+export async function speak(
+	text: string,
+	onDone: () => void,
+	say: (sentence: string) => Promise<string | null>,
+): Promise<void> {
+	stopSpeaking();
+	const mine = turn;
+	const parts = sentences(text);
+	const make = (i: number) => {
+		const part = parts[i];
+		return part ? say(part).catch(() => null) : null;
+	};
+	let next = make(0);
+	for (let i = 0; i < parts.length; i++) {
+		const wav = await next;
+		if (turn !== mine) return;
+		// Made while this one plays, so he goes on without a gap.
+		next = wav ? make(i + 1) : null;
+		const played = wav ? await play(wav) : false;
+		if (turn !== mine) return;
+		if (!played) return speakBuiltIn(parts.slice(i).join(" "), onDone);
+	}
+	onDone();
+}
+
 export function stopSpeaking(): void {
+	turn++;
+	if (current && "pause" in current) current.pause();
 	current = null;
 	globalThis.speechSynthesis?.cancel();
 }
