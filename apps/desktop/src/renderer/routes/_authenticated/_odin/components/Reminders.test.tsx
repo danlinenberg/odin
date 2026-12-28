@@ -87,7 +87,25 @@ test("a done task's reminder is silent; reading material still reminds", () => {
 		"task:c": { due: "2026-09-20", title: "to read" },
 	};
 	const done = { "task:a": {}, "task:c": { reading: true } };
-	expect(Object.keys(notDone(reminders, done))).toEqual(["task:b", "task:c"]);
+	const tasks = [{ id: "a" }, { id: "b" }, { id: "c" }];
+	expect(Object.keys(notDone(reminders, done, tasks))).toEqual([
+		"task:b",
+		"task:c",
+	]);
+});
+
+test("a deleted task's reminder goes with it; other reminders stay", () => {
+	const reminders = {
+		"task:gone": { due: "2026-09-20", title: "Turn it on" },
+		"task:kept": { due: "2026-09-20", title: "Recheck, then turn it on" },
+		"jira:A-1": { due: "2026-09-20", title: "ticket" },
+		"note:x": { due: "2026-09-20", title: "mine" },
+	};
+	expect(Object.keys(notDone(reminders, {}, [{ id: "kept" }]))).toEqual([
+		"task:kept",
+		"jira:A-1",
+		"note:x",
+	]);
 });
 
 test("a row pings once a day, and again the next day it's still late", () => {
