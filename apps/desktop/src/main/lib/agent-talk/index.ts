@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
+import { splitEnd } from "renderer/routes/_authenticated/_odin/board/action-items";
 import { deliver } from "./deliver";
 import { type Digest, digestPrompt, parseDigest } from "./digest";
 import {
@@ -67,7 +68,8 @@ import {
  * bubble, the Agent to agent page). Then Odin asks every open session of
  * mine that may know, each answers for itself, and the asker may connect
  * the conversation with one of them. With none, Odin answers from an overview
- * of all my work, and what that leaves open goes on my task list.
+ * of all my work, and what that leaves open goes on my task list. When the
+ * session that has it closes before it answers, Odin asks the others by itself.
  *
  * I can also ask a teammate's agent myself, with no session of mine: the
  * answer stays on the Agent to agent page, where I read it and write back.
@@ -862,14 +864,20 @@ async function sessionGone(c: Conversation): Promise<boolean> {
 	return !appState.data.tabsState.panes?.[c.paneId];
 }
 
+/** Their question I let in, whose session of mine closed before it answered. */
+async function unanswered(c: Conversation): Promise<boolean> {
+	const last = c.messages.findLast((t) => !t.odin);
+	if (!last || last.mine || c.messages[0]?.mine) return false;
+	if (c.paused || c.messages.length >= turnLimit(c)) return false;
+	if (c.doneAt && c.doneAt >= last.at) return false;
+	return splitEnd(last.text).end !== "DONE" && (await sessionGone(c));
+}
+
 /**
- * Their question whose session of mine is gone, asked again: Odin picks from
- * the sessions open now, or answers from the overview of my work.
+ * Asks that question again, with no click: I let it in already. Odin picks
+ * from the sessions open now, or answers from the overview of my work.
  */
-export async function askOthers(id: string) {
-	const c = conversations()[id];
-	if (!c || c.messages[0]?.mine || !(await sessionGone(c)))
-		throw new Error("A session still has this conversation.");
+async function askOthers(id: string, c: Conversation) {
 	c.paneId = undefined;
 	c.tasked = undefined;
 	c.overview = undefined;
@@ -1133,6 +1141,13 @@ async function tick(): Promise<void> {
 		// Its session was closed before anyone answered: nobody waits for it.
 		if (withdrawable(c) && (await sessionGone(c))) {
 			await withdraw(id).catch(() => {});
+			continue;
+		}
+		if (await unanswered(c)) {
+			// On its own: Claude picks the sessions, and that takes a while.
+			void askOthers(id, c).catch((error) =>
+				console.warn("[agent-talk] ask others", error?.message ?? error),
+			);
 			continue;
 		}
 		if (!c.paused && c.messages.some((t) => t.pending))

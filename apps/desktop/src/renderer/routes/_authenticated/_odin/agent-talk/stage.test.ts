@@ -44,6 +44,16 @@ describe("stageOf", () => {
 		expect(group({ sessionGone: true, doneAt: 1 })).toBe("needs");
 	});
 
+	test("their question to a closed session: Odin asks the others, unless paused or out of turns", () => {
+		const theirs = { ...ends("Which env?"), sessionGone: true };
+		expect(stageOf(talk(theirs), "Sam")).toMatchObject({
+			group: "open",
+			label: "Asking your sessions",
+		});
+		expect(label({ ...theirs, paused: true })).toBe("Nobody has it");
+		expect(label({ ...theirs, outOfTurns: true })).toBe("Out of turns");
+	});
+
 	test("Odin's own notes don't count as a turn", () => {
 		const messages = [
 			turn(true, "Which env?"),

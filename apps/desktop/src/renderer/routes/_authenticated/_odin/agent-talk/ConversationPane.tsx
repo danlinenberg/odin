@@ -31,12 +31,10 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 	const { answer, busy: answering } = useAnswerQuestion();
 	const pause = electronTrpc.agentTalk.pause.useMutation(after);
 	const done = electronTrpc.agentTalk.done.useMutation(after);
-	const askOthers = electronTrpc.agentTalk.askOthers.useMutation(after);
 	const navigate = useNavigate();
 	const waiting = c.question === "waiting";
 	const live = !waiting && c.question !== "declined";
 	const inSession = !!c.paneId && !c.sessionGone;
-	const theirAsk = !c.messages[0]?.mine;
 	const open = () => {
 		if (!c.paneId) return;
 		usePendingFocus.getState().focus(c.paneId);
@@ -172,19 +170,7 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 							</p>
 						)}
 						{c.stage.group === "needs" && (c.digest?.forMe || c.stage.why) ? (
-							<Callout text={c.digest?.forMe ?? c.stage.why ?? ""}>
-								{c.sessionGone && theirAsk && (
-									<button
-										type="button"
-										disabled={askOthers.isPending}
-										onClick={() => askOthers.mutate({ id: c.id })}
-										title="Odin picks from the sessions you have open now; when none knows, Odin answers from an overview of your work, or puts it on your task list"
-										className={cn(SMALL, BUTTON.primary)}
-									>
-										Ask my open sessions
-									</button>
-								)}
-							</Callout>
+							<Callout text={c.digest?.forMe ?? c.stage.why ?? ""} />
 						) : (
 							c.stage.group === "open" &&
 							c.stage.why && (

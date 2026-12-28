@@ -159,10 +159,6 @@ export const createAgentTalkRouter = () =>
 			.mutation(async ({ input }) =>
 				(await talk()).markDone(input.id, input.done),
 			),
-		/** Their question whose session of mine is gone, to the sessions open now. */
-		askOthers: publicProcedure
-			.input(z.object({ id: z.string() }))
-			.mutation(async ({ input }) => (await talk()).askOthers(input.id)),
 		/** My own words in a conversation, to both agents. */
 		tell: publicProcedure
 			.input(

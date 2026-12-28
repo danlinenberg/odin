@@ -53,12 +53,25 @@ export function stageOf(c: StageInput, me: string): Stage {
 	if (!last || (c.doneAt && c.doneAt >= last.at))
 		return { group: "settled", label: "Done" };
 	const end = splitEnd(last.text).end;
-	if (c.sessionGone && !last.mine && end !== "DONE")
+	const theirAsk = !c.messages[0]?.mine;
+	if (
+		c.sessionGone &&
+		!last.mine &&
+		end !== "DONE" &&
+		!(theirAsk && c.outOfTurns)
+	) {
+		if (theirAsk && !c.paused)
+			return {
+				group: "open",
+				label: "Asking your sessions",
+				why: "Your session in this conversation is closed. Odin asks your other open sessions within a minute.",
+			};
 		return {
 			group: "needs",
 			label: "Nobody has it",
-			why: "Your session in this conversation is closed, so nobody on your side read their last turn.",
+			why: `Your session in this conversation is closed, so nobody on your side read their last turn.${theirAsk ? " Resume replies and Odin asks your other open sessions." : ""}`,
 		};
+	}
 	if (end?.startsWith("NEEDS")) {
 		if (!names(end, me) && names(end, c.name))
 			return { group: "open", label: `Waits for ${c.name}` };

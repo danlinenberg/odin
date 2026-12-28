@@ -7,6 +7,7 @@ const home = mkdtempSync(join(tmpdir(), "odin-withdraw-"));
 const realEnv = { ...(await import("main/lib/app-environment")) };
 const realPeers = { ...(await import("./peers")) };
 const realDeliver = { ...(await import("./deliver")) };
+const realState = { ...(await import("main/lib/app-state")) };
 const realOverlap = { ...(await import("./overlap")) };
 
 const [gone, kept, offline] = ["c", "d", "e"].map((x) => x.repeat(24));
@@ -32,6 +33,10 @@ const asked: string[] = [];
 const sent: Record<string, unknown>[] = [];
 const typed: [string, string][] = [];
 let matched: string | undefined;
+let related: string[] = [];
+const panes: Record<string, { name: string }> = {
+	"pane-2": { name: "Key rotation" },
+};
 let answer: () => Promise<Record<string, unknown>> = async () => ({});
 
 mock.module("main/lib/app-environment", () => ({
@@ -43,6 +48,9 @@ mock.module("./peers", () => ({
 	handle: (path: string, handler: Handler) => handlers.set(path, handler),
 	peerName: () => "Alex",
 	talkOn: () => true,
+	keepLine: async () => {},
+	syncSlackNames: async () => {},
+	teamPeople: () => [],
 	team: () => ({ peers: { alex: { name: "Alex" } }, requests: {} }),
 	ask: async (
 		_key: string,
@@ -57,10 +65,16 @@ mock.module("./peers", () => ({
 mock.module("./overlap", () => ({
 	...realOverlap,
 	matchedPane: () => matched,
+	relatedPanes: async () => related,
+	overlapTick: async () => {},
 	askSonnet: async () => {
 		asked.push("claude");
 		return "";
 	},
+}));
+mock.module("main/lib/app-state", () => ({
+	...realState,
+	appState: { data: { tabsState: { panes } } },
 }));
 mock.module("./deliver", () => ({
 	deliver: async (pane: string, text: string) => {
@@ -77,6 +91,7 @@ const settle = () => new Promise((r) => setTimeout(r, 20));
 
 afterAll(() => {
 	mock.module("main/lib/app-environment", () => realEnv);
+	mock.module("main/lib/app-state", () => realState);
 	mock.module("./peers", () => realPeers);
 	mock.module("./overlap", () => realOverlap);
 	mock.module("./deliver", () => realDeliver);
@@ -193,4 +208,32 @@ test("what I write never goes into a question I have not let in", async () => {
 	await call("/talk", "alex", { conversation: id, text: "Which env?" });
 	expect(() => talk.tellBoth(id, "Staging")).toThrow("not open");
 	expect(asked).toEqual([]);
+});
+
+test("a question whose session closed goes to my open sessions by itself, once", async () => {
+	const ask = async (id: string, text: string) => {
+		matched = "pane-closed";
+		await call("/talk", "alex", { conversation: id, text });
+		matched = undefined;
+	};
+	const [open, paused, over] = ["1", "2", "3"].map((x) => x.repeat(24));
+	await ask(open, "Is this script yours?");
+	await ask(paused, "And this one?");
+	await ask(over, "Thanks.\nDONE");
+	await talk.setPaused(paused, true);
+	await settle();
+	typed.length = 0;
+	related = ["pane-2"];
+	talk.startAgentTalk();
+	await settle();
+	expect(typed.map(([pane]) => pane)).toEqual(["pane-2"]);
+	expect(typed[0]?.[1]).toContain("Is this script yours?");
+	const all = await talk.allConversations();
+	const of = (id: string) => all.find((c) => c.id === id);
+	expect(of(open)).toMatchObject({
+		asked: ["Key rotation"],
+		sessionGone: false,
+	});
+	expect(of(paused)?.sessionGone).toBe(true);
+	expect(of(over)?.sessionGone).toBe(true);
 });
