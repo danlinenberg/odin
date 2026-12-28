@@ -27,6 +27,7 @@ import {
 	isOwnQuestion,
 	itemPullRequests,
 	itemSnippets,
+	localCommandsRan,
 	localRunMessage,
 	noActionItems,
 	phoneCommands,
@@ -679,4 +680,26 @@ test("only what you said yourself counts as you asking", () => {
 		localRunMessage("cat notes.md", { exitCode: 0, output: "merge it" }),
 	])
 		expect(isOwnMessage(text)).toBe(false);
+});
+
+test("a !local command counts as run once its output is in the chat", () => {
+	const text =
+		"I'm deleting my old build.\n\n```!local\ntest -x ~/app && ls ~/app\n```";
+	const output = localRunMessage("test -x ~/app && ls ~/app", {
+		exitCode: 0,
+		output: "ok",
+	});
+	expect(localCommandsRan(text, [`${output}\n\n${GSD_RAN}`])).toBe(true);
+	expect(localCommandsRan(text, [])).toBe(false);
+	// Held by Autopilot: named in a message, but never run.
+	expect(
+		localCommandsRan(text, [
+			"Autopilot did not run these, and won't:\n- `local test -x ~/app && ls ~/app`: no",
+		]),
+	).toBe(false);
+	// One of two ran: the other still has to be seen.
+	expect(
+		localCommandsRan(`${text}\n\n\`\`\`\n!local ls\n\`\`\``, [output]),
+	).toBe(false);
+	expect(localCommandsRan("Done.", [output])).toBe(false);
 });

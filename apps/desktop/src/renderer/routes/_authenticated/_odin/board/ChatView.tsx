@@ -188,6 +188,7 @@ import {
 	itemReply,
 	itemSnippets,
 	localCommand,
+	localCommandsRan,
 	localRunMessage,
 	noActionItems,
 	portTarget,
@@ -1534,6 +1535,8 @@ interface ItemViewProps {
 	onRewrite?: (id: string, text: string | null) => void;
 	/** The card's reply has no `!` commands: the latest earlier reply that has (earlierCommandsText). */
 	earlierText?: string;
+	/** Its `!local` commands already ran: their output is in the chat, so their code goes. */
+	localRan?: boolean;
 }
 
 function sameItemView(prev: ItemViewProps, next: ItemViewProps): boolean {
@@ -1551,7 +1554,8 @@ function sameItemView(prev: ItemViewProps, next: ItemViewProps): boolean {
 		prev.tldr?.urgency === next.tldr?.urgency &&
 		prev.tldr?.long === next.tldr?.long &&
 		prev.onRewrite === next.onRewrite &&
-		prev.earlierText === next.earlierText
+		prev.earlierText === next.earlierText &&
+		prev.localRan === next.localRan
 	);
 }
 
@@ -4218,6 +4222,7 @@ const ItemView = memo(function ItemView({
 	tldr,
 	earlierText,
 	onRewrite,
+	localRan = false,
 }: ItemViewProps) {
 	// A long latest reply opens on its TL;DR; this shows it whole.
 	const [full, setFull] = useState(false);
@@ -4304,7 +4309,12 @@ const ItemView = memo(function ItemView({
 					>
 						<div ref={bodyRef}>
 							<MarkdownRenderer
-								content={onRun ? withoutButtonBlocks(body, hasButton) : body}
+								content={withoutButtonBlocks(
+									body,
+									(command) =>
+										(!!onRun && hasButton(command)) ||
+										(localRan && !!localCommand(command)),
+								)}
 								style="default"
 								allowHtml={false}
 								linkPaths
@@ -5128,6 +5138,20 @@ export function ChatView({
 		},
 		[paneId, sendToClaude],
 	);
+	const localRanIds = useMemo(() => {
+		const sent = items.flatMap((item) =>
+			item.kind === "user" ? [item.text] : [],
+		);
+		return new Set(
+			items.flatMap((item) =>
+				item.kind === "text" &&
+				item.text.includes("!local") &&
+				localCommandsRan(item.text, sent)
+					? [item.id]
+					: [],
+			),
+		);
+	}, [items]);
 	const lastText = items.findLast(
 		(item): item is Extract<Item, { kind: "text" }> => item.kind === "text",
 	);
@@ -6015,6 +6039,7 @@ export function ChatView({
 												segment.id === actionsId ? earlierText : undefined
 											}
 											tldr={segment.id === lastTextId ? tldr : null}
+											localRan={localRanIds.has(segment.id)}
 											onRun={
 												// Only a live PTY runs a ! command; a resume or the raven's send can't.
 												onShowTerminal && !onSend ? runApproved : undefined

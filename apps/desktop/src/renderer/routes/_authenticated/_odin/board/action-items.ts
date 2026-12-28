@@ -567,6 +567,19 @@ export function localRunMessage(
 	return `I ran this on my computer (exit code ${result.exitCode}):\n\n${fence}\n${body}\n${fence}`;
 }
 
+/** Every `!local` command in the reply `text` ran: one of the messages in `sent` carries its output. */
+export function localCommandsRan(text: string, sent: string[]): boolean {
+	const commands = bangCommands(text).flatMap(
+		(command) => localCommand(command) ?? [],
+	);
+	return (
+		commands.length > 0 &&
+		commands.every((command) =>
+			sent.some((message) => message.includes(`\n$ ${command}\n`)),
+		)
+	);
+}
+
 /**
  * What each `! command` does, in Claude's words: the line it wrote right above
  * the block ("A read-only preview:"). A block straight after another block has none.
