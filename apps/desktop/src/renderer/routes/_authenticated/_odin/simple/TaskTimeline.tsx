@@ -6,6 +6,7 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { useDangerMode } from "renderer/stores/danger-mode";
 import { useSimpleMode } from "renderer/stores/simple-mode";
+import { fileTarget } from "shared/file-paths";
 import type { Pane } from "shared/tabs-types";
 import { useAgentInbox } from "../agent-talk/use-agent-inbox";
 import { type HandsOffNote, stampOf, useHandsOff } from "../all/hands-off";
@@ -14,7 +15,7 @@ import type { TaskRows } from "../all/TaskTable";
 import { useTaskMeta } from "../all/task-meta";
 import { AGENT_TALK, ConversationTurns } from "../board/AgentTalkPanel";
 import { AnswerItem, useSendToSession } from "../board/AnswerItem";
-import { userText } from "../board/ChatView";
+import { openChatFile, userText } from "../board/ChatView";
 import { useTeammate } from "../components/PersonChip";
 import { PILL } from "../components/pill";
 import { Face } from "../components/TeammateFaces";
@@ -514,7 +515,7 @@ function Now({
 								: "Reading the task and what belongs to it."}
 					</p>
 				) : latest?.odin ? (
-					body && <Words text={body} />
+					body && <Words text={body} paneId={pane.id} />
 				) : (
 					<p className="text-[13px] text-muted-foreground">
 						No answer from Odin yet. Write to it to go on.
@@ -538,12 +539,19 @@ function Now({
 }
 
 /** Odin's reply, a long one folded. */
-function Words({ text }: { text: string }) {
+function Words({ text, paneId }: { text: string; paneId: string }) {
 	const [open, setOpen] = useState(false);
 	const long = text.length > 900 || text.split("\n").length > 14;
 	return (
 		<div>
 			<div
+				onClickCapture={(event) => {
+					const link = (event.target as HTMLElement).closest("a");
+					const file = fileTarget(link?.getAttribute("href"));
+					if (!file) return;
+					event.preventDefault();
+					void openChatFile(paneId, file);
+				}}
 				className={cn(
 					"cursor-text select-text overflow-hidden",
 					long &&

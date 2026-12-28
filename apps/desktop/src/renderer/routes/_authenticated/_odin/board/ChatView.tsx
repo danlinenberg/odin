@@ -6603,7 +6603,10 @@ export async function runInClaudePrompt(
  * would (a folder, or a file a click could run, shows in Finder instead); a
  * remote session's file is on its host, so it lands in Downloads first.
  */
-async function openChatFile(paneId: string, path: string): Promise<void> {
+export async function openChatFile(
+	paneId: string,
+	path: string,
+): Promise<void> {
 	const host = useTabsStore.getState().panes[paneId]?.odinRemote;
 	if (host) {
 		toast.promise(
