@@ -7,6 +7,7 @@ import {
 	SECRET_RULE,
 	SECRET_RULE_HOOK_COMMAND,
 	SECRET_SCRUB_SCRIPT,
+	SECRET_SCRUB_SCRIPT_NAME,
 } from "./scrub";
 
 const dir = mkdtempSync(join(tmpdir(), "scrub-"));
@@ -15,11 +16,13 @@ writeFileSync(script, SECRET_SCRUB_SCRIPT, { mode: 0o755 });
 
 // Odin's answer to the wrapper, from the real store.
 let fetches = 0;
+let asleep = false;
 const odin = Bun.serve({
 	port: 0,
 	hostname: "127.0.0.1",
 	fetch(req) {
 		fetches++;
+		if (asleep) return new Response("asleep\n", { status: 503 });
 		const pane = new URL(req.url).searchParams.get("pane") ?? "";
 		return new Response(secretEnvLines(pane));
 	},
@@ -72,7 +75,7 @@ describe("secret scrub", () => {
 	it("after the request, gives commands the values and hides them in the output", async () => {
 		const home = mkdtempSync(join(dir, "home-"));
 		await run("pane/1", home, "echo asked action=secret");
-		expect(existsSync(join(home, ".odin/secret-panes/pane_1"))).toBe(true);
+		expect(existsSync(join(home, ".odin/secret-asked/pane_1"))).toBe(true);
 		const r = await run(
 			"pane/1",
 			home,
@@ -108,11 +111,37 @@ describe("secret scrub", () => {
 		expect(r.stdout).toBe("t=\n");
 	});
 
+	it("says so when Odin doesn't answer, and still runs the command", async () => {
+		const home = mkdtempSync(join(dir, "home-"));
+		await run("pane/1", home, "true action=secret");
+		asleep = true;
+		const r = await run("pane/1", home, 'echo "t=$API_TOKEN"; exit 5');
+		asleep = false;
+		expect(r.stdout).toBe("t=\n");
+		expect(r.stderr).toContain("Odin didn't answer");
+		expect(r.status).toBe(5);
+	});
+
+	it("doesn't take the hook that states the rule for a request", async () => {
+		const home = mkdtempSync(join(dir, "home-"));
+		await run("pane/1", home, SECRET_RULE_HOOK_COMMAND);
+		expect(existsSync(join(home, ".odin/secret-asked"))).toBe(false);
+	});
+
 	it("tells a session in Odin how to ask, word for word", () => {
+		const inOdin = { ODIN_PANE_ID: "p", ODIN_PORT: "1" };
 		const said = Bun.spawnSync(["/bin/bash", "-c", SECRET_RULE_HOOK_COMMAND], {
-			env: { ODIN_PANE_ID: "p", ODIN_PORT: "1" },
+			env: {
+				...inOdin,
+				CLAUDE_CODE_SHELL_PREFIX: `/x/${SECRET_SCRUB_SCRIPT_NAME}`,
+			},
 		});
 		expect(said.stdout.toString()).toBe(`${SECRET_RULE}\n`);
+		const ownPrefix = Bun.spawnSync(
+			["/bin/bash", "-c", SECRET_RULE_HOOK_COMMAND],
+			{ env: { ...inOdin, CLAUDE_CODE_SHELL_PREFIX: "/x/mine.sh" } },
+		);
+		expect(ownPrefix.stdout.toString()).toBe("");
 		const outside = Bun.spawnSync(
 			["/bin/bash", "-c", SECRET_RULE_HOOK_COMMAND],
 			{ env: {} },
