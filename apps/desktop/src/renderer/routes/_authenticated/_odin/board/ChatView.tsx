@@ -52,8 +52,6 @@ import {
 	LuX,
 	LuZap,
 } from "react-icons/lu";
-import odinMarkDark from "renderer/assets/odin-mark/odin-mark-dark.png";
-import odinMarkLight from "renderer/assets/odin-mark/odin-mark-light.png";
 import {
 	MarkdownRenderer,
 	PasteBlock,
@@ -131,6 +129,7 @@ import {
 	announceClaudeSignedIn,
 	useClaudeSignIn,
 } from "../components/ClaudeSignInBanner";
+import { CrowIcon } from "../components/CrowIcon";
 import {
 	fileToken,
 	insertFile,
@@ -2495,14 +2494,6 @@ function WorkingMark() {
 }
 
 /**
- * The mark on the first block of each reply - who's talking, at a glance.
- * Odin's icon is too fine to read at 28px on the drawer, and a sparkles glyph
- * is every AI's. So the mark is Huginn, the raven from the rail: a solid
- * silhouette that reads at this size, held still (no flap, no pulsing eye),
- * in the primary violet, centered in the avatar's slot like the Working
- * spinner. 20px, not the glyphs' 18: the raven fills its box edge to edge.
- */
-/**
  * Presses Enter in the pane, where the remote helper waits to open a new AWS
  * sign-in. It presses it by itself once the host's AWS profile is signed in
  * (a terminal, another pane): the sign-in then goes through without a tab.
@@ -2733,16 +2724,23 @@ function ReconnectStoppedRow({
 	);
 }
 
+/**
+ * The mark on the first block of each reply - who's talking, at a glance.
+ * Odin's icon is too fine to read at 28px on the drawer, and a sparkles glyph
+ * is every AI's. So the mark is Huginn, the raven from the rail: a solid
+ * silhouette that reads at this size, held still (no flap, no pulsing eye),
+ * in the primary violet, centered in the avatar's slot like the Working
+ * spinner. 20px, not the glyphs' 18: the raven fills its box edge to edge.
+ */
 function ReplyMark({ className }: { className?: string }) {
 	return (
 		<span
 			className={cn(
-				"flex size-7 shrink-0 items-center justify-center",
+				"flex size-7 shrink-0 items-center justify-center text-primary",
 				className,
 			)}
 		>
-			<img src={odinMarkLight} alt="" className="size-5 dark:hidden" />
-			<img src={odinMarkDark} alt="" className="hidden size-5 dark:block" />
+			<CrowIcon className="size-5" />
 		</span>
 	);
 }
