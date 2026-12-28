@@ -1735,6 +1735,43 @@ await step(
 	},
 );
 
+await step(
+	"a !local command that ran no longer shows as code in the reply",
+	async () => {
+		const sessionId = fakeClaudeRuns()
+			.find((r) => r.pid === sessionPid)
+			?.args.match(/--(?:session-id|resume)\n(\S+)/)?.[1];
+		const write = (type: "assistant" | "user", text: string) =>
+			appendFileSync(
+				join(home, ".claude", "projects", "smoke", `${sessionId}.jsonl`),
+				`${JSON.stringify({
+					type,
+					timestamp: new Date().toISOString(),
+					message: {
+						role: type,
+						...(type === "assistant" && { stop_reason: "end_turn" }),
+						content: [{ type: "text", text }],
+					},
+				})}\n`,
+			);
+		const command = "test -x ~/smoke-app && ls ~/smoke-app";
+		await page(`[...document.querySelectorAll('[role="button"][draggable="true"]')]
+			.find((c) => c.textContent.includes(${JSON.stringify(SESSION)}))
+			?.click()`);
+		write(
+			"assistant",
+			`To make space, I'm deleting my old build.\n\n\`\`\`!local\n${command}\n\`\`\``,
+		);
+		await waitForText(command, true, 30_000);
+		write(
+			"user",
+			`I ran this on my computer (exit code 0):\n\n\`\`\`\n$ ${command}\nok\n\`\`\`\n\nAutopilot ran your commands. Carry on.`,
+		);
+		await waitForText(command, false, 30_000);
+		await waitForText("deleting my old build");
+	},
+);
+
 // Windows signs in with Odin's bundled claude, not the fake.
 if (!WIN)
 	await step(
