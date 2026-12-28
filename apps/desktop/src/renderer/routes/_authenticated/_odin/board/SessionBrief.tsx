@@ -323,7 +323,7 @@ function Section({
 	children,
 }: {
 	label: string;
-	/** Its heading folds it. Starts open. */
+	/** Its heading folds it. Starts folded, so the heading is highlighted. */
 	collapsible?: boolean;
 	/** A text color for the whole section, in place of the muted ones. */
 	tone?: string;
@@ -338,14 +338,13 @@ function Section({
 	const Heading = collapsible ? "summary" : "div";
 	return (
 		<Wrapper
-			{...(collapsible && { open: true })}
 			className={`group/section flex flex-col gap-1 ${divided ? "border-t border-border pt-3" : ""}`}
 		>
 			<Heading
 				className={cn(
 					"flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground",
 					collapsible &&
-						"cursor-pointer list-none select-none hover:text-soft-foreground",
+						"cursor-pointer list-none select-none rounded bg-attention/15 px-1.5 py-1 text-attention-ink hover:bg-attention/25",
 					tone,
 				)}
 			>
