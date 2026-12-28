@@ -1272,8 +1272,16 @@ await step("A task's title opens its details beside the list", async () => {
 	await rename("");
 	await waitForText("Renamed in the panel", false);
 	await waitForText(TASK);
+	// Asked now, the raven answers from this task first, and says so.
+	await click("button", "Ask the raven");
+	await waitForText(`Looking at ${TASK}`);
+	await click("button", "Ask the raven");
 	await click("button", "Close details");
 	await waitForText("Tasks feed →", false);
+	await click("button", "Ask the raven");
+	await waitForText("how can i help you today?");
+	await waitForText("looking at", false);
+	await click("button", "Ask the raven");
 });
 
 await step("⌘K Search all finds a task and opens its details", async () => {
