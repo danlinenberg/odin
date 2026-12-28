@@ -319,9 +319,12 @@ function Section({
 	divided,
 	icon: Icon,
 	tone,
+	collapsible,
 	children,
 }: {
 	label: string;
+	/** Its heading folds it. Starts open. */
+	collapsible?: boolean;
 	/** A text color for the whole section, in place of the muted ones. */
 	tone?: string;
 	/** Link sections get a rule above, so types don't run together. */
@@ -331,19 +334,32 @@ function Section({
 	icon?: IconType;
 	children: React.ReactNode;
 }) {
+	const Wrapper = collapsible ? "details" : "div";
+	const Heading = collapsible ? "summary" : "div";
 	return (
-		<div
-			className={`flex flex-col gap-1 ${divided ? "border-t border-border pt-3" : ""}`}
+		<Wrapper
+			{...(collapsible && { open: true })}
+			className={`group/section flex flex-col gap-1 ${divided ? "border-t border-border pt-3" : ""}`}
 		>
-			<div
+			<Heading
 				className={cn(
 					"flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground",
+					collapsible &&
+						"cursor-pointer list-none select-none hover:text-soft-foreground",
 					tone,
 				)}
 			>
 				{Icon && <Icon className="size-3 shrink-0" aria-hidden />}
 				{label}
-			</div>
+				{collapsible && (
+					<span
+						aria-hidden
+						className="inline-block transition-transform group-open/section:rotate-90"
+					>
+						›
+					</span>
+				)}
+			</Heading>
 			<div
 				className={cn(
 					"whitespace-pre-wrap break-words text-[13px] leading-relaxed text-soft-foreground",
@@ -352,7 +368,7 @@ function Section({
 			>
 				{children}
 			</div>
-		</div>
+		</Wrapper>
 	);
 }
 
@@ -1571,7 +1587,10 @@ export function SessionBrief({
 									</Section>
 								)}
 								{todo.length > 0 ? (
-									<Section label="Your action items">
+									<Section
+										label={`Your action items (${todo.length})`}
+										collapsible
+									>
 										<ol className="flex flex-col gap-1.5 whitespace-normal">
 											{todo.map((item, i) => (
 												<AnswerItem
