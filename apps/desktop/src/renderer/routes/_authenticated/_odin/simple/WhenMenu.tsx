@@ -7,7 +7,7 @@ import { useNextInLinePrompt } from "renderer/stores/next-in-line-prompt";
 import type { SimpleWhen } from "renderer/stores/simple-mode";
 import { cronOf, DEFAULT_SCHEDULE, describeCron } from "shared/cron";
 import { dayAfter } from "../all/task-meta";
-import { SECTION_LABEL } from "../components/FeedChrome";
+import { ROW_ICON_BUTTON, SECTION_LABEL } from "../components/FeedChrome";
 import { dueLabel, useReminders } from "../components/Reminders";
 import { useMyTasks } from "../hooks/useOdinTasks";
 import { Btn, FIELD } from "./ui";
@@ -42,17 +42,58 @@ function whenWords(row: SimpleRow): string {
 export function WhenMenu({
 	row,
 	actions,
+	compact,
 }: {
 	row: SimpleRow;
 	actions: RowActions;
+	/** Only the clock, for a row of the list. */
+	compact?: boolean;
 }) {
 	const [open, setOpen] = useState(false);
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger asChild>
+				{compact ? (
+					<button
+						type="button"
+						aria-label="When"
+						title="When"
+						className={ROW_ICON_BUTTON}
+					>
+						<LuClock className="size-3.5" aria-hidden />
+					</button>
+				) : (
+					<Btn>
+						<LuClock className="size-3" aria-hidden />
+						<span className="text-muted-foreground">When</span>
+						{whenWords(row)}
+						<LuChevronDown className="size-3" aria-hidden />
+					</Btn>
+				)}
+			</PopoverTrigger>
+			<PopoverContent align={compact ? "end" : "start"} className="w-64 p-1.5">
+				<Choices row={row} actions={actions} onDone={() => setOpen(false)} />
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+/** Apart from the button, so a long list doesn't work these out for every row. */
+function Choices({
+	row,
+	actions,
+	onDone,
+}: {
+	row: SimpleRow;
+	actions: RowActions;
+	onDone: () => void;
+}) {
 	const { add } = useMyTasks();
 	const { setDue, clear } = useReminders.getState();
 	const nightStart = useNextInLinePrompt((s) => s.offHours.start);
 	const pick = (act: () => void) => () => {
 		act();
-		setOpen(false);
+		onDone();
 	};
 	// Off the list until its day, which then beats this "later" (placeOf).
 	const remind = (day: string) => {
@@ -62,80 +103,68 @@ export function WhenMenu({
 	const tomorrow = dayAfter(Date.now(), 1);
 	const monday = dayAfter(Date.now(), (8 - new Date().getDay()) % 7 || 7);
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger asChild>
-				<Btn>
-					<LuClock className="size-3" aria-hidden />
-					<span className="text-muted-foreground">When</span>
-					{whenWords(row)}
-					<LuChevronDown className="size-3" aria-hidden />
-				</Btn>
-			</PopoverTrigger>
-			<PopoverContent align="start" className="w-64 p-1.5">
-				<Heading>You get to it</Heading>
-				{YOURS.map(({ id, label }) => (
-					<Item
-						key={id}
-						on={row.place === id && !(id === "later" && row.due)}
-						onClick={pick(() => actions.setWhen([row], id))}
-					>
-						{label}
-					</Item>
-				))}
-				<Heading>Remind me</Heading>
-				<Item onClick={pick(() => remind(tomorrow))}>Tomorrow</Item>
-				{monday !== tomorrow && (
-					<Item onClick={pick(() => remind(monday))}>Next Monday</Item>
-				)}
-				<label className="flex items-center gap-2 px-2.5 py-1 text-[12px]">
-					On
-					<input
-						type="date"
-						aria-label="Remind me on"
-						min={tomorrow}
-						value={row.due ?? ""}
-						onChange={(e) =>
-							e.target.value >= tomorrow && remind(e.target.value)
-						}
-						className={cn(FIELD, "px-2 py-0.5 text-[12px]")}
-					/>
-				</label>
-				{row.due && (
-					<Item onClick={pick(() => clear(row.key))}>Remove the date</Item>
-				)}
-				{row.item && (
-					<>
-						<Heading>Odin starts it by itself</Heading>
-						{(row.tonight || canRunTonight(row)) && (
-							<Item
-								on={row.tonight}
-								onClick={pick(() => actions.setTonight(row, !row.tonight))}
-							>
-								Tonight, from {nightStart}
-							</Item>
-						)}
-						{REPEATS.map((cron) => (
-							<Item
-								key={cron}
-								onClick={pick(() => {
-									add(
-										[row.title, row.item?.launch.description]
-											.filter(Boolean)
-											.join("\n"),
-										cron,
-									);
-									toast.success("Odin will repeat it", {
-										description: `It runs ${describeCron(cron)}, and is under Repeating in the list.`,
-									});
-								})}
-							>
-								{describeCron(cron)}
-							</Item>
-						))}
-					</>
-				)}
-			</PopoverContent>
-		</Popover>
+		<>
+			<Heading>You get to it</Heading>
+			{YOURS.map(({ id, label }) => (
+				<Item
+					key={id}
+					on={row.place === id && !(id === "later" && row.due)}
+					onClick={pick(() => actions.setWhen([row], id))}
+				>
+					{label}
+				</Item>
+			))}
+			<Heading>Remind me</Heading>
+			<Item onClick={pick(() => remind(tomorrow))}>Tomorrow</Item>
+			{monday !== tomorrow && (
+				<Item onClick={pick(() => remind(monday))}>Next Monday</Item>
+			)}
+			<label className="flex items-center gap-2 px-2.5 py-1 text-[12px]">
+				On
+				<input
+					type="date"
+					aria-label="Remind me on"
+					min={tomorrow}
+					value={row.due ?? ""}
+					onChange={(e) => e.target.value >= tomorrow && remind(e.target.value)}
+					className={cn(FIELD, "px-2 py-0.5 text-[12px]")}
+				/>
+			</label>
+			{row.due && (
+				<Item onClick={pick(() => clear(row.key))}>Remove the date</Item>
+			)}
+			{row.item && (
+				<>
+					<Heading>Odin starts it by itself</Heading>
+					{(row.tonight || canRunTonight(row)) && (
+						<Item
+							on={row.tonight}
+							onClick={pick(() => actions.setTonight(row, !row.tonight))}
+						>
+							Tonight, from {nightStart}
+						</Item>
+					)}
+					{REPEATS.map((cron) => (
+						<Item
+							key={cron}
+							onClick={pick(() => {
+								add(
+									[row.title, row.item?.launch.description]
+										.filter(Boolean)
+										.join("\n"),
+									cron,
+								);
+								toast.success("Odin will repeat it", {
+									description: `It runs ${describeCron(cron)}, and is under Repeating in the list.`,
+								});
+							})}
+						>
+							{describeCron(cron)}
+						</Item>
+					))}
+				</>
+			)}
+		</>
 	);
 }
 

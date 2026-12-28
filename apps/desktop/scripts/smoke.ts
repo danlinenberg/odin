@@ -1477,6 +1477,8 @@ await step("Simple mode: off by default, on and back off", async () => {
 	await click("a", "Back");
 	await waitForText("Full Odin");
 	if (!(await simple())) throw new Error("the switch did not turn it on");
+	if (!(await page<boolean>(`!!__find("textarea", "New task")`)))
+		throw new Error("no box for a new task");
 	await click("button", "Repeating");
 	await waitForText("Nothing repeats yet");
 	await expectHealthy();

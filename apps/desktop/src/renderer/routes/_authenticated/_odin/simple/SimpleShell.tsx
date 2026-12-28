@@ -2,6 +2,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import type { IconType } from "react-icons";
 import { LuClipboardCheck, LuSettings } from "react-icons/lu";
 import { QUEUE_POLL } from "renderer/hooks/useTaskQueue";
@@ -27,7 +28,7 @@ import { useOdinProfile } from "../hooks/useOdinProfile";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { NewProjectDialog } from "../projects/NewProjectDialog";
 import { needsYouCount } from "./simple-rows";
-import { type OpenTask, TasksPage } from "./TasksPage";
+import { focusNewTask, isWide, type OpenTask, TasksPage } from "./TasksPage";
 import { Btn } from "./ui";
 import { useOpenInFull } from "./use-open-in-full";
 import { useAnswersResume } from "./use-resume";
@@ -82,7 +83,11 @@ export function SimpleShell({
 		usePendingFocus.getState().clear();
 	}, [wantedKey]);
 
-	useNewTaskShortcut(() => setOpen("new"));
+	useNewTaskShortcut(() => {
+		// A narrow window shows an open task in the place of the list and its box.
+		if (!isWide()) flushSync(() => setOpen(null));
+		focusNewTask();
+	});
 	useHotkey("OPEN_SETTINGS", () => void navigate({ to: "/settings" }));
 
 	return (

@@ -7,11 +7,8 @@ import {
 	LuChevronDown,
 	LuChevronRight,
 	LuClipboardCheck,
-	LuClock,
 	LuExternalLink,
-	LuPlus,
 } from "react-icons/lu";
-import { isHotkey } from "renderer/hotkeys";
 import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { openUrl } from "renderer/stores/in-app-browser";
@@ -46,6 +43,7 @@ import { Btn, Empty, Segments, STATUS_PILL } from "./ui";
 import { type NewWhen, useCreateTask } from "./use-create-task";
 import type { RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
+import { WhenMenu } from "./WhenMenu";
 
 /** Folded until you open them: nothing in them asks for you today. */
 const FOLDED = { later: true, repeating: true };
@@ -53,8 +51,13 @@ const FOLDED = { later: true, repeating: true };
 /** The most finished tasks one list draws. Search reaches the rest. */
 const MAX_CLOSED = 100;
 
-/** A task, a conversation between agents, or the box for a new task. */
-export type OpenTask = { key: string } | { talk: string } | "new" | null;
+/** A task, or a conversation between agents. */
+export type OpenTask = { key: string } | { talk: string } | null;
+
+const NEW_TASK_ID = "simple-new-task";
+
+/** Puts the cursor in the box for a new task, which is above the list. */
+export const focusNewTask = () => document.getElementById(NEW_TASK_ID)?.focus();
 
 export function TasksPage({
 	rows,
@@ -120,14 +123,13 @@ export function TasksPage({
 	// A search opens every group, so nothing it finds stays hidden.
 	const isFolded = (id: string) => !words && !!folded[id];
 	const fold = (id: string) => setFolded({ ...folded, [id]: !folded[id] });
-	const finished = view === "done" ? closed.filter(matches) : null;
+	// A search looks in Done too.
+	const finished = view === "done" || words ? closed.filter(matches) : [];
 	const selected =
-		open && open !== "new" && "key" in open
-			? rows.find((row) => row.key === open.key)
-			: null;
+		open && "key" in open ? rows.find((row) => row.key === open.key) : null;
 	// The first task is open from the start, and the next one after you close it.
 	const first = groups.find((group) => !isFolded(group.id))?.rows[0]?.key;
-	const openKey = open && open !== "new" && "key" in open ? open.key : null;
+	const openKey = open && "key" in open ? open.key : null;
 	const wasOpen = useRef<string | null>(null);
 	useEffect(() => {
 		if (selected) {
@@ -136,12 +138,10 @@ export function TasksPage({
 		}
 		// One just added is not in the list yet: leave it open.
 		const closed = openKey !== null && openKey === wasOpen.current;
-		if ((open === null || closed) && first && isWide()) onOpen({ key: first });
+		if ((!open || closed) && first && isWide()) onOpen({ key: first });
 	}, [selected, open, openKey, first, onOpen]);
 	const openTalk =
-		open && open !== "new" && "talk" in open
-			? talks.find((c) => c.id === open.talk)
-			: null;
+		open && "talk" in open ? talks.find((c) => c.id === open.talk) : null;
 	// One about a task you can open is on that task's timeline.
 	const onTasks = new Set(
 		rows.flatMap((row) => (row.pane ? [row.key, row.pane.id] : [row.key])),
@@ -204,19 +204,20 @@ export function TasksPage({
 						</FeedSelect>
 					)}
 					<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
-					<Btn look="primary" onClick={() => onOpen("new")}>
-						<LuPlus className="size-3.5" aria-hidden />
-						New task
-					</Btn>
 				</div>
 			</div>
 			<div className="flex min-h-0 flex-1">
 				<div
 					className={cn(
 						"flex h-full w-full shrink-0 flex-col border-r border-border md:w-[360px]",
-						(selected || openTalk || open === "new") && "max-md:hidden",
+						(selected || openTalk) && "max-md:hidden",
 					)}
 				>
+					<NewTask
+						tasks={tasks}
+						actions={actions}
+						onAdded={(key) => onOpen({ key })}
+					/>
 					{/* relative: keeps the rows' hidden checkboxes from stretching the page. */}
 					<div className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2">
 						{view === "open" && looksDone.length > 0 && (
@@ -305,7 +306,14 @@ export function TasksPage({
 								)}
 							</section>
 						))}
-						{finished?.slice(0, MAX_CLOSED).map((row) => (
+						{view === "open" && finished.length > 0 && (
+							<GroupHeading
+								title="Done"
+								count={finished.length}
+								needsYou={false}
+							/>
+						)}
+						{finished.slice(0, MAX_CLOSED).map((row) => (
 							<div
 								key={row.key}
 								className="group flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-accent/50"
@@ -332,7 +340,7 @@ export function TasksPage({
 								<Btn onClick={() => undo(row)}>Put back</Btn>
 							</div>
 						))}
-						{!looseTalks.length && !groups.length && !finished?.length && (
+						{!looseTalks.length && !groups.length && !finished.length && (
 							<Empty>
 								{words || source || project
 									? "No task matches here."
@@ -374,16 +382,10 @@ export function TasksPage({
 				<main
 					className={cn(
 						"h-full min-w-0 flex-1",
-						!selected && !openTalk && open !== "new" && "max-md:hidden",
+						!selected && !openTalk && "max-md:hidden",
 					)}
 				>
-					{open === "new" ? (
-						<NewTask
-							tasks={tasks}
-							actions={actions}
-							onClose={(key) => onOpen(key ? { key } : null)}
-						/>
-					) : selected ? (
+					{selected ? (
 						<TaskPane
 							key={selected.key}
 							row={selected}
@@ -411,7 +413,7 @@ export function TasksPage({
 }
 
 /** Room for the list and a task side by side (the md breakpoint). */
-const isWide = () => window.matchMedia("(min-width: 768px)").matches;
+export const isWide = () => window.matchMedia("(min-width: 768px)").matches;
 
 /** Your own tasks have no app behind them. */
 const sourceName = (source: string) =>
@@ -558,19 +560,13 @@ function TaskRow({
 					</span>
 				)}
 			</button>
-			<div className="absolute top-1.5 right-2 hidden gap-0.5 rounded-[6px] bg-accent group-focus-within:flex group-hover:flex">
+			<div className="absolute top-1.5 right-2 hidden gap-0.5 rounded-[6px] bg-accent group-focus-within:flex group-hover:flex has-data-[state=open]:flex">
 				<QuickAction
 					label="Mark as done"
 					onClick={() => actions.done([row])}
 					icon={<LuCheck className="size-3.5" aria-hidden />}
 				/>
-				{row.place !== "later" && (
-					<QuickAction
-						label="Later"
-						onClick={() => actions.setWhen([row], "later")}
-						icon={<LuClock className="size-3.5" aria-hidden />}
-					/>
-				)}
+				<WhenMenu row={row} actions={actions} compact />
 				<QuickAction
 					label="Archive"
 					onClick={() => actions.archive([row])}
@@ -615,19 +611,20 @@ function QuickAction({
 }
 
 const NEW_WHEN: Record<NewWhen, { label: string; button: string }> = {
-	now: { label: "Start now", button: "Start task" },
-	tonight: { label: "Tonight", button: "Add to Tonight" },
-	later: { label: "Later", button: "Add to Later" },
+	now: { label: "Now", button: "Start" },
+	tonight: { label: "Tonight", button: "Add" },
+	later: { label: "Later", button: "Add" },
 };
 
+/** The box for a new task, small until you use it. */
 function NewTask({
 	tasks,
 	actions,
-	onClose,
+	onAdded,
 }: {
 	tasks: TaskRows;
 	actions: RowActions;
-	onClose: (key?: string) => void;
+	onAdded: (key: string) => void;
 }) {
 	const createTask = useCreateTask(tasks, actions);
 	const nightStart = useNextInLinePrompt((s) => s.offHours.start);
@@ -635,66 +632,68 @@ function NewTask({
 	const [when, setWhen] = useState<NewWhen>("now");
 	const [starting, setStarting] = useState(false);
 	const create = async () => {
-		setStarting(when === "now");
-		const key = await createTask(text, when);
-		setStarting(false);
-		if (key) onClose(key);
+		if (!text.trim() || starting) return;
+		setStarting(true);
+		try {
+			const key = await createTask(text, when);
+			if (!key) return;
+			setText("");
+			setWhen("now");
+			onAdded(key);
+		} finally {
+			setStarting(false);
+		}
 	};
 	return (
-		<div className="flex max-w-[720px] flex-col gap-3 px-6 py-4">
-			<h2 className="text-[16px] font-semibold">New task</h2>
-			<form
-				onSubmit={(e) => {
+		<form
+			onSubmit={(e) => {
+				e.preventDefault();
+				void create();
+			}}
+			className="m-2 mb-1 flex shrink-0 flex-col gap-2 rounded-lg border border-border bg-card p-2.5 focus-within:border-primary/60"
+		>
+			<textarea
+				id={NEW_TASK_ID}
+				dir="auto"
+				rows={1}
+				aria-label="New task"
+				placeholder="What should Odin do?"
+				value={text}
+				onChange={(e) => setText(e.target.value)}
+				onKeyDown={(e) => {
+					if (e.key === "Escape") e.currentTarget.blur();
+					if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
+						return;
 					e.preventDefault();
 					void create();
 				}}
-				className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3"
-			>
-				<textarea
-					// biome-ignore lint/a11y/noAutofocus: the box only opens on New task, and typing is the next step
-					autoFocus
-					dir="auto"
-					rows={5}
-					aria-label="What needs doing?"
-					placeholder="What needs doing?"
-					value={text}
-					onChange={(e) => setText(e.target.value)}
-					onKeyDown={(e) => {
-						if (isHotkey("SUBMIT", e.nativeEvent))
-							e.currentTarget.form?.requestSubmit();
-						if (e.key === "Escape" && !text.trim()) onClose();
-					}}
-					className="max-h-[50vh] w-full resize-none bg-transparent text-[13px] leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground"
-				/>
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<Segments
-						label="When"
-						value={when}
-						onChange={setWhen}
-						options={(Object.keys(NEW_WHEN) as NewWhen[]).map((id) => ({
-							id,
-							label: NEW_WHEN[id].label,
-						}))}
-					/>
-					<div className="flex gap-2">
-						<Btn onClick={() => onClose()}>Cancel</Btn>
-						<Btn
-							look="primary"
-							type="submit"
-							disabled={!text.trim() || starting}
-						>
+				className="max-h-[30vh] w-full resize-none bg-transparent text-[13px] leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground"
+			/>
+			{text.trim() && (
+				<>
+					<div className="flex flex-wrap items-center justify-between gap-2">
+						<Segments
+							label="When"
+							value={when}
+							onChange={setWhen}
+							options={(Object.keys(NEW_WHEN) as NewWhen[]).map((id) => ({
+								id,
+								label: NEW_WHEN[id].label,
+							}))}
+						/>
+						<Btn look="primary" type="submit" disabled={starting}>
 							{starting ? "Starting..." : NEW_WHEN[when].button}
 						</Btn>
 					</div>
-				</div>
-			</form>
-			<p className="text-[12px] text-muted-foreground">
-				{when === "now"
-					? "Odin starts working on it, and asks you when it needs something."
-					: when === "tonight"
-						? `Odin works on it from ${nightStart}. The result is here in the morning.`
-						: "It waits under Later until you start it."}
-			</p>
-		</div>
+					<p className="text-[11px] text-muted-foreground">
+						{when === "now"
+							? "Odin starts now, and asks you when it needs something."
+							: when === "tonight"
+								? `Odin works on it from ${nightStart}. The result is here in the morning.`
+								: "It waits under Later until you start it."}
+					</p>
+				</>
+			)}
+		</form>
 	);
 }

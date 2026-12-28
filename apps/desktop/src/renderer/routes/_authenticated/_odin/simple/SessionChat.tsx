@@ -9,13 +9,26 @@ import { Empty } from "./ui";
 import { useOpenInFull } from "./use-open-in-full";
 import { sessionCwd, useResume } from "./use-resume";
 
+/** Stops what Odin does on a task now. The session stays, for your next words. */
+export function useStop() {
+	const utils = electronTrpc.useUtils();
+	return async (paneId: string) => {
+		const sent = await interruptClaude(
+			utils.client.terminal.write.mutate,
+			utils.client.terminal.readScreen.query,
+			paneId,
+		);
+		useTabsStore.getState().setPaneStatus(paneId, sent ? "idle" : "review");
+	};
+}
+
 /**
  * The whole conversation with Odin on one task: the board's own chat view, so
  * replies, action items and approvals work the same. A closed session opens
  * again with the message you write.
  */
 export function SessionChat({ pane, alive }: { pane: Pane; alive: boolean }) {
-	const utils = electronTrpc.useUtils();
+	const stop = useStop();
 	const resume = useResume();
 	const openInFull = useOpenInFull();
 	const [resuming, setResuming] = useState(false);
@@ -39,16 +52,7 @@ export function SessionChat({ pane, alive }: { pane: Pane; alive: boolean }) {
 			{...(alive
 				? {
 						onShowTerminal: () => openInFull(pane.id),
-						onStop: async () => {
-							const sent = await interruptClaude(
-								utils.client.terminal.write.mutate,
-								utils.client.terminal.readScreen.query,
-								pane.id,
-							);
-							useTabsStore
-								.getState()
-								.setPaneStatus(pane.id, sent ? "idle" : "review");
-						},
+						onStop: () => stop(pane.id),
 					}
 				: {
 						onResumeWith: resuming

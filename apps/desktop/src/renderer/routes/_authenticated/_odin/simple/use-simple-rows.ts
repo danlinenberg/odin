@@ -49,6 +49,17 @@ const SESSION_LINE: Record<Exclude<SimpleStatus, "todo">, string> = {
 	progress: "Odin is working on it",
 };
 
+/** Open at its prompt with nothing asked: stopped, or put down. */
+export const isWaiting = (row: Pick<SimpleRow, "pane" | "alive" | "status">) =>
+	row.status === "needs" && row.alive && row.pane?.status === "idle";
+
+const lineOf = (row: Pick<SimpleRow, "pane" | "alive" | "status">) =>
+	row.status === "todo"
+		? null
+		: isWaiting(row)
+			? "Stopped. Write to Odin to go on"
+			: SESSION_LINE[row.status];
+
 export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 	const { open, sessions } = useProjectItems();
 	const { pending } = useReviewRows();
@@ -127,12 +138,11 @@ export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 					person: item.person,
 					url: item.url,
 					line:
-						placed.status !== "todo"
-							? SESSION_LINE[placed.status]
-							: placed.waitingOn
-								? `Waiting for ${placed.waitingOn}`
-								: previewPastTitle(title, plainText(item.body ?? "")) ||
-									[item.person, item.context].filter(Boolean).join(", "),
+						lineOf(placed) ??
+						(placed.waitingOn
+							? `Waiting for ${placed.waitingOn}`
+							: previewPastTitle(title, plainText(item.body ?? "")) ||
+								[item.person, item.context].filter(Boolean).join(", ")),
 				};
 			}),
 			...sessions.map((pane): SimpleRow => {
@@ -147,10 +157,7 @@ export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 					source: "Tasks",
 					person: null,
 					url: null,
-					line:
-						placed.status === "todo"
-							? "Paused. Write to Odin to go on"
-							: SESSION_LINE[placed.status],
+					line: lineOf(placed) ?? "Paused. Write to Odin to go on",
 				};
 			}),
 		];

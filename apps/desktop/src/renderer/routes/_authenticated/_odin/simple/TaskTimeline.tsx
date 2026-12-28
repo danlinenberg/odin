@@ -1,6 +1,7 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { Fragment, type ReactNode, useState } from "react";
+import { LuSquare } from "react-icons/lu";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
@@ -23,12 +24,12 @@ import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { useBacklogReview } from "../hooks/useBacklogReview";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { usePaneMeta } from "../hooks/usePaneMeta";
-import { SessionChat } from "./SessionChat";
+import { SessionChat, useStop } from "./SessionChat";
 import type { StartWith } from "./TaskHelpers";
 import { asksOf, gist, myWords, stepsOf, type TimelineStep } from "./timeline";
 import { Btn, FIELD } from "./ui";
 import type { RowActions } from "./use-row-actions";
-import type { SimpleRow } from "./use-simple-rows";
+import { isWaiting, type SimpleRow } from "./use-simple-rows";
 
 /** Rounds shown before "Show earlier". */
 const RECENT = 3;
@@ -55,6 +56,7 @@ export function TaskTimeline({
 }) {
 	const { pane } = row;
 	const [whole, setWhole] = useState(false);
+	const [stoppedAt, setStoppedAt] = useState(0);
 	const sessionId =
 		usePaneMeta((s) => (pane ? s.sessionIdByPane[pane.id] : undefined)) ??
 		pane?.claudeSessionId;
@@ -76,7 +78,7 @@ export function TaskTimeline({
 	const autopilot = useDangerMode((s) => !!pane && !!s.on[pane.id]);
 
 	const latest = steps.at(-1);
-	const now = pane && nowOf(row, pane, latest);
+	const now = pane && nowOf(row, pane, latest, stoppedAt);
 
 	return (
 		<>
@@ -101,7 +103,13 @@ export function TaskTimeline({
 						<AgentTalks row={row} />
 						{row.doneHint && <LooksDone row={row} actions={actions} />}
 						{pane && now ? (
-							<Now now={now} pane={pane} latest={latest} />
+							<Now
+								now={now}
+								pane={pane}
+								latest={latest}
+								canStop={row.alive && row.status === "progress"}
+								onStopped={() => setStoppedAt(Date.now())}
+							/>
 						) : (
 							<Verdict row={row} />
 						)}
@@ -166,13 +174,15 @@ function nowOf(
 	row: SimpleRow,
 	pane: Pane,
 	latest: TimelineStep | undefined,
+	stoppedAt: number,
 ): NowState {
 	if (pane.odinQueued) return "queued";
 	// A session sits idle for a few seconds before its first word on what you wrote.
 	const asked = latest?.at
 		? new Date(latest.at).getTime()
 		: Number(pane.id.split("-")[1]);
-	const starting = !latest?.odin && Date.now() - asked < STARTING_MS;
+	const starting =
+		!latest?.odin && asked > stoppedAt && Date.now() - asked < STARTING_MS;
 	if (row.status === "progress" || starting) return "working";
 	const { asks } = asksOf(latest?.odin ?? "");
 	if (pane.status === "permission" && row.alive && !asks.length)
@@ -185,7 +195,7 @@ function nowOf(
 function nextWords(row: SimpleRow, autopilot: boolean): string {
 	if (row.tonight && !row.pane)
 		return "Next: Odin works on it tonight. The result waits here in the morning.";
-	if (row.pane && row.status === "todo")
+	if (row.pane && (row.status === "todo" || isWaiting(row)))
 		return "Next: write to Odin to go on, or mark it as done.";
 	if (row.status === "review")
 		return "Next: tell Odin what to change, or mark it as done.";
@@ -487,11 +497,16 @@ function Now({
 	now,
 	pane,
 	latest,
+	canStop,
+	onStopped,
 }: {
 	now: NowState;
 	pane: Pane;
 	latest: TimelineStep | undefined;
+	canStop: boolean;
+	onStopped: () => void;
 }) {
+	const stop = useStop();
 	const [tone, label] = NOW[now];
 	const { body, asks } = asksOf(latest?.odin ?? "");
 	if (now === "asking")
@@ -520,6 +535,23 @@ function Now({
 					<p className="text-[13px] text-muted-foreground">
 						No answer from Odin yet. Write to it to go on.
 					</p>
+				)}
+				{now === "working" && canStop && (
+					<Btn
+						className="self-start"
+						onClick={() =>
+							void stop(pane.id)
+								.then(onStopped)
+								.catch((error) =>
+									toast.error(
+										error instanceof Error ? error.message : String(error),
+									),
+								)
+						}
+					>
+						<LuSquare className="size-3" aria-hidden />
+						Stop
+					</Btn>
 				)}
 				{now === "needs" && asks.length > 0 && (
 					<ol className="flex flex-col gap-2 text-[13px]">
