@@ -251,6 +251,14 @@ export const withdrawable = (c: {
 }): boolean =>
 	!c.kept && c.messages.length > 0 && c.messages.every((t) => t.mine);
 
+/** The last thing an agent or a person said is theirs, and it asks for more: not a closing DONE. */
+export const unanswered = (
+	messages: { mine: boolean; odin?: boolean; text: string }[],
+): boolean => {
+	const last = messages.findLast((t) => !t.odin);
+	return !!last && !last.mine && !/\bDONE\.?\s*$/.test(last.text);
+};
+
 /** This session's latest conversation with that teammate, a group one included. */
 export function conversationWith(
 	all: Record<
