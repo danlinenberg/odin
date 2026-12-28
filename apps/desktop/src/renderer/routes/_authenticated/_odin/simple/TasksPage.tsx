@@ -151,6 +151,10 @@ export function TasksPage({
 			? talks.filter(
 					(c) =>
 						c.stage.group === "needs" &&
+						!source &&
+						!project &&
+						(!words ||
+							`${topicOf(c)} ${c.name}`.toLowerCase().includes(words)) &&
 						!onTasks.has(c.paneId ?? "") &&
 						!onTasks.has(asks[c.id] ?? ""),
 				)
@@ -216,7 +220,15 @@ export function TasksPage({
 					<NewTask
 						tasks={tasks}
 						actions={actions}
-						onAdded={(key) => onOpen({ key })}
+						onAdded={(key) => {
+							// Done or a search would leave the new task out of the list.
+							setView("open");
+							setFind("");
+							setSource("");
+							setProject("");
+							setClosable(false);
+							onOpen({ key });
+						}}
 					/>
 					{/* relative: keeps the rows' hidden checkboxes from stretching the page. */}
 					<div className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2">

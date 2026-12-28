@@ -200,6 +200,10 @@ function nextWords(row: SimpleRow, autopilot: boolean): string {
 	if (row.status === "review")
 		return "Next: tell Odin what to change, or mark it as done.";
 	if (row.status === "needs") return "Next: Odin goes on with your answer.";
+	if (!row.pane)
+		return autopilot
+			? "Next: start it. Odin then works by itself, and stops only for something that needs you."
+			: "Next: start it. Odin comes back here with a question or a result.";
 	return autopilot
 		? "Next: Odin goes on by itself, and stops only for something that needs you."
 		: "Next: Odin comes back here with a question or a result.";
@@ -507,6 +511,7 @@ function Now({
 	onStopped: () => void;
 }) {
 	const stop = useStop();
+	const [stopping, setStopping] = useState(false);
 	const [tone, label] = NOW[now];
 	const { body, asks } = asksOf(latest?.odin ?? "");
 	if (now === "asking")
@@ -539,7 +544,9 @@ function Now({
 				{now === "working" && canStop && (
 					<Btn
 						className="self-start"
-						onClick={() =>
+						disabled={stopping}
+						onClick={() => {
+							setStopping(true);
 							void stop(pane.id)
 								.then(onStopped)
 								.catch((error) =>
@@ -547,10 +554,11 @@ function Now({
 										error instanceof Error ? error.message : String(error),
 									),
 								)
-						}
+								.finally(() => setStopping(false));
+						}}
 					>
 						<LuSquare className="size-3" aria-hidden />
-						Stop
+						{stopping ? "Stopping..." : "Stop"}
 					</Btn>
 				)}
 				{now === "needs" && asks.length > 0 && (
