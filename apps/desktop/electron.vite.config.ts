@@ -175,6 +175,8 @@ export default defineConfig({
 					// Worker thread that holds a key down in a session when the
 					// daemon predates holdKey - its own clock, its own daemon socket
 					"hold-key-worker": resolve("src/main/hold-key-worker.ts"),
+					// The raven's voice model, in a process of its own
+					"huginn-voice": resolve("src/main/huginn-voice/index.ts"),
 					// Workspace service - local HTTP/tRPC server per org
 					"host-service": resolve("src/main/host-service/index.ts"),
 					// pty-daemon - long-lived per-org Unix-socket server that owns PTYs.

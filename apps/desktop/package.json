@@ -162,6 +162,7 @@
 		"native-keymap": "3.3.9",
 		"node-addon-api": "7.1.1",
 		"node-pty": "1.2.0-beta.14",
+		"onnxruntime-node": "1.21.0",
 		"pidtree": "0.6.0",
 		"pidusage": "4.0.1",
 		"posthog-js": "1.310.1",

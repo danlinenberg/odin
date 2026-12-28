@@ -3,6 +3,7 @@ import {
 	slackDraftCalls,
 	transcriptOf,
 } from "main/lib/claude-sessions/claude-sessions";
+import { huginnSays, prepareHuginnVoice } from "main/lib/huginn-voice";
 import {
 	addVoiceNote,
 	correctionsFromDrafts,
@@ -23,6 +24,12 @@ import { slackMySentAfter, slackMySentMessages } from "../slack";
 /** Settings > Sessions > Your voice: what Odin learned about how I write. */
 export const createVoiceRouter = () =>
 	router({
+		/** Talk with the raven was pressed: his voice loads, or downloads. */
+		prepareHuginn: publicProcedure.mutation(() => prepareHuginnVoice()),
+		/** One sentence in the raven's voice, a base64 WAV; null when he can't. */
+		huginnSays: publicProcedure
+			.input(z.object({ text: z.string().max(1000) }))
+			.mutation(({ input }) => huginnSays(input.text)),
 		get: publicProcedure.query(async () => {
 			const store = await readVoice();
 			return {

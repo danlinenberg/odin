@@ -133,6 +133,9 @@ export const mainExternalizedDependencies = [
 	// can't resolve at bundle time. Externalizing lets Node handle the require at
 	// runtime from node_modules. Also keeps the bundle size sane (~20 MB chunk).
 	"mastracode",
+	// The engine of the raven's voice. Not materialized: electron-builder follows
+	// its symlink, and a copy would lose the packages Bun keeps beside it.
+	"onnxruntime-node",
 ];
 
 export const packagedNodeModuleCopies = [
@@ -143,6 +146,8 @@ export const packagedNodeModuleCopies = [
 export const packagedAsarUnpackGlobs = [
 	...externalizedRuntimeModules.flatMap((module) => module.asarUnpackGlobs),
 	"**/node_modules/bindings/**/*",
+	// The binding loads the engine's library from beside itself.
+	"**/node_modules/onnxruntime-node/bin/**/*",
 	"**/node_modules/file-uri-to-path/**/*",
 ];
 
