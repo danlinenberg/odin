@@ -4433,6 +4433,8 @@ export function ChatView({
 	onOpenSession,
 	resuming = false,
 	tldrOnly = false,
+	talkButton,
+	talkBar,
 	headless = false,
 }: {
 	paneId: string;
@@ -4471,6 +4473,10 @@ export function ChatView({
 	resuming?: boolean;
 	/** Every reply folds on its TL;DR, with no Needs you / FYI mark - the raven's panel. */
 	tldrOnly?: boolean;
+	/** The raven's Talk, beside Send in the reply box. */
+	talkButton?: ReactNode;
+	/** His voice conversation while it runs, over the reply box. */
+	talkBar?: ReactNode;
 	/** Draws nothing: only runs Autopilot for a session whose chat isn't on screen. */
 	headless?: boolean;
 }) {
@@ -6483,6 +6489,8 @@ export function ChatView({
 								leftForYou={leftForYou}
 							/>
 						)}
+						{/* Outside the reply box: a menu that hides the box must not hide End. */}
+						{talkBar}
 						{/* While a menu, /btw or a sign-in waits, typed text would land in it - the card answers. */}
 						{!prompt && !screenMenu && !screenAside && !screenAuth && (
 							<Composer
@@ -6494,6 +6502,7 @@ export function ChatView({
 								onSend={onSend}
 								noTerminal={noTerminal}
 								placeholder={placeholder}
+								talkButton={talkButton}
 								dropRef={dropRef}
 								dragging={dragging}
 								filesCwd={startCwd ?? cwd}
@@ -6957,6 +6966,7 @@ function Composer({
 	onStop,
 	noTerminal,
 	placeholder = "Reply to Odin",
+	talkButton,
 	onResume,
 	onSend,
 	dropRef,
@@ -6972,6 +6982,7 @@ function Composer({
 	onStop?: () => void;
 	noTerminal: boolean;
 	placeholder?: string;
+	talkButton?: ReactNode;
 	/** Ended session: sending resumes it with the text instead of typing into a PTY. */
 	onResume?: (text: string) => void;
 	/** Sends in place of typing into the PTY; the sent bubble still shows. */
@@ -7510,6 +7521,7 @@ function Composer({
 							</TooltipContent>
 						</Tooltip>
 					)}
+					{talkButton}
 					{canTalk && (
 						<button
 							type="button"
