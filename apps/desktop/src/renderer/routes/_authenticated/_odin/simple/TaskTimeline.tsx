@@ -3,6 +3,7 @@ import { cn } from "@odin/ui/utils";
 import { Fragment, type ReactNode, useState } from "react";
 import { LuSquare } from "react-icons/lu";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
+import { startQueuedPane } from "renderer/hooks/useTaskQueue";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { useDangerMode } from "renderer/stores/danger-mode";
@@ -510,6 +511,7 @@ function Now({
 	canStop: boolean;
 	onStopped: () => void;
 }) {
+	const utils = electronTrpc.useUtils();
 	const stop = useStop();
 	const [stopping, setStopping] = useState(false);
 	const [tone, label] = NOW[now];
@@ -529,7 +531,7 @@ function Now({
 				{now === "queued" || now === "working" ? (
 					<p dir="auto" className="text-[13px] leading-relaxed">
 						{now === "queued"
-							? "Odin starts this as soon as there is room."
+							? `Odin starts this as soon as there is room: ${pane.odinQueued?.reason}`
 							: latest?.odin
 								? gist(latest.odin, 320)
 								: "Reading the task and what belongs to it."}
@@ -540,6 +542,22 @@ function Now({
 					<p className="text-[13px] text-muted-foreground">
 						No answer from Odin yet. Write to it to go on.
 					</p>
+				)}
+				{/* A remote host's own limit is never overruled. */}
+				{now === "queued" && !pane.odinQueued?.remote && (
+					<Btn
+						className="self-start"
+						title="Start this session now, gate or no gate"
+						onClick={() =>
+							void startQueuedPane(utils.client, pane).catch((error) =>
+								toast.error(
+									error instanceof Error ? error.message : String(error),
+								),
+							)
+						}
+					>
+						Start now
+					</Btn>
 				)}
 				{now === "working" && canStop && (
 					<Btn

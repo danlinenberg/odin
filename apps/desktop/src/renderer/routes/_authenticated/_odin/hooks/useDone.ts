@@ -102,6 +102,7 @@ export function useDone() {
 				title: item.title,
 				source: item.source,
 				url: item.url ?? null,
+				profileId: activeId,
 				...(reading && { reading }),
 			});
 		else

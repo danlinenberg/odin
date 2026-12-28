@@ -1,5 +1,6 @@
 import { Checkbox } from "@odin/ui/checkbox";
 import { cn } from "@odin/ui/utils";
+import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
 	LuArchive,
@@ -14,6 +15,7 @@ import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useNextInLinePrompt } from "renderer/stores/next-in-line-prompt";
 import { useSimpleMode } from "renderer/stores/simple-mode";
+import { profileOf } from "shared/odin-profile";
 import { ConversationPane } from "../agent-talk/ConversationPane";
 import { topicOf } from "../agent-talk/stage";
 import { useAgentInbox } from "../agent-talk/use-agent-inbox";
@@ -35,7 +37,8 @@ import { Face, TeammateFaces } from "../components/TeammateFaces";
 import { useReview } from "../hooks/useBacklogReview";
 import { useDone } from "../hooks/useDone";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
-import { useMyTasks } from "../hooks/useOdinTasks";
+import { useOdinProfile } from "../hooks/useOdinProfile";
+import { useMyTasks, useOdinTasks } from "../hooks/useOdinTasks";
 import { Repeats } from "./Repeats";
 import { groupsOf, STATUS_LABEL, whoOf } from "./simple-rows";
 import { TaskPane } from "./TaskPane";
@@ -90,11 +93,22 @@ export function TasksPage({
 	const { rows: talks } = useAgentInbox(15_000);
 	const asks = useSimpleMode((s) => s.asks);
 
+	const { activeId } = useOdinProfile();
+	const navigate = useNavigate();
+	const allTasks = useOdinTasks((s) => s.tasks);
 	const closed = useMemo(() => {
+		// For your own tasks finished before Done kept the profile.
+		const owners = new Map(
+			allTasks.map((task) => [`task:${task.id}`, task.profileId]),
+		);
 		const archived = new Set(dropped.map((row) => row.key));
 		return [
 			...recent
-				.filter((row) => !archived.has(row.key))
+				.filter(
+					(row) =>
+						!archived.has(row.key) &&
+						profileOf(row.profileId ?? owners.get(row.key)) === activeId,
+				)
 				.map((row) => ({ ...row, note: "" })),
 			...dropped.map((row) => ({
 				...row,
@@ -102,7 +116,7 @@ export function TasksPage({
 				note: `Archived. ${row.evidence}`,
 			})),
 		].sort((a, b) => b.at - a.at);
-	}, [recent, dropped]);
+	}, [recent, dropped, allTasks, activeId]);
 
 	const words = find.trim().toLowerCase();
 	const matches = (row: { key: string; title: string; source: string }) =>
@@ -416,7 +430,23 @@ export function TasksPage({
 							<ConversationPane key={openTalk.id} c={openTalk} />
 						</div>
 					) : (
-						<Empty>Pick a task to see it here.</Empty>
+						<Empty>
+							{rows.length > 0 ? (
+								"Pick a task to see it here."
+							) : (
+								<>
+									Tasks from Slack, GitHub, Jira and others show here too.
+									<Btn
+										className="mx-auto mt-3 flex"
+										onClick={() =>
+											void navigate({ to: "/settings/connections" })
+										}
+									>
+										Connect apps
+									</Btn>
+								</>
+							)}
+						</Empty>
 					)}
 				</main>
 			</div>

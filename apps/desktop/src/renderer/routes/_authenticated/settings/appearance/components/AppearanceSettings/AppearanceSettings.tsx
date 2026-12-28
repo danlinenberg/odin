@@ -7,6 +7,7 @@ import {
 	type Provider,
 } from "renderer/components/ConnectProvider/ConnectProvider";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useSimpleShell } from "renderer/routes/_authenticated/_odin/hooks/useSimpleShell";
 import { useInAppBrowser } from "renderer/stores/in-app-browser";
 import { useSessionView } from "renderer/stores/session-view";
 import { useSimpleMode } from "renderer/stores/simple-mode";
@@ -69,14 +70,14 @@ export function AppearanceSettings({ visibleItems }: AppearanceSettingsProps) {
 
 /** Fewer, calmer screens over the same tasks. */
 function SimpleModeSection() {
-	const on = useSimpleMode((s) => s.on);
+	const on = useSimpleShell();
 	const setOn = useSimpleMode((s) => s.setOn);
 	return (
 		<SettingsSection title="Layout">
 			<SettingRow
 				label="Simple mode"
 				htmlFor="simple-mode"
-				description="One screen, built around your tasks. Autopilot, Night Agent, Review, Remote and Agent to agent are on each task instead of on their own pages. Press Full Odin at the top to get every screen back."
+				description="One screen, built around your tasks. Autopilot, Night Agent, Review, Remote and Agent to agent are on each task instead of on their own pages. Press Full Odin at the top to get every screen back. Each profile has its own setting, and a new one starts with this on."
 			>
 				<Switch id="simple-mode" checked={on} onCheckedChange={setOn} />
 			</SettingRow>

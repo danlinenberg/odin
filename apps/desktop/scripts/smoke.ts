@@ -594,21 +594,31 @@ async function step(name: string, flow: () => Promise<void>) {
 	}
 }
 
-await step("a new profile's welcome screen leads to the board", async () => {
-	// The first starts themselves are in smoke-first-run.ts.
-	await waitForText("What should Odin do first?", true, 60_000);
-	await click("button", "Go to the empty board");
-	await waitForText("next in line");
-	for (const column of ["working", "needs you", "final review", "idle"])
-		await waitForText(column);
-	// Next in line starts open. Folded for the steps after this one: its rows
-	// repeat the task titles they look for on the board.
-	await page(
-		`document.querySelector('button[title="Fold Next in line"]').click()`,
-	);
-	const hash = await page<string>("location.hash");
-	if (!hash.startsWith("#/board")) throw new Error(`landed on ${hash}`);
-});
+const isSimple = () =>
+	page<boolean>(`!!document.querySelector("[data-simple-mode]")`);
+
+await step(
+	"a new install starts in Simple mode, and Full Odin leads to the board",
+	async () => {
+		// The first starts themselves are in smoke-first-run.ts.
+		await waitForText("What should Odin do first?", true, 60_000);
+		if (!(await isSimple())) throw new Error("a new install is in full Odin");
+		await click("button", "Go to the empty list");
+		await waitForText("nothing to do");
+		await click("button", "Full Odin");
+		await rail("Dev Board");
+		await waitForText("next in line");
+		for (const column of ["working", "needs you", "final review", "idle"])
+			await waitForText(column);
+		// Next in line starts open. Folded for the steps after this one: its rows
+		// repeat the task titles they look for on the board.
+		await page(
+			`document.querySelector('button[title="Fold Next in line"]').click()`,
+		);
+		const hash = await page<string>("location.hash");
+		if (!hash.startsWith("#/board")) throw new Error(`landed on ${hash}`);
+	},
+);
 
 // Each rail entry and a line only its screen prints.
 const SCREENS: [string, string][] = [
@@ -974,8 +984,9 @@ await step("a new profile sees none of the first one's tasks", async () => {
 	await click("button", "Add profile");
 	await click("button", "Switch to");
 	await click("a", "Back");
-	await rail("Tasks");
-	await waitForText("waiting on you");
+	// A new profile starts in Simple mode, and leaves the first one in full Odin.
+	await waitForText("What should Odin do first?");
+	if (!(await isSimple())) throw new Error("a new profile is in full Odin");
 	await waitForText(TASK, false);
 	// And back: the first profile's task is still there.
 	await rail("Settings");
@@ -1467,26 +1478,31 @@ await step(
 	},
 );
 
-await step("Simple mode: off by default, on and back off", async () => {
-	const simple = () =>
-		page<boolean>(`!!document.querySelector("[data-simple-mode]")`);
-	if (await simple()) throw new Error("Simple mode is on in a fresh home");
-	await rail("Settings");
-	await click("a", "Appearance");
-	await click("#simple-mode", "");
-	await click("a", "Back");
-	await waitForText("Full Odin");
-	if (!(await simple())) throw new Error("the switch did not turn it on");
-	if (!(await page<boolean>(`!!__find("textarea", "New task")`)))
-		throw new Error("no box for a new task");
-	await click("button", "Repeating");
-	await waitForText("Nothing repeats yet");
-	await expectHealthy();
-	await click("button", "Full Odin");
-	await rail("Tasks");
-	await waitForText("waiting on you");
-	if (await simple()) throw new Error("the switch did not turn it off");
-});
+await step(
+	"Simple mode: on from Settings, off, and back from the top bar",
+	async () => {
+		if (await isSimple()) throw new Error("this profile left Simple mode");
+		await rail("Settings");
+		await click("a", "Appearance");
+		await click("#simple-mode", "");
+		await click("a", "Back");
+		await waitForText("Full Odin");
+		if (!(await isSimple())) throw new Error("the switch did not turn it on");
+		if (!(await page<boolean>(`!!__find("textarea", "New task")`)))
+			throw new Error("no box for a new task");
+		await click("button", "Repeating");
+		await waitForText("Nothing repeats yet");
+		await expectHealthy();
+		await click("button", "Full Odin");
+		await rail("Tasks");
+		await waitForText("waiting on you");
+		if (await isSimple()) throw new Error("Full Odin did not turn it off");
+		await click("button", "Simple mode");
+		if (!(await isSimple())) throw new Error("no way back from the top bar");
+		await click("button", "Full Odin");
+		await rail("Tasks");
+	},
+);
 
 await step("The raven opens its panel in place", async () => {
 	await rail("Dev Board");

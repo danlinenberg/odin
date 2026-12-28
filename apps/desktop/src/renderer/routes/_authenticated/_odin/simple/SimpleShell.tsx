@@ -15,6 +15,7 @@ import { mostUrgent, useJudgeHandsOff } from "../all/hands-off";
 import { useTaskRows } from "../all/TaskTable";
 import { useTaskMeta } from "../all/task-meta";
 import { GsdBackground } from "../board/GsdBackground";
+import { FirstTaskStopped, Welcome } from "../board/Welcome";
 import { ClaudeSignInBanner } from "../components/ClaudeSignInBanner";
 import { CrowButton } from "../components/CrowButton";
 import { InAppBrowser } from "../components/InAppBrowser";
@@ -24,6 +25,7 @@ import { SessionContextDialog } from "../components/SessionContextDialog";
 import { StatusAnnouncer } from "../components/StatusAnnouncer";
 import { UpdateBanner } from "../components/UpdateBanner";
 import { crowPane, useCrow, useCrowDialog } from "../hooks/useCrow";
+import { FirstRunRunner, useFirstRun } from "../hooks/useFirstRun";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { NewProjectDialog } from "../projects/NewProjectDialog";
@@ -60,6 +62,7 @@ export function SimpleShell({
 	// screen is the one that keeps them coming.
 	electronTrpc.resourceMetrics.getSnapshot.useQuery(undefined, QUEUE_POLL);
 
+	const { stage, isWelcome } = useFirstRun();
 	const tasks = useTaskRows();
 	const rows = useSimpleRows(tasks);
 	const actions = useRowActions(tasks);
@@ -131,7 +134,9 @@ export function SimpleShell({
 				</Btn>
 			</TopBar>
 			<UpdateBanner />
-			<ClaudeSignInBanner />
+			{/* The welcome screen asks for the sign-in itself, with the task. */}
+			{!isWelcome && <ClaudeSignInBanner />}
+			<FirstRunRunner />
 
 			<div className="flex min-h-0 flex-1">
 				<nav
@@ -153,13 +158,22 @@ export function SimpleShell({
 					<Raven />
 				</nav>
 				<div className="relative min-w-0 flex-1 overflow-hidden">
-					<TasksPage
-						rows={rows}
-						tasks={tasks}
-						actions={actions}
-						open={open}
-						onOpen={setOpen}
-					/>
+					{stage === "checking" ? null : isWelcome ? (
+						<Welcome />
+					) : (
+						<div className="flex h-full flex-col">
+							<FirstTaskStopped />
+							<div className="min-h-0 flex-1">
+								<TasksPage
+									rows={rows}
+									tasks={tasks}
+									actions={actions}
+									open={open}
+									onOpen={setOpen}
+								/>
+							</div>
+						</div>
+					)}
 					<InAppBrowser />
 					<StatusAnnouncer />
 					<GsdBackground />

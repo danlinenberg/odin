@@ -1,3 +1,4 @@
+import { DEFAULT_PROFILE_ID } from "shared/odin-profile";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -29,12 +30,19 @@ export function withPick(
 
 /**
  * Settings > Appearance > Simple mode: the same tasks and sessions behind a
- * calmer set of screens. Off by default, and nothing here is read while it is
- * off. Everything but `picks` and `asks` lives in the stores full Odin uses.
+ * calmer set of screens. Each profile has its own answer: a new one starts in
+ * it, one already in use does not (useSimpleShell). Everything but `picks` and `asks` lives in the stores full Odin uses.
  */
 export const useSimpleMode = create<{
+	/** The active profile's answer. */
 	on: boolean;
 	setOn: (on: boolean) => void;
+	/** The active profile, as `enter` last heard it. */
+	profile: string;
+	/** Profiles that have used Simple mode: whether it is on. One entry each. */
+	profiles: Record<string, boolean>;
+	/** A profile came on screen. A new one starts in Simple mode, for good. */
+	enter: (profile: string, isNew: boolean) => void;
 	picks: Record<string, WhenPick>;
 	setWhen: (key: string, when: SimpleWhen | null) => void;
 	/** Questions sent to a teammate's agent from a task: conversation to task. */
@@ -44,7 +52,18 @@ export const useSimpleMode = create<{
 	persist(
 		(set) => ({
 			on: false,
-			setOn: (on) => set({ on }),
+			setOn: (on) =>
+				set((s) => ({ on, profiles: { ...s.profiles, [s.profile]: on } })),
+			profile: DEFAULT_PROFILE_ID,
+			profiles: {},
+			enter: (profile, isNew) =>
+				set((s) => {
+					const profiles =
+						isNew && !(profile in s.profiles)
+							? { ...s.profiles, [profile]: true }
+							: s.profiles;
+					return { profile, profiles, on: profiles[profile] ?? false };
+				}),
 			picks: {},
 			setWhen: (key, when) =>
 				set((s) => ({

@@ -7,8 +7,25 @@ import {
 } from "./simple-mode";
 
 describe("simple mode", () => {
-	it("is off until you turn it on", () => {
-		expect(useSimpleMode.getInitialState().on).toBe(false);
+	it("starts on in a new profile only, and keeps each profile's answer", () => {
+		const { enter, setOn } = useSimpleMode.getState();
+		const isOn = () => useSimpleMode.getState().on;
+		enter("used", false);
+		expect(isOn()).toBe(false);
+		// Never in Simple mode, so nothing is kept and no way back is offered.
+		expect("used" in useSimpleMode.getState().profiles).toBe(false);
+		enter("new", true);
+		expect(isOn()).toBe(true);
+		// It has tasks by now.
+		enter("new", false);
+		expect(isOn()).toBe(true);
+		setOn(false);
+		enter("used", false);
+		setOn(true);
+		enter("new", false);
+		expect(isOn()).toBe(false);
+		enter("used", false);
+		expect(isOn()).toBe(true);
 	});
 
 	it("keeps the newest picks and removes a cleared one", () => {

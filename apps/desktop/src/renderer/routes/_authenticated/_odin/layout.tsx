@@ -66,6 +66,7 @@ import {
 	usePendingFocus,
 } from "./hooks/usePendingFocus";
 import { useRemoteAutoStart } from "./hooks/useRemoteAutoStart";
+import { useSimpleShell } from "./hooks/useSimpleShell";
 import { useSlackAutoLaunch } from "./hooks/useStartReaction";
 import { NewProjectDialog } from "./projects/NewProjectDialog";
 import { useApplyProjectRules } from "./projects/project-rules";
@@ -283,9 +284,9 @@ const ShellRunners = memo(function ShellRunners({
 	return null;
 });
 
-/** Simple mode (Settings > Appearance, off by default) swaps the whole shell. */
+/** Simple mode (Settings > Appearance, on in a new profile) swaps the whole shell. */
 function Shell() {
-	const simple = useSimpleMode((s) => s.on);
+	const simple = useSimpleShell();
 	if (!simple) return <OdinShell />;
 	return (
 		<SimpleShell
@@ -300,6 +301,9 @@ function OdinShell() {
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
 	const { isWelcome } = useFirstRun();
+	// The way back, only in a profile that has been in Simple mode.
+	const hasLeftSimple = useSimpleMode((s) => s.profiles[s.profile] === false);
+	const setSimple = useSimpleMode((s) => s.setOn);
 	const zoomFactor = useZoomFactor();
 	const { data: platform } = electronTrpc.window.getPlatform.useQuery();
 	const isFeedRoute = FEED_TABS.some(
@@ -698,6 +702,18 @@ function OdinShell() {
 				</div>
 				<ZoomStable enabled={isMac}>
 					<div className="flex items-center gap-1.5">
+						{hasLeftSimple && (
+							<button
+								type="button"
+								onClick={() => setSimple(true)}
+								className={cn(
+									"rounded-[6px] px-2 py-[3px] text-[11px] font-semibold",
+									BUTTON.secondary,
+								)}
+							>
+								Simple mode
+							</button>
+						)}
 						<ClaudeCommandPicker />
 						<StatusPill
 							usage={usage}
