@@ -15,7 +15,7 @@ import { canRunTonight, type RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
 
 const YOURS: { id: SimpleWhen; label: string }[] = [
-	{ id: "now", label: "Now" },
+	{ id: "now", label: "Top of my list" },
 	{ id: "today", label: "Today" },
 	{ id: "later", label: "Later" },
 ];
