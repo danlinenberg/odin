@@ -604,7 +604,8 @@ await step(
 		await waitForText("What should Odin do first?", true, 60_000);
 		if (!(await isSimple())) throw new Error("a new install is in full Odin");
 		await click("button", "Go to the empty list");
-		await waitForText("nothing to do");
+		// Not "Nothing to do": a teammate's question may already be in the list.
+		await waitForText("show here too");
 		await click("button", "Full Odin");
 		await rail("Dev Board");
 		await waitForText("next in line");
