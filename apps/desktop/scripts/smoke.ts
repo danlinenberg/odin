@@ -643,6 +643,11 @@ await step(
 				Buffer.from(data as string, "base64"),
 			);
 		}
+		// The heading folds the matches away, and brings them back.
+		await click("button", "Hide Teammates on the same thing");
+		await waitForText("waiting to connect to someone's agent", false);
+		await click("button", "Show Teammates on the same thing");
+		await waitForText("waiting to connect to someone's agent");
 		// My yes taken back: the page goes on to the other conversations.
 		await click("button", "Take back your yes");
 		await waitForText(
