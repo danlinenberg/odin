@@ -331,7 +331,7 @@ app.post("/odin", express.urlencoded({ extended: false }), async (req, res) => {
 			return res.status(503).send("Odin's window isn't open.\n");
 		return answer === "given"
 			? res.send(
-					`${name} is set for this session. Use "$${name}" in your commands; its value shows as [secret ${name}] in their output.\n`,
+					`${name} is set for this session. Use "$${name}" from your next command on (in the command that asked it is still empty); its value shows as [secret ${name}] in their output.\n`,
 				)
 			: res.send(
 					`The user didn't give ${name}. Don't ask again in this turn: say what you need it for and continue without it.\n`,
