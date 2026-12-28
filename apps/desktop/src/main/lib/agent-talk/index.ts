@@ -1044,7 +1044,6 @@ export async function allConversations() {
 			sessionGone: await sessionGone(c),
 			outOfTurns: c.messages.length >= turnLimit(c),
 			withdrawable: withdrawable(c),
-			digest: c.digest,
 			doneAt: c.doneAt,
 			question: c.question,
 			tasked: c.tasked,
@@ -1095,6 +1094,7 @@ function shown(id: string, c: Conversation) {
 		paused: !!c.paused,
 		connected: c.connected,
 		quietSince: c.paused ? null : quietSince(c.messages, Date.now()),
+		digest: c.digest,
 		messages: c.messages.map((m) =>
 			m.mine ? m : { ...m, from: m.from ? displayName(m.from) : firstName(c) },
 		),
