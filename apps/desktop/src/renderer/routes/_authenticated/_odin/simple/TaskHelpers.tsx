@@ -186,7 +186,7 @@ function More({
 
 /** Your agent asks a teammate's agent; the answer comes to this task. */
 function AskTeammate({ row }: { row: SimpleRow }) {
-	const openInFull = useOpenInFull();
+	const navigate = useNavigate();
 	const utils = electronTrpc.useUtils();
 	const { teammates, connect } = useTalkWithTeammate();
 	const askMyself = electronTrpc.agentTalk.askMyself.useMutation({
@@ -205,7 +205,7 @@ function AskTeammate({ row }: { row: SimpleRow }) {
 			<Tile
 				{...tile}
 				end={
-					<Btn onClick={() => openInFull(undefined, "/agent-talk")}>Set up</Btn>
+					<Btn onClick={() => void navigate({ to: "/agent-talk" })}>Set up</Btn>
 				}
 			/>
 		);

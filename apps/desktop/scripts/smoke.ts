@@ -604,7 +604,8 @@ await step(
 		await waitForText("What should Odin do first?", true, 60_000);
 		if (!(await isSimple())) throw new Error("a new install is in full Odin");
 		await click("button", "Go to the empty list");
-		await waitForText("nothing to do");
+		// Not "Nothing to do": a teammate's question can be in the list by now.
+		await waitForText("connect apps");
 		await click("button", "Full Odin");
 		await rail("Dev Board");
 		await waitForText("next in line");
@@ -1492,6 +1493,16 @@ await step(
 			throw new Error("no box for a new task");
 		await click("button", "Repeating");
 		await waitForText("Nothing repeats yet");
+		// The one page of full Odin that opens here, and the way back.
+		await rail("Settings");
+		await fill('input[type="search"]', "agent conversations");
+		await click("button", "Agent conversations");
+		await waitForText("Match me on topics");
+		if (!(await isSimple())) throw new Error("that page left Simple mode");
+		await rail("Tasks");
+		await waitForText("Full Odin");
+		if (!(await page<boolean>(`!!__find("textarea", "New task")`)))
+			throw new Error("Tasks did not come back");
 		await expectHealthy();
 		await click("button", "Full Odin");
 		await rail("Tasks");

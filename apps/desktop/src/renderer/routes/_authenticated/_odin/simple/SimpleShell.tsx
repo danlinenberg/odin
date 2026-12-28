@@ -1,7 +1,7 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
-import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useState } from "react";
+import { Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { IconType } from "react-icons";
 import { LuClipboardCheck, LuSettings } from "react-icons/lu";
@@ -50,6 +50,9 @@ export function SimpleShell({
 	const navigate = useNavigate();
 	const openInFull = useOpenInFull();
 	const [open, setOpen] = useState<OpenTask>(null);
+	// The one page of full Odin shown here: Connect on a notice, and Settings, open it.
+	const isAgentTalk = !!useMatchRoute()({ to: "/agent-talk" });
+	const showTasks = () => navigate({ to: "/all" });
 	const {
 		activeId,
 		profiles,
@@ -89,8 +92,17 @@ export function SimpleShell({
 	useNewTaskShortcut(() => {
 		// A narrow window shows an open task in the place of the list and its box.
 		if (!isWide()) flushSync(() => setOpen(null));
-		focusNewTask();
+		if (!isAgentTalk) return focusNewTask();
+		wantsNewTask.current = true;
+		void showTasks();
 	});
+	// The box is on screen only once the page has changed.
+	const wantsNewTask = useRef(false);
+	useEffect(() => {
+		if (isAgentTalk || !wantsNewTask.current) return;
+		wantsNewTask.current = false;
+		focusNewTask();
+	}, [isAgentTalk]);
 	useHotkey("OPEN_SETTINGS", () => void navigate({ to: "/settings" }));
 
 	return (
@@ -146,8 +158,8 @@ export function SimpleShell({
 					<RailButton
 						label="Tasks"
 						Icon={LuClipboardCheck}
-						active
-						onClick={() => setOpen(null)}
+						active={!isAgentTalk}
+						onClick={() => (isAgentTalk ? void showTasks() : setOpen(null))}
 					/>
 					<div className="flex-1" />
 					<RailButton
@@ -158,7 +170,9 @@ export function SimpleShell({
 					<Raven />
 				</nav>
 				<div className="relative min-w-0 flex-1 overflow-hidden">
-					{stage === "checking" ? null : isWelcome ? (
+					{isAgentTalk ? (
+						<Outlet />
+					) : stage === "checking" ? null : isWelcome ? (
 						<Welcome />
 					) : (
 						<div className="flex h-full flex-col">
@@ -247,6 +261,7 @@ function RailButton({
 
 /** Odin's raven, with its panel - the same one as at the foot of the rail. */
 function Raven() {
+	const navigate = useNavigate();
 	const { ask, listenIn, resume } = useCrow();
 	const isOpen = useCrowDialog((s) => s.isOpen);
 	const setOpen = useCrowDialog((s) => s.setOpen);
@@ -265,6 +280,7 @@ function Raven() {
 			onShowOnBoard={(paneId, stay) => {
 				if (!stay) setOpen(false);
 				usePendingFocus.getState().focus(paneId);
+				void navigate({ to: "/board" });
 			}}
 		/>
 	);

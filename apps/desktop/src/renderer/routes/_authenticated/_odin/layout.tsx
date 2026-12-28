@@ -705,7 +705,10 @@ function OdinShell() {
 						{hasLeftSimple && (
 							<button
 								type="button"
-								onClick={() => setSimple(true)}
+								onClick={() => {
+									setSimple(true);
+									void navigate({ to: "/all" });
+								}}
 								className={cn(
 									"rounded-[6px] px-2 py-[3px] text-[11px] font-semibold",
 									BUTTON.secondary,
