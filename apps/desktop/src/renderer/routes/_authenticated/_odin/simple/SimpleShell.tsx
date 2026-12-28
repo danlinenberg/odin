@@ -228,7 +228,7 @@ function RailButton({
 
 /** Odin's raven, with its panel - the same one as at the foot of the rail. */
 function Raven() {
-	const { ask, resume } = useCrow();
+	const { ask, listenIn, resume } = useCrow();
 	const isOpen = useCrowDialog((s) => s.isOpen);
 	const setOpen = useCrowDialog((s) => s.setOpen);
 	const conversation = useTabsStore((s) => crowPane(s.panes));
@@ -239,11 +239,12 @@ function Raven() {
 			onOpen={() => setOpen(true)}
 			onClose={() => setOpen(false)}
 			onAsk={ask}
+			listenIn={listenIn}
 			onResume={resume}
 			keys={keys.text}
 			conversation={conversation}
-			onShowOnBoard={(paneId) => {
-				setOpen(false);
+			onShowOnBoard={(paneId, stay) => {
+				if (!stay) setOpen(false);
 				usePendingFocus.getState().focus(paneId);
 			}}
 		/>
