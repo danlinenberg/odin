@@ -8,11 +8,20 @@ runs:
       with:
         bun-version-file: .bun-version
 
-    - uses: actions/cache@v4
+    # Linux only. Unpacking its 120k files takes macOS and Windows runners as
+    # long as downloading the packages again does.
+    - if: runner.os == 'Linux'
+      uses: actions/cache@v4
       with:
         path: ~/.bun/install/cache
         key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
         restore-keys: bun-${{ runner.os }}-
+
+    # On the workspace's drive (D:), so Bun hardlinks packages into node_modules
+    # instead of copying each file over from C:.
+    - if: runner.os == 'Windows'
+      shell: bash
+      run: echo "BUN_INSTALL_CACHE_DIR=$RUNNER_TEMP/bun-cache" >> "$GITHUB_ENV"
 
     # Tests make throwaway repos and commit into them.
     - shell: bash
@@ -59,3 +68,21 @@ runs:
           wait=$((wait * 2))
         done
         exit 1
+
+    # The app's native modules, built for Electron by install:deps, which skips
+    # one whose build/Release/.forge-meta names this Electron: a second instead
+    # of up to two minutes. Only for the jobs that boot the app - the test job
+    # runs these modules outside Electron. A module missing from this list is
+    # built again on every run.
+    - if: github.job == 'app' || github.job == 'windows'
+      uses: actions/cache@v4
+      with:
+        path: |
+          packages/macos-process-metrics/build
+          node_modules/.bun/@parcel+watcher@*/node_modules/@parcel/watcher/build
+          node_modules/.bun/better-sqlite3@*/node_modules/better-sqlite3/build
+          node_modules/.bun/bufferutil@*/node_modules/bufferutil/build
+          node_modules/.bun/native-keymap@*/node_modules/native-keymap/build
+          node_modules/.bun/node-pty@*/node_modules/node-pty/build
+          node_modules/.bun/utf-8-validate@*/node_modules/utf-8-validate/build
+        key: native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'packages/macos-process-metrics/binding.gyp', 'packages/macos-process-metrics/src/**') }}
