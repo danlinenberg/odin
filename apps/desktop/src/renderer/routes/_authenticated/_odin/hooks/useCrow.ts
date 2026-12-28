@@ -69,12 +69,14 @@ import { unreadPing, useReplyWatch } from "../components/ReplyWatch";
 import { askSecret } from "../components/SecretPrompt";
 import { phoneNights } from "../night-agent/night-log";
 import { sessionProject } from "../projects/project-sections";
+import { sessionHistory } from "./crow-history";
 import { listProjects, openItems, projectAction } from "./crow-projects";
 import { addSchedule, editSchedule, listSchedules } from "./crow-schedule";
 import { confirmInWindow, readSettings, writeSetting } from "./crow-settings";
 import { readState, runAction, writeState } from "./crow-state";
 import { startedOnHost } from "./host-started";
 import { launchUnstarted } from "./launch-unstarted";
+import { onScreen, onScreenNote } from "./on-screen";
 import { phoneSourceRow, phoneSourceTasks } from "./phone-tasks";
 import { endSession, useDone } from "./useDone";
 import { useOdinFeeds } from "./useOdinFeeds";
@@ -414,6 +416,8 @@ export function useCrow() {
 	const ask = async (raw: string, files: PromptImage[]): Promise<boolean> => {
 		const question = raw.trim();
 		if (!question && files.length === 0) return false;
+		// Read now: starting him takes seconds, and you may move on meanwhile.
+		const note = onScreenNote(onScreen());
 		const { sessions } = await utils.client.terminal.listDaemonSessions.query();
 		const open = crowPane(useTabsStore.getState().panes);
 		const openAt = await placeOf(open);
@@ -494,6 +498,11 @@ export function useCrow() {
 				toast.error("The session didn't reach its prompt - type it in");
 				return;
 			}
+			await utils.client.terminal.setCrowNote
+				.mutate({ paneId: pane.id, note })
+				.catch((error) =>
+					console.warn("[main] crow: could not say what is on screen", error),
+				);
 			await utils.client.terminal.write.mutate({
 				paneId: pane.id,
 				data: `\x1b[200~${text}\x1b[201~`,
@@ -1013,6 +1022,8 @@ function runOdinAction(
 					queued: pane.odinQueued?.reason,
 				})),
 		);
+	if (action === "history")
+		return sessionHistory(args, deps.utils, deps.activeId);
 	if (action === "tell-parent") return tellParent(args, panes);
 	if (action === "add") {
 		if (!args.text?.trim()) return "Need text.";
@@ -1504,5 +1515,5 @@ function runOdinAction(
 		endSessionAndRow(pane, deps);
 		return `Reminding you ${args.day}${args.at ? ` ${args.at}` : ""} - ${title}.`;
 	}
-	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, schedule, schedules, star, sessions, tell-parent, night, done, remind, resume, settings, setting, state, set, run (call a store function, e.g. store=tasks fn=remove), drop, open, api or call.`;
+	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, schedule, schedules, star, sessions, history, tell-parent, night, done, remind, resume, settings, setting, state, set, run (call a store function, e.g. store=tasks fn=remove), drop, open, api or call.`;
 }

@@ -14,6 +14,7 @@ import {
 	ROW_START_BUTTON,
 } from "../components/FeedChrome";
 import { guardTaskDone } from "../hooks/done-guard";
+import { sessionIdsOn, useShowOnScreen } from "../hooks/on-screen";
 import { useDone } from "../hooks/useDone";
 import {
 	PRIORITY_LABELS,
@@ -75,6 +76,12 @@ export function TaskSidePanel({
 	top?: ReactNode;
 }) {
 	const navigate = useNavigate();
+	useShowOnScreen({
+		kind: "task",
+		title: item.title,
+		item,
+		sessionIds: sessionIdsOn(item),
+	});
 	const rows = useTaskRows(onSlackStarted, onBoard);
 	const { markDone } = useDone();
 	const tasks = useOdinTasks((s) => s.tasks);

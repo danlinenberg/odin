@@ -720,6 +720,12 @@ function OdinShell() {
 						conversation={openCrow}
 						onShowOnBoard={(paneId) => {
 							setCrowOpen(false);
+							// He links a finished session by its conversation: Done shows it.
+							if (!useTabsStore.getState().panes[paneId])
+								return void navigate({
+									to: "/sessions",
+									search: { open: paneId },
+								});
 							usePendingFocus.getState().focus(paneId);
 							navigate({ to: "/board" });
 						}}

@@ -746,7 +746,10 @@ await step(
 		await sleep(5000);
 		if (dialogs.length) throw new Error(`asked at launch: ${dialogs[0]}`);
 		await click("button", "Ask the raven");
-		await fill('textarea[placeholder="Got a job for me?"]', "Smoke no folder");
+		await fill(
+			'textarea[placeholder="Ask about any session, or give me a job"]',
+			"Smoke no folder",
+		);
 		await click("button", "Send");
 		for (let i = 0; i < 50 && !dialogs.length; i++) await sleep(200);
 		if (!dialogs[0]?.startsWith("Pick the folder"))
