@@ -19,6 +19,7 @@ import { useAnswerMatch, useAnswerQuestion } from "../agent-talk/use-answers";
 import { ConnectMeans, matchQuestion } from "../board/AgentTalkPanel";
 import { ChatView, interruptClaude } from "../board/ChatView";
 import { targetOwnsEsc } from "../board/drawer-esc";
+import { useOnScreenTitle } from "../hooks/on-screen";
 import { endSession } from "../hooks/useDone";
 import { CrowIcon } from "./CrowIcon";
 import { cheerFor, weekStart } from "./cheer";
@@ -297,6 +298,21 @@ const SUGGESTIONS = [
 	"What did my sessions ship this week?",
 ];
 
+/** The first ask on offer with a session or a task on screen. */
+const SCREEN_ASK = "Where does this stand, and what's left?";
+
+/** What he answers about first: the session or task on screen, if any. */
+function LookingAt({ title }: { title: string }) {
+	return (
+		<div
+			title={`Huginn answers from "${title}" first, then searches your other sessions`}
+			className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground"
+		>
+			Looking at <span className="text-foreground/85">{title}</span>
+		</div>
+	);
+}
+
 /** "dan" from the OS account - Odin has no profile name of its own. */
 const firstName = () => {
 	const user = window.App?.username ?? "";
@@ -359,6 +375,7 @@ function CrowPanel({
 	const panel = useRef<HTMLDivElement>(null);
 	const chats = useCrowChats((s) => s.chats);
 	const dropChat = useCrowChats((s) => s.drop);
+	const seen = useOnScreenTitle();
 
 	// Click anywhere else, or Escape, closes it.
 	useEffect(() => {
@@ -427,9 +444,10 @@ function CrowPanel({
 				className="fixed z-[60] flex flex-col overflow-hidden rounded-2xl border border-violet-400/50 bg-tertiary text-popover-foreground shadow-2xl shadow-black/30"
 			>
 				{/* A row of its own: floated over the chat, scrolled text ran under them. */}
-				<div className="flex shrink-0 items-center justify-between px-2.5 pt-2.5">
+				<div className="flex shrink-0 items-center gap-2 px-2.5 pt-2.5">
 					{icon}
-					<div className="flex items-center gap-1.5">
+					{seen && <LookingAt title={seen} />}
+					<div className="ml-auto flex shrink-0 items-center gap-1.5">
 						<button
 							type="button"
 							title="Start a fresh conversation - this one stays under Earlier chats"
@@ -464,7 +482,7 @@ function CrowPanel({
 				<CrowModelPicker />
 			</div>
 			<div className="flex flex-col gap-2">
-				{SUGGESTIONS.map((ask) => (
+				{(seen ? [SCREEN_ASK, ...SUGGESTIONS] : SUGGESTIONS).map((ask) => (
 					<button
 						key={ask}
 						type="button"
@@ -525,6 +543,11 @@ function CrowPanel({
 					</div>
 				</div>
 			)}
+			{seen && (
+				<div className="flex">
+					<LookingAt title={seen} />
+				</div>
+			)}
 			{files.length > 0 && (
 				<div className="flex flex-wrap gap-1.5">
 					{files.map((file, index) => (
@@ -572,7 +595,7 @@ function CrowPanel({
 						const read = await Promise.all(pasted.map(readFile));
 						setFiles((current) => [...current, ...read]);
 					}}
-					placeholder="Got a job for me?"
+					placeholder="Ask about any session, or give me a job"
 					// Grows with the text, Shift+Enter for a new line, like the chat's reply box.
 					className="max-h-40 min-w-0 flex-1 resize-none self-center bg-transparent py-0.5 text-[13px] text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
 				/>
@@ -734,12 +757,12 @@ export function CrowButton({
 						</div>
 						<div className="text-muted-foreground">
 							{!seen
-								? 'Click me and tell me what to do in Odin, like "Start my top 5 backlog tasks". I answer anything else too.'
+								? 'Click me and tell me what to do in Odin, like "Start my top 5 backlog tasks". I answer questions about any session too.'
 								: working
 									? "Working on it..."
 									: waiting
 										? "Has something for you."
-										: "Give it instructions for Odin, or ask it anything."}
+										: "Ask about any session, or give it a job in Odin."}
 						</div>
 					</TooltipContent>
 				)}

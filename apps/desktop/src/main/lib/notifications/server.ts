@@ -204,7 +204,7 @@ export function replyToOdinAction(id: string, text: string): void {
  * Changes the board, so browsers are refused like /shell/run.
  */
 const ODIN_ACTIONS =
-	"Need action: guide, tasks, items, projects, project, start, add, schedule, schedules, sessions, tell-parent, night, settings, setting, state, set, run, open, view, done, api, call, service, talk or worktree.\n";
+	"Need action: guide, tasks, items, projects, project, start, add, schedule, schedules, sessions, history, tell-parent, night, settings, setting, state, set, run, open, view, done, api, call, service, talk or worktree.\n";
 
 // Autopilot's guard: the PreToolUse hook (GSD_GUARD_HOOK_COMMAND) posts each
 // Bash, WebFetch and MCP call here and prints the answer. An empty answer
@@ -248,7 +248,14 @@ app.get("/gsd/brief", async (req, res) => {
 			console.warn("[agent-talk] decision note", error?.message ?? error);
 			return "";
 		});
-	res.send(briefForPrompt(paneId, note));
+	// The raven's: what was on screen when you asked him.
+	const { crowNote } = await import("../crow-note");
+	res.send(
+		briefForPrompt(
+			paneId,
+			[crowNote(paneId), note].filter(Boolean).join("\n\n"),
+		),
+	);
 });
 
 // The per-session Slack send hook (SLACK_SEND_HOOK_COMMAND) asks whether the
