@@ -1,9 +1,9 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
-import { LuRefreshCw, LuSettings } from "react-icons/lu";
-import odinMarkDark from "renderer/assets/odin-mark/odin-mark-dark.png";
-import odinMarkLight from "renderer/assets/odin-mark/odin-mark-light.png";
+import type { IconType } from "react-icons";
+import { LuClipboardCheck, LuSettings } from "react-icons/lu";
 import { QUEUE_POLL } from "renderer/hooks/useTaskQueue";
 import { useZoomFactor } from "renderer/hooks/useZoomFactor";
 import { parseBinding, useBinding, useHotkey } from "renderer/hotkeys";
@@ -18,11 +18,11 @@ import { ClaudeSignInBanner } from "../components/ClaudeSignInBanner";
 import { CrowButton } from "../components/CrowButton";
 import { InAppBrowser } from "../components/InAppBrowser";
 import { OpenTodosDialog } from "../components/OpenTodosDialog";
+import { BUTTON, PILL } from "../components/pill";
 import { SessionContextDialog } from "../components/SessionContextDialog";
 import { StatusAnnouncer } from "../components/StatusAnnouncer";
 import { UpdateBanner } from "../components/UpdateBanner";
 import { crowPane, useCrow, useCrowDialog } from "../hooks/useCrow";
-import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { NewProjectDialog } from "../projects/NewProjectDialog";
@@ -88,23 +88,17 @@ export function SimpleShell({
 	return (
 		<div
 			data-simple-mode
-			className="flex h-full w-full flex-col bg-background bg-[radial-gradient(1200px_420px_at_18%_-160px,color-mix(in_oklab,var(--primary)_13%,transparent),transparent_70%)] text-[15px] text-foreground"
+			className="flex h-full w-full flex-col bg-background bg-[radial-gradient(1200px_420px_at_18%_-160px,color-mix(in_oklab,var(--primary)_13%,transparent),transparent_70%)] text-foreground"
 		>
 			{renderRunners({ id: activeId, isLoading: isProfileLoading })}
 			<TopBar>
-				{needsYou > 0 && (
-					<span className="rounded-full bg-attention px-2.5 text-[13px] font-bold leading-6 text-background tabular-nums">
-						{needsYou} {needsYou === 1 ? "needs" : "need"} you
-					</span>
-				)}
-				<div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />
 				{profiles.length > 1 && (
 					<select
 						aria-label="Profile"
 						value={activeId}
 						disabled={isSwitching}
 						onChange={(e) => switchTo(e.target.value)}
-						className="h-[34px] rounded-[9px] bg-secondary px-2 text-[14px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						className="cursor-pointer rounded-[6px] bg-secondary px-1.5 py-[3px] text-[11px] font-semibold text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-50"
 					>
 						{profiles.map((profile) => (
 							<option key={profile.id} value={profile.id}>
@@ -113,35 +107,58 @@ export function SimpleShell({
 						))}
 					</select>
 				)}
-				<SyncButton />
-				<Raven />
-				<button
-					type="button"
-					aria-label="Settings"
-					title="Settings"
-					onClick={() => void navigate({ to: "/settings" })}
-					className="flex size-[34px] shrink-0 items-center justify-center rounded-[9px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+				{needsYou > 0 && (
+					<span
+						className={cn(
+							"rounded-full px-2 py-[2px] text-[11px] font-semibold tabular-nums",
+							PILL.attention,
+						)}
+					>
+						{needsYou} {needsYou === 1 ? "needs" : "need"} you
+					</span>
+				)}
+				<div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />
+				<Btn
+					onClick={() => openInFull()}
+					className="h-[22px] rounded-[6px] px-2 text-[11px]"
 				>
-					<LuSettings className="size-[18px]" aria-hidden />
-				</button>
-				<Btn onClick={() => openInFull()} className="h-[34px]">
 					Full Odin
 				</Btn>
 			</TopBar>
 			<UpdateBanner />
 			<ClaudeSignInBanner />
 
-			<div className="relative min-h-0 flex-1 overflow-hidden">
-				<TasksPage
-					rows={rows}
-					tasks={tasks}
-					actions={actions}
-					open={open}
-					onOpen={setOpen}
-				/>
-				<InAppBrowser />
-				<StatusAnnouncer />
-				<GsdBackground />
+			<div className="flex min-h-0 flex-1">
+				<nav
+					aria-label="Odin"
+					className="pointer-events-auto relative z-[55] flex w-[52px] shrink-0 flex-col items-center gap-1.5 border-r border-border bg-tertiary/70 py-2.5"
+				>
+					<RailButton
+						label="Tasks"
+						Icon={LuClipboardCheck}
+						active
+						onClick={() => setOpen(null)}
+					/>
+					<div className="flex-1" />
+					<RailButton
+						label="Settings"
+						Icon={LuSettings}
+						onClick={() => void navigate({ to: "/settings" })}
+					/>
+					<Raven />
+				</nav>
+				<div className="relative min-w-0 flex-1 overflow-hidden">
+					<TasksPage
+						rows={rows}
+						tasks={tasks}
+						actions={actions}
+						open={open}
+						onOpen={setOpen}
+					/>
+					<InAppBrowser />
+					<StatusAnnouncer />
+					<GsdBackground />
+				</div>
 			</div>
 
 			{actions.dialog}
@@ -152,58 +169,60 @@ export function SimpleShell({
 	);
 }
 
-/** Room for the Mac's window buttons, the logo, then what it is given. */
+/** The full shell's top bar: room for the Mac's window buttons, the name, then what it is given. */
 function TopBar({ children }: { children: ReactNode }) {
 	const zoomFactor = useZoomFactor();
 	const { data: platform } = electronTrpc.window.getPlatform.useQuery();
 	const isMac = platform === undefined || platform === "darwin";
 	return (
-		<header className="flex h-[54px] shrink-0 items-center gap-3 border-b border-border pr-4">
+		<header
+			className="flex shrink-0 items-center gap-3 border-b border-border bg-tertiary/70 pr-3"
+			style={{ height: isMac ? `${36 / zoomFactor}px` : "30px" }}
+		>
 			<div
 				className="h-full shrink-0 [-webkit-app-region:drag]"
 				style={{ width: isMac ? `${84 / zoomFactor}px` : "16px" }}
 			/>
-			<span className="flex shrink-0 items-center gap-2 pr-2">
-				<img
-					src={odinMarkLight}
-					alt=""
-					className="size-6 object-contain dark:hidden"
-				/>
-				<img
-					src={odinMarkDark}
-					alt=""
-					className="hidden size-6 object-contain dark:block"
-				/>
-				<span className="bg-gradient-to-r from-primary-ink to-primary bg-clip-text text-[17px] font-bold text-transparent">
-					Odin
-				</span>
+			<span className="bg-gradient-to-r from-primary-ink to-primary bg-clip-text text-xs font-bold text-transparent">
+				Odin
 			</span>
 			{children}
 		</header>
 	);
 }
 
-function SyncButton() {
-	const { syncAll, syncingFeeds } = useOdinFeeds();
-	const syncing = syncingFeeds.length > 0;
+/** An icon on the rail, as the full shell draws it. */
+function RailButton({
+	label,
+	Icon,
+	active,
+	onClick,
+}: {
+	label: string;
+	Icon: IconType;
+	active?: boolean;
+	onClick: () => void;
+}) {
 	return (
-		<button
-			type="button"
-			disabled={syncing}
-			title={
-				syncing
-					? `Getting news from ${syncingFeeds.join(", ")}`
-					: "Get what is new"
-			}
-			onClick={() => void syncAll()}
-			className="flex h-[34px] shrink-0 items-center gap-2 rounded-[9px] px-2 font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-		>
-			<LuRefreshCw
-				className={cn("size-4", syncing && "animate-spin")}
-				aria-hidden
-			/>
-			<span className="max-lg:hidden">{syncing ? "Syncing" : "Sync"}</span>
-		</button>
+		<Tooltip delayDuration={300}>
+			<TooltipTrigger asChild>
+				<button
+					type="button"
+					aria-label={label}
+					aria-current={active ? "page" : undefined}
+					onClick={onClick}
+					className={cn(
+						"flex size-9 shrink-0 items-center justify-center rounded-[9px] transition-colors",
+						active
+							? BUTTON.selected
+							: "text-muted-foreground hover:text-foreground",
+					)}
+				>
+					<Icon className="size-[17px]" />
+				</button>
+			</TooltipTrigger>
+			<TooltipContent side="right">{label}</TooltipContent>
+		</Tooltip>
 	);
 }
 
@@ -215,29 +234,19 @@ function Raven() {
 	const conversation = useTabsStore((s) => crowPane(s.panes));
 	const keys = useHotkey("ODIN_ASK_CROW", () => setOpen(true));
 	return (
-		<div className="flex shrink-0 items-center">
-			<CrowButton
-				open={isOpen}
-				onOpen={() => setOpen(true)}
-				onClose={() => setOpen(false)}
-				onAsk={ask}
-				onResume={resume}
-				keys={keys.text}
-				conversation={conversation}
-				onShowOnBoard={(paneId) => {
-					setOpen(false);
-					usePendingFocus.getState().focus(paneId);
-				}}
-			/>
-			<button
-				type="button"
-				data-crow
-				onClick={() => setOpen(!isOpen)}
-				className="h-[34px] rounded-[9px] pr-2 font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-lg:hidden"
-			>
-				Ask Raven
-			</button>
-		</div>
+		<CrowButton
+			open={isOpen}
+			onOpen={() => setOpen(true)}
+			onClose={() => setOpen(false)}
+			onAsk={ask}
+			onResume={resume}
+			keys={keys.text}
+			conversation={conversation}
+			onShowOnBoard={(paneId) => {
+				setOpen(false);
+				usePendingFocus.getState().focus(paneId);
+			}}
+		/>
 	);
 }
 

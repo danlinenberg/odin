@@ -3,13 +3,13 @@ import { cn } from "@odin/ui/utils";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
 	LuArchive,
-	LuBot,
+	LuCheck,
 	LuChevronDown,
+	LuChevronRight,
 	LuCircleCheck,
 	LuClipboardCheck,
 	LuClock,
 	LuExternalLink,
-	LuListFilter,
 	LuMoon,
 	LuPlus,
 	LuRepeat,
@@ -25,18 +25,28 @@ import { ConversationPane } from "../agent-talk/ConversationPane";
 import { topicOf } from "../agent-talk/stage";
 import { useAgentInbox } from "../agent-talk/use-agent-inbox";
 import { useMetaOptions } from "../all/MetaOptionSelect";
-import type { TaskRows } from "../all/TaskTable";
+import { SOURCE_ICON, type TaskRows } from "../all/TaskTable";
 import { useTaskMeta } from "../all/task-meta";
+import { AGENT_TALK } from "../board/AgentTalkPanel";
+import {
+	FeedSearch,
+	FeedSelect,
+	ROW_ICON_BUTTON,
+	SECTION_LABEL,
+	SyncButton,
+} from "../components/FeedChrome";
 import { useTeammate } from "../components/PersonChip";
+import { PILL } from "../components/pill";
 import { dueLabel, dueTone } from "../components/Reminders";
-import { Face } from "../components/TeammateFaces";
+import { Face, TeammateFaces } from "../components/TeammateFaces";
 import { useReview } from "../hooks/useBacklogReview";
 import { useDone } from "../hooks/useDone";
+import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useMyTasks } from "../hooks/useOdinTasks";
 import { Repeats } from "./Repeats";
-import { groupsOf, type SimpleView } from "./simple-rows";
+import { groupsOf, type SimpleView, STATUS_LABEL } from "./simple-rows";
 import { TaskPane } from "./TaskPane";
-import { Btn, Empty, FIELD, Segments, STATUS_COLOR } from "./ui";
+import { Btn, Empty, Segments, STATUS_PILL } from "./ui";
 import { type NewWhen, useCreateTask } from "./use-create-task";
 import type { RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
@@ -79,7 +89,6 @@ export function TasksPage({
 }) {
 	const [view, setView] = useState<SimpleView>("today");
 	const [find, setFind] = useState("");
-	const [filtering, setFiltering] = useState(false);
 	const [source, setSource] = useState("");
 	const [project, setProject] = useState("");
 	const [folded, setFolded] = useState<Record<string, boolean>>({});
@@ -90,6 +99,7 @@ export function TasksPage({
 	// Not useReviewRows().allDropped, which counts every task done since a sweep.
 	const dropped = useReview((review) => review.dropped);
 
+	const { syncAll, syncingFeeds } = useOdinFeeds();
 	const [closable, setClosable] = useState(false);
 	const { automations } = useMyTasks();
 	const { rows: talks } = useAgentInbox(15_000);
@@ -174,279 +184,243 @@ export function TasksPage({
 	const sources = [...new Set(rows.map((row) => row.source))].sort();
 
 	return (
-		<div className="flex h-full">
-			<div
-				className={cn(
-					"flex h-full w-full shrink-0 flex-col border-r border-border md:w-[38%] md:min-w-[380px] md:max-w-[860px]",
-					(selected || openTalk || open === "new") && "max-md:hidden",
-				)}
-			>
-				<div className="flex shrink-0 flex-col gap-3 p-4 pb-2">
-					<header className="flex items-center justify-between">
-						<h1 className="text-[23px] font-bold">Tasks</h1>
-						<Btn primary onClick={() => onOpen("new")}>
-							<LuPlus className="size-4" aria-hidden />
-							New task
-						</Btn>
-					</header>
-					<input
-						type="search"
-						aria-label="Search tasks"
-						placeholder="Search"
-						value={find}
-						onChange={(e) => setFind(e.target.value)}
-						className={cn(FIELD, "h-[38px]")}
-					/>
-					<div className="flex items-start justify-between gap-2">
-						<Segments
-							label="What the list shows"
-							value={view}
-							onChange={(next) => {
-								setView(next);
-								setClosable(false);
-								setTicked(new Set());
-							}}
-							options={VIEWS.map(({ id, label, Icon }) => ({
-								id,
-								count: count(id),
-								label: (
-									<>
-										<Icon className="size-3.5" aria-hidden />
-										{label}
-									</>
-								),
-							}))}
-						/>
-						<Btn
-							aria-label="Filter"
-							title="Filter"
-							aria-expanded={filtering}
-							onClick={() => setFiltering(!filtering)}
-							className={cn((source || project) && "text-link")}
-						>
-							<LuListFilter className="size-4" aria-hidden />
-						</Btn>
-					</div>
-					{filtering && (
-						<div className="flex gap-2">
-							<FilterSelect
-								label="From"
-								value={source}
-								onChange={setSource}
-								options={sources.map((id) => ({
-									id,
-									label: sourceName(id),
-								}))}
-							/>
-							<FilterSelect
-								label="Project"
-								value={project}
-								onChange={setProject}
-								options={projects}
-							/>
-						</div>
+		<div className="flex h-full flex-col">
+			<div className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-border px-[18px] py-2.5">
+				<h1 className="text-[13px] font-semibold text-foreground">Tasks</h1>
+				<Segments
+					label="What the list shows"
+					value={view}
+					onChange={(next) => {
+						setView(next);
+						setClosable(false);
+						setTicked(new Set());
+					}}
+					options={VIEWS.map(({ id, label, Icon }) => ({
+						id,
+						count: count(id),
+						label: (
+							<>
+								<Icon className="size-3.5" aria-hidden />
+								{label}
+							</>
+						),
+					}))}
+				/>
+				<div className="ml-auto flex flex-wrap items-center gap-2">
+					<FeedSearch value={find} onChange={setFind} label="Search tasks" />
+					{sources.length > 1 && (
+						<FeedSelect value={source} onChange={setSource} title="From">
+							<option value="">All sources</option>
+							{sources.map((id) => (
+								<option key={id} value={id}>
+									{sourceName(id)}
+								</option>
+							))}
+						</FeedSelect>
 					)}
+					{projects.length > 0 && (
+						<FeedSelect value={project} onChange={setProject} title="Project">
+							<option value="">All projects</option>
+							{projects.map(({ id, label }) => (
+								<option key={id} value={id}>
+									{label}
+								</option>
+							))}
+						</FeedSelect>
+					)}
+					<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
+					<Btn look="primary" onClick={() => onOpen("new")}>
+						<LuPlus className="size-3.5" aria-hidden />
+						New task
+					</Btn>
 				</div>
-
-				<div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
-					{view === "today" && looksDone.length > 0 && (
-						<div className="mt-2 flex flex-wrap items-center gap-2 rounded-[9px] border border-link/50 bg-link/10 px-3 py-2 text-[14px]">
-							<span className="min-w-40 flex-1">
-								{looksDone.length === 1
-									? "Odin thinks 1 task is already done"
-									: `Odin thinks ${looksDone.length} tasks are already done`}
-							</span>
-							{onlyClosable && (
-								<Btn
-									onClick={() => actions.done(looksDone)}
-									className="h-[30px] px-2.5 text-[13px]"
-								>
-									Mark all as done
-								</Btn>
-							)}
-							<Btn
-								onClick={() => setClosable(!onlyClosable)}
-								className="h-[30px] px-2.5 text-[13px]"
-							>
-								{onlyClosable ? "Show all tasks" : "Show"}
-							</Btn>
-						</div>
-					)}
-					{view === "repeats" && <Repeats />}
-					{looseTalks.length > 0 && (
-						<section className="mt-3">
-							<h2 className="px-1 py-2 text-[15px] font-bold text-attention">
-								Teammates' agents need you
-							</h2>
-							<ul className="overflow-hidden rounded-[9px]">
-								{looseTalks.map((c) => (
-									<li key={c.id}>
-										<button
-											type="button"
-											aria-current={c === openTalk || undefined}
-											onClick={() => onOpen({ talk: c.id })}
-											className={cn(
-												"flex w-full items-center gap-3 border-b border-l-4 border-border border-l-attention bg-card px-3 py-2.5 text-left outline-none hover:bg-secondary focus-visible:underline",
-												c === openTalk && "bg-accent",
-											)}
-										>
-											<LuBot
-												className="size-4 shrink-0 text-muted-foreground"
-												aria-hidden
-											/>
-											<span className="min-w-0">
-												<span
-													dir="auto"
-													className="block truncate text-[15px] font-medium"
-												>
-													{topicOf(c)}
-												</span>
-												<span className="block truncate text-[14px] text-muted-foreground">
-													{c.name}'s agent. {c.stage.label}
-												</span>
-											</span>
-										</button>
-									</li>
-								))}
-							</ul>
-						</section>
-					)}
-					{groups.map((group) => (
-						<section key={group.id} className="mt-3">
-							<button
-								type="button"
-								aria-expanded={!folded[group.id]}
-								onClick={() =>
-									setFolded({ ...folded, [group.id]: !folded[group.id] })
-								}
-								className="flex w-full items-baseline gap-2 px-1 py-2 text-left text-[14px] text-muted-foreground"
-							>
-								<b
-									className={cn(
-										"text-[15px]",
-										group.needsYou ? "text-attention" : "text-foreground",
-									)}
-								>
-									{group.label}
-								</b>
-								<span className="tabular-nums">{group.rows.length}</span>
-								<span className="min-w-0 flex-1 truncate">{group.hint}</span>
-								<LuChevronDown
-									aria-hidden
-									className={cn(
-										"size-4 self-center transition-transform",
-										folded[group.id] && "-rotate-90",
-									)}
-								/>
-							</button>
-							{!folded[group.id] && (
-								<ul className="overflow-hidden rounded-[9px]">
-									{group.rows.map((row) => (
-										<TaskRow
-											key={row.key}
-											row={row}
-											selected={row === selected}
-											ticked={ticked.has(row.key)}
-											anyTicked={tickedRows.length > 0}
-											onTick={() => {
-												const next = new Set(ticked);
-												if (!next.delete(row.key)) next.add(row.key);
-												setTicked(next);
-											}}
-											onOpen={() => onOpen({ key: row.key })}
-											actions={actions}
-										/>
-									))}
-								</ul>
-							)}
-						</section>
-					))}
-					{finished?.slice(0, MAX_CLOSED).map((row) => (
-						<div
-							key={row.key}
-							className="group flex items-center gap-3 border-b border-border px-3 py-3"
-						>
-							<div className="min-w-0 flex-1">
-								<p dir="auto" className="truncate text-[15px] font-medium">
-									{emojify(row.title)}
-								</p>
-								<p className="truncate text-[14px] text-muted-foreground">
-									{[formatRelativeTime(row.at), row.note]
-										.filter(Boolean)
-										.join(" - ")}
-								</p>
-							</div>
-							{row.url && (
-								<Btn
-									aria-label={`Open in ${row.source}`}
-									title={`Open in ${row.source}`}
-									onClick={() => row.url && openUrl(row.url)}
-								>
-									<LuExternalLink className="size-3.5" aria-hidden />
-								</Btn>
-							)}
-							<Btn onClick={() => undo(row)}>Put back</Btn>
-						</div>
-					))}
-					{view !== "repeats" &&
-						!looseTalks.length &&
-						!groups.length &&
-						!finished?.length && (
-							<Empty>
-								{words || source || project
-									? "No task matches here."
-									: NOTHING[view]}
-							</Empty>
-						)}
-				</div>
-
-				{tickedRows.length > 0 && (
-					<div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border bg-popover p-3">
-						<b className="mr-auto text-[14px]">{tickedRows.length} picked</b>
-						<Btn onClick={onTicked(actions.done)}>Done</Btn>
-						<Btn onClick={onTicked((list) => actions.setWhen(list, "later"))}>
-							Later
-						</Btn>
-						<Btn onClick={onTicked(actions.archive)}>Archive</Btn>
-						<Btn onClick={() => setTicked(new Set())}>Cancel</Btn>
-					</div>
-				)}
 			</div>
-
-			<main
-				className={cn(
-					"h-full min-w-0 flex-1",
-					!selected && !openTalk && open !== "new" && "max-md:hidden",
-				)}
-			>
-				{open === "new" ? (
-					<NewTask
-						tasks={tasks}
-						actions={actions}
-						onClose={(key) => onOpen(key ? { key } : null)}
-					/>
-				) : selected ? (
-					<TaskPane
-						key={selected.key}
-						row={selected}
-						tasks={tasks}
-						actions={actions}
-						onBack={() => onOpen(null)}
-					/>
-				) : openTalk ? (
-					<div className="flex h-full flex-col">
-						<Btn
-							className="m-3 self-start md:hidden"
-							onClick={() => onOpen(null)}
-						>
-							Back
-						</Btn>
-						<ConversationPane key={openTalk.id} c={openTalk} />
+			<div className="flex min-h-0 flex-1">
+				<div
+					className={cn(
+						"flex h-full w-full shrink-0 flex-col border-r border-border md:w-[360px]",
+						(selected || openTalk || open === "new") && "max-md:hidden",
+					)}
+				>
+					<div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+						{view === "today" && looksDone.length > 0 && (
+							<div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-2 text-[12px]">
+								<span className="min-w-32 flex-1">
+									{looksDone.length === 1
+										? "Odin thinks 1 task is already done"
+										: `Odin thinks ${looksDone.length} tasks are already done`}
+								</span>
+								{onlyClosable && (
+									<Btn onClick={() => actions.done(looksDone)}>
+										Mark all as done
+									</Btn>
+								)}
+								<Btn onClick={() => setClosable(!onlyClosable)}>
+									{onlyClosable ? "Show all tasks" : "Show"}
+								</Btn>
+							</div>
+						)}
+						{view === "repeats" && <Repeats />}
+						{looseTalks.length > 0 && (
+							<section className="mb-3">
+								<GroupHeading
+									title="Teammates' agents need you"
+									count={looseTalks.length}
+									needsYou
+								/>
+								{looseTalks.map((c) => (
+									<button
+										key={c.id}
+										type="button"
+										aria-current={c === openTalk || undefined}
+										onClick={() => onOpen({ talk: c.id })}
+										className={cn(
+											"block w-full rounded-lg px-2.5 py-2 text-left transition-colors",
+											c === openTalk ? "bg-accent" : "hover:bg-accent/50",
+										)}
+									>
+										<span
+											dir="auto"
+											className="block truncate text-[13px] font-semibold"
+										>
+											{topicOf(c)}
+										</span>
+										<span className="mt-1.5 flex items-center gap-2 text-[11px]">
+											<span className={cn(CHIP, PILL.attention)}>
+												{c.stage.label}
+											</span>
+											<TeammateFaces name={c.name} />
+											<span className={cn("-ml-0.5 truncate", AGENT_TALK.text)}>
+												{c.name}
+											</span>
+										</span>
+									</button>
+								))}
+							</section>
+						)}
+						{groups.map((group) => (
+							<section key={group.id} className="mb-3">
+								<GroupHeading
+									title={group.label}
+									hint={group.hint}
+									count={group.rows.length}
+									needsYou={group.needsYou}
+									folded={!!folded[group.id]}
+									onFold={() =>
+										setFolded({ ...folded, [group.id]: !folded[group.id] })
+									}
+								/>
+								{!folded[group.id] && (
+									<ul>
+										{group.rows.map((row) => (
+											<TaskRow
+												key={row.key}
+												row={row}
+												selected={row === selected}
+												ticked={ticked.has(row.key)}
+												anyTicked={tickedRows.length > 0}
+												onTick={() => {
+													const next = new Set(ticked);
+													if (!next.delete(row.key)) next.add(row.key);
+													setTicked(next);
+												}}
+												onOpen={() => onOpen({ key: row.key })}
+												actions={actions}
+											/>
+										))}
+									</ul>
+								)}
+							</section>
+						))}
+						{finished?.slice(0, MAX_CLOSED).map((row) => (
+							<div
+								key={row.key}
+								className="group flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-accent/50"
+							>
+								<div className="min-w-0 flex-1">
+									<p dir="auto" className="truncate text-[13px] font-semibold">
+										{emojify(row.title)}
+									</p>
+									<p className="mt-0.5 truncate text-[12px] text-muted-foreground">
+										{[formatRelativeTime(row.at), row.note]
+											.filter(Boolean)
+											.join(" - ")}
+									</p>
+								</div>
+								{row.url && (
+									<Btn
+										aria-label={`Open in ${row.source}`}
+										title={`Open in ${row.source}`}
+										onClick={() => row.url && openUrl(row.url)}
+									>
+										<LuExternalLink className="size-3.5" aria-hidden />
+									</Btn>
+								)}
+								<Btn onClick={() => undo(row)}>Put back</Btn>
+							</div>
+						))}
+						{view !== "repeats" &&
+							!looseTalks.length &&
+							!groups.length &&
+							!finished?.length && (
+								<Empty>
+									{words || source || project
+										? "No task matches here."
+										: NOTHING[view]}
+								</Empty>
+							)}
 					</div>
-				) : (
-					<Empty>Pick a task to see it here.</Empty>
-				)}
-			</main>
+
+					{tickedRows.length > 0 && (
+						<div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2.5">
+							<b className="mr-auto text-[12px]">{tickedRows.length} picked</b>
+							<Btn look="done" onClick={onTicked(actions.done)}>
+								Done
+							</Btn>
+							<Btn onClick={onTicked((list) => actions.setWhen(list, "later"))}>
+								Later
+							</Btn>
+							<Btn onClick={onTicked(actions.archive)}>Archive</Btn>
+							<Btn onClick={() => setTicked(new Set())}>Cancel</Btn>
+						</div>
+					)}
+				</div>
+
+				<main
+					className={cn(
+						"h-full min-w-0 flex-1",
+						!selected && !openTalk && open !== "new" && "max-md:hidden",
+					)}
+				>
+					{open === "new" ? (
+						<NewTask
+							tasks={tasks}
+							actions={actions}
+							onClose={(key) => onOpen(key ? { key } : null)}
+						/>
+					) : selected ? (
+						<TaskPane
+							key={selected.key}
+							row={selected}
+							tasks={tasks}
+							actions={actions}
+							onBack={() => onOpen(null)}
+						/>
+					) : openTalk ? (
+						<div className="flex h-full flex-col">
+							<Btn
+								className="m-3 self-start md:hidden"
+								onClick={() => onOpen(null)}
+							>
+								Back
+							</Btn>
+							<ConversationPane key={openTalk.id} c={openTalk} />
+						</div>
+					) : (
+						<Empty>Pick a task to see it here.</Empty>
+					)}
+				</main>
+			</div>
 		</div>
 	);
 }
@@ -458,33 +432,51 @@ const isWide = () => window.matchMedia("(min-width: 768px)").matches;
 const sourceName = (source: string) =>
 	source === "Tasks" ? "Added in Odin" : source;
 
-function FilterSelect({
-	label,
-	value,
-	onChange,
-	options,
+const CHIP = "shrink-0 rounded-[5px] px-1.5 py-px font-medium";
+
+/** A group's heading, like the ones on Tasks and Agent to agent. */
+function GroupHeading({
+	title,
+	hint,
+	count,
+	needsYou,
+	folded = false,
+	onFold,
 }: {
-	label: string;
-	value: string;
-	onChange: (value: string) => void;
-	options: { id: string; label: string }[];
+	title: string;
+	hint?: string;
+	count: number;
+	needsYou: boolean;
+	folded?: boolean;
+	/** Left out: the group doesn't fold. */
+	onFold?: () => void;
 }) {
+	const Chevron = folded ? LuChevronRight : LuChevronDown;
 	return (
-		<label className="flex min-w-0 flex-1 items-center gap-2 rounded-[9px] bg-secondary px-3 text-[14px] text-muted-foreground">
-			{label}
-			<select
-				value={value}
-				onChange={(e) => onChange(e.target.value)}
-				className="h-[34px] min-w-0 flex-1 bg-transparent font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [&>option]:bg-popover"
+		<h2 className="sticky top-0 z-10 bg-background">
+			<button
+				type="button"
+				disabled={!onFold}
+				aria-expanded={!folded}
+				title={hint}
+				onClick={onFold}
+				className={cn(
+					SECTION_LABEL,
+					"w-full gap-1.5 px-2.5 text-left enabled:hover:text-foreground",
+				)}
 			>
-				<option value="">All</option>
-				{options.map((option) => (
-					<option key={option.id} value={option.id}>
-						{option.label}
-					</option>
-				))}
-			</select>
-		</label>
+				{onFold && <Chevron className="size-3 shrink-0" aria-hidden />}
+				{title}
+				<span
+					className={cn(
+						"rounded-[10px] px-1.5 font-medium tracking-normal tabular-nums",
+						needsYou ? PILL.attention : PILL.neutral,
+					)}
+				>
+					{count}
+				</span>
+			</button>
+		</h2>
 	);
 }
 
@@ -507,29 +499,28 @@ function TaskRow({
 }) {
 	const title = emojify(row.title);
 	const tone = row.due && dueTone(row.due, Date.now());
+	const Icon = (row.item && SOURCE_ICON[row.item.to]) || LuClipboardCheck;
 	return (
 		<li
 			className={cn(
-				"group relative flex items-center gap-3 border-b border-border border-l-4 bg-card pr-3 pl-3 last:border-b-0 [contain-intrinsic-size:auto_58px] [content-visibility:auto] hover:bg-secondary",
-				selected && "bg-accent hover:bg-accent",
+				"group relative flex items-start gap-2 rounded-lg px-2.5 transition-colors [contain-intrinsic-size:auto_64px] [content-visibility:auto]",
+				selected ? "bg-accent" : "hover:bg-accent/50",
 			)}
-			style={{ borderLeftColor: STATUS_COLOR[row.status] }}
 		>
-			<span className="relative flex size-7 shrink-0 items-center justify-center">
-				<span
+			<span className="relative mt-2.5 flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+				<Icon
+					aria-hidden
 					className={cn(
-						"flex group-focus-within:invisible group-hover:invisible",
+						"size-3.5 group-focus-within:invisible group-hover:invisible",
 						anyTicked && "invisible",
 					)}
-				>
-					<RowMark person={row.person} />
-				</span>
+				/>
 				<Checkbox
 					aria-label={`Pick ${title}`}
 					checked={ticked}
 					onCheckedChange={onTick}
 					className={cn(
-						"absolute border-input opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
+						"absolute opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
 						anyTicked && "opacity-100",
 					)}
 				/>
@@ -538,73 +529,77 @@ function TaskRow({
 				type="button"
 				aria-current={selected || undefined}
 				onClick={onOpen}
-				className="min-w-0 flex-1 py-2.5 text-left outline-none focus-visible:underline"
+				className="min-w-0 flex-1 py-2 text-left outline-none focus-visible:underline"
 			>
-				<span className="flex items-baseline gap-3">
+				<span className="flex items-baseline gap-2">
 					<span
 						dir="auto"
-						className="min-w-0 flex-1 truncate text-[15px] font-medium"
+						className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground"
 					>
 						{title}
 					</span>
-					{row.due && (
-						<span
-							className={cn(
-								"shrink-0 text-[13px] font-medium text-muted-foreground group-hover:invisible",
-								tone === "overdue" && "text-danger",
-								tone === "today" && "text-attention",
-							)}
-						>
-							{dueLabel(row.due, Date.now())}
-						</span>
-					)}
-				</span>
-				<span className="flex min-w-0 items-center gap-2 text-[14px] text-muted-foreground">
-					{row.doneHint && (
-						<span className="shrink-0 rounded-[5px] border border-link/60 px-1.5 text-[13px] font-medium text-link">
-							Done?
-						</span>
-					)}
-					<span dir="auto" className="min-w-0 truncate">
-						{row.doneHint ?? (row.line || sourceName(row.source))}
+					<span
+						className={cn(
+							"shrink-0 text-[11px] text-muted-foreground tabular-nums group-hover:invisible",
+							tone === "overdue" && "font-semibold text-danger-ink",
+							tone === "today" && "font-semibold text-attention-ink",
+						)}
+					>
+						{row.due
+							? dueLabel(row.due, Date.now())
+							: row.at > 0 && formatRelativeTime(row.at)}
 					</span>
 				</span>
+				<span
+					dir="auto"
+					className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-muted-foreground"
+				>
+					{row.doneHint ?? (row.line || sourceName(row.source))}
+				</span>
+				{(row.status !== "todo" || row.doneHint || row.person) && (
+					<span className="mt-1.5 flex items-center gap-2 text-[11px]">
+						{row.status !== "todo" && (
+							<span className={cn(CHIP, STATUS_PILL[row.status])}>
+								{STATUS_LABEL[row.status]}
+							</span>
+						)}
+						{row.doneHint && (
+							<span className={cn(CHIP, PILL.brand)}>Looks done</span>
+						)}
+						{row.person && <Person name={row.person} />}
+					</span>
+				)}
 			</button>
-			<div className="absolute top-1/2 right-2 hidden -translate-y-1/2 gap-1 rounded-[9px] bg-inherit pl-2 group-focus-within:flex group-hover:flex">
+			<div className="absolute top-1.5 right-2 hidden gap-0.5 rounded-[6px] bg-accent group-focus-within:flex group-hover:flex">
 				<QuickAction
 					label="Mark as done"
 					onClick={() => actions.done([row])}
-					icon={<LuCircleCheck className="size-4" aria-hidden />}
+					icon={<LuCheck className="size-3.5" aria-hidden />}
 				/>
 				{row.place !== "later" && (
 					<QuickAction
 						label="Later"
 						onClick={() => actions.setWhen([row], "later")}
-						icon={<LuClock className="size-4" aria-hidden />}
+						icon={<LuClock className="size-3.5" aria-hidden />}
 					/>
 				)}
 				<QuickAction
 					label="Archive"
 					onClick={() => actions.archive([row])}
-					icon={<LuArchive className="size-4" aria-hidden />}
+					icon={<LuArchive className="size-3.5" aria-hidden />}
 				/>
 			</div>
 		</li>
 	);
 }
 
-/** Who the task is with; one you added yourself has a clipboard. */
-function RowMark({ person }: { person: string | null }) {
-	const photo = useTeammate(person)?.photo;
-	return person ? (
-		<Face
-			name={person}
-			photo={photo}
-			className="size-7 bg-accent text-[12px]"
-		/>
-	) : (
-		<span className="flex size-7 items-center justify-center rounded-full bg-secondary text-muted-foreground">
-			<LuClipboardCheck className="size-3.5" aria-hidden />
+/** Who the task is with, their picture first. */
+function Person({ name }: { name: string }) {
+	const photo = useTeammate(name)?.photo;
+	return (
+		<span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+			<Face name={name} photo={photo} />
+			<span className="truncate">{name}</span>
 		</span>
 	);
 }
@@ -624,7 +619,7 @@ function QuickAction({
 			aria-label={label}
 			title={label}
 			onClick={onClick}
-			className="flex size-[34px] items-center justify-center rounded-[9px] bg-accent text-foreground outline-none hover:bg-input focus-visible:ring-2 focus-visible:ring-ring"
+			className={ROW_ICON_BUTTON}
 		>
 			{icon}
 		</button>
@@ -658,14 +653,14 @@ function NewTask({
 		if (key) onClose(key);
 	};
 	return (
-		<div className="mx-auto flex max-w-[676px] flex-col gap-5 px-6 py-7">
-			<h2 className="text-[21px] font-bold">New task</h2>
+		<div className="flex max-w-[720px] flex-col gap-3 px-6 py-4">
+			<h2 className="text-[16px] font-semibold">New task</h2>
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
 					void create();
 				}}
-				className="flex flex-col gap-3 rounded-[14px] border border-input bg-card p-4"
+				className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3"
 			>
 				<textarea
 					// biome-ignore lint/a11y/noAutofocus: the box only opens on New task, and typing is the next step
@@ -681,7 +676,7 @@ function NewTask({
 							e.currentTarget.form?.requestSubmit();
 						if (e.key === "Escape" && !text.trim()) onClose();
 					}}
-					className="max-h-[50vh] w-full resize-none bg-transparent text-[15px] leading-[23px] outline-none [field-sizing:content] placeholder:text-muted-foreground"
+					className="max-h-[50vh] w-full resize-none bg-transparent text-[13px] leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground"
 				/>
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<Segments
@@ -695,13 +690,17 @@ function NewTask({
 					/>
 					<div className="flex gap-2">
 						<Btn onClick={() => onClose()}>Cancel</Btn>
-						<Btn primary type="submit" disabled={!text.trim() || starting}>
+						<Btn
+							look="primary"
+							type="submit"
+							disabled={!text.trim() || starting}
+						>
 							{starting ? "Starting..." : NEW_WHEN[when].button}
 						</Btn>
 					</div>
 				</div>
 			</form>
-			<p className="text-[14px] text-muted-foreground">
+			<p className="text-[12px] text-muted-foreground">
 				{when === "now"
 					? "Odin starts working on it, and asks you when it needs something."
 					: when === "tonight"

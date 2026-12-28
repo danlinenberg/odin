@@ -1,44 +1,39 @@
 import { cn } from "@odin/ui/utils";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { BUTTON } from "../components/pill";
+import { BUTTON, PILL } from "../components/pill";
 import type { SimpleStatus } from "./simple-rows";
 
-/** The colour of each status, on its dot, its bar and its label. */
-export const STATUS_COLOR: Record<SimpleStatus | "done" | "archived", string> =
-	{
-		needs: "var(--attention)",
-		review: "var(--success)",
-		progress: "var(--working)",
-		todo: "var(--muted-foreground)",
-		done: "var(--success)",
-		archived: "var(--faint-foreground)",
-	};
+/** The board's colours: what a status looks like everywhere else in Odin. */
+export const STATUS_PILL: Record<SimpleStatus, string> = {
+	needs: PILL.attention,
+	review: PILL.success,
+	progress: PILL.working,
+	todo: PILL.neutral,
+};
 
-export const CONTROL =
-	"inline-flex h-[38px] shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+const CONTROL =
+	"inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2.5 py-1 text-xs font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 export const FIELD =
-	"w-full rounded-[9px] border border-input bg-card px-3 text-[15px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring";
+	"w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus:border-primary/60";
 
 export function Btn({
-	primary,
+	look = "secondary",
 	className,
 	...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+	look?: "primary" | "secondary" | "done";
+}) {
 	return (
 		<button
 			type="button"
-			className={cn(
-				CONTROL,
-				primary ? BUTTON.primary : BUTTON.secondary,
-				className,
-			)}
+			className={cn(CONTROL, BUTTON[look], className)}
 			{...props}
 		/>
 	);
 }
 
-/** One choice of a few, side by side. */
+/** One choice of a few, side by side - the switch Automations has. */
 export function Segments<T extends string>({
 	label,
 	value,
@@ -53,7 +48,7 @@ export function Segments<T extends string>({
 	return (
 		<fieldset
 			aria-label={label}
-			className="flex min-w-0 flex-wrap items-center gap-0.5 rounded-[9px] bg-tertiary p-1"
+			className="flex min-w-0 flex-wrap items-center gap-[2px] rounded-[8px] border border-border bg-background p-[2px]"
 		>
 			{options.map((option) => (
 				<button
@@ -62,15 +57,17 @@ export function Segments<T extends string>({
 					aria-pressed={value === option.id}
 					onClick={() => onChange(option.id)}
 					className={cn(
-						"flex h-[30px] items-center gap-1 rounded-[7px] px-2 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+						"flex cursor-pointer items-center gap-1.5 rounded-[6px] px-2.5 py-[3px] text-[12px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
 						value === option.id
 							? BUTTON.selected
 							: "text-muted-foreground hover:text-foreground",
 					)}
 				>
 					{option.label}
-					{option.count !== undefined && (
-						<span className="tabular-nums opacity-80">{option.count}</span>
+					{!!option.count && (
+						<span className="text-[11px] tabular-nums opacity-80">
+							{option.count}
+						</span>
 					)}
 				</button>
 			))}
@@ -78,61 +75,9 @@ export function Segments<T extends string>({
 	);
 }
 
-/** A page's own column: its title, the button beside it, then what it holds. */
-export function Page({
-	title,
-	action,
-	wide,
-	children,
-}: {
-	title: string;
-	action?: ReactNode;
-	wide?: boolean;
-	children: ReactNode;
-}) {
-	return (
-		<div className="h-full overflow-y-auto">
-			<div
-				className={cn(
-					"mx-auto flex flex-col gap-6 px-6 py-7",
-					wide ? "max-w-[1080px]" : "max-w-[960px]",
-				)}
-			>
-				<header className="flex min-h-[38px] items-center justify-between gap-4">
-					<h1 className="text-[23px] font-bold">{title}</h1>
-					{action}
-				</header>
-				{children}
-			</div>
-		</div>
-	);
-}
-
-export function Card({
-	title,
-	className,
-	children,
-}: {
-	title?: string;
-	className?: string;
-	children: ReactNode;
-}) {
-	return (
-		<section
-			className={cn(
-				"rounded-[12px] border border-border bg-card p-5",
-				className,
-			)}
-		>
-			{title && <h2 className="mb-3 text-[15px] font-bold">{title}</h2>}
-			{children}
-		</section>
-	);
-}
-
 export function Empty({ children }: { children: ReactNode }) {
 	return (
-		<p className="px-2 py-10 text-center text-[15px] text-muted-foreground">
+		<p className="px-6 py-10 text-center text-[12px] text-muted-foreground">
 			{children}
 		</p>
 	);

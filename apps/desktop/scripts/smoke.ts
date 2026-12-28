@@ -1448,7 +1448,7 @@ await step("Simple mode: off by default, on and back off", async () => {
 	await click("a", "Appearance");
 	await click("#simple-mode", "");
 	await click("a", "Back");
-	await waitForText("Ask Raven");
+	await waitForText("Full Odin");
 	if (!(await simple())) throw new Error("the switch did not turn it on");
 	await click("button", "Repeats");
 	await expectHealthy();

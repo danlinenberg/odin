@@ -22,7 +22,7 @@ export function Repeats() {
 	const [text, setText] = useState("");
 	const said = scheduleFromWords(text);
 	return (
-		<div className="mt-3 flex flex-col gap-3">
+		<div className="mt-2 flex flex-col gap-2 px-1">
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
@@ -49,17 +49,17 @@ export function Repeats() {
 						}}
 						className={cn(
 							FIELD,
-							"max-h-40 min-h-[38px] resize-none py-[7px] [field-sizing:content]",
+							"max-h-40 resize-none py-1.5 [field-sizing:content]",
 						)}
 					/>
-					<Btn primary type="submit" disabled={!said}>
+					<Btn look="primary" type="submit" disabled={!said}>
 						Add
 					</Btn>
 				</div>
 				{text.trim() && (
 					<p
 						aria-live="polite"
-						className="px-1 text-[14px] text-muted-foreground"
+						className="px-1 text-[12px] text-muted-foreground"
 					>
 						{said ? (
 							<>
@@ -72,19 +72,19 @@ export function Repeats() {
 				)}
 			</form>
 			{automations.length === 0 && <Empty>Nothing repeats yet.</Empty>}
-			<ul className="overflow-hidden rounded-[9px]">
+			<ul className="flex flex-col gap-1.5">
 				{automations.map((task) => {
 					const upcoming = task.cron ? nextRun(task.cron) : null;
 					return (
 						<li
 							key={task.id}
-							className="group flex items-center gap-3 border-b border-border bg-card px-4 py-2.5 last:border-b-0"
+							className="group flex items-center gap-2 rounded-[10px] border border-border bg-card px-3 py-2"
 						>
 							<div className="min-w-0 flex-1">
-								<p dir="auto" className="truncate text-[15px] font-medium">
+								<p dir="auto" className="truncate text-[13px] font-semibold">
 									{task.title}
 								</p>
-								<p className="truncate text-[14px] text-muted-foreground">
+								<p className="text-[12px] text-muted-foreground">
 									<span className="inline-block first-letter:uppercase">
 										{describeCron(task.cron ?? "")}
 									</span>
@@ -99,7 +99,7 @@ export function Repeats() {
 										if (window.confirm(`Delete "${task.title}"?`))
 											remove(task.id);
 									}}
-									className="h-[30px] px-2.5 text-[13px] opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+									className="sr-only focus-visible:not-sr-only group-hover:not-sr-only"
 								>
 									Delete
 								</Btn>

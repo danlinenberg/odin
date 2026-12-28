@@ -20,6 +20,7 @@ import { useNextInLinePrompt } from "renderer/stores/next-in-line-prompt";
 import { useSimpleMode } from "renderer/stores/simple-mode";
 import { cronOf, DEFAULT_SCHEDULE, describeCron } from "shared/cron";
 import { useTalkWithTeammate } from "../board/AgentTalkPanel";
+import { SECTION_LABEL } from "../components/FeedChrome";
 import { useCheckOne } from "../hooks/useBacklogReview";
 import { useMyTasks } from "../hooks/useOdinTasks";
 import { Btn, FIELD } from "./ui";
@@ -63,10 +64,12 @@ export function TaskHelpers({
 			data-compact={pane ? "" : undefined}
 			className="group/helpers @container shrink-0"
 		>
-			<h3 className="mb-2 text-[13px] font-semibold text-muted-foreground group-data-compact/helpers:sr-only">
+			<h3
+				className={cn(SECTION_LABEL, "pt-0 group-data-compact/helpers:sr-only")}
+			>
 				What Odin can do here
 			</h3>
-			<div className="grid grid-cols-1 gap-2 @md:grid-cols-2 group-data-compact/helpers:flex group-data-compact/helpers:flex-wrap">
+			<div className="grid grid-cols-1 gap-2 @md:grid-cols-2 group-data-compact/helpers:flex group-data-compact/helpers:flex-wrap group-data-compact/helpers:gap-1.5">
 				<Toggle
 					Icon={LuShip}
 					name="Autopilot"
@@ -204,7 +207,7 @@ function AskTeammate({ row }: { row: SimpleRow }) {
 								aria-label="Whose agent"
 								value={who?.key}
 								onChange={(e) => setKey(e.target.value)}
-								className={cn(FIELD, "h-[34px] text-[14px]")}
+								className={cn(FIELD, "h-8 [&>option]:bg-popover")}
 							>
 								{teammates.map((t) => (
 									<option key={t.key} value={t.key}>
@@ -221,10 +224,10 @@ function AskTeammate({ row }: { row: SimpleRow }) {
 								placeholder="What do you want to know?"
 								value={about}
 								onChange={(e) => setAbout(e.target.value)}
-								className={cn(FIELD, "resize-none py-2 text-[14px]")}
+								className={cn(FIELD, "resize-none py-2")}
 							/>
 							<Btn
-								primary
+								look="primary"
 								type="submit"
 								disabled={
 									!about.trim() || askMyself.isPending || connect.isPending
@@ -310,7 +313,7 @@ function Repeat({ row }: { row: SimpleRow }) {
 										description: `It runs ${describeCron(cron)}, and is under Repeats in the list.`,
 									});
 								}}
-								className="rounded-[7px] px-3 py-2 text-left text-[14px] outline-none first-letter:uppercase hover:bg-secondary focus-visible:bg-secondary"
+								className="rounded-[7px] px-2.5 py-1.5 text-left text-[12px] outline-none first-letter:uppercase hover:bg-secondary focus-visible:bg-secondary"
 							>
 								{describeCron(cron)}
 							</button>
@@ -361,8 +364,8 @@ function Tile({
 }) {
 	const words = (
 		<>
-			<span className="block text-[14px] font-semibold">{name}</span>
-			<span className="line-clamp-2 text-[13px] leading-[18px] text-muted-foreground group-data-compact/helpers:hidden">
+			<span className="block text-[12px] font-semibold">{name}</span>
+			<span className="line-clamp-2 text-[12px] leading-snug text-muted-foreground group-data-compact/helpers:hidden">
 				{says}
 			</span>
 		</>
@@ -371,14 +374,14 @@ function Tile({
 		<div
 			title={says}
 			className={cn(
-				"flex items-center gap-3 rounded-[10px] border border-border bg-card px-3 py-2.5 group-data-compact/helpers:h-[42px] group-data-compact/helpers:py-0",
-				on && "border-primary/60 bg-primary/10",
+				"flex items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2 group-data-compact/helpers:h-7 group-data-compact/helpers:gap-1.5 group-data-compact/helpers:rounded-[7px] group-data-compact/helpers:px-2 group-data-compact/helpers:py-0",
+				on && "border-primary/40 bg-primary/10",
 			)}
 		>
 			<Icon
 				aria-hidden
 				className={cn(
-					"size-[18px] shrink-0 text-muted-foreground",
+					"size-3.5 shrink-0 text-muted-foreground",
 					on && "text-primary-ink",
 				)}
 			/>
@@ -395,5 +398,8 @@ function Tile({
 }
 
 const Small = (props: React.ComponentProps<typeof Btn>) => (
-	<Btn {...props} className="h-[30px] px-2.5 text-[13px]" />
+	<Btn
+		{...props}
+		className="group-data-compact/helpers:bg-transparent group-data-compact/helpers:px-1 group-data-compact/helpers:py-0 group-data-compact/helpers:text-primary-ink group-data-compact/helpers:shadow-none group-data-compact/helpers:ring-0"
+	/>
 );
