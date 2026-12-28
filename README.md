@@ -80,7 +80,8 @@ Every part buys back a little of your attention.
 - **Briefs** - a written answer to "what did I walk into?" for every session, so
   coming back takes seconds, not a reread.
 - **Huginn** - Odin's raven. Ask in plain words for anything Odin can do, and he
-  does it. He writes standing rules for your agents too.
+  does it. He writes standing rules for your agents too. Press Talk to have the
+  conversation out loud.
 - **Drafts in your voice** - Odin learns how you write from your own Slack
   messages, so the replies agents draft for you sound like you.
 - **Diff review** - a session's changes since main, PR or not. Comment on lines,

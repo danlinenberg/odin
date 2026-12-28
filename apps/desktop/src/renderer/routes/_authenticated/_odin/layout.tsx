@@ -513,7 +513,7 @@ function OdinShell() {
 		if (hideOnQuickAddClose) hideApp.mutate();
 		setHideOnQuickAddClose(false);
 	};
-	const { ask: askCrow, resume: resumeCrow } = useCrow();
+	const { ask: askCrow, listenIn, resume: resumeCrow } = useCrow();
 	const isCrowOpen = useCrowDialog((s) => s.isOpen);
 	const setCrowOpen = useCrowDialog((s) => s.setOpen);
 	const openCrow = useTabsStore((s) => crowPane(s.panes));
@@ -715,11 +715,12 @@ function OdinShell() {
 						onOpen={() => setCrowOpen(true)}
 						onClose={() => setCrowOpen(false)}
 						onAsk={askCrow}
+						listenIn={listenIn}
 						onResume={resumeCrow}
 						keys={crowKeys.text}
 						conversation={openCrow}
-						onShowOnBoard={(paneId) => {
-							setCrowOpen(false);
+						onShowOnBoard={(paneId, stay) => {
+							if (!stay) setCrowOpen(false);
 							// He links a finished session by its conversation: Done shows it.
 							if (!useTabsStore.getState().panes[paneId])
 								return void navigate({

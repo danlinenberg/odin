@@ -244,7 +244,8 @@ writeFileSync(
 	// Windows pid and stays alive itself.
 	// `auth login` prints its link the way the real one does and waits for the
 	// approval ($HOME/login-ok); each run is a line in $HOME/logins.
-	`#!/bin/sh\nif [ "$1 $2" = "auth status" ]; then echo '{"loggedIn":true}'; exit 0; fi\nif [ "$1 $2" = "auth login" ]; then echo run >> "$HOME/logins"; u="https://claude.example.com/login?n=$(wc -l < "$HOME/logins" | tr -d ' ')"; printf "If the browser didn't open, visit:\\n\\033]8;;%s\\007%s\\033]8;;\\007\\nPaste code here if prompted > " "$u" "$u"; i=0; while [ $i -lt 120 ]; do [ -e "$HOME/login-ok" ] && exit 0; sleep 1; i=$((i+1)); done; exit 1; fi\np=$$; [ -r /proc/$$/winpid ] && p=$(cat /proc/$$/winpid)\nfor a; do [ "$prev" = --session-id ] && mkdir -p "$HOME/.claude/projects/smoke" && : > "$HOME/.claude/projects/smoke/$a.jsonl"; prev=$a; done\nprintf '%s %s' "$ODIN_PORT" "$ODIN_PANE_ID" > "$HOME/pane-$p"\nprintf '%s\\n' "$@" > "$HOME/.claude-$p"\nmv "$HOME/.claude-$p" "$HOME/claude-$p.args"\necho "fake claude is working"\ni=0; while [ $i -lt 600 ]; do [ -e "$HOME/idle-$p" ] && { rm "$HOME/idle-$p"; printf '%s\\n' "────────────────────" "❯ " "────────────────────" "  ? for shortcuts"; }; sleep 1; i=$((i+1)); done\n`,
+	// $HOME/talk turns it into the one that hears (smoke-talk-claude.ts).
+	`#!/bin/sh\nif [ "$1 $2" = "auth status" ]; then echo '{"loggedIn":true}'; exit 0; fi\nif [ "$1 $2" = "auth login" ]; then echo run >> "$HOME/logins"; u="https://claude.example.com/login?n=$(wc -l < "$HOME/logins" | tr -d ' ')"; printf "If the browser didn't open, visit:\\n\\033]8;;%s\\007%s\\033]8;;\\007\\nPaste code here if prompted > " "$u" "$u"; i=0; while [ $i -lt 120 ]; do [ -e "$HOME/login-ok" ] && exit 0; sleep 1; i=$((i+1)); done; exit 1; fi\np=$$; [ -r /proc/$$/winpid ] && p=$(cat /proc/$$/winpid)\nfor a; do [ "$prev" = --session-id ] && sid=$a && mkdir -p "$HOME/.claude/projects/smoke" && : > "$HOME/.claude/projects/smoke/$a.jsonl"; prev=$a; done\nprintf '%s %s' "$ODIN_PORT" "$ODIN_PANE_ID" > "$HOME/pane-$p"\nprintf '%s\\n' "$@" > "$HOME/.claude-$p"\nmv "$HOME/.claude-$p" "$HOME/claude-$p.args"\necho "fake claude is working"\ni=0; while [ $i -lt 600 ]; do [ -e "$HOME/idle-$p" ] && { rm "$HOME/idle-$p"; printf '%s\\n' "────────────────────" "❯ " "────────────────────" "  ? for shortcuts"; }; [ -e "$HOME/talk" ] && [ -n "$sid" ] && exec "${process.execPath}" "${join(import.meta.dir, "smoke-talk-claude.ts")}" "$sid"; sleep 1; i=$((i+1)); done\n`,
 	{ mode: 0o755 },
 );
 // A Mac without the Command Line Tools: /usr/bin/git is Apple's stub, which
@@ -2435,6 +2436,48 @@ await step(
 		}
 	},
 );
+
+// Windows: the fake there can't turn into the one that hears.
+if (!WIN)
+	await step(
+		"Talk: the raven listens, answers out loud, listens again",
+		async () => {
+			writeFileSync(
+				join(home, "talk"),
+				"What did we decide about exports?|We **stream** the rows. It was in [Fix the CSV export](#session=x).\nHow long does it take?|About a minute.\n",
+			);
+			// A runner has no voices: this one says nothing and writes down what it was asked to.
+			await page(`(() => {
+			window.__said = [];
+			window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+			Object.defineProperty(window, "speechSynthesis", { configurable: true, value: {
+				getVoices: () => [{ name: "Samantha", lang: "en-US" }],
+				cancel: () => {},
+				speak: (u) => { window.__said.push(u.text); setTimeout(() => u.onend(), 1500); },
+			} });
+		})()`);
+			await click("button", "Ask the raven");
+			await click("button", "Talk with the raven");
+			await waitForText("what did we decide about exports?", true, 60_000);
+			await waitForText("thinking...");
+			await waitForText("interrupt", true, 20_000);
+			// The second question comes with no click.
+			await waitForText("how long does it take?", true, 20_000);
+			await waitForText("about a minute.", true, 20_000);
+			await waitForText("interrupt", true, 20_000);
+			const said = await page<string[]>("window.__said");
+			if (
+				said.join("|") !==
+				"We stream the rows. It was in Fix the CSV export.|About a minute."
+			)
+				throw new Error(`he said: ${said.join("|")}`);
+			if (!readFileSync(join(home, "talk-note"), "utf8").includes("out loud"))
+				throw new Error("his Claude wasn't told the question was spoken");
+			await click("button", "End");
+			await waitForText("interrupt", false);
+			await click("button", "Ask the raven");
+		},
+	);
 
 await step("no uncaught errors in the renderer", async () => {
 	if (exceptions.length) throw new Error(exceptions.join("\n     "));
