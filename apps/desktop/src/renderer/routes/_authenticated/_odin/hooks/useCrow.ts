@@ -69,12 +69,15 @@ import { unreadPing, useReplyWatch } from "../components/ReplyWatch";
 import { askSecret } from "../components/SecretPrompt";
 import { phoneNights } from "../night-agent/night-log";
 import { sessionProject } from "../projects/project-sections";
+import { sessionHistory } from "./crow-history";
 import { listProjects, openItems, projectAction } from "./crow-projects";
 import { addSchedule, editSchedule, listSchedules } from "./crow-schedule";
 import { confirmInWindow, readSettings, writeSetting } from "./crow-settings";
 import { readState, runAction, writeState } from "./crow-state";
+import { SPOKEN_NOTE } from "./crow-voice";
 import { startedOnHost } from "./host-started";
 import { launchUnstarted } from "./launch-unstarted";
+import { onScreen, onScreenNote } from "./on-screen";
 import { phoneSourceRow, phoneSourceTasks } from "./phone-tasks";
 import { endSession, useDone } from "./useDone";
 import { useOdinFeeds } from "./useOdinFeeds";
@@ -178,7 +181,7 @@ export const useCrowDialog = create<{
  * follows up in it, until ✓ Done in its drawer ends it.
  *
  * Mount once - the layout does: it also answers the crow's `/odin` calls.
- * Returns `ask`, and `resume` for an earlier chat.
+ * Returns `ask`, `listenIn` for a spoken question, and `resume` for an earlier chat.
  */
 export function useCrow() {
 	const utils = electronTrpc.useUtils();
@@ -411,9 +414,8 @@ export function useCrow() {
 		return false;
 	};
 
-	const ask = async (raw: string, files: PromptImage[]): Promise<boolean> => {
-		const question = raw.trim();
-		if (!question && files.length === 0) return false;
+	/** The Claude the next question goes to: the open conversation, else the spare. */
+	const target = async () => {
 		const { sessions } = await utils.client.terminal.listDaemonSessions.query();
 		const open = crowPane(useTabsStore.getState().panes);
 		const openAt = await placeOf(open);
@@ -424,13 +426,37 @@ export function useCrow() {
 		// One that can't be followed up is over - the spare starts a new one.
 		if (open && !followUp) useTabsStore.getState().removePane(open.id);
 		const paneId = followUp ? open.id : await ensureWarm(sessions);
-		const store = useTabsStore.getState();
-		const pane = paneId ? store.panes[paneId] : undefined;
+		const pane = paneId ? useTabsStore.getState().panes[paneId] : undefined;
 		const place = followUp ? openAt : await placeOf(pane);
-		if (!pane || !place) {
-			toast.error("Couldn't start a session for the raven");
-			return false;
-		}
+		if (pane && place) return { pane, place, followUp };
+		toast.error("Couldn't start a session for the raven");
+		return null;
+	};
+
+	/** The pane whose Claude takes down what you say, at its prompt. Null when there is none. */
+	const listenIn = async (): Promise<string | null> => {
+		const to = await target();
+		if (!to) return null;
+		if (await waitForPrompt(to.pane, to.place.workspaceId)) return to.pane.id;
+		toast.error("The raven isn't ready to listen yet. Try again in a moment.");
+		return null;
+	};
+
+	const ask = async (
+		raw: string,
+		files: PromptImage[],
+		spoken = false,
+	): Promise<boolean> => {
+		const question = raw.trim();
+		if (!question && files.length === 0) return false;
+		// Read now: starting him takes seconds, and you may move on meanwhile.
+		const note = [onScreenNote(onScreen()), spoken && SPOKEN_NOTE]
+			.filter(Boolean)
+			.join("\n\n");
+		const to = await target();
+		if (!to) return false;
+		const { pane, place, followUp } = to;
+		const store = useTabsStore.getState();
 		const { workspaceId } = place;
 
 		// Attachments become files Claude reads by path, as in a launch.
@@ -494,6 +520,11 @@ export function useCrow() {
 				toast.error("The session didn't reach its prompt - type it in");
 				return;
 			}
+			await utils.client.terminal.setCrowNote
+				.mutate({ paneId: pane.id, note })
+				.catch((error) =>
+					console.warn("[main] crow: could not say what is on screen", error),
+				);
 			await utils.client.terminal.write.mutate({
 				paneId: pane.id,
 				data: `\x1b[200~${text}\x1b[201~`,
@@ -677,7 +708,7 @@ export function useCrow() {
 		}
 	}, [activeId]);
 
-	return { ask, resume };
+	return { ask, listenIn, resume };
 }
 
 /** Start one backlog task on the board; its paneId, or null when it failed. */
@@ -1013,6 +1044,8 @@ function runOdinAction(
 					queued: pane.odinQueued?.reason,
 				})),
 		);
+	if (action === "history")
+		return sessionHistory(args, deps.utils, deps.activeId);
 	if (action === "tell-parent") return tellParent(args, panes);
 	if (action === "add") {
 		if (!args.text?.trim()) return "Need text.";
@@ -1504,5 +1537,5 @@ function runOdinAction(
 		endSessionAndRow(pane, deps);
 		return `Reminding you ${args.day}${args.at ? ` ${args.at}` : ""} - ${title}.`;
 	}
-	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, schedule, schedules, star, sessions, tell-parent, night, done, remind, resume, settings, setting, state, set, run (call a store function, e.g. store=tasks fn=remove), drop, open, api or call.`;
+	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, schedule, schedules, star, sessions, history, tell-parent, night, done, remind, resume, settings, setting, state, set, run (call a store function, e.g. store=tasks fn=remove), drop, open, api or call.`;
 }

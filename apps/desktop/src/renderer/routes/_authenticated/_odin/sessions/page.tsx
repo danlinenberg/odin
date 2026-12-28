@@ -1,3 +1,4 @@
+import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -12,6 +13,7 @@ import {
 import { PersonChip } from "../components/PersonChip";
 import { BUTTON, PILL } from "../components/pill";
 import { Highlight, TranscriptView } from "../components/TranscriptView";
+import { useShowOnScreen } from "../hooks/on-screen";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { usePendingFocus } from "../hooks/usePendingFocus";
@@ -47,7 +49,8 @@ export const Route = createFileRoute("/_authenticated/_odin/sessions/")({
  */
 
 interface SessionRow {
-	project: string;
+	/** Unset on one opened by its id alone, not off the list. */
+	project?: string;
 	sessionId: string;
 	cwd: string | null;
 	title: string;
@@ -66,6 +69,13 @@ function SessionsPage() {
 	const [draft, setDraft] = useState(handoff.q ?? "");
 	const [query, setQuery] = useState(handoff.q?.trim() ?? "");
 	const [openRow, setOpenRow] = useState<SessionRow | null>(null);
+	useShowOnScreen(
+		openRow && {
+			kind: "session",
+			title: openRow.title,
+			sessionId: openRow.sessionId,
+		},
+	);
 	const { resume, isLaunching } = useResumeSession();
 	const { activeId, activeName, isLoading: profileLoading } = useOdinProfile();
 	const { ref: inputRef, hint } = useSearchHotkey();
@@ -164,6 +174,7 @@ function SessionsPage() {
 		void navigate({ to: "/board", replace: true });
 	}, [handoff.open, panes, sessionIdByPane, navigate]);
 
+	const utils = electronTrpc.useUtils();
 	// Search all's pick: open it once this query's results are in, then drop
 	// the handoff from the URL so the next pick of the same row opens it again.
 	useEffect(() => {
@@ -172,6 +183,26 @@ function SessionsPage() {
 		if (isFetching || !data) return;
 		const row = rows.find((candidate) => candidate.sessionId === handoff.open);
 		if (row) setOpenRow(row);
+		// One a link names that the list doesn't hold: older than its first page.
+		else {
+			const sessionId = handoff.open;
+			void utils.client.terminal.readClaudeTranscript
+				.query({ sessionId })
+				.then((read) =>
+					setOpenRow({
+						sessionId,
+						cwd: read.cwd,
+						title: read.title ?? read.prompt?.slice(0, 120) ?? "Session",
+						prompt: read.prompt,
+						updatedAt: Date.parse(read.messages.at(-1)?.at ?? "") || Date.now(),
+						messages: read.messages.length,
+						matches: 0,
+						snippets: [],
+						person: null,
+					}),
+				)
+				.catch(() => toast.error("That session is no longer on this computer"));
+		}
 		void navigate({ to: "/sessions", search: {}, replace: true });
 	}, [
 		handoff.open,
@@ -182,6 +213,7 @@ function SessionsPage() {
 		rows,
 		navigate,
 		boardSessionIds,
+		utils,
 	]);
 
 	// The next page loads once the list's last row scrolls into view.

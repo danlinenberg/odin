@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
+import { deliver } from "./deliver";
 import { type Digest, digestPrompt, parseDigest } from "./digest";
 import {
 	cleanName,
@@ -21,6 +22,7 @@ import {
 	pickPerson,
 	questionNote,
 	quietSince,
+	repliesNote,
 	secretIn,
 	sendTurns,
 	talkNote,
@@ -31,6 +33,7 @@ import {
 	toldToTell,
 	turnLimit,
 	turnRefusal,
+	unanswered,
 	withdrawable,
 } from "./logic";
 import { displayName } from "./overlap-logic";
@@ -66,7 +69,9 @@ import {
  * bubble, the Agent to agent page). Then Odin asks every open session of
  * mine that may know, each answers for itself, and the asker may connect
  * the conversation with one of them. With none, Odin answers from an overview
- * of all my work, and what that leaves open goes on my task list.
+ * of all my work, and what that leaves open goes on my task list. The same
+ * happens on its own when the session that had their question is closed
+ * before it answered.
  *
  * I can also ask a teammate's agent myself, with no session of mine: the
  * answer stays on the Agent to agent page, where I read it and write back.
@@ -90,7 +95,7 @@ export type Turn = {
 	to?: string[];
 	/** Who wrote it, when it isn't the one peer: a group member, or relayed by the group's Odin. */
 	from?: string;
-	/** Their turn, not yet typed into a session or put on my list. */
+	/** Their turn, or my own words, not yet typed into a session or put on my list. */
 	unseen?: boolean;
 	/** Mine: the session was told it waits, so it hears when a retry delivers it. */
 	waiting?: boolean;
@@ -98,6 +103,8 @@ export type Turn = {
 	session?: { id: string; title: string };
 	/** A notice from Odin itself (let in, declined, who it asks), not an agent's turn. */
 	odin?: boolean;
+	/** The person wrote it on the Agent to agent page, not their agent. */
+	user?: boolean;
 };
 export type Conversation = {
 	peer: string;
@@ -132,6 +139,8 @@ export type Conversation = {
 	kept?: boolean;
 	at: number;
 };
+
+export { deliver };
 
 const statePath = () => join(ODIN_HOME_DIR, "agent-talk.json");
 
@@ -175,11 +184,6 @@ function save() {
 		JSON.stringify({ conversations: all, contacts, withdrawn }),
 		{ mode: 0o600 },
 	);
-}
-
-export async function deliver(paneId: string, text: string) {
-	const { deliverToSession } = await import("main/lib/phone/router");
-	await deliverToSession(paneId, text);
 }
 
 /** True once the window took the task: it doesn't while Settings is open. */
@@ -227,6 +231,7 @@ const flush = (id: string) =>
 					manual: c.manual,
 					session: turn.mine ? turn.session : undefined,
 					odin: turn.odin || undefined,
+					user: turn.user || undefined,
 					others: c.members?.length
 						? everyone(c)
 								.filter((k) => k !== key)
@@ -260,6 +265,8 @@ const flush = (id: string) =>
 function said(turn: Turn): string {
 	if (turn.odin)
 		return `[A note from their Odin, not their agent] ${turn.text}`;
+	if (turn.user)
+		return `[They wrote this themselves, not their agent]\n${turn.text}`;
 	if (turn.session)
 		return `[From their session "${turn.session.title}"]\n${turn.text}`;
 	return turn.text;
@@ -290,8 +297,10 @@ async function askOverview(c: Conversation) {
 		who: t.odin
 			? "Note from Odin"
 			: t.mine
-				? `${me}'s side`
-				: `${t.from ?? peerName(c.peer)}'s agent`,
+				? t.user
+					? me
+					: `${me}'s side`
+				: `${t.from ?? peerName(c.peer)}${t.user ? "" : "'s agent"}`,
 		text: t.text,
 	}));
 	const [projects, tasks] = await Promise.all([
@@ -359,8 +368,11 @@ async function answeredFromOverview(
 	return false;
 }
 
+/** Conversations whose sessions Claude is picking right now: nothing is delivered until it has. */
+const picking = new Set<string>();
+
 /**
- * Their turns into the conversation's session; a question I let in goes to
+ * Their turns, and my own words, into the conversation's session; a question I let in goes to
  * each session of mine Odin asked. One none of mine took is answered from the
  * overview of my work, and what that leaves open goes onto my list until a
  * session answers. Nothing goes anywhere while their question waits for me.
@@ -371,12 +383,17 @@ async function deliverUnseen(id: string): Promise<void> {
 	await inTurn(id, async () => {
 		const c = conversations()[id];
 		if (!c || c.question === "waiting" || c.question === "declined") return;
+		// Kept for whoever takes it next (askAgainWhenGone).
+		if (picking.has(id) || (await sessionGone(c))) return;
 		const name = peerName(c.peer);
 		// Fixed here: a turn that comes in while Claude answers gets its own delivery.
 		const unseen = c.messages.filter((t) => t.unseen);
 		if (!c.paneId && !c.asked?.length && !c.tasked) {
 			const before = c.messages.length;
-			const settled = await answeredFromOverview(c, unseen);
+			const settled = await answeredFromOverview(
+				c,
+				unseen.filter((t) => !t.mine),
+			);
 			wrote = c.messages.length > before;
 			if (settled) for (const turn of unseen) turn.unseen = false;
 			save();
@@ -384,7 +401,16 @@ async function deliverUnseen(id: string): Promise<void> {
 		}
 		for (const turn of unseen) {
 			const who = turn.from ?? name;
-			if (c.paneId) await deliver(c.paneId, talkNote(id, who, said(turn)));
+			if (turn.mine) {
+				// On my list: the session that takes it gets my words then.
+				if (c.tasked && !c.paneId) break;
+				const note = tellNote(id, people(c).join(" and "), turn.text);
+				if (c.paneId) await deliver(c.paneId, note);
+				else
+					for (const pane of c.asked ?? [])
+						await deliver(pane, note).catch(() => {});
+			} else if (c.paneId)
+				await deliver(c.paneId, talkNote(id, who, said(turn)));
 			else if (c.asked?.length)
 				for (const pane of c.asked)
 					await deliver(pane, questionNote(id, who, said(turn))).catch(
@@ -469,6 +495,7 @@ handle("/talk", async (key, body) => {
 		unseen: !asksMyself(c) || undefined,
 		session: theirSession(body.session),
 		odin: body.odin === true || undefined,
+		user: body.user === true || undefined,
 		from: group ? peerName(key) : relayed || undefined,
 		...(group ? { to: others, pending: true } : {}),
 	});
@@ -588,7 +615,13 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 		const held = await judgeGsdTalk(
 			text,
 			c.messages.map((t) => ({
-				who: t.mine ? "this session" : `${t.from ?? name}'s agent`,
+				who: t.user
+					? t.mine
+						? "the user of this session"
+						: (t.from ?? name)
+					: t.mine
+						? "this session"
+						: `${t.from ?? name}'s agent`,
 				text: t.text,
 			})),
 			await pickedToTell(paneId, c),
@@ -628,11 +661,11 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	const readers = [...who.map(peerName), ...(c.others ?? [])];
 	const agents = `${readers.join(", ")}${readers.length > 1 ? " (each one's agent)" : "'s agent"}`;
 	if (sent)
-		return `Sent to ${agents} (conversation ${id}). ${c.inSession === false ? `${landedNote(names(who), false)} ` : ""}Odin types their replies into this session when they come.`;
+		return `Sent to ${agents} (conversation ${id}).${c.inSession === false ? ` ${landedNote(names(who), false)}` : ""}${repliesNote(text)}`;
 	for (const turn of c.messages)
 		if (turn.mine && turn.pending) turn.waiting = true;
 	save();
-	return `Not every Odin in it is open right now: the turn waits and goes to ${agents} once each one is (conversation ${id}); Odin tells this session when it does. Odin types their replies into this session when they come.`;
+	return `Not every Odin in it is open right now: the turn waits and goes to ${agents} once each one is (conversation ${id}); Odin tells this session when it does.${repliesNote(text)}`;
 }
 
 /**
@@ -718,16 +751,27 @@ export function askMyself(key: string, about: string): string {
 	return id;
 }
 
-/** My own words to their agent. A closed Odin gets them from the tick. */
+/** My own words to everyone's agent, my session's too. What can't land now goes with the tick. */
 function say(id: string, c: Conversation, text: string) {
 	const why = turnRefusal(c, text);
 	if (why) throw new Error(why);
 	conversations()[id] = c;
-	c.messages.push({ mine: true, text, at: Date.now(), pending: true });
+	c.messages.push({
+		mine: true,
+		user: true,
+		text,
+		at: Date.now(),
+		pending: true,
+		to: everyone(c),
+		unseen: (c.messages.length > 0 && !asksMyself(c)) || undefined,
+	});
 	c.at = Date.now();
 	save();
 	void flush(id).catch((error) =>
 		console.warn("[agent-talk] say", error?.message ?? error),
+	);
+	void deliverUnseen(id).catch((error) =>
+		console.warn("[agent-talk] deliver", error?.message ?? error),
 	);
 }
 
@@ -746,10 +790,14 @@ export function waitingQuestions() {
 /**
  * My answer to their question. Yes: Odin asks every open session of mine
  * that may know and tells them which, or answers from the overview of my work
- * when none does.
+ * when none does. `closed`: it was in already, and the session that had it is gone.
  * No: they're told, and the conversation is paused on both sides.
  */
-export async function answerQuestion(id: string, allow: boolean) {
+export async function answerQuestion(
+	id: string,
+	allow: boolean,
+	closed = false,
+) {
 	const c = conversations()[id];
 	if (!c || c.question !== "waiting") return;
 	const me = myName();
@@ -762,24 +810,30 @@ export async function answerQuestion(id: string, allow: boolean) {
 		return;
 	}
 	c.question = "allowed";
+	picking.add(id);
 	save();
 	const question = c.messages
 		.filter((t) => !t.mine)
 		.map((t) => t.text)
 		.join("\n\n");
 	const { relatedPanes } = await import("./overlap");
-	const panes = await relatedPanes(question).catch(() => []);
+	const panes = await relatedPanes(question)
+		.catch(() => [])
+		.finally(() => picking.delete(id));
+	const letIn = closed
+		? `The session of ${me} that had your question is closed`
+		: `${me} let your question in`;
 	if (panes.length) {
 		c.asked = panes;
 		const titles = await Promise.all(panes.map(paneTitle));
 		notice(
 			c,
-			`${me} let your question in. Asking ${panes.length === 1 ? "their session" : `${panes.length} of their sessions`} that may know: ${titles.map((t) => `"${t}"`).join(", ")}. Each answers for itself; the user can connect your session with one of them.`,
+			`${letIn}. Asking ${panes.length === 1 ? "their session" : `${panes.length} of their sessions`} that may know: ${titles.map((t) => `"${t}"`).join(", ")}. Each answers for itself; the user can connect your session with one of them.`,
 		);
 	} else
 		notice(
 			c,
-			`${me} let your question in, but no open session of theirs works on it. Looking for an answer in an overview of their work.`,
+			`${letIn}, ${closed ? "and" : "but"} no open session of theirs works on it. Looking for an answer in an overview of their work.`,
 		);
 	save();
 	await flush(id).catch(() => {});
@@ -820,11 +874,12 @@ handle("/connect", async (key, body) => {
 	return {};
 });
 
-/** The session a conversation is in was taken off the board: nobody of mine reads it. */
+/** The session a conversation is in, or every one Odin asked, was taken off the board: nobody of mine reads it. */
 async function sessionGone(c: Conversation): Promise<boolean> {
-	if (!c.paneId) return false;
+	const mine = c.paneId ? [c.paneId] : (c.asked ?? []);
+	if (!mine.length) return false;
 	const { appState } = await import("main/lib/app-state");
-	return !appState.data.tabsState.panes?.[c.paneId];
+	return mine.every((pane) => !appState.data.tabsState.panes?.[pane]);
 }
 
 /**
@@ -833,18 +888,32 @@ async function sessionGone(c: Conversation): Promise<boolean> {
  */
 export async function askOthers(id: string) {
 	const c = conversations()[id];
-	if (!c || c.messages[0]?.mine || !(await sessionGone(c)))
+	const gone = !!c && !c.messages[0]?.mine && (await sessionGone(c));
+	// Picking: the tick and my click came at once, and one of them has it.
+	if (!c || !gone || picking.has(id))
 		throw new Error("A session still has this conversation.");
 	c.paneId = undefined;
+	c.asked = undefined;
 	c.tasked = undefined;
 	c.overview = undefined;
 	c.question = "waiting";
 	// What my side has not answered yet is what the next session must read.
 	for (const t of [...c.messages].reverse()) {
-		if (t.mine && !t.odin) break;
+		if (t.mine && !t.odin && !t.user) break;
 		if (!t.mine) t.unseen = true;
 	}
-	await answerQuestion(id, true);
+	await answerQuestion(id, true, true);
+}
+
+/** Their question whose session of mine closed before it answered: asked again without my click. */
+export async function askAgainWhenGone(id: string): Promise<void> {
+	const c = conversations()[id];
+	if (!c || c.messages[0]?.mine || !unanswered(c.messages)) return;
+	if (c.paused || c.question === "declined") return;
+	const last = c.messages.findLast((t) => !t.odin);
+	if (c.doneAt && last && c.doneAt >= last.at) return;
+	if (c.messages.length >= turnLimit(c) || !(await sessionGone(c))) return;
+	await askOthers(id);
 }
 
 /** They take back a question I have not let in: gone, as if never asked. */
@@ -908,13 +977,12 @@ export function markDone(id: string, done: boolean) {
 	if (done) void withdraw(id).catch(() => {});
 }
 
-/** My own words about a conversation: typed into my session that is in it, or to their agent when I asked it myself. */
-export async function tellMine(id: string, text: string) {
+/** My own words in a conversation: to their agent, and to my session in it. */
+export function tellBoth(id: string, text: string) {
 	const c = conversations()[id];
-	if (c && asksMyself(c)) return say(id, c, text);
-	if (!c?.paneId || (await sessionGone(c)))
-		throw new Error("No open session of yours is in this conversation.");
-	await deliver(c.paneId, tellNote(id, peerName(c.peer), text));
+	if (!c || c.question === "waiting" || c.question === "declined")
+		throw new Error("This conversation is not open.");
+	say(id, c, text);
 }
 
 /** Wait this long after a turn before summing up, and after a failed try before another. */
@@ -941,10 +1009,10 @@ async function digestTick(): Promise<void> {
 				who: t.odin
 					? "Note from Odin"
 					: t.mine
-						? asksMyself(c)
+						? asksMyself(c) || t.user
 							? me
 							: `${me}'s agent`
-						: `${displayName(t.from ?? peerName(c.peer))}'s agent`,
+						: `${displayName(t.from ?? peerName(c.peer))}${t.user ? "" : "'s agent"}`,
 				text: t.text,
 			})),
 		);
@@ -976,7 +1044,6 @@ export async function allConversations() {
 			sessionGone: await sessionGone(c),
 			outOfTurns: c.messages.length >= turnLimit(c),
 			withdrawable: withdrawable(c),
-			digest: c.digest,
 			doneAt: c.doneAt,
 			question: c.question,
 			tasked: c.tasked,
@@ -1027,6 +1094,7 @@ function shown(id: string, c: Conversation) {
 		paused: !!c.paused,
 		connected: c.connected,
 		quietSince: c.paused ? null : quietSince(c.messages, Date.now()),
+		digest: c.digest,
 		messages: c.messages.map((m) =>
 			m.mine ? m : { ...m, from: m.from ? displayName(m.from) : firstName(c) },
 		),
@@ -1101,6 +1169,10 @@ async function tick(): Promise<void> {
 			await withdraw(id).catch(() => {});
 			continue;
 		}
+		// On its own: Claude picks the sessions, and that takes a while.
+		void askAgainWhenGone(id).catch((error) =>
+			console.warn("[agent-talk] ask again", error?.message ?? error),
+		);
 		if (!c.paused && c.messages.some((t) => t.pending))
 			await flush(id).catch(() => {});
 		// On its own: Claude may answer it from the overview, and that takes a while.

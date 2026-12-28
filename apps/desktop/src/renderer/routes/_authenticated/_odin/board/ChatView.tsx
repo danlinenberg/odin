@@ -52,8 +52,6 @@ import {
 	LuX,
 	LuZap,
 } from "react-icons/lu";
-import odinMarkDark from "renderer/assets/odin-mark/odin-mark-dark.png";
-import odinMarkLight from "renderer/assets/odin-mark/odin-mark-light.png";
 import {
 	MarkdownRenderer,
 	PasteBlock,
@@ -131,6 +129,7 @@ import {
 	announceClaudeSignedIn,
 	useClaudeSignIn,
 } from "../components/ClaudeSignInBanner";
+import { CrowIcon } from "../components/CrowIcon";
 import {
 	fileToken,
 	insertFile,
@@ -188,6 +187,7 @@ import {
 	itemReply,
 	itemSnippets,
 	localCommand,
+	localCommandsRan,
 	localRunMessage,
 	noActionItems,
 	portTarget,
@@ -1534,6 +1534,8 @@ interface ItemViewProps {
 	onRewrite?: (id: string, text: string | null) => void;
 	/** The card's reply has no `!` commands: the latest earlier reply that has (earlierCommandsText). */
 	earlierText?: string;
+	/** Its `!local` commands already ran: their output is in the chat, so their code goes. */
+	localRan?: boolean;
 }
 
 function sameItemView(prev: ItemViewProps, next: ItemViewProps): boolean {
@@ -1551,7 +1553,8 @@ function sameItemView(prev: ItemViewProps, next: ItemViewProps): boolean {
 		prev.tldr?.urgency === next.tldr?.urgency &&
 		prev.tldr?.long === next.tldr?.long &&
 		prev.onRewrite === next.onRewrite &&
-		prev.earlierText === next.earlierText
+		prev.earlierText === next.earlierText &&
+		prev.localRan === next.localRan
 	);
 }
 
@@ -2491,14 +2494,6 @@ function WorkingMark() {
 }
 
 /**
- * The mark on the first block of each reply - who's talking, at a glance.
- * Odin's icon is too fine to read at 28px on the drawer, and a sparkles glyph
- * is every AI's. So the mark is Huginn, the raven from the rail: a solid
- * silhouette that reads at this size, held still (no flap, no pulsing eye),
- * in the primary violet, centered in the avatar's slot like the Working
- * spinner. 20px, not the glyphs' 18: the raven fills its box edge to edge.
- */
-/**
  * Presses Enter in the pane, where the remote helper waits to open a new AWS
  * sign-in. It presses it by itself once the host's AWS profile is signed in
  * (a terminal, another pane): the sign-in then goes through without a tab.
@@ -2729,16 +2724,23 @@ function ReconnectStoppedRow({
 	);
 }
 
+/**
+ * The mark on the first block of each reply - who's talking, at a glance.
+ * Odin's icon is too fine to read at 28px on the drawer, and a sparkles glyph
+ * is every AI's. So the mark is Huginn, the raven from the rail: a solid
+ * silhouette that reads at this size, held still (no flap, no pulsing eye),
+ * in the primary violet, centered in the avatar's slot like the Working
+ * spinner. 20px, not the glyphs' 18: the raven fills its box edge to edge.
+ */
 function ReplyMark({ className }: { className?: string }) {
 	return (
 		<span
 			className={cn(
-				"flex size-7 shrink-0 items-center justify-center",
+				"flex size-7 shrink-0 items-center justify-center text-primary",
 				className,
 			)}
 		>
-			<img src={odinMarkLight} alt="" className="size-5 dark:hidden" />
-			<img src={odinMarkDark} alt="" className="hidden size-5 dark:block" />
+			<CrowIcon className="size-5" />
 		</span>
 	);
 }
@@ -4218,6 +4220,7 @@ const ItemView = memo(function ItemView({
 	tldr,
 	earlierText,
 	onRewrite,
+	localRan = false,
 }: ItemViewProps) {
 	// A long latest reply opens on its TL;DR; this shows it whole.
 	const [full, setFull] = useState(false);
@@ -4304,7 +4307,12 @@ const ItemView = memo(function ItemView({
 					>
 						<div ref={bodyRef}>
 							<MarkdownRenderer
-								content={onRun ? withoutButtonBlocks(body, hasButton) : body}
+								content={withoutButtonBlocks(
+									body,
+									(command) =>
+										(!!onRun && hasButton(command)) ||
+										(localRan && !!localCommand(command)),
+								)}
 								style="default"
 								allowHtml={false}
 								linkPaths
@@ -5128,6 +5136,20 @@ export function ChatView({
 		},
 		[paneId, sendToClaude],
 	);
+	const localRanIds = useMemo(() => {
+		const sent = items.flatMap((item) =>
+			item.kind === "user" ? [item.text] : [],
+		);
+		return new Set(
+			items.flatMap((item) =>
+				item.kind === "text" &&
+				item.text.includes("!local") &&
+				localCommandsRan(item.text, sent)
+					? [item.id]
+					: [],
+			),
+		);
+	}, [items]);
 	const lastText = items.findLast(
 		(item): item is Extract<Item, { kind: "text" }> => item.kind === "text",
 	);
@@ -6015,6 +6037,7 @@ export function ChatView({
 												segment.id === actionsId ? earlierText : undefined
 											}
 											tldr={segment.id === lastTextId ? tldr : null}
+											localRan={localRanIds.has(segment.id)}
 											onRun={
 												// Only a live PTY runs a ! command; a resume or the raven's send can't.
 												onShowTerminal && !onSend ? runApproved : undefined

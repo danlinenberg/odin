@@ -462,7 +462,11 @@ export function sourceLink(
 	brief: string | null | undefined,
 ): { url: string; label: string } | null {
 	// Trailing ")" / "." is prose, same as the PR and Slack patterns above.
-	const url = brief?.match(/https?:\/\/\S+/)?.[0].replace(/[).,]+$/, "");
+	// Only a host with a domain name: a brief can quote a command, and its
+	// http://127.0.0.1:$PORT is not where the session came from.
+	const url = brief
+		?.match(/https?:\/\/(?:[\w-]+\.)+[a-z]{2,}\S*/i)?.[0]
+		.replace(/[).,]+$/, "");
 	if (!url) return null;
 	// An issue key is what people call the thing; anything else gets its host.
 	const key = url.match(/\/browse\/([A-Z][A-Z0-9]*-\d+)/)?.[1];

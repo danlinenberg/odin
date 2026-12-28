@@ -377,6 +377,15 @@ export const createTerminalRouter = () => {
 				setGsdPanes(input.paneIds, input.brief);
 			}),
 
+		// Odin fork: what is on screen as you ask the raven, for his next prompt
+		// (main/lib/crow-note.ts).
+		setCrowNote: publicProcedure
+			.input(z.object({ paneId: SAFE_ID, note: z.string().max(10_000) }))
+			.mutation(async ({ input }) => {
+				const { setCrowNote } = await import("main/lib/crow-note");
+				setCrowNote(input.paneId, input.note);
+			}),
+
 		// Odin fork: Autopilot's reviewer - a second model says which of the
 		// commands Odin is about to run by itself must wait for you instead.
 		judgeGsdCommands: publicProcedure

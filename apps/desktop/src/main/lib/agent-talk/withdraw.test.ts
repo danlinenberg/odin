@@ -6,7 +6,9 @@ import { join } from "node:path";
 const home = mkdtempSync(join(tmpdir(), "odin-withdraw-"));
 const realEnv = { ...(await import("main/lib/app-environment")) };
 const realPeers = { ...(await import("./peers")) };
+const realDeliver = { ...(await import("./deliver")) };
 const realOverlap = { ...(await import("./overlap")) };
+const realAppState = { ...(await import("main/lib/app-state")) };
 
 const [gone, kept, offline] = ["c", "d", "e"].map((x) => x.repeat(24));
 writeFileSync(
@@ -28,6 +30,11 @@ writeFileSync(
 type Handler = (key: string, body: Record<string, unknown>) => Promise<unknown>;
 const handlers = new Map<string, Handler>();
 const asked: string[] = [];
+const sent: Record<string, unknown>[] = [];
+const typed: [string, string][] = [];
+let matched: string | undefined;
+let related: string[] = [];
+const panes: Record<string, { name: string }> = {};
 let answer: () => Promise<Record<string, unknown>> = async () => ({});
 
 mock.module("main/lib/app-environment", () => ({
@@ -40,17 +47,32 @@ mock.module("./peers", () => ({
 	peerName: () => "Alex",
 	talkOn: () => true,
 	team: () => ({ peers: { alex: { name: "Alex" } }, requests: {} }),
-	ask: async (_key: string, path: string) => {
+	ask: async (
+		_key: string,
+		path: string,
+		body: Record<string, unknown> = {},
+	) => {
 		asked.push(path);
+		sent.push(body);
 		return answer();
 	},
 }));
 mock.module("./overlap", () => ({
 	...realOverlap,
-	matchedPane: () => undefined,
+	matchedPane: () => matched,
+	relatedPanes: async () => related,
 	askSonnet: async () => {
 		asked.push("claude");
 		return "";
+	},
+}));
+mock.module("main/lib/app-state", () => ({
+	...realAppState,
+	appState: { data: { tabsState: { panes } } },
+}));
+mock.module("./deliver", () => ({
+	deliver: async (pane: string, text: string) => {
+		typed.push([pane, text]);
 	},
 }));
 // A copy of its own: another test file may have loaded it before these mocks.
@@ -65,10 +87,14 @@ afterAll(() => {
 	mock.module("main/lib/app-environment", () => realEnv);
 	mock.module("./peers", () => realPeers);
 	mock.module("./overlap", () => realOverlap);
+	mock.module("./deliver", () => realDeliver);
+	mock.module("main/lib/app-state", () => realAppState);
 	rmSync(home, { recursive: true, force: true });
 });
 beforeEach(() => {
 	asked.length = 0;
+	sent.length = 0;
+	typed.length = 0;
 	answer = async () => ({});
 });
 
@@ -121,7 +147,7 @@ test("a question I ask myself needs no session: its answer stays on the page, an
 		conversation: id,
 		text: "Staging",
 	});
-	await talk.tellMine(id, "And prod?");
+	talk.tellBoth(id, "And prod?");
 	await settle();
 	expect(landed).toEqual({ inSession: true });
 	const c = (await talk.allConversations()).find((x) => x.id === id);
@@ -145,4 +171,106 @@ test("a question I said no to stays", async () => {
 		kept: true,
 	});
 	expect(await ids()).toContain(id);
+});
+
+test("what I write goes to both agents, as my own words", async () => {
+	const id = "f".repeat(24);
+	matched = "pane-1";
+	panes["pane-1"] = { name: "One" };
+	await call("/talk", "alex", { conversation: id, text: "Which env?" });
+	matched = undefined;
+	await settle();
+	typed.length = 0;
+	talk.tellBoth(id, "It is staging");
+	await settle();
+	expect(sent).toMatchObject([
+		{ conversation: id, text: "It is staging", user: true },
+	]);
+	expect(typed.map(([pane]) => pane)).toEqual(["pane-1"]);
+	expect(typed[0]?.[1]).toContain("It is staging");
+
+	// Theirs reach my session as the person's words, not their agent's.
+	await call("/talk", "alex", { conversation: id, text: "Thanks", user: true });
+	await settle();
+	expect(typed[1]?.[1]).toContain("They wrote this themselves");
+
+	await talk.setPaused(id, true);
+	expect(() => talk.tellBoth(id, "More")).toThrow("Paused");
+});
+
+test("what I write never goes into a question I have not let in", async () => {
+	const id = "9".repeat(24);
+	await call("/talk", "alex", { conversation: id, text: "Which env?" });
+	expect(() => talk.tellBoth(id, "Staging")).toThrow("not open");
+	expect(asked).toEqual([]);
+});
+
+test("their question goes to my open sessions by itself once the one that had it is closed", async () => {
+	const id = "8".repeat(24);
+	matched = "pane-old";
+	panes["pane-old"] = { name: "Old" };
+	await call("/talk", "alex", { conversation: id, text: "Is it yours?" });
+	matched = undefined;
+	await settle();
+	typed.length = 0;
+	sent.length = 0;
+	related = ["pane-new"];
+	panes["pane-new"] = { name: "New" };
+
+	// Still open: it answers itself.
+	await talk.askAgainWhenGone(id);
+	expect(typed).toEqual([]);
+
+	delete panes["pane-old"];
+	await talk.setPaused(id, true);
+	await talk.askAgainWhenGone(id);
+	expect(typed).toEqual([]);
+	await talk.setPaused(id, false);
+	sent.length = 0;
+
+	// Two at once ask once.
+	await Promise.allSettled([
+		talk.askAgainWhenGone(id),
+		talk.askAgainWhenGone(id),
+	]);
+	expect(typed.map(([pane]) => pane)).toEqual(["pane-new"]);
+	expect(typed[0]?.[1]).toContain("Is it yours?");
+	expect(sent).toHaveLength(1);
+	expect(sent[0]?.text).toContain("is closed. Asking their session");
+
+	// The one asked closes too: the next one gets it.
+	delete panes["pane-new"];
+	// A turn that comes in meanwhile is kept for it, not lost on the closed one.
+	await call("/talk", "alex", { conversation: id, text: "Still waiting" });
+	await settle();
+	expect(typed).toHaveLength(1);
+	related = ["pane-3"];
+	panes["pane-3"] = { name: "Third" };
+	await talk.askAgainWhenGone(id);
+	expect(typed.map(([pane]) => pane)).toEqual(["pane-new", "pane-3", "pane-3"]);
+	expect(typed[2]?.[1]).toContain("Still waiting");
+
+	// My session's turn: the answer promises replies only while it isn't DONE.
+	const say = (text: string) =>
+		talk.talk({ paneId: "pane-3", conversation: id, text });
+	expect(await say("Which one?")).toContain("Odin types their replies");
+	const done = await say("Thanks. DONE");
+	expect(done).toStartWith("Sent to Alex");
+	expect(done).not.toContain("replies");
+	answer = async () => {
+		throw new Error("closed");
+	};
+	expect(await say("Which one?")).toContain("Odin types their replies");
+	const waits = await say("Thanks. DONE");
+	expect(waits).toContain("the turn waits");
+	expect(waits).not.toContain("replies");
+	answer = async () => ({});
+
+	// Settled by their DONE: a closed session changes nothing.
+	await call("/talk", "alex", { conversation: id, text: "Found it. DONE" });
+	await settle();
+	delete panes["pane-3"];
+	typed.length = 0;
+	await talk.askAgainWhenGone(id);
+	expect(typed).toEqual([]);
 });

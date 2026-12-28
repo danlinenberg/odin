@@ -244,7 +244,8 @@ writeFileSync(
 	// Windows pid and stays alive itself.
 	// `auth login` prints its link the way the real one does and waits for the
 	// approval ($HOME/login-ok); each run is a line in $HOME/logins.
-	`#!/bin/sh\nif [ "$1 $2" = "auth status" ]; then echo '{"loggedIn":true}'; exit 0; fi\nif [ "$1 $2" = "auth login" ]; then echo run >> "$HOME/logins"; u="https://claude.example.com/login?n=$(wc -l < "$HOME/logins" | tr -d ' ')"; printf "If the browser didn't open, visit:\\n\\033]8;;%s\\007%s\\033]8;;\\007\\nPaste code here if prompted > " "$u" "$u"; i=0; while [ $i -lt 120 ]; do [ -e "$HOME/login-ok" ] && exit 0; sleep 1; i=$((i+1)); done; exit 1; fi\np=$$; [ -r /proc/$$/winpid ] && p=$(cat /proc/$$/winpid)\nfor a; do [ "$prev" = --session-id ] && mkdir -p "$HOME/.claude/projects/smoke" && : > "$HOME/.claude/projects/smoke/$a.jsonl"; prev=$a; done\nprintf '%s %s' "$ODIN_PORT" "$ODIN_PANE_ID" > "$HOME/pane-$p"\nprintf '%s\\n' "$@" > "$HOME/.claude-$p"\nmv "$HOME/.claude-$p" "$HOME/claude-$p.args"\necho "fake claude is working"\ni=0; while [ $i -lt 600 ]; do [ -e "$HOME/idle-$p" ] && { rm "$HOME/idle-$p"; printf '%s\\n' "────────────────────" "❯ " "────────────────────" "  ? for shortcuts"; }; sleep 1; i=$((i+1)); done\n`,
+	// $HOME/talk turns it into the one that hears (smoke-talk-claude.ts).
+	`#!/bin/sh\nif [ "$1 $2" = "auth status" ]; then echo '{"loggedIn":true}'; exit 0; fi\nif [ "$1 $2" = "auth login" ]; then echo run >> "$HOME/logins"; u="https://claude.example.com/login?n=$(wc -l < "$HOME/logins" | tr -d ' ')"; printf "If the browser didn't open, visit:\\n\\033]8;;%s\\007%s\\033]8;;\\007\\nPaste code here if prompted > " "$u" "$u"; i=0; while [ $i -lt 120 ]; do [ -e "$HOME/login-ok" ] && exit 0; sleep 1; i=$((i+1)); done; exit 1; fi\np=$$; [ -r /proc/$$/winpid ] && p=$(cat /proc/$$/winpid)\nfor a; do [ "$prev" = --session-id ] && sid=$a && mkdir -p "$HOME/.claude/projects/smoke" && : > "$HOME/.claude/projects/smoke/$a.jsonl"; prev=$a; done\nprintf '%s %s' "$ODIN_PORT" "$ODIN_PANE_ID" > "$HOME/pane-$p"\nprintf '%s\\n' "$@" > "$HOME/.claude-$p"\nmv "$HOME/.claude-$p" "$HOME/claude-$p.args"\necho "fake claude is working"\ni=0; while [ $i -lt 600 ]; do [ -e "$HOME/idle-$p" ] && { rm "$HOME/idle-$p"; printf '%s\\n' "────────────────────" "❯ " "────────────────────" "  ? for shortcuts"; }; [ -e "$HOME/talk" ] && [ -n "$sid" ] && exec "${process.execPath}" "${join(import.meta.dir, "smoke-talk-claude.ts")}" "$sid"; sleep 1; i=$((i+1)); done\n`,
 	{ mode: 0o755 },
 );
 // A Mac without the Command Line Tools: /usr/bin/git is Apple's stub, which
@@ -471,6 +472,15 @@ async function openQuickAdd() {
 	);
 	await sleep(400);
 }
+/**
+ * On a busy machine, as a CI runner is, the launch gate queues a session
+ * instead of starting it. The card's Start now is how a person gets past it.
+ */
+async function passLaunchGate() {
+	await page(
+		`document.querySelector('button[title="Start this session now, gate or no gate"]')?.click()`,
+	);
+}
 /** Fill the New task dialog and start it, with Start now switched on. */
 async function startNewTask(prompt: string) {
 	const dialog = '[role="dialog"][aria-label="New task"]';
@@ -624,6 +634,8 @@ await step(
 		if (!clicked) throw new Error("no Connect in Huginn's bubble");
 		await waitForText("the conversation opens here once they say yes too");
 		await waitForText("waiting to connect to someone's agent");
+		// Still says which session it is: two matches on one topic look alike without it.
+		await waitForText("their session: smoke shorter sign-up");
 		if (SHOTS) {
 			const { data } = await send("Page.captureScreenshot");
 			await Bun.write(
@@ -673,6 +685,10 @@ await step(
 		await waitForText("smoke answer from riley's session");
 		await waitForText("smoke refund job");
 		await waitForText("connect with this session");
+		const box = await page<boolean>(
+			`!!document.querySelector('textarea[aria-label="Write to both agents"]')`,
+		);
+		if (!box) throw new Error("no box to write to both agents");
 		// What their Odin says itself reads as their agent too.
 		await waitForText("smoke note: riley let your question in");
 		await waitForText("their odin:", false);
@@ -740,7 +756,10 @@ await step(
 		await sleep(5000);
 		if (dialogs.length) throw new Error(`asked at launch: ${dialogs[0]}`);
 		await click("button", "Ask the raven");
-		await fill('textarea[placeholder="Got a job for me?"]', "Smoke no folder");
+		await fill(
+			'textarea[placeholder="Ask about any session, or give me a job"]',
+			"Smoke no folder",
+		);
 		await click("button", "Send");
 		for (let i = 0; i < 50 && !dialogs.length; i++) await sleep(200);
 		if (!dialogs[0]?.startsWith("Pick the folder"))
@@ -1263,8 +1282,16 @@ await step("A task's title opens its details beside the list", async () => {
 	await rename("");
 	await waitForText("Renamed in the panel", false);
 	await waitForText(TASK);
+	// Asked now, the raven answers from this task first, and says so.
+	await click("button", "Ask the raven");
+	await waitForText(`Looking at ${TASK}`);
+	await click("button", "Ask the raven");
 	await click("button", "Close details");
 	await waitForText("Tasks feed →", false);
+	await click("button", "Ask the raven");
+	await waitForText("how can i help you today?");
+	await waitForText("looking at", false);
+	await click("button", "Ask the raven");
 });
 
 await step("⌘K Search all finds a task and opens its details", async () => {
@@ -1490,9 +1517,7 @@ await step(
 		// the launch, and the card's Start now is how a person gets past the
 		// gate - click it whenever it shows.
 		for (const end = Date.now() + 60_000; !sessionPid; await sleep(500)) {
-			await page(
-				`document.querySelector('button[title="Start this session now, gate or no gate"]')?.click()`,
-			);
+			await passLaunchGate();
 			if (Date.now() > end) {
 				const runs = fakeClaudeRuns().map((r) => r.args.replace(/\n/g, " "));
 				throw new Error(`no claude got the prompt; runs: ${runs.join(" | ")}`);
@@ -1750,6 +1775,43 @@ await step(
 	},
 );
 
+await step(
+	"a !local command that ran no longer shows as code in the reply",
+	async () => {
+		const sessionId = fakeClaudeRuns()
+			.find((r) => r.pid === sessionPid)
+			?.args.match(/--(?:session-id|resume)\n(\S+)/)?.[1];
+		const write = (type: "assistant" | "user", text: string) =>
+			appendFileSync(
+				join(home, ".claude", "projects", "smoke", `${sessionId}.jsonl`),
+				`${JSON.stringify({
+					type,
+					timestamp: new Date().toISOString(),
+					message: {
+						role: type,
+						...(type === "assistant" && { stop_reason: "end_turn" }),
+						content: [{ type: "text", text }],
+					},
+				})}\n`,
+			);
+		const command = "test -x ~/smoke-app && ls ~/smoke-app";
+		await page(`[...document.querySelectorAll('[role="button"][draggable="true"]')]
+			.find((c) => c.textContent.includes(${JSON.stringify(SESSION)}))
+			?.click()`);
+		write(
+			"assistant",
+			`To make space, I'm deleting my old build.\n\n\`\`\`!local\n${command}\n\`\`\``,
+		);
+		await waitForText(command, true, 30_000);
+		write(
+			"user",
+			`I ran this on my computer (exit code 0):\n\n\`\`\`\n$ ${command}\nok\n\`\`\`\n\nAutopilot ran your commands. Carry on.`,
+		);
+		await waitForText(command, false, 30_000);
+		await waitForText("deleting my old build");
+	},
+);
+
 // Windows signs in with Odin's bundled claude, not the fake.
 if (!WIN)
 	await step(
@@ -1829,6 +1891,7 @@ if (!WIN)
 			for (const end = Date.now() + 45_000; !retries().length; ) {
 				if (Date.now() > end)
 					throw new Error("the session did not restart after the sign-in");
+				await passLaunchGate();
 				await sleep(500);
 			}
 			// Once: the chat and the board both hear of the sign-in.
@@ -1903,6 +1966,7 @@ await step("⌘Z after Done resumes the session onto the board", async () => {
 	for (const end = Date.now() + 30_000; ; await sleep(500)) {
 		if (fakeClaudeRuns().some((r) => r.args.includes("--resume"))) break;
 		if (Date.now() > end) throw new Error("no claude --resume ran");
+		await passLaunchGate();
 	}
 	// Its ping is back with it.
 	await waitForText(PING);
@@ -1945,6 +2009,7 @@ await step(
 			)
 				break;
 			if (Date.now() > end) throw new Error("no claude --resume ran");
+			await passLaunchGate();
 		}
 		// Back on the board with its drawer open; the next step wants the card.
 		for (let i = 0; i < 2; i++)
@@ -2011,6 +2076,7 @@ await step(
 			)
 				break;
 			if (Date.now() > end) throw new Error("Use plan didn't restart it");
+			await passLaunchGate();
 		}
 		for (let i = 0; i < 2; i++)
 			await page(
@@ -2076,9 +2142,7 @@ await step(
 			await click("button", "Describe a task and start it");
 			await start(`Drawer list ${name} ${stamp}`);
 			await sleep(2000);
-			await page(
-				`document.querySelector('button[title="Start this session now, gate or no gate"]')?.click()`,
-			);
+			await passLaunchGate();
 		}
 		await page(`(() => {
 			if (document.querySelector('nav[aria-label="Sessions"]')) return;
@@ -2400,6 +2464,48 @@ await step(
 		}
 	},
 );
+
+// Windows: the fake there can't turn into the one that hears.
+if (!WIN)
+	await step(
+		"Talk: the raven listens, answers out loud, listens again",
+		async () => {
+			writeFileSync(
+				join(home, "talk"),
+				"What did we decide about exports?|We **stream** the rows. It was in [Fix the CSV export](#session=x).\nHow long does it take?|About a minute.\n",
+			);
+			// A runner has no voices: this one says nothing and writes down what it was asked to.
+			await page(`(() => {
+			window.__said = [];
+			window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+			Object.defineProperty(window, "speechSynthesis", { configurable: true, value: {
+				getVoices: () => [{ name: "Samantha", lang: "en-US" }],
+				cancel: () => {},
+				speak: (u) => { window.__said.push(u.text); setTimeout(() => u.onend(), 1500); },
+			} });
+		})()`);
+			await click("button", "Ask the raven");
+			await click("button", "Talk with the raven");
+			await waitForText("what did we decide about exports?", true, 60_000);
+			await waitForText("thinking...");
+			await waitForText("interrupt", true, 20_000);
+			// The second question comes with no click.
+			await waitForText("how long does it take?", true, 20_000);
+			await waitForText("about a minute.", true, 20_000);
+			await waitForText("interrupt", true, 20_000);
+			const said = await page<string[]>("window.__said");
+			if (
+				said.join("|") !==
+				"We stream the rows. It was in Fix the CSV export.|About a minute."
+			)
+				throw new Error(`he said: ${said.join("|")}`);
+			if (!readFileSync(join(home, "talk-note"), "utf8").includes("out loud"))
+				throw new Error("his Claude wasn't told the question was spoken");
+			await click("button", "End");
+			await waitForText("interrupt", false);
+			await click("button", "Ask the raven");
+		},
+	);
 
 await step("no uncaught errors in the renderer", async () => {
 	if (exceptions.length) throw new Error(exceptions.join("\n     "));

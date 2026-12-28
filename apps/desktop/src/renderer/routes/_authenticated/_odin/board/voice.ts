@@ -91,29 +91,34 @@ type Hold = {
 	/** Lets the held Space go. */
 	pump?: () => void;
 	released: boolean;
+	/** Ended by `cancel`: what was heard goes nowhere. */
+	cancelled?: boolean;
 };
 
 /**
  * `press` starts a hold, `release` ends it. A press shorter than HOLD_MS
  * calls `onTap` instead. While listening, `heard` is what Claude has
- * transcribed so far; `onText` gets the final text.
+ * transcribed so far; `onText` gets the final text, and `onNothing` is called
+ * for a hold that ends without any. `cancel` ends a hold and drops its words.
  */
 export function useHoldToTalk({
 	paneId,
 	onText,
 	onTap,
+	onNothing,
 }: {
 	paneId: string;
 	onText: (text: string) => void;
 	onTap?: () => void;
+	onNothing?: () => void;
 }) {
 	const [phase, setPhase] = useState<"idle" | "listening" | "processing">(
 		"idle",
 	);
 	const [heard, setHeard] = useState("");
 	const hold = useRef<Hold | null>(null);
-	const latest = useRef({ onText, onTap });
-	latest.current = { onText, onTap };
+	const latest = useRef({ onText, onTap, onNothing });
+	latest.current = { onText, onTap, onNothing };
 
 	const write = (data: string) =>
 		electronTrpcClient.terminal.write.mutate({ paneId, data });
@@ -163,6 +168,7 @@ export function useHoldToTalk({
 			toast("Odin is not at its input box", {
 				description: "Answer what Odin shows first, then hold Space to talk.",
 			});
+			latest.current.onNothing?.();
 			return;
 		}
 		setPhase("listening");
@@ -197,6 +203,7 @@ export function useHoldToTalk({
 						}),
 				},
 			});
+			latest.current.onNothing?.();
 			return;
 		}
 		setPhase("processing");
@@ -219,7 +226,9 @@ export function useHoldToTalk({
 				break;
 			}
 		}
-		if (text && text !== before) {
+		if (h.cancelled) {
+			await write("\x15");
+		} else if (text && text !== before) {
 			// Claude's prompt goes back to empty; the text lives in Odin's box.
 			await write("\x15");
 			latest.current.onText(text);
@@ -235,6 +244,8 @@ export function useHoldToTalk({
 		setPhase("idle");
 		setHeard("");
 		hold.current = null;
+		if (!h.cancelled && (!text || text === before))
+			latest.current.onNothing?.();
 	};
 
 	const press = (immediate = false) => {
@@ -262,6 +273,11 @@ export function useHoldToTalk({
 		stopPump();
 	};
 
+	const cancel = () => {
+		if (hold.current) hold.current.cancelled = true;
+		release();
+	};
+
 	useEffect(
 		() => () => {
 			const h = hold.current;
@@ -273,5 +289,12 @@ export function useHoldToTalk({
 		[],
 	);
 
-	return { phase, heard, holding: () => hold.current !== null, press, release };
+	return {
+		phase,
+		heard,
+		holding: () => hold.current !== null,
+		press,
+		release,
+		cancel,
+	};
 }

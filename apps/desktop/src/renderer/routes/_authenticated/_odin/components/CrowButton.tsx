@@ -1,6 +1,7 @@
 import { toast } from "@odin/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { useEffect, useRef, useState } from "react";
+import { LuMic } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { usePersistedDraft } from "renderer/stores/chat-drafts";
@@ -19,6 +20,8 @@ import { useAnswerMatch, useAnswerQuestion } from "../agent-talk/use-answers";
 import { ConnectMeans, matchQuestion } from "../board/AgentTalkPanel";
 import { ChatView, interruptClaude } from "../board/ChatView";
 import { targetOwnsEsc } from "../board/drawer-esc";
+import { useOnScreenTitle } from "../hooks/on-screen";
+import { type TalkStage, useCrowTalk } from "../hooks/useCrowTalk";
 import { endSession } from "../hooks/useDone";
 import { CrowIcon } from "./CrowIcon";
 import { cheerFor, weekStart } from "./cheer";
@@ -281,6 +284,12 @@ function ConnectedCheck() {
 	);
 }
 
+type AskCrow = (
+	text: string,
+	files: PromptImage[],
+	spoken?: boolean,
+) => Promise<boolean>;
+
 /** A rail icon's size, so it sits in the rail like one. */
 const SIZE = 36;
 
@@ -296,6 +305,79 @@ const SUGGESTIONS = [
 	"Which sessions are waiting on me, and why?",
 	"What did my sessions ship this week?",
 ];
+
+/** The first ask on offer with a session or a task on screen. */
+const SCREEN_ASK = "Where does this stand, and what's left?";
+
+/** What he answers about first: the session or task on screen, if any. */
+function LookingAt({ title }: { title: string }) {
+	return (
+		<div
+			title={`Huginn answers from "${title}" first, then searches your other sessions`}
+			className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground"
+		>
+			Looking at <span className="text-foreground/85">{title}</span>
+		</div>
+	);
+}
+
+const TALK_LABEL: Record<Exclude<TalkStage, "off">, string> = {
+	starting: "Getting ready...",
+	listening: "Listening...",
+	thinking: "Thinking...",
+	speaking: "Speaking",
+};
+
+/** A spoken conversation, while it runs: whose turn it is, your words, and how to end it. */
+function TalkBar({ talk }: { talk: ReturnType<typeof useCrowTalk> }) {
+	if (talk.stage === "off") return null;
+	const listening = talk.stage === "listening";
+	return (
+		<div className="flex shrink-0 items-center gap-2 rounded-lg bg-violet-500/15 px-2.5 py-1.5 text-[13px]">
+			<LuMic
+				aria-hidden="true"
+				className={`size-4 shrink-0 ${listening ? "animate-pulse text-violet-300 motion-reduce:animate-none" : "text-muted-foreground"}`}
+			/>
+			<output className="min-w-0 flex-1 break-words">
+				{(listening && talk.heard) || TALK_LABEL[talk.stage]}
+			</output>
+			{talk.stage === "speaking" && (
+				<button
+					type="button"
+					title="Stop the answer and talk"
+					onClick={talk.interrupt}
+					className="shrink-0 rounded-md px-2 py-0.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
+				>
+					Interrupt
+				</button>
+			)}
+			<button
+				type="button"
+				title="End the voice conversation (closing this panel does too)"
+				onClick={talk.end}
+				className="shrink-0 rounded-md bg-foreground/10 px-2 py-0.5 text-[12px] hover:bg-foreground/20"
+			>
+				End
+			</button>
+		</div>
+	);
+}
+
+function TalkButton({ talk }: { talk: ReturnType<typeof useCrowTalk> }) {
+	if (talk.stage !== "off") return null;
+	return (
+		<button
+			type="button"
+			aria-label="Talk with the raven"
+			title="Talk out loud: he listens, answers when you pause, then listens again"
+			onClick={() => void talk.start()}
+			className="flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
+		>
+			<LuMic className="size-3.5" aria-hidden="true" />
+			Talk
+		</button>
+	);
+}
 
 /** "dan" from the OS account - Odin has no profile name of its own. */
 const firstName = () => {
@@ -340,6 +422,7 @@ function CrowPanel({
 	anchor,
 	conversation,
 	onAsk,
+	listenIn,
 	onResume,
 	onClose,
 	onShowOnBoard,
@@ -347,10 +430,12 @@ function CrowPanel({
 	anchor: { x: number; y: number };
 	/** The open conversation - shown right here, with its reply box. */
 	conversation?: Pane;
-	onAsk: (text: string, files: PromptImage[]) => Promise<boolean>;
+	onAsk: AskCrow;
+	listenIn: () => Promise<string | null>;
 	onResume: (chat: SavedChat) => Promise<boolean>;
 	onClose: () => void;
-	onShowOnBoard: (paneId: string) => void;
+	/** `stay`: the panel stays open over the session it opens. */
+	onShowOnBoard: (paneId: string, stay?: boolean) => void;
 }) {
 	// Kept until it is sent, like a session's reply box.
 	const [text, setText, markSent] = usePersistedDraft("huginn");
@@ -359,10 +444,18 @@ function CrowPanel({
 	const panel = useRef<HTMLDivElement>(null);
 	const chats = useCrowChats((s) => s.chats);
 	const dropChat = useCrowChats((s) => s.drop);
+	const seen = useOnScreenTitle();
+	const talk = useCrowTalk({
+		listenIn,
+		onAsk: (words) => onAsk(words, [], true),
+	});
+	const talking = talk.stage !== "off";
 
-	// Click anywhere else, or Escape, closes it.
+	// Click anywhere else, or Escape, closes it. Not a click while you talk:
+	// you open sessions as you ask about them.
 	useEffect(() => {
 		const onDown = (e: PointerEvent) => {
+			if (talking) return;
 			const target = e.target as HTMLElement;
 			if (!panel.current?.contains(target) && !target.closest("[data-crow]"))
 				onClose();
@@ -382,7 +475,7 @@ function CrowPanel({
 			document.removeEventListener("pointerdown", onDown);
 			document.removeEventListener("keydown", onKey, { capture: true });
 		};
-	}, [onClose]);
+	}, [onClose, talking]);
 
 	const send = async (ask: string) => {
 		if (sending || (!ask.trim() && files.length === 0)) return;
@@ -427,9 +520,11 @@ function CrowPanel({
 				className="fixed z-[60] flex flex-col overflow-hidden rounded-2xl border border-violet-400/50 bg-tertiary text-popover-foreground shadow-2xl shadow-black/30"
 			>
 				{/* A row of its own: floated over the chat, scrolled text ran under them. */}
-				<div className="flex shrink-0 items-center justify-between px-2.5 pt-2.5">
+				<div className="flex shrink-0 items-center gap-2 px-2.5 pt-2.5">
 					{icon}
-					<div className="flex items-center gap-1.5">
+					{seen && <LookingAt title={seen} />}
+					<div className="ml-auto flex shrink-0 items-center gap-1.5">
+						<TalkButton talk={talk} />
 						<button
 							type="button"
 							title="Start a fresh conversation - this one stays under Earlier chats"
@@ -440,10 +535,15 @@ function CrowPanel({
 						</button>
 					</div>
 				</div>
+				{talking && (
+					<div className="shrink-0 px-2.5 pt-2">
+						<TalkBar talk={talk} />
+					</div>
+				)}
 				<CrowChat
 					pane={conversation}
 					onAsk={onAsk}
-					onShowOnBoard={onShowOnBoard}
+					onShowOnBoard={(paneId) => onShowOnBoard(paneId, talking)}
 				/>
 			</div>
 		);
@@ -461,10 +561,14 @@ function CrowPanel({
 					<div className="font-semibold">Hi{name && ` ${name}`},</div>
 					<div className="text-foreground/85">How can I help you today?</div>
 				</div>
-				<CrowModelPicker />
+				<div className="flex shrink-0 flex-col items-end gap-1">
+					<CrowModelPicker />
+					<TalkButton talk={talk} />
+				</div>
 			</div>
+			<TalkBar talk={talk} />
 			<div className="flex flex-col gap-2">
-				{SUGGESTIONS.map((ask) => (
+				{(seen ? [SCREEN_ASK, ...SUGGESTIONS] : SUGGESTIONS).map((ask) => (
 					<button
 						key={ask}
 						type="button"
@@ -525,6 +629,11 @@ function CrowPanel({
 					</div>
 				</div>
 			)}
+			{seen && (
+				<div className="flex">
+					<LookingAt title={seen} />
+				</div>
+			)}
 			{files.length > 0 && (
 				<div className="flex flex-wrap gap-1.5">
 					{files.map((file, index) => (
@@ -572,7 +681,7 @@ function CrowPanel({
 						const read = await Promise.all(pasted.map(readFile));
 						setFiles((current) => [...current, ...read]);
 					}}
-					placeholder="Got a job for me?"
+					placeholder="Ask about any session, or give me a job"
 					// Grows with the text, Shift+Enter for a new line, like the chat's reply box.
 					className="max-h-40 min-w-0 flex-1 resize-none self-center bg-transparent py-0.5 text-[13px] text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
 				/>
@@ -647,6 +756,7 @@ export function CrowButton({
 	onOpen,
 	onClose,
 	onAsk,
+	listenIn,
 	onResume,
 	conversation,
 	onShowOnBoard,
@@ -655,10 +765,11 @@ export function CrowButton({
 	open: boolean;
 	onOpen: () => void;
 	onClose: () => void;
-	onAsk: (text: string, files: PromptImage[]) => Promise<boolean>;
+	onAsk: AskCrow;
+	listenIn: () => Promise<string | null>;
 	onResume: (chat: SavedChat) => Promise<boolean>;
 	conversation?: Pane;
-	onShowOnBoard: (paneId: string) => void;
+	onShowOnBoard: (paneId: string, stay?: boolean) => void;
 	/** The hotkey, for the tooltip. */
 	keys?: string;
 }) {
@@ -734,12 +845,12 @@ export function CrowButton({
 						</div>
 						<div className="text-muted-foreground">
 							{!seen
-								? 'Click me and tell me what to do in Odin, like "Start my top 5 backlog tasks". I answer anything else too.'
+								? 'Click me and tell me what to do in Odin, like "Start my top 5 backlog tasks". I answer questions about any session too.'
 								: working
 									? "Working on it..."
 									: waiting
 										? "Has something for you."
-										: "Give it instructions for Odin, or ask it anything."}
+										: "Ask about any session, or give it a job in Odin."}
 						</div>
 					</TooltipContent>
 				)}
@@ -749,6 +860,7 @@ export function CrowButton({
 					anchor={{ x: rect.x, y: rect.y }}
 					conversation={liveConversation}
 					onAsk={onAsk}
+					listenIn={listenIn}
 					onResume={onResume}
 					onClose={onClose}
 					onShowOnBoard={onShowOnBoard}

@@ -33,6 +33,7 @@ import { useStartAllItem } from "../all/use-start-item";
 import { ROW_LIVE_BUTTON } from "../components/FeedChrome";
 import { BUTTON } from "../components/pill";
 import { daysUntil, effectiveDue, useReminders } from "../components/Reminders";
+import { useShowOnScreen } from "../hooks/on-screen";
 import { AnswerItem } from "./AnswerItem";
 import { actionItems, blockerItem, blockerLine, type PrBlocker } from "./brief";
 import { PrepareMeeting } from "./PrepareMeeting";
@@ -1281,6 +1282,11 @@ function TodayTaskPanel({
 	onNext?: () => void;
 	onClose: () => void;
 }) {
+	useShowOnScreen({
+		kind: "task",
+		title: task.name,
+		sessionIds: task.items.map((item) => item.sessionId ?? item.key),
+	});
 	const { Icon, tone } = GROUP_MARK[task.group];
 	const waitingOn = task.group === "waiting" ? task.items[0].waitingOn : null;
 	const linked = [

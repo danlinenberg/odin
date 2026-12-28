@@ -149,7 +149,7 @@ type Conversation = ElectronRouterOutputs["agentTalk"]["conversations"][number];
 /**
  * A conversation's turns as chat bubbles: mine on the right, theirs on the
  * left naming the session of theirs that wrote it. A note Odin wrote itself
- * reads as that person's agent.
+ * reads as that person's agent; words a person wrote themselves carry only their name.
  * In a conversation I started, a turn from one of their sessions offers
  * Connect: from then on only that session answers. The drawer and the Agent to agent page both show this.
  */
@@ -195,11 +195,13 @@ export function ConversationTurns({
 								m.mine ? "text-primary" : AGENT_TALK.text,
 							)}
 						>
-							{!(m.mine && c.myself) && <LuBot className="size-3.5 shrink-0" />}
+							{!m.user && !(m.mine && c.myself) && (
+								<LuBot className="size-3.5 shrink-0" />
+							)}
 							{!m.mine && <TeammateFaces name={m.from ?? c.name} />}
 							{!m.mine
-								? `${m.from ?? c.name}'s agent`
-								: c.myself
+								? `${m.from ?? c.name}${m.user ? "" : "'s agent"}`
+								: c.myself || m.user
 									? "You"
 									: "My agent"}
 							{m.session && (
@@ -336,6 +338,21 @@ export function MatchRow({
 			They said no for now: “{m.theirNo}”
 		</span>
 	);
+	// In every state, so two matches on one topic can be told apart after a yes too.
+	const theirWork = (
+		<>
+			{m.about && !m.follows && (
+				<span className="block truncate text-xs text-muted-foreground">
+					Their session: {m.about.replace(/\s+/g, " ")}
+				</span>
+			)}
+			{m.follows && (m.waiting || m.declined) && (
+				<span className="block truncate text-xs text-muted-foreground">
+					They follow: {m.follows}
+				</span>
+			)}
+		</>
+	);
 	const connect = (label: string) => (
 		<button
 			type="button"
@@ -394,6 +411,7 @@ export function MatchRow({
 					<span className="text-muted-foreground">
 						Your agents talk once they say yes too.
 					</span>
+					{theirWork}
 					{theirNo}
 				</span>
 				<button
@@ -413,6 +431,7 @@ export function MatchRow({
 				<div className="flex items-center gap-2">
 					<span className="mr-auto min-w-0 cursor-text select-text text-muted-foreground">
 						You said no to connecting with this teammate's agent.
+						{theirWork}
 						{m.reason ? (
 							<span className="block text-xs">Sent to them: “{m.reason}”</span>
 						) : (
@@ -444,11 +463,7 @@ export function MatchRow({
 							"Someone on your team may be working on the same thing."}
 					</span>{" "}
 					{m.topic ? "Connect with their agent?" : "Connect your agents?"}
-					{m.about && !m.follows && (
-						<span className="block truncate text-xs text-muted-foreground">
-							Their session: {m.about.replace(/\s+/g, " ")}
-						</span>
-					)}
+					{theirWork}
 					{m.progress && (
 						<span className="block truncate text-xs text-muted-foreground">
 							So far: {m.progress}
