@@ -23,12 +23,17 @@ export interface PingOptions {
 export function PingItems({
 	ping,
 	onPicked,
+	asButtons,
 }: {
 	ping: PingOptions;
 	onPicked: () => void;
+	/** Full buttons, for the drawer's popover: a bare menu row there reads as a disabled heading. */
+	asButtons?: boolean;
 }) {
 	const { watching, watchWhat, onWatch, watchingForWhat, onStopWatchFor } =
 		ping;
+	const button =
+		"flex w-full items-center justify-center gap-1.5 rounded-[7px] px-3 py-1.5 text-xs font-semibold";
 	return (
 		<>
 			{(watching || !!watchWhat) && (
@@ -39,12 +44,27 @@ export function PingItems({
 						onWatch();
 						onPicked();
 					}}
-					className={cn(
-						"flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] transition-colors hover:text-primary",
-						watching ? "text-primary" : "text-muted-foreground",
-					)}
+					className={
+						asButtons
+							? cn(
+									button,
+									watching
+										? BUTTON.selected
+										: [
+												BUTTON.secondary,
+												"bg-accent text-foreground ring-primary/50 hover:ring-primary",
+											],
+								)
+							: cn(
+									"flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] transition-colors hover:text-primary",
+									watching ? "text-primary" : "text-muted-foreground",
+								)
+					}
 				>
-					<LuBellRing className="size-3" aria-hidden />
+					<LuBellRing
+						className={cn("size-3", asButtons && "text-primary")}
+						aria-hidden
+					/>
 					{watching ? "Stop pinging me" : `Ping me on ${watchWhat}`}
 				</button>
 			)}
@@ -60,7 +80,11 @@ export function PingItems({
 						onStopWatchFor();
 						onPicked();
 					}}
-					className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-primary transition-colors hover:text-attention"
+					className={
+						asButtons
+							? cn(button, BUTTON.selected)
+							: "flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-primary transition-colors hover:text-attention"
+					}
 				>
 					<LuBellOff className="size-3" aria-hidden />
 					Stop watching
@@ -152,8 +176,8 @@ export function PingWhenButton({
 			</PopoverTrigger>
 			<PopoverContent className="z-[70] w-[260px] p-3">
 				{(ping.watching || ping.watchWhat || ping.onStopWatchFor) && (
-					<div className="mb-2 border-b border-border pb-2">
-						<PingItems ping={ping} onPicked={() => setOpen(false)} />
+					<div className="mb-3 flex flex-col gap-1.5 border-b border-border pb-3">
+						<PingItems ping={ping} onPicked={() => setOpen(false)} asButtons />
 					</div>
 				)}
 				<PingWhenForm
