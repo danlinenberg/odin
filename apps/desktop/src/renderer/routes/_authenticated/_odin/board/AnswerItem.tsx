@@ -154,7 +154,7 @@ export function AnswerItem({
 							<button
 								key={option}
 								type="button"
-								className={ITEM_BUTTON}
+								className={`${ITEM_BUTTON} max-w-full break-words text-left`}
 								onClick={() => answerWith(option)}
 							>
 								{option}
