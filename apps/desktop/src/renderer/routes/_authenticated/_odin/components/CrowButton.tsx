@@ -344,8 +344,8 @@ function TalkBar({ talk }: { talk: ReturnType<typeof useCrowTalk> }) {
 			{talk.stage === "speaking" && (
 				<button
 					type="button"
-					title="Stop the answer and talk"
-					onClick={talk.interrupt}
+					title="Stop the answer and talk (or just start talking)"
+					onClick={() => void talk.interrupt()}
 					className="shrink-0 rounded-md px-2 py-0.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
 				>
 					Interrupt

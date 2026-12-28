@@ -8,10 +8,12 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { InferenceSession, Tensor } from "onnxruntime-node";
 import { pronouncer } from "./pronounce";
-import { wavOf } from "./wav";
+import { trimSilence, wavOf } from "./wav";
 
 /** The most sounds the model takes at once. */
 const MAX_SOUNDS = 510;
+/** 1 is his reading pace; this is how people talk. */
+const SPEED = 1.2;
 /** The voice file holds one style of this size for each length of text. */
 const STYLE = 256;
 
@@ -45,9 +47,11 @@ async function load(dir: string) {
 				1,
 				STYLE,
 			]),
-			speed: new Tensor("float32", [1], [1]),
+			speed: new Tensor("float32", [SPEED], [1]),
 		});
-		return wavOf(waveform?.data as Float32Array).toString("base64");
+		return wavOf(trimSilence(waveform?.data as Float32Array)).toString(
+			"base64",
+		);
 	};
 }
 

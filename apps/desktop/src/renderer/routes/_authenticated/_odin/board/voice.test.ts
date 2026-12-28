@@ -33,6 +33,7 @@ describe("voiceState", () => {
 	it("tells recording, processing and idle apart", () => {
 		expect(voiceState(screen("", "keep holding…"))).toBe("recording");
 		expect(voiceState(screen("", "Voice: processing…"))).toBe("processing");
+		expect(voiceState(screen("", "Transcribing…"))).toBe("processing");
 		expect(voiceState(screen('Try "fix lint"', "? for shortcuts"))).toBe(
 			"idle",
 		);
@@ -79,5 +80,7 @@ describe("settled", () => {
 		expect(settled(false, "", 3000)).toBe(true);
 		expect(settled(false, "Please add a test", 500)).toBe(false);
 		expect(settled(false, "Please add a test", 1000)).toBe(true);
+		expect(settled(false, "Please add a test", 0, true)).toBe(true);
+		expect(settled(false, "", 1000, true)).toBe(false);
 	});
 });

@@ -39,18 +39,26 @@ export function spokenWords(markdown: string): string {
 
 type Message = { role: "user" | "assistant"; text: string; at: string | null };
 
-/** His answer to a question asked at `since`: the newest reply written after it. */
-export function replySince(messages: Message[], since: number): string | null {
-	const reply = messages.findLast(
-		({ role, text, at }) =>
-			role === "assistant" && text.trim() && at && Date.parse(at) >= since,
-	);
-	return reply?.text ?? null;
+/**
+ * What he has written since a question asked at `since`, oldest first. A
+ * message is whole once it is in the transcript, so more only ever follow.
+ * One that is only links (a PR he opened) has nothing to say.
+ */
+export function repliesSince(messages: Message[], since: number): string[] {
+	return messages
+		.filter(
+			({ role, text, at }) =>
+				role === "assistant" &&
+				at &&
+				Date.parse(at) >= since &&
+				text.replace(/https?:\/\/\S+/g, "").trim(),
+		)
+		.map(({ text }) => text);
 }
 
 /** Added to the hidden note of a question asked out loud. */
 export const SPOKEN_NOTE =
-	"I asked this out loud and your reply is read to me. This replaces how your replies usually look: answer in one to three short sentences, the way you would say it, with no lists, headings, code or bare URLs. Still name each session as its link: only the title is read. My words are a transcript, so a word can be misheard: go by what makes sense.";
+	"I asked this out loud and your reply is read to me. This replaces how your replies usually look: start with the answer, in one to three short sentences, the way you would say it, with no lists, headings, code or bare URLs. Still name each session as its link: only the title is read. Each thing you write is read out as you write it: if you have to look something up, first say so in a few words, then write nothing more until you have the answer. My words are a transcript, so a word can be misheard: go by what makes sense.";
 
 // macOS's joke voices and its old robotic ones (MacinTalk, Eloquence).
 const POOR_VOICES =
@@ -115,53 +123,104 @@ function play(wav: string): Promise<boolean> {
 	});
 }
 
-function speakBuiltIn(text: string, onDone: () => void): void {
-	const voices = globalThis.speechSynthesis?.getVoices() ?? [];
-	// No voice installed: nothing would play, and no end would come.
-	if (voices.length === 0) {
-		onDone();
-		return;
-	}
-	const utterance = new SpeechSynthesisUtterance(text);
-	utterance.voice = bestVoice(voices);
-	const done = () => {
-		if (current !== utterance) return;
-		current = null;
-		onDone();
-	};
-	utterance.onend = done;
-	utterance.onerror = done;
-	current = utterance;
-	speechSynthesis.speak(utterance);
+/** The computer's own voice. Never answers once cut. */
+function playBuiltIn(text: string): Promise<void> {
+	return new Promise((resolve) => {
+		const voices = globalThis.speechSynthesis?.getVoices() ?? [];
+		// No voice installed: nothing would play, and no end would come.
+		if (voices.length === 0) return resolve();
+		const utterance = new SpeechSynthesisUtterance(text);
+		utterance.voice = bestVoice(voices);
+		const over = () => {
+			if (current === utterance) resolve();
+		};
+		utterance.onend = over;
+		utterance.onerror = over;
+		current = utterance;
+		speechSynthesis.speak(utterance);
+	});
+}
+
+/** A first sentence longer than this is begun at its first comma. */
+const LONG_START = 60;
+
+/** A long sentence as its first clause and the rest: the shorter is made sooner. */
+export function quickStart(sentence: string): string[] {
+	const cut = sentence.indexOf(", ", 15) + 1;
+	return sentence.length > LONG_START && cut
+		? [sentence.slice(0, cut), sentence.slice(cut + 1)]
+		: [sentence];
 }
 
 /**
- * Say `text`, in place of whatever was being said. `say` makes one sentence a
- * WAV file in his voice, null when it can't. `onDone` is not called once cut.
+ * Says an answer while it is still being written, in place of whatever was
+ * being said: `add` more of it, and `finish` when there is no more. `say` makes
+ * one sentence a WAV file in his voice, null when it can't. `onTalking` hears
+ * him start and fall silent, and whether it is his own voice; `onDone` that he
+ * said it all. Neither is called once cut.
  */
-export async function speak(
-	text: string,
-	onDone: () => void,
-	say: (sentence: string) => Promise<string | null>,
-): Promise<void> {
+export function startSpeaking({
+	say,
+	onTalking,
+	onDone,
+}: {
+	say: (sentence: string) => Promise<string | null>;
+	onTalking?: (talking: boolean, ownVoice: boolean) => void;
+	onDone?: () => void;
+}): { add: (text: string) => void; finish: () => void } {
 	stopSpeaking();
 	const mine = turn;
-	const parts = sentences(text);
+	const parts: string[] = [];
+	const made: (Promise<string | null> | undefined)[] = [];
+	let at = 0;
+	let busy = false;
+	let finished = false;
 	const make = (i: number) => {
 		const part = parts[i];
-		return part ? say(part).catch(() => null) : null;
+		if (part) made[i] ??= say(part).catch(() => null);
+		return made[i];
 	};
-	let next = make(0);
-	for (let i = 0; i < parts.length; i++) {
-		const wav = await next;
-		if (turn !== mine) return;
-		// Made while this one plays, so he goes on without a gap.
-		next = wav ? make(i + 1) : null;
-		const played = wav ? await play(wav) : false;
-		if (turn !== mine) return;
-		if (!played) return speakBuiltIn(parts.slice(i).join(" "), onDone);
-	}
-	onDone();
+	const run = async () => {
+		if (busy || turn !== mine) return;
+		busy = true;
+		while (at < parts.length) {
+			const wav = await make(at);
+			if (turn !== mine) return;
+			onTalking?.(true, !!wav);
+			// Made while this one plays, so he goes on without a gap.
+			if (wav) void make(at + 1);
+			const played = wav ? await play(wav) : false;
+			if (turn !== mine) return;
+			if (played) {
+				at++;
+				continue;
+			}
+			const rest = parts.slice(at).join(" ");
+			at = parts.length;
+			if (wav) onTalking?.(true, false);
+			await playBuiltIn(rest);
+			if (turn !== mine) return;
+		}
+		busy = false;
+		if (finished) onDone?.();
+		else onTalking?.(false, false);
+	};
+	return {
+		add: (text) => {
+			if (turn !== mine) return;
+			const [first, ...rest] = sentences(text);
+			if (!first) return;
+			parts.push(...(busy ? [first] : quickStart(first)), ...rest);
+			// The next to be said, when he is still on the one before it.
+			if (busy) void make(at + 1);
+			else void run();
+		},
+		finish: () => {
+			if (finished || turn !== mine) return;
+			finished = true;
+			if (!busy) onDone?.();
+		},
+	};
 }
 
 export function stopSpeaking(): void {

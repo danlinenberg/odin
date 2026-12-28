@@ -51,7 +51,8 @@ export function voiceState(screen: string): VoiceState {
 	const i = inputLine(lines);
 	if (i < 0) return "idle";
 	const box = lines.slice(i - 1).join("\n");
-	if (/Voice: processing/.test(box)) return "processing";
+	// "Transcribing…" since Claude Code 2.1.358 at the latest.
+	if (/Voice: processing|Transcribing…/.test(box)) return "processing";
 	// The words sit at the right end of the status line, and a wide status
 	// line pushes them off screen. The level meter at the cursor doesn't move.
 	if (
@@ -76,13 +77,21 @@ const DONE_MS = 20_000;
 
 /**
  * After the release, the box holds Claude's final text once it sat still
- * `stillMs`. Claude shows "Voice: processing" until it is done, so after that
- * one quiet read is enough. A wide status line can hide that hint: then wait
+ * `stillMs`. Claude shows "Transcribing…" until it is done, so after that
+ * one quiet read is enough, as it is when you had `paused` before the release:
+ * the words were all in. A wide status line can hide that hint: then wait
  * longer, and longest for an empty box - when Claude hears nothing it clears
  * the box and says nothing.
  */
-export function settled(sawProcessing: boolean, text: string, stillMs: number) {
-	return stillMs >= (sawProcessing ? 0 : text ? 1000 : 3000);
+export function settled(
+	sawProcessing: boolean,
+	text: string,
+	stillMs: number,
+	paused = false,
+) {
+	return (
+		stillMs >= (sawProcessing || (paused && text) ? 0 : text ? 1000 : 3000)
+	);
 }
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -91,6 +100,8 @@ type Hold = {
 	/** Lets the held Space go. */
 	pump?: () => void;
 	released: boolean;
+	/** Released after a pause, not on your last word. */
+	paused?: boolean;
 	/** Ended by `cancel`: what was heard goes nowhere. */
 	cancelled?: boolean;
 };
@@ -221,7 +232,7 @@ export function useHoldToTalk({
 			if (now === null || now !== last) {
 				last = now;
 				since = Date.now();
-			} else if (settled(sawProcessing, now, Date.now() - since)) {
+			} else if (settled(sawProcessing, now, Date.now() - since, h.paused)) {
 				text = now;
 				break;
 			}
@@ -260,10 +271,11 @@ export function useHoldToTalk({
 		else h.timer = setTimeout(start, HOLD_MS);
 	};
 
-	const release = () => {
+	const release = (paused = false) => {
 		const h = hold.current;
 		if (!h || h.released) return;
 		h.released = true;
+		h.paused = paused;
 		if (h.timer) {
 			clearTimeout(h.timer);
 			hold.current = null;
@@ -294,7 +306,9 @@ export function useHoldToTalk({
 		heard,
 		holding: () => hold.current !== null,
 		press,
-		release,
+		release: () => release(),
+		/** Release once you had fallen silent: the words are in already. */
+		releasePaused: () => release(true),
 		cancel,
 	};
 }

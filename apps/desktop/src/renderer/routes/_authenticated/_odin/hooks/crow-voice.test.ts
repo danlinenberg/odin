@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import {
 	bestVoice,
-	replySince,
+	quickStart,
+	repliesSince,
 	sentences,
-	speak,
 	spokenWords,
+	startSpeaking,
 	stopSpeaking,
 } from "./crow-voice";
 
@@ -40,26 +41,39 @@ describe("spokenWords", () => {
 	});
 });
 
-describe("replySince", () => {
-	const at = (s: number) => new Date(s * 1000).toISOString();
-	const old = { role: "assistant" as const, text: "Old.", at: at(10) };
-
-	test("never the answer to the question before", () => {
-		expect(replySince([old], 20_000)).toBeNull();
-		expect(
-			replySince([old, { role: "user", text: "And?", at: at(21) }], 20_000),
-		).toBeNull();
+test("repliesSince: what he wrote after the question, but not a bare link", () => {
+	const said = (text: string, s: number) => ({
+		role: "assistant" as const,
+		text,
+		at: new Date(s * 1000).toISOString(),
 	});
-
-	test("the newest reply after the question", () => {
-		const said = (text: string, s: number) => ({ ...old, text, at: at(s) });
-		expect(
-			replySince([old, said("Looking.", 22), said("Found it.", 30)], 20_000),
-		).toBe("Found it.");
-	});
+	expect(
+		repliesSince(
+			[
+				said("Old.", 10),
+				{ ...said("And?", 21), role: "user" },
+				said("Looking.", 22),
+				said("https://example.com/pull/12", 25),
+				said("Found it.", 30),
+			],
+			20_000,
+		),
+	).toEqual(["Looking.", "Found it."]);
 });
 
-describe("speak", () => {
+/** The whole answer at once. */
+const speak = async (
+	text: string,
+	onDone: () => void,
+	say: (sentence: string) => Promise<string | null>,
+) => {
+	const speaker = startSpeaking({ say, onDone });
+	speaker.add(text);
+	speaker.finish();
+	await new Promise((resolve) => setTimeout(resolve, 5));
+};
+
+describe("startSpeaking", () => {
 	const said: { text?: string; onend?: () => void }[] = [];
 	const install = (voices: unknown[]) =>
 		Object.assign(globalThis, {
@@ -86,6 +100,7 @@ describe("speak", () => {
 		await speak("One. Two.", done, noVoice);
 		expect(said.map((u) => u.text)).toEqual(["One. Two."]);
 		said[0]?.onend?.();
+		await settle();
 		expect(done).toHaveBeenCalledTimes(1);
 		await speak("Three.", done, noVoice);
 		stopSpeaking();
@@ -133,6 +148,7 @@ describe("speak", () => {
 		expect(said.map((u) => u.text)).toEqual(["Three. Four."]);
 		expect(done).not.toHaveBeenCalled();
 		said[0]?.onend?.();
+		await settle();
 		expect(done).toHaveBeenCalledTimes(1);
 
 		void speak("Five. Six.", done, say);
@@ -142,6 +158,31 @@ describe("speak", () => {
 		await settle();
 		expect(played[2]?.paused).toBe(true);
 		expect(played).toHaveLength(3);
+		expect(done).toHaveBeenCalledTimes(1);
+	});
+
+	test("speaks while the answer is still being written", async () => {
+		install([{ name: "Samantha", lang: "en-US" }]);
+		const done = mock(() => {});
+		const talking: boolean[] = [];
+		const speaker = startSpeaking({
+			say: noVoice,
+			onTalking: (now) => talking.push(now),
+			onDone: done,
+		});
+		speaker.add("Let me look.");
+		await settle();
+		said[0]?.onend?.();
+		await settle();
+		expect(talking).toEqual([true, false]);
+		expect(done).not.toHaveBeenCalled();
+		speaker.add("It shipped.");
+		speaker.finish();
+		await settle();
+		expect(said.map((u) => u.text)).toEqual(["Let me look.", "It shipped."]);
+		expect(done).not.toHaveBeenCalled();
+		said[1]?.onend?.();
+		await settle();
 		expect(done).toHaveBeenCalledTimes(1);
 	});
 });
@@ -157,6 +198,20 @@ test("sentences: one at a time, a long one cut at a comma", () => {
 	expect(parts).toHaveLength(2);
 	expect(parts[0]?.endsWith("end,")).toBe(true);
 	expect(parts.join(" ")).toBe(long);
+});
+
+test("quickStart: a long first sentence begins at a comma, a number is not one", () => {
+	expect(quickStart("It shipped, in the end.")).toEqual([
+		"It shipped, in the end.",
+	]);
+	expect(
+		quickStart(
+			"We stream all of the 400,000 rows, five thousand at a time, into one file.",
+		),
+	).toEqual([
+		"We stream all of the 400,000 rows,",
+		"five thousand at a time, into one file.",
+	]);
 });
 
 describe("bestVoice", () => {

@@ -2,14 +2,23 @@ import { toast } from "@odin/ui/sonner";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useTabsStore } from "renderer/stores/tabs/store";
+import { interruptClaude } from "shared/interrupt-claude";
 import { useHoldToTalk } from "../board/voice";
-import { replySince, speak, spokenWords, stopSpeaking } from "./crow-voice";
+import { hearSpeech } from "./crow-ear";
+import {
+	repliesSince,
+	spokenWords,
+	startSpeaking,
+	stopSpeaking,
+} from "./crow-voice";
 
 /** No new word for this long after you spoke: your turn is over. */
-const PAUSE_MS = 2_000;
+const PAUSE_MS = 1_500;
+/** The same, when your words so far end a sentence. */
+const SENTENCE_PAUSE_MS = 1_000;
 /** Nothing said for this long: the conversation ends, and the microphone with it. */
 const SILENCE_MS = 30_000;
-const POLL_MS = 500;
+const POLL_MS = 250;
 /** How long a finished turn's reply may take to reach the transcript. */
 const REPLY_MS = 10_000;
 
@@ -23,7 +32,7 @@ export type TalkStage =
 /**
  * A spoken conversation with the raven: he listens until you pause, answers,
  * says the answer, and listens again, until you end it. Claude Code's own
- * voice input takes your words down (useHoldToTalk) and crow-voice says his. He never listens while he speaks: he would hear himself.
+ * voice input takes your words down (useHoldToTalk) and crow-voice says his, as he writes it. Talk over him and he stops and listens.
  */
 export function useCrowTalk({
 	listenIn,
@@ -39,13 +48,12 @@ export function useCrowTalk({
 	// Each start and end makes a new run, so what an ended one still awaits is dropped.
 	const run = useRef(0);
 
-	const sayAloud = useCallback(
-		(text: string, onDone: () => void) =>
-			speak(text, onDone, (sentence) =>
-				utils.client.voice.huginnSays.mutate({ text: sentence }),
-			),
+	const say = useCallback(
+		(sentence: string) =>
+			utils.client.voice.huginnSays.mutate({ text: sentence }),
 		[utils],
 	);
+	const [ownVoice, setOwnVoice] = useState(false);
 
 	const end = useCallback(() => {
 		run.current++;
@@ -110,45 +118,51 @@ export function useCrowTalk({
 	useEffect(() => {
 		if (stage !== "listening" || phase !== "listening") return;
 		const timer = setTimeout(
-			() => hold.current.release(),
-			heard ? PAUSE_MS : SILENCE_MS,
+			() => hold.current.releasePaused(),
+			!heard ? SILENCE_MS : /[.!?]$/.test(heard) ? SENTENCE_PAUSE_MS : PAUSE_MS,
 		);
 		return () => clearTimeout(timer);
 	}, [stage, phase, heard]);
 
+	const answering = stage === "thinking" || stage === "speaking";
 	useEffect(() => {
-		if (stage !== "thinking") return;
-		let last: string | null = null;
+		if (!answering) return;
+		let said = 0;
 		let doneAt = 0;
 		let reading = false;
 		let over = false;
-		const say = (text: string) => {
-			setStage("speaking");
-			void sayAloud(spokenWords(text), () => setStage("listening"));
-		};
+		const speaker = startSpeaking({
+			say,
+			onTalking: (talking, own) => {
+				setOwnVoice(own);
+				setStage(talking ? "speaking" : "thinking");
+			},
+			onDone: () => setStage("listening"),
+		});
 		const look = async () => {
 			const pane = useTabsStore.getState().panes[paneId];
 			// New chat, or its Claude ended: nobody left to answer.
 			if (!pane) return end();
-			if (pane.status === "working") {
-				doneAt = 0;
-				return;
-			}
 			if (pane.status === "permission" || pane.status === "failed") {
 				end();
-				void sayAloud("I need you to look at the screen.", () => {});
+				startSpeaking({ say }).add("I need you to look at the screen.");
 				return;
 			}
-			doneAt ||= Date.now();
+			const working = pane.status === "working";
+			if (working) doneAt = 0;
+			else doneAt ||= Date.now();
 			const read = await utils.client.terminal.readClaudeTranscript
 				.query({ sessionId: pane.claudeSessionId ?? "" })
 				.catch(() => null);
 			if (over) return;
-			const reply = replySince(read?.messages ?? [], askedAt.current);
-			// Read twice the same: his last words are in, not only the ones before a tool ran.
-			if (reply && reply === last) return say(reply);
-			last = reply;
-			if (!reply && Date.now() - doneAt > REPLY_MS) {
+			const replies = repliesSince(read?.messages ?? [], askedAt.current);
+			const fresh = replies.slice(said);
+			said = Math.max(said, replies.length);
+			for (const reply of fresh) speaker.add(spokenWords(reply));
+			if (working || fresh.length) return;
+			// Nothing new after his turn ended: that was all of it.
+			if (said) speaker.finish();
+			else if (Date.now() - doneAt > REPLY_MS) {
 				end();
 				toast.error("The raven finished without an answer to read out");
 			}
@@ -164,7 +178,31 @@ export function useCrowTalk({
 			over = true;
 			clearInterval(timer);
 		};
-	}, [stage, paneId, utils, end, sayAloud]);
+	}, [answering, paneId, utils, end, say]);
+
+	/** Cut his answer short, and the work behind it, and listen. */
+	const interrupt = useCallback(async () => {
+		const mine = run.current;
+		stopSpeaking();
+		if (useTabsStore.getState().panes[paneId]?.status === "working") {
+			setStage("starting");
+			const { write, readScreen } = utils.client.terminal;
+			await interruptClaude(write.mutate, readScreen.query, paneId).catch(
+				(error) => console.warn("[huginn-voice] can't stop his turn:", error),
+			);
+			// Claude fires no Stop hook on an interrupt.
+			useTabsStore.getState().setPaneStatus(paneId, "idle");
+			if (run.current !== mine) return;
+		}
+		setStage("listening");
+	}, [paneId, utils]);
+
+	// Only over his own voice: the computer's plays outside the echo
+	// canceller's reach, and he would stop at the sound of himself.
+	const speaking = stage === "speaking" && ownVoice;
+	useEffect(() => {
+		if (speaking) return hearSpeech(() => void interrupt());
+	}, [speaking, interrupt]);
 
 	// Closing his panel ends it: no microphone stays on out of sight.
 	useEffect(() => end, [end]);
@@ -174,10 +212,6 @@ export function useCrowTalk({
 		heard,
 		start,
 		end,
-		/** Cut his answer short and talk. */
-		interrupt: () => {
-			stopSpeaking();
-			setStage("listening");
-		},
+		interrupt,
 	};
 }

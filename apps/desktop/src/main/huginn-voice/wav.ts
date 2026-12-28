@@ -1,4 +1,19 @@
 const RATE = 24_000;
+const SILENT = 0.01;
+
+/**
+ * The model leaves 0.8 s of silence around each sentence, which made a pause
+ * at every full stop: keep a breath of it.
+ */
+export function trimSilence(samples: Float32Array): Float32Array {
+	const first = samples.findIndex((s) => Math.abs(s) > SILENT);
+	if (first < 0) return samples;
+	const last = samples.findLastIndex((s) => Math.abs(s) > SILENT);
+	return samples.subarray(
+		Math.max(0, first - RATE * 0.05),
+		last + 1 + RATE * 0.2,
+	);
+}
 
 /** Samples from -1 to 1 as a 16-bit mono WAV file. */
 export function wavOf(samples: Float32Array): Buffer {
