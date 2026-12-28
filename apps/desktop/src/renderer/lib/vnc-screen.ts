@@ -9,12 +9,19 @@ const XK_Super_L = 0xffeb;
  * JPEG at quality 4 (4:2:0, about 60) instead of noVNC's 6. Measured on a
  * scrolling Electron app through x11vnc, that sends 37% fewer bytes per
  * frame, and the link to the host, not the decoding, sets the frame rate.
- * x11vnc keeps flat UI areas such as text lossless either way.
+ * x11vnc keeps flat UI areas such as text lossless either way. A HiDPI screen
+ * (wider than 1920) takes quality 2: its smaller pixels hide the difference,
+ * and 1.5x the resolution then runs at about the frame rate of 1x.
  * Returns what undoes the clipboard hooks.
  */
 export function tuneForLink(rfb: RFB, screen: HTMLElement): () => void {
 	rfb.scaleViewport = true;
 	rfb.qualityLevel = 4;
+	// noVNC sizes its canvas to the host's screen before it says connected.
+	rfb.addEventListener("connect", () => {
+		if ((screen.querySelector("canvas")?.width ?? 0) > 1920)
+			rfb.qualityLevel = 2;
+	});
 	return shareClipboard(rfb, screen);
 }
 
