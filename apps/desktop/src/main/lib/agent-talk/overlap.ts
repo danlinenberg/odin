@@ -15,6 +15,7 @@ import { CONNECT_NOTE_START } from "shared/session-group";
 import {
 	askNote,
 	autoTopicsPrompt,
+	heldMatches,
 	isTopicId,
 	MIN_AUTO_SESSIONS,
 	matchIdFor,
@@ -80,6 +81,8 @@ type MatchState = {
 	about?: string;
 	progress?: string;
 	myYes?: boolean;
+	/** When I said it: it holds other questions back only so long. */
+	yesAt?: number;
 	/** I said no: the bar keeps it, so a yes later still works. */
 	myNo?: boolean;
 	/** Why, in my words: sent to them only when I wrote one. */
@@ -91,6 +94,8 @@ type MatchState = {
 	/** My yes reached them. */
 	sent?: boolean;
 	told?: boolean;
+	/** My session hasn't got the note yet: another teammate's question goes first. */
+	unasked?: boolean;
 	/** A conversation already started from it. */
 	used?: boolean;
 	at: number;
@@ -225,6 +230,13 @@ const deliver = async (paneId: string, text: string) => {
 	if (isTopicId(paneId)) return;
 	await (await import("./index")).deliver(paneId, text);
 };
+
+/** Tells my session about the question, or leaves that to the tick while it waits its turn. */
+async function noteAsk(state: OverlapState, id: string) {
+	const m = state.matches[id];
+	m.unasked = heldMatches(state.matches).has(id) || undefined;
+	if (!m.unasked) await deliver(m.paneId, askNote(m.follows));
+}
 
 /** Sonnet's answer to a prompt, with no tools and no transcript left behind. */
 export async function askSonnet(prompt: string): Promise<string> {
@@ -381,7 +393,7 @@ handle("/sessions", async (key, body) => {
 		};
 		// `mine` is opaque: it only keeps them from asking about this pair again.
 		found.push({ id, session: pair.theirs, mine: pair.mine, topic });
-		if (!talking) await deliver(pair.mine, askNote());
+		if (!talking) await noteAsk(state, id);
 	}
 	save(state);
 	return { matches: found };
@@ -509,10 +521,13 @@ export function pendingMatches(): {
 	theirNo?: string;
 }[] {
 	const panes = appState.data.tabsState.panes ?? {};
+	const held = heldMatches(load().matches);
 	return Object.entries(load().matches)
 		.filter(
-			([, m]) =>
-				!m.told && (isTopicId(m.paneId) ? mySide(m.paneId) : panes[m.paneId]),
+			([id, m]) =>
+				!m.told &&
+				!held.has(id) &&
+				(isTopicId(m.paneId) ? mySide(m.paneId) : panes[m.paneId]),
 		)
 		.map(([id, m]) => ({
 			id,
@@ -583,6 +598,7 @@ export async function answerMatch(
 	}
 	m.myNo = undefined;
 	m.myYes = true;
+	m.yesAt = Date.now();
 	save(state);
 	await deliver(
 		m.paneId,
@@ -681,7 +697,7 @@ export async function overlapTick(): Promise<void> {
 					at: Date.now(),
 					myYes: talking || undefined,
 				};
-				if (!talking) await deliver(paneId, askNote(follows));
+				if (!talking) await noteAsk(state, id);
 			}
 		} catch {
 			// Their Odin is closed, asleep or has this off: try again next minute.
@@ -691,6 +707,10 @@ export async function overlapTick(): Promise<void> {
 		if (m.myYes && !m.sent) await sendYes(id).catch(() => {});
 		else if (m.myNo && m.noReason && !m.noSent)
 			await sendNo(id).catch(() => {});
+	// The question before it is settled: this one's turn.
+	for (const [id, m] of Object.entries(state.matches))
+		if (m.unasked && !m.myYes && !m.told && mySide(m.paneId))
+			await noteAsk(state, id);
 	// A waiting question shows their session as it is now.
 	for (const [id, m] of Object.entries(state.matches)) {
 		if (m.myYes || m.myNo || !team().peers[m.peer]) continue;
