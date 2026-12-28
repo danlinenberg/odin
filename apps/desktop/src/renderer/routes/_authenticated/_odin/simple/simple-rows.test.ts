@@ -5,8 +5,8 @@ import {
 	type Placed,
 	placeOf,
 	type SimpleStatus,
-	type SimpleView,
 	statusOf,
+	whoOf,
 } from "./simple-rows";
 
 const AT = new Date(2026, 5, 10, 12).getTime();
@@ -73,10 +73,26 @@ describe("groupsOf", () => {
 						due,
 						at: 0,
 					});
-		const shown = (["today", "tonight", "later"] as SimpleView[]).flatMap(
-			(view) => groupsOf(rows, view).flatMap((g) => g.rows.map((r) => r.key)),
-		);
+		const shown = groupsOf(rows).flatMap((g) => g.rows.map((r) => r.key));
 		expect(shown.sort()).toEqual(rows.map((r) => r.key).sort());
 		expect(needsYouCount(rows)).toBe(8);
+	});
+
+	it("puts what is for now first", () => {
+		const row = { status: "todo" as const, due: null, at: 0 };
+		const [todo] = groupsOf([
+			{ ...row, key: "a", place: "today", due: "2026-06-10" },
+			{ ...row, key: "b", place: "now" },
+		]);
+		expect(todo?.rows.map((r) => r.key)).toEqual(["b", "a"]);
+	});
+});
+
+describe("whoOf", () => {
+	it("is Odin while it works or when it starts by itself", () => {
+		const row = { key: "a", due: null, at: 0 };
+		expect(whoOf({ ...row, status: "progress", place: "today" })).toBe("Odin");
+		expect(whoOf({ ...row, status: "todo", place: "tonight" })).toBe("Odin");
+		expect(whoOf({ ...row, status: "review", place: "today" })).toBe("You");
 	});
 });

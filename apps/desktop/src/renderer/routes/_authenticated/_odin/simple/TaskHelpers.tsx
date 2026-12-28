@@ -6,27 +6,29 @@ import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useId, useState } from "react";
 import type { IconType } from "react-icons";
 import {
+	LuArchive,
 	LuBot,
 	LuCloud,
 	LuCode,
-	LuMoon,
-	LuRepeat,
+	LuEllipsis,
+	LuFolder,
 	LuScale,
 	LuShip,
 } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useDangerMode } from "renderer/stores/danger-mode";
-import { useNextInLinePrompt } from "renderer/stores/next-in-line-prompt";
 import { useSimpleMode } from "renderer/stores/simple-mode";
-import { cronOf, DEFAULT_SCHEDULE, describeCron } from "shared/cron";
+import { MetaOptionSelect } from "../all/MetaOptionSelect";
+import { useTaskMeta } from "../all/task-meta";
 import { useTalkWithTeammate } from "../board/AgentTalkPanel";
-import { SECTION_LABEL } from "../components/FeedChrome";
+import { FeedSelect } from "../components/FeedChrome";
+import { BUTTON } from "../components/pill";
 import { useCheckOne } from "../hooks/useBacklogReview";
-import { useMyTasks } from "../hooks/useOdinTasks";
 import { Btn, FIELD } from "./ui";
 import { useOpenInFull } from "./use-open-in-full";
-import { canRunTonight, type RowActions } from "./use-row-actions";
+import type { RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
+import { WhenMenu } from "./WhenMenu";
 
 /** How a task will start: what its switches say before there is a session. */
 export interface StartWith {
@@ -35,8 +37,8 @@ export interface StartWith {
 }
 
 /**
- * Everything Odin can do for one task, in one place: each of Odin's features
- * as a switch or a button on the task, saying what it does to this one.
+ * What you can change about a task: when, on Autopilot or not, and under More
+ * each of Odin's other features, saying what it does to this one.
  */
 export function TaskHelpers({
 	row,
@@ -50,87 +52,134 @@ export function TaskHelpers({
 	onStartWith: (next: StartWith) => void;
 }) {
 	const { pane } = row;
-	const navigate = useNavigate();
-	const openInFull = useOpenInFull();
-	const nightStart = useNextInLinePrompt((s) => s.offHours.start);
-	const { data: remote } = electronTrpc.remoteHost.get.useQuery();
+	const id = useId();
 	const running = useDangerMode((s) => !!pane && !!s.on[pane.id]);
 	const toggleAutopilot = useDangerMode((s) => s.toggle);
-	const onHost = startWith.onHost ?? remote?.host?.on ?? false;
-
+	const autopilot = pane ? running : startWith.autopilot;
 	return (
-		<section
-			aria-label="What Odin can do here"
-			data-compact={pane ? "" : undefined}
-			className="group/helpers @container shrink-0"
-		>
-			<h3
-				className={cn(SECTION_LABEL, "pt-0 group-data-compact/helpers:sr-only")}
+		<div className="flex flex-wrap items-center gap-2">
+			<WhenMenu row={row} actions={actions} />
+			<label
+				htmlFor={id}
+				title="Odin goes on without asking you at every step"
+				className={cn(
+					"flex h-6 cursor-pointer items-center gap-1.5 rounded-[7px] px-2.5 text-xs font-semibold",
+					autopilot ? BUTTON.selected : BUTTON.secondary,
+				)}
 			>
-				What Odin can do here
-			</h3>
-			<div className="grid grid-cols-1 gap-2 @md:grid-cols-2 group-data-compact/helpers:flex group-data-compact/helpers:flex-wrap group-data-compact/helpers:gap-1.5">
-				<Toggle
-					Icon={LuShip}
-					name="Autopilot"
-					says="Goes on without asking you at every step"
-					on={pane ? running : startWith.autopilot}
-					onChange={(on) =>
+				<LuShip className="size-3" aria-hidden />
+				Autopilot
+				<Switch
+					id={id}
+					checked={autopilot}
+					onCheckedChange={(on) =>
 						pane
 							? toggleAutopilot(pane.id, on)
 							: onStartWith({ ...startWith, autopilot: on })
 					}
 				/>
-				{(row.tonight || canRunTonight(row)) && (
-					<Toggle
-						Icon={LuMoon}
-						name="Run tonight"
-						says={`Starts by itself at ${nightStart}, the result waits here in the morning`}
-						on={row.tonight}
-						onChange={(on) => actions.setTonight(row, on)}
+			</label>
+			<Popover>
+				<PopoverTrigger asChild>
+					<Btn>
+						<LuEllipsis className="size-3" aria-hidden />
+						More
+					</Btn>
+				</PopoverTrigger>
+				<PopoverContent align="start" className="w-[340px] p-2">
+					<More
+						row={row}
+						actions={actions}
+						startWith={startWith}
+						onStartWith={onStartWith}
 					/>
-				)}
-				{!pane &&
-					(remote?.host ? (
-						<Toggle
-							Icon={LuCloud}
-							name="Run remotely"
-							says={`On ${remote.host.name || "your remote host"}, so your computer can sleep`}
-							on={onHost}
-							onChange={(on) => onStartWith({ ...startWith, onHost: on })}
-						/>
-					) : (
-						<Tile
-							Icon={LuCloud}
-							name="Run remotely"
-							says="On another computer, so yours can sleep"
-							end={
-								<Small onClick={() => navigate({ to: "/settings/remote" })}>
-									Set up
-								</Small>
-							}
-						/>
-					))}
-				{pane?.odinRemote && (
+				</PopoverContent>
+			</Popover>
+		</div>
+	);
+}
+
+function More({
+	row,
+	actions,
+	startWith,
+	onStartWith,
+}: React.ComponentProps<typeof TaskHelpers>) {
+	const { pane } = row;
+	const navigate = useNavigate();
+	const openInFull = useOpenInFull();
+	const { data: remote } = electronTrpc.remoteHost.get.useQuery();
+	const project = useTaskMeta((s) => s.projects[row.key] ?? "");
+	const setProject = useTaskMeta((s) => s.setProject);
+	const onHost = startWith.onHost ?? remote?.host?.on ?? false;
+	return (
+		<section aria-label="More for this task" className="flex flex-col gap-1.5">
+			<AskTeammate row={row} />
+			{/* One you typed yourself has no source to check it against. */}
+			{row.url && <StillNeeded row={row} />}
+			{!pane &&
+				(remote?.host ? (
+					<Toggle
+						Icon={LuCloud}
+						name="Run remotely"
+						says={`On ${remote.host.name || "your remote host"}, so your computer can sleep`}
+						on={onHost}
+						onChange={(on) => onStartWith({ ...startWith, onHost: on })}
+					/>
+				) : (
 					<Tile
 						Icon={LuCloud}
-						name="Runs remotely"
-						says="It goes on when your computer sleeps"
+						name="Run remotely"
+						says="On another computer, so yours can sleep"
+						end={
+							<Btn onClick={() => navigate({ to: "/settings/remote" })}>
+								Set up
+							</Btn>
+						}
 					/>
-				)}
-				<AskTeammate row={row} />
-				{/* One you typed yourself has no source to check it against. */}
-				{row.url && <StillNeeded row={row} />}
-				{row.item && <Repeat row={row} />}
-				{pane && (
-					<Tile
-						Icon={LuCode}
-						name="Code and terminal"
-						says="The session itself, on the Dev Board"
-						end={<Small onClick={() => openInFull(pane.id)}>Open</Small>}
-					/>
-				)}
-			</div>
+				))}
+			{pane?.odinRemote && (
+				<Tile
+					Icon={LuCloud}
+					name="Runs remotely"
+					says="It goes on when your computer sleeps"
+				/>
+			)}
+			{pane && (
+				<Tile
+					Icon={LuCode}
+					name="Code and terminal"
+					says="The session itself, on the Dev Board"
+					end={<Btn onClick={() => openInFull(pane.id)}>Open</Btn>}
+				/>
+			)}
+			{row.item && (
+				<Tile
+					Icon={LuFolder}
+					name="Project"
+					says="Keeps related tasks together"
+					end={
+						<MetaOptionSelect
+							kind="project"
+							value={project}
+							empty={<option value="">No project</option>}
+							onChange={(id) => setProject(row.key, id || null)}
+							inputClassName="w-[130px] rounded-full border border-primary bg-card px-2.5 py-1 text-[12px] text-foreground outline-none"
+							select={(value, onChange, options) => (
+								<FeedSelect value={value} onChange={onChange} title="Project">
+									{options}
+								</FeedSelect>
+							)}
+						/>
+					}
+				/>
+			)}
+			<Tile
+				Icon={LuArchive}
+				name="Archive"
+				says="Not needed. You can put it back from Done"
+				end={<Btn onClick={() => actions.archive([row])}>Archive</Btn>}
+			/>
 		</section>
 	);
 }
@@ -156,9 +205,7 @@ function AskTeammate({ row }: { row: SimpleRow }) {
 			<Tile
 				{...tile}
 				end={
-					<Small onClick={() => openInFull(undefined, "/agent-talk")}>
-						Set up
-					</Small>
+					<Btn onClick={() => openInFull(undefined, "/agent-talk")}>Set up</Btn>
 				}
 			/>
 		);
@@ -193,7 +240,7 @@ function AskTeammate({ row }: { row: SimpleRow }) {
 			end={
 				<Popover open={open} onOpenChange={setOpen}>
 					<PopoverTrigger asChild>
-						<Small>Ask</Small>
+						<Btn>Ask</Btn>
 					</PopoverTrigger>
 					<PopoverContent align="end" className="w-80 p-3">
 						<form
@@ -266,60 +313,9 @@ function StillNeeded({ row }: { row: SimpleRow }) {
 			name="Is it still needed?"
 			says={answer ?? "Odin checks if somebody already dealt with it"}
 			end={
-				<Small disabled={one.checking} onClick={() => void check()}>
+				<Btn disabled={one.checking} onClick={() => void check()}>
 					{one.checking ? "Checking..." : "Check"}
-				</Small>
-			}
-		/>
-	);
-}
-
-const TIMES = [
-	cronOf({ ...DEFAULT_SCHEDULE, repeat: "daily" }),
-	cronOf({ ...DEFAULT_SCHEDULE, repeat: "days", weekdays: [1, 2, 3, 4, 5] }),
-	cronOf({ ...DEFAULT_SCHEDULE, repeat: "days", weekdays: [0] }),
-	cronOf({ ...DEFAULT_SCHEDULE, repeat: "days", weekdays: [1] }),
-	cronOf({ ...DEFAULT_SCHEDULE, repeat: "monthly", day: 1 }),
-];
-
-/** An automation out of this task. */
-function Repeat({ row }: { row: SimpleRow }) {
-	const { add } = useMyTasks();
-	const [open, setOpen] = useState(false);
-	return (
-		<Tile
-			Icon={LuRepeat}
-			name="Repeat it"
-			says="Odin does it again on the days you pick"
-			end={
-				<Popover open={open} onOpenChange={setOpen}>
-					<PopoverTrigger asChild>
-						<Small>Pick days</Small>
-					</PopoverTrigger>
-					<PopoverContent align="end" className="flex w-64 flex-col p-1.5">
-						{TIMES.map((cron) => (
-							<button
-								key={cron}
-								type="button"
-								onClick={() => {
-									add(
-										[row.title, row.item?.launch.description]
-											.filter(Boolean)
-											.join("\n"),
-										cron,
-									);
-									setOpen(false);
-									toast.success("Odin will repeat it", {
-										description: `It runs ${describeCron(cron)}, and is under Repeats in the list.`,
-									});
-								}}
-								className="rounded-[7px] px-2.5 py-1.5 text-left text-[12px] outline-none first-letter:uppercase hover:bg-secondary focus-visible:bg-secondary"
-							>
-								{describeCron(cron)}
-							</button>
-						))}
-					</PopoverContent>
-				</Popover>
+				</Btn>
 			}
 		/>
 	);
@@ -365,7 +361,7 @@ function Tile({
 	const words = (
 		<>
 			<span className="block text-[12px] font-semibold">{name}</span>
-			<span className="line-clamp-2 text-[12px] leading-snug text-muted-foreground group-data-compact/helpers:hidden">
+			<span className="line-clamp-2 text-[12px] leading-snug text-muted-foreground">
 				{says}
 			</span>
 		</>
@@ -374,7 +370,7 @@ function Tile({
 		<div
 			title={says}
 			className={cn(
-				"flex items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2 group-data-compact/helpers:h-7 group-data-compact/helpers:gap-1.5 group-data-compact/helpers:rounded-[7px] group-data-compact/helpers:px-2 group-data-compact/helpers:py-0",
+				"flex items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2",
 				on && "border-primary/40 bg-primary/10",
 			)}
 		>
@@ -396,10 +392,3 @@ function Tile({
 		</div>
 	);
 }
-
-const Small = (props: React.ComponentProps<typeof Btn>) => (
-	<Btn
-		{...props}
-		className="group-data-compact/helpers:bg-transparent group-data-compact/helpers:px-1 group-data-compact/helpers:py-0 group-data-compact/helpers:text-primary-ink group-data-compact/helpers:shadow-none group-data-compact/helpers:ring-0"
-	/>
-);

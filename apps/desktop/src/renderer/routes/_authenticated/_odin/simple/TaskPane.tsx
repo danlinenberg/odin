@@ -1,17 +1,13 @@
 import { cn } from "@odin/ui/utils";
-import { type ReactNode, useEffect, useState } from "react";
-import { LuArchive, LuCheck, LuExternalLink } from "react-icons/lu";
+import { useEffect, useState } from "react";
+import { LuCheck, LuExternalLink } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { useDangerMode } from "renderer/stores/danger-mode";
 import { openUrl } from "renderer/stores/in-app-browser";
-import { type SimpleWhen, useSimpleMode } from "renderer/stores/simple-mode";
-import { MetaOptionSelect } from "../all/MetaOptionSelect";
+import { useSimpleMode } from "renderer/stores/simple-mode";
 import type { TaskRows } from "../all/TaskTable";
-import { useTaskMeta } from "../all/task-meta";
 import { useTitleOverrides } from "../all/title-overrides";
-import { FeedSelect } from "../components/FeedChrome";
-import { dueTone, useReminders } from "../components/Reminders";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { STATUS_LABEL } from "./simple-rows";
 import { type StartWith, TaskHelpers } from "./TaskHelpers";
@@ -34,10 +30,6 @@ export function TaskPane({
 }) {
 	const { item, pane } = row;
 	const rename = useTitleOverrides((s) => s.rename);
-	const setDue = useReminders((s) => s.setDue);
-	const clearDue = useReminders((s) => s.clear);
-	const project = useTaskMeta((s) => s.projects[row.key] ?? "");
-	const setProject = useTaskMeta((s) => s.setProject);
 	const title = emojify(row.title);
 	const verdict = useVerdict(row);
 	const [picked, setPicked] = useState<StartWith | null>(null);
@@ -53,15 +45,6 @@ export function TaskPane({
 		usePendingFocus.getState().setShown(paneId);
 		return () => usePendingFocus.getState().setShown(null);
 	}, [paneId]);
-
-	const helpers = (
-		<TaskHelpers
-			row={row}
-			actions={actions}
-			startWith={startWith}
-			onStartWith={setPicked}
-		/>
-	);
 
 	return (
 		<article className="flex h-full min-w-0 flex-col">
@@ -120,77 +103,24 @@ export function TaskPane({
 								<LuExternalLink className="size-3" aria-hidden />
 							</Btn>
 						)}
-						<Btn onClick={() => actions.archive([row])}>
-							<LuArchive className="size-3" aria-hidden />
-							Archive
-						</Btn>
 						<Btn look="done" onClick={() => actions.done([row])}>
 							<LuCheck className="size-3" aria-hidden />
 							Mark as done
 						</Btn>
 					</div>
 				</div>
-				<div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-					<Field label="When">
-						<FeedSelect
-							value={row.place}
-							onChange={(when) => actions.setWhen([row], when as SimpleWhen)}
-							title="When"
-						>
-							<option value="now">Now</option>
-							<option value="today">Today</option>
-							<option value="later">Later</option>
-							{row.place === "tonight" && (
-								<option value="tonight" disabled>
-									Tonight
-								</option>
-							)}
-						</FeedSelect>
-					</Field>
-					{item && (
-						<Field label="Project">
-							<MetaOptionSelect
-								kind="project"
-								value={project}
-								empty={<option value="">No project</option>}
-								onChange={(id) => setProject(row.key, id || null)}
-								inputClassName="w-[180px] rounded-full border border-primary bg-card px-2.5 py-1 text-[12px] text-foreground outline-none"
-								select={(value, onChange, options) => (
-									<FeedSelect value={value} onChange={onChange} title="Project">
-										{options}
-									</FeedSelect>
-								)}
-							/>
-						</Field>
-					)}
-					<Field label="Remind me">
-						<input
-							type="date"
-							aria-label="Remind me on"
-							value={row.due ?? ""}
-							onChange={(e) =>
-								e.target.value
-									? setDue(row.key, e.target.value, row.title)
-									: clearDue(row.key)
-							}
-							className={cn(
-								"rounded-full border border-border bg-card px-2.5 py-[3px] text-[12px] text-muted-foreground outline-none focus:border-primary",
-								row.due && "text-foreground",
-								row.due &&
-									dueTone(row.due, Date.now()) === "overdue" &&
-									"text-danger-ink",
-							)}
-						/>
-					</Field>
-				</div>
-				{pane && helpers}
+				<TaskHelpers
+					row={row}
+					actions={actions}
+					startWith={startWith}
+					onStartWith={setPicked}
+				/>
 			</header>
 			<TaskTimeline
 				row={row}
 				tasks={tasks}
 				actions={actions}
 				startWith={startWith}
-				helpers={pane ? null : helpers}
 				onStart={async (note) => {
 					if (!item) return;
 					const started = await tasks.start(item, undefined, {
@@ -205,17 +135,5 @@ export function TaskPane({
 				}}
 			/>
 		</article>
-	);
-}
-
-/** A field with its small name above it, as in Tasks' side panel. */
-function Field({ label, children }: { label: string; children: ReactNode }) {
-	return (
-		<div className="flex flex-col">
-			<span className="mb-0.5 select-none text-[11px] font-medium text-muted-foreground">
-				{label}
-			</span>
-			{children}
-		</div>
 	);
 }

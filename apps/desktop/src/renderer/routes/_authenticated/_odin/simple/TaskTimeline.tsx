@@ -44,15 +44,12 @@ export function TaskTimeline({
 	tasks,
 	actions,
 	startWith,
-	helpers,
 	onStart,
 }: {
 	row: SimpleRow;
 	tasks: TaskRows;
 	actions: RowActions;
 	startWith: StartWith;
-	/** What Odin can do here, shown under a task nobody started. */
-	helpers: ReactNode;
 	onStart: (note: string) => Promise<void>;
 }) {
 	const { pane } = row;
@@ -110,7 +107,6 @@ export function TaskTimeline({
 						<p className="px-1 text-[12px] text-muted-foreground">
 							{nextWords(row, pane ? autopilot : startWith.autopilot)}
 						</p>
-						{helpers && <div className="pt-3">{helpers}</div>}
 					</div>
 				</div>
 			)}

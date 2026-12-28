@@ -1,0 +1,166 @@
+import { Popover, PopoverContent, PopoverTrigger } from "@odin/ui/popover";
+import { toast } from "@odin/ui/sonner";
+import { cn } from "@odin/ui/utils";
+import { type ReactNode, useState } from "react";
+import { LuCheck, LuChevronDown, LuClock } from "react-icons/lu";
+import { useNextInLinePrompt } from "renderer/stores/next-in-line-prompt";
+import type { SimpleWhen } from "renderer/stores/simple-mode";
+import { cronOf, DEFAULT_SCHEDULE, describeCron } from "shared/cron";
+import { dayAfter } from "../all/task-meta";
+import { SECTION_LABEL } from "../components/FeedChrome";
+import { dueLabel, useReminders } from "../components/Reminders";
+import { useMyTasks } from "../hooks/useOdinTasks";
+import { Btn, FIELD } from "./ui";
+import { canRunTonight, type RowActions } from "./use-row-actions";
+import type { SimpleRow } from "./use-simple-rows";
+
+const YOURS: { id: SimpleWhen; label: string }[] = [
+	{ id: "now", label: "Now" },
+	{ id: "today", label: "Today" },
+	{ id: "later", label: "Later" },
+];
+
+const REPEATS = [
+	cronOf({ ...DEFAULT_SCHEDULE, repeat: "daily" }),
+	cronOf({ ...DEFAULT_SCHEDULE, repeat: "days", weekdays: [1, 2, 3, 4, 5] }),
+	cronOf({ ...DEFAULT_SCHEDULE, repeat: "days", weekdays: [1] }),
+	cronOf({ ...DEFAULT_SCHEDULE, repeat: "monthly", day: 1 }),
+];
+
+/** The task's time in a few words, saying when it is Odin that starts it. */
+function whenWords(row: SimpleRow): string {
+	if (row.place === "tonight") return "Odin starts it tonight";
+	if (row.place === "later" && row.due)
+		return `Remind me: ${dueLabel(row.due, Date.now())}`;
+	return YOURS.find((when) => when.id === row.place)?.label ?? "Today";
+}
+
+/**
+ * Every "when" of a task in one place. A reminder only brings the task back to
+ * you; what Odin starts by itself is under its own heading.
+ */
+export function WhenMenu({
+	row,
+	actions,
+}: {
+	row: SimpleRow;
+	actions: RowActions;
+}) {
+	const [open, setOpen] = useState(false);
+	const { add } = useMyTasks();
+	const { setDue, clear } = useReminders.getState();
+	const nightStart = useNextInLinePrompt((s) => s.offHours.start);
+	const pick = (act: () => void) => () => {
+		act();
+		setOpen(false);
+	};
+	// Off the list until its day, which then beats this "later" (placeOf).
+	const remind = (day: string) => {
+		actions.setWhen([row], "later");
+		setDue(row.key, day, row.title);
+	};
+	const tomorrow = dayAfter(Date.now(), 1);
+	const monday = dayAfter(Date.now(), (8 - new Date().getDay()) % 7 || 7);
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger asChild>
+				<Btn>
+					<LuClock className="size-3" aria-hidden />
+					<span className="text-muted-foreground">When</span>
+					{whenWords(row)}
+					<LuChevronDown className="size-3" aria-hidden />
+				</Btn>
+			</PopoverTrigger>
+			<PopoverContent align="start" className="w-64 p-1.5">
+				<Heading>You get to it</Heading>
+				{YOURS.map(({ id, label }) => (
+					<Item
+						key={id}
+						on={row.place === id && !(id === "later" && row.due)}
+						onClick={pick(() => actions.setWhen([row], id))}
+					>
+						{label}
+					</Item>
+				))}
+				<Heading>Remind me</Heading>
+				<Item onClick={pick(() => remind(tomorrow))}>Tomorrow</Item>
+				{monday !== tomorrow && (
+					<Item onClick={pick(() => remind(monday))}>Next Monday</Item>
+				)}
+				<label className="flex items-center gap-2 px-2.5 py-1 text-[12px]">
+					On
+					<input
+						type="date"
+						aria-label="Remind me on"
+						min={tomorrow}
+						value={row.due ?? ""}
+						onChange={(e) =>
+							e.target.value >= tomorrow && remind(e.target.value)
+						}
+						className={cn(FIELD, "px-2 py-0.5 text-[12px]")}
+					/>
+				</label>
+				{row.due && (
+					<Item onClick={pick(() => clear(row.key))}>Remove the date</Item>
+				)}
+				{row.item && (
+					<>
+						<Heading>Odin starts it by itself</Heading>
+						{(row.tonight || canRunTonight(row)) && (
+							<Item
+								on={row.tonight}
+								onClick={pick(() => actions.setTonight(row, !row.tonight))}
+							>
+								Tonight, from {nightStart}
+							</Item>
+						)}
+						{REPEATS.map((cron) => (
+							<Item
+								key={cron}
+								onClick={pick(() => {
+									add(
+										[row.title, row.item?.launch.description]
+											.filter(Boolean)
+											.join("\n"),
+										cron,
+									);
+									toast.success("Odin will repeat it", {
+										description: `It runs ${describeCron(cron)}, and is under Repeating in the list.`,
+									});
+								})}
+							>
+								{describeCron(cron)}
+							</Item>
+						))}
+					</>
+				)}
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+const Heading = ({ children }: { children: ReactNode }) => (
+	<h4 className={cn(SECTION_LABEL, "px-2.5 pt-2")}>{children}</h4>
+);
+
+function Item({
+	on,
+	onClick,
+	children,
+}: {
+	on?: boolean;
+	onClick: () => void;
+	children: ReactNode;
+}) {
+	return (
+		<button
+			type="button"
+			aria-pressed={on}
+			onClick={onClick}
+			className="flex w-full items-center justify-between rounded-[6px] px-2.5 py-1 text-left text-[12px] outline-none hover:bg-accent focus-visible:bg-accent"
+		>
+			<span className="inline-block first-letter:uppercase">{children}</span>
+			{on && <LuCheck className="size-3 text-primary-ink" aria-hidden />}
+		</button>
+	);
+}

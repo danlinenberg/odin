@@ -6,14 +6,10 @@ import {
 	LuCheck,
 	LuChevronDown,
 	LuChevronRight,
-	LuCircleCheck,
 	LuClipboardCheck,
 	LuClock,
 	LuExternalLink,
-	LuMoon,
 	LuPlus,
-	LuRepeat,
-	LuSun,
 } from "react-icons/lu";
 import { isHotkey } from "renderer/hotkeys";
 import { emojify } from "renderer/lib/emoji";
@@ -44,29 +40,15 @@ import { useDone } from "../hooks/useDone";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useMyTasks } from "../hooks/useOdinTasks";
 import { Repeats } from "./Repeats";
-import { groupsOf, type SimpleView, STATUS_LABEL } from "./simple-rows";
+import { groupsOf, STATUS_LABEL, whoOf } from "./simple-rows";
 import { TaskPane } from "./TaskPane";
 import { Btn, Empty, Segments, STATUS_PILL } from "./ui";
 import { type NewWhen, useCreateTask } from "./use-create-task";
 import type { RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
 
-const VIEWS: { id: SimpleView; label: string; Icon: typeof LuSun }[] = [
-	{ id: "today", label: "Today", Icon: LuSun },
-	{ id: "tonight", label: "Tonight", Icon: LuMoon },
-	{ id: "later", label: "Later", Icon: LuClock },
-	{ id: "repeats", label: "Repeats", Icon: LuRepeat },
-	{ id: "done", label: "Done", Icon: LuCircleCheck },
-];
-
-const NOTHING: Record<SimpleView, string> = {
-	today: "Nothing for today.",
-	tonight:
-		"Nothing yet. Turn on Run tonight on a task, and Odin works on it while you sleep.",
-	later: "Nothing put off for later.",
-	repeats: "",
-	done: "Nothing done yet.",
-};
+/** Folded until you open them: nothing in them asks for you today. */
+const FOLDED = { later: true, repeating: true };
 
 /** The most finished tasks one list draws. Search reaches the rest. */
 const MAX_CLOSED = 100;
@@ -87,11 +69,11 @@ export function TasksPage({
 	open: OpenTask;
 	onOpen: (open: OpenTask) => void;
 }) {
-	const [view, setView] = useState<SimpleView>("today");
+	const [view, setView] = useState<"open" | "done">("open");
 	const [find, setFind] = useState("");
 	const [source, setSource] = useState("");
 	const [project, setProject] = useState("");
-	const [folded, setFolded] = useState<Record<string, boolean>>({});
+	const [folded, setFolded] = useState<Record<string, boolean>>(FOLDED);
 	const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
 	const projects = useMetaOptions("project");
 	const projectOf = useTaskMeta((s) => s.projects);
@@ -134,20 +116,17 @@ export function TasksPage({
 				!!row.person?.toLowerCase().includes(words) &&
 				matches({ ...row, title: words })),
 	);
-	const groups = groupsOf(shown, view);
+	const groups = view === "open" ? groupsOf(shown) : [];
+	// A search opens every group, so nothing it finds stays hidden.
+	const isFolded = (id: string) => !words && !!folded[id];
+	const fold = (id: string) => setFolded({ ...folded, [id]: !folded[id] });
 	const finished = view === "done" ? closed.filter(matches) : null;
-	const count = (id: SimpleView) =>
-		id === "done"
-			? closed.length
-			: id === "repeats"
-				? automations.filter((task) => !task.paused).length
-				: groupsOf(rows, id).reduce((sum, group) => sum + group.rows.length, 0);
 	const selected =
 		open && open !== "new" && "key" in open
 			? rows.find((row) => row.key === open.key)
 			: null;
 	// The first task is open from the start, and the next one after you close it.
-	const first = groups[0]?.rows[0]?.key;
+	const first = groups.find((group) => !isFolded(group.id))?.rows[0]?.key;
 	const openKey = open && open !== "new" && "key" in open ? open.key : null;
 	const wasOpen = useRef<string | null>(null);
 	useEffect(() => {
@@ -168,7 +147,7 @@ export function TasksPage({
 		rows.flatMap((row) => (row.pane ? [row.key, row.pane.id] : [row.key])),
 	);
 	const looseTalks =
-		view === "today" && !onlyClosable
+		view === "open" && !onlyClosable
 			? talks.filter(
 					(c) =>
 						c.stage.group === "needs" &&
@@ -197,16 +176,10 @@ export function TasksPage({
 						setClosable(false);
 						setTicked(new Set());
 					}}
-					options={VIEWS.map(({ id, label, Icon }) => ({
-						id,
-						count: count(id),
-						label: (
-							<>
-								<Icon className="size-3.5" aria-hidden />
-								{label}
-							</>
-						),
-					}))}
+					options={[
+						{ id: "open", label: "Open", count: rows.length },
+						{ id: "done", label: "Done", count: closed.length },
+					]}
 				/>
 				<div className="ml-auto flex flex-wrap items-center gap-2">
 					<FeedSearch value={find} onChange={setFind} label="Search tasks" />
@@ -244,8 +217,9 @@ export function TasksPage({
 						(selected || openTalk || open === "new") && "max-md:hidden",
 					)}
 				>
-					<div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-						{view === "today" && looksDone.length > 0 && (
+					{/* relative: keeps the rows' hidden checkboxes from stretching the page. */}
+					<div className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+						{view === "open" && looksDone.length > 0 && (
 							<div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-2 text-[12px]">
 								<span className="min-w-32 flex-1">
 									{looksDone.length === 1
@@ -262,7 +236,6 @@ export function TasksPage({
 								</Btn>
 							</div>
 						)}
-						{view === "repeats" && <Repeats />}
 						{looseTalks.length > 0 && (
 							<section className="mb-3">
 								<GroupHeading
@@ -307,12 +280,10 @@ export function TasksPage({
 									hint={group.hint}
 									count={group.rows.length}
 									needsYou={group.needsYou}
-									folded={!!folded[group.id]}
-									onFold={() =>
-										setFolded({ ...folded, [group.id]: !folded[group.id] })
-									}
+									folded={isFolded(group.id)}
+									onFold={() => fold(group.id)}
 								/>
-								{!folded[group.id] && (
+								{!isFolded(group.id) && (
 									<ul>
 										{group.rows.map((row) => (
 											<TaskRow
@@ -361,16 +332,28 @@ export function TasksPage({
 								<Btn onClick={() => undo(row)}>Put back</Btn>
 							</div>
 						))}
-						{view !== "repeats" &&
-							!looseTalks.length &&
-							!groups.length &&
-							!finished?.length && (
-								<Empty>
-									{words || source || project
-										? "No task matches here."
-										: NOTHING[view]}
-								</Empty>
-							)}
+						{!looseTalks.length && !groups.length && !finished?.length && (
+							<Empty>
+								{words || source || project
+									? "No task matches here."
+									: view === "done"
+										? "Nothing done yet."
+										: "Nothing to do. Add a task to start."}
+							</Empty>
+						)}
+						{view === "open" && !onlyClosable && !words && (
+							<section className="mb-3">
+								<GroupHeading
+									title="Repeating"
+									hint="Odin starts these by itself, on their days"
+									count={automations.filter((task) => !task.paused).length}
+									needsYou={false}
+									folded={isFolded("repeating")}
+									onFold={() => fold("repeating")}
+								/>
+								{!isFolded("repeating") && <Repeats />}
+							</section>
+						)}
 					</div>
 
 					{tickedRows.length > 0 && (
@@ -460,6 +443,7 @@ function GroupHeading({
 				type="button"
 				disabled={!onFold}
 				aria-expanded={!folded}
+				aria-label={`${title}, ${count}`}
 				title={hint}
 				onClick={onFold}
 				className={cn(
@@ -547,6 +531,8 @@ function TaskRow({
 							tone === "today" && "font-semibold text-attention-ink",
 						)}
 					>
+						{whoOf(row)}
+						{" · "}
 						{row.due
 							? dueLabel(row.due, Date.now())
 							: row.at > 0 && formatRelativeTime(row.at)}

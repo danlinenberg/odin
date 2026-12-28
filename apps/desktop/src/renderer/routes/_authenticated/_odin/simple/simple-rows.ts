@@ -8,8 +8,6 @@ export type SimpleStatus = "needs" | "review" | "progress" | "todo";
 
 export type SimplePlace = SimpleWhen | "tonight";
 
-export type SimpleView = "today" | "tonight" | "later" | "repeats" | "done";
-
 export const STATUS_LABEL: Record<SimpleStatus, string> = {
 	needs: "Needs you",
 	review: "Ready to review",
@@ -71,105 +69,71 @@ export interface SimpleGroup<R> {
 const waitsOnYou = (row: Placed) =>
 	row.status === "needs" || row.status === "review";
 
+const isToday = (row: Placed) => row.place === "now" || row.place === "today";
+
+/** Whose turn it is: Odin's while it works on a task or will start it tonight. */
+export const whoOf = (row: Placed): "You" | "Odin" =>
+	row.status === "progress" || row.place === "tonight" ? "Odin" : "You";
+
 const GROUPS: {
 	id: string;
-	view: SimpleView;
 	label: string;
 	hint: string;
 	needsYou?: boolean;
 	has: (row: Placed) => boolean;
 }[] = [
 	{
-		id: "needs-now",
-		view: "today",
-		label: "Needs you now",
-		hint: "urgent questions and finished work",
-		needsYou: true,
-		has: (row) => row.place === "now" && waitsOnYou(row),
-	},
-	{
-		id: "todo-now",
-		view: "today",
-		label: "To do now",
-		hint: "new, late or due today",
-		has: (row) => row.place === "now" && row.status === "todo",
-	},
-	{
-		id: "needs-today",
-		view: "today",
-		label: "Needs you today",
+		id: "needs",
+		label: "Needs you",
 		hint: "questions and finished work",
 		needsYou: true,
-		has: (row) => row.place === "today" && waitsOnYou(row),
-	},
-	{
-		id: "todo-today",
-		view: "today",
-		label: "To do today",
-		hint: "",
-		has: (row) => row.place === "today" && row.status === "todo",
+		has: (row) => isToday(row) && waitsOnYou(row),
 	},
 	{
 		id: "progress",
-		view: "today",
-		label: "In progress",
-		hint: "Odin is working on these",
+		label: "Odin is working",
+		hint: "these come back to you by themselves",
 		has: (row) => row.status === "progress",
 	},
 	{
+		id: "todo",
+		label: "To do",
+		hint: "nobody started these",
+		has: (row) => isToday(row) && row.status === "todo",
+	},
+	{
 		id: "tonight",
-		view: "tonight",
 		label: "Tonight",
-		hint: "Odin starts these on its own",
+		hint: "Odin starts these by itself",
 		has: (row) => row.place === "tonight" && row.status !== "progress",
 	},
 	{
-		id: "needs-later",
-		view: "later",
-		label: "Needs you",
-		hint: "you put these off",
-		needsYou: true,
-		has: (row) => row.place === "later" && waitsOnYou(row),
-	},
-	{
-		id: "dated",
-		view: "later",
-		label: "With a date",
-		hint: "these come back on their day",
-		has: (row) =>
-			row.place === "later" && row.status === "todo" && row.due !== null,
-	},
-	{
-		id: "someday",
-		view: "later",
-		label: "To do",
-		hint: "",
-		has: (row) =>
-			row.place === "later" && row.status === "todo" && row.due === null,
+		id: "later",
+		label: "Later",
+		hint: "you put these off, some until a day",
+		has: (row) => row.place === "later" && row.status !== "progress",
 	},
 ];
 
-/** One view's groups in reading order, empty ones left out. */
+/** The list's groups in reading order, empty ones left out: most urgent first in each. */
 export function groupsOf<R extends Placed>(
 	rows: readonly R[],
-	view: SimpleView,
 ): SimpleGroup<R>[] {
 	const sorted = [...rows].sort(
-		(a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.at - a.at,
+		(a, b) =>
+			Number(b.place === "now") - Number(a.place === "now") ||
+			(a.due ?? "9999").localeCompare(b.due ?? "9999") ||
+			b.at - a.at,
 	);
-	return GROUPS.filter((group) => group.view === view)
-		.map(({ id, label, hint, needsYou, has }) => ({
-			id,
-			label,
-			hint,
-			needsYou: !!needsYou,
-			rows: sorted.filter(has),
-		}))
-		.filter((group) => group.rows.length > 0);
+	return GROUPS.map(({ id, label, hint, needsYou, has }) => ({
+		id,
+		label,
+		hint,
+		needsYou: !!needsYou,
+		rows: sorted.filter(has),
+	})).filter((group) => group.rows.length > 0);
 }
 
 /** How many tasks wait on you today: the yellow count beside Tasks. */
 export const needsYouCount = (rows: readonly Placed[]): number =>
-	rows.filter(
-		(row) => waitsOnYou(row) && (row.place === "now" || row.place === "today"),
-	).length;
+	rows.filter((row) => waitsOnYou(row) && isToday(row)).length;
