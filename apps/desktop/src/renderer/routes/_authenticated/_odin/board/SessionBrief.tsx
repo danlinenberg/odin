@@ -20,6 +20,7 @@ import {
 import { toast } from "@odin/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { IconType } from "react-icons";
 import { LuGitPullRequest, LuInfo, LuLink } from "react-icons/lu";
@@ -46,6 +47,7 @@ import {
 	siteOf,
 	useLibraryItems,
 } from "../projects/library";
+import { AgentTalkIcon } from "./AgentTalkPanel";
 import { AnswerItem, Inline, useSendToSession } from "./AnswerItem";
 import {
 	actionItemPullRequests,
@@ -316,9 +318,12 @@ function Section({
 	label,
 	divided,
 	icon: Icon,
+	tone,
 	children,
 }: {
 	label: string;
+	/** A text color for the whole section, in place of the muted ones. */
+	tone?: string;
 	/** Link sections get a rule above, so types don't run together. */
 	divided?: boolean;
 	/** A link section's source mark, the same one its feed tab shows. Muted like
@@ -330,14 +335,50 @@ function Section({
 		<div
 			className={`flex flex-col gap-1 ${divided ? "border-t border-border pt-3" : ""}`}
 		>
-			<div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
+			<div
+				className={cn(
+					"flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground",
+					tone,
+				)}
+			>
 				{Icon && <Icon className="size-3 shrink-0" aria-hidden />}
 				{label}
 			</div>
-			<div className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-soft-foreground">
+			<div
+				className={cn(
+					"whitespace-pre-wrap break-words text-[13px] leading-relaxed text-soft-foreground",
+					tone,
+				)}
+			>
 				{children}
 			</div>
 		</div>
+	);
+}
+
+/** What this session's talks with teammates' agents came to, each a click from its turns. */
+function AgentTalkSection({ paneId }: { paneId: string }) {
+	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
+	const { data } = electronTrpc.agentTalk.conversations.useQuery(
+		{ paneId },
+		{ enabled: on, refetchInterval: 5_000 },
+	);
+	const summed = on ? data?.filter((c) => c.digest) : undefined;
+	if (!summed?.length) return null;
+	return (
+		<Section label="Agent to agent" icon={AgentTalkIcon} tone="text-link">
+			{summed.map((c) => (
+				<Link
+					key={c.id}
+					to="/agent-talk"
+					search={{ open: c.id }}
+					title="Open the conversation"
+					className="line-clamp-3 hover:underline"
+				>
+					<span className="font-semibold">{c.name}:</span> {c.digest?.gist}
+				</Link>
+			))}
+		</Section>
 	);
 }
 
@@ -1556,6 +1597,7 @@ export function SessionBrief({
 										<Inline text={written.status} />
 									</Section>
 								)}
+								<AgentTalkSection paneId={paneId} />
 								{/* The model ignored the shape we asked for - show what it said
 								    rather than an empty panel. */}
 								{written.raw && (
