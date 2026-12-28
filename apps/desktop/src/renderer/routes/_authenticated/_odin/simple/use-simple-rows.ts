@@ -56,9 +56,11 @@ export const isWaiting = (row: Pick<SimpleRow, "pane" | "alive" | "status">) =>
 const lineOf = (row: Pick<SimpleRow, "pane" | "alive" | "status">) =>
 	row.status === "todo"
 		? null
-		: isWaiting(row)
-			? "Stopped. Write to Odin to go on"
-			: SESSION_LINE[row.status];
+		: row.pane?.odinQueued
+			? "Waiting for room to start"
+			: isWaiting(row)
+				? "Stopped. Write to Odin to go on"
+				: SESSION_LINE[row.status];
 
 export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 	const { open, sessions } = useProjectItems();
