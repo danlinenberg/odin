@@ -8,6 +8,7 @@ import { openUrl } from "renderer/stores/in-app-browser";
 import { useSimpleMode } from "renderer/stores/simple-mode";
 import type { TaskRows } from "../all/TaskTable";
 import { useTitleOverrides } from "../all/title-overrides";
+import { sessionIdOf, sessionIdsOn, useShowOnScreen } from "../hooks/on-screen";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { STATUS_LABEL } from "./simple-rows";
 import { type StartWith, TaskHelpers } from "./TaskHelpers";
@@ -29,6 +30,14 @@ export function TaskPane({
 	onBack: () => void;
 }) {
 	const { item, pane } = row;
+	// Huginn answers about the task that is open.
+	useShowOnScreen({
+		kind: item ? "task" : "session",
+		title: row.title,
+		item,
+		sessionId: item || !pane ? undefined : (sessionIdOf(pane) ?? pane.id),
+		sessionIds: item && sessionIdsOn(item),
+	});
 	const rename = useTitleOverrides((s) => s.rename);
 	const title = emojify(row.title);
 	const verdict = useVerdict(row);
