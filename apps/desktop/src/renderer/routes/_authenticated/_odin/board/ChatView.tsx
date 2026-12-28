@@ -2823,7 +2823,9 @@ export function earlierCommandsText(
 		return undefined;
 	const earlier = items
 		.slice(0, at)
-		.findLast((item) => item.kind === "text" && bangCommands(item.text).length);
+		.findLast(
+			(item) => item.kind === "text" && autoRunCommands(item.text).length,
+		);
 	return earlier?.kind === "text" ? earlier.text : undefined;
 }
 
@@ -3401,9 +3403,11 @@ export function itemsFoldLabel(folded: boolean, count: number): string {
  * one that names it best, else the first. An item that only shares words with
  * an old command ("Turn on prod under AWS profiles") never does: that put a
  * dropped plan's `aws iam put-role-policy` under it. Never the card's foot -
- * unclaimed, it stays where it was.
+ * unclaimed, it stays where it was. Nor does a `!port` or `!view` block: it
+ * opens a page or a screen, and "Run the delete command above" is not about it.
  */
 export function earlierCommandItem(command: string, items: string[]): number {
+	if (portTarget(command) || viewTarget(command)) return -1;
 	let best = -1;
 	let bestScore = -1;
 	items.forEach((item, index) => {
@@ -3495,7 +3499,7 @@ function RunCommand({
 			: port
 				? forwarded
 					? `localhost:${forwarded}${port.path}`
-					: `port ${port.port} on the host`
+					: `port ${port.port}${port.path} on the host`
 				: note
 					? commandLabel(note)
 					: describeCommand(shown);
@@ -3524,7 +3528,7 @@ function RunCommand({
 							: view
 								? "View the app running on the host, on this computer"
 								: port
-									? `Open port ${port.port} of the host on this computer`
+									? `Open port ${port.port}${port.path} of the host on this computer`
 									: local
 										? `Run on my computer: ${local}`
 										: `Run in this session: ! ${command}`
