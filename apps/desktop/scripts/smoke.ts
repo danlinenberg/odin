@@ -471,6 +471,15 @@ async function openQuickAdd() {
 	);
 	await sleep(400);
 }
+/**
+ * On a busy machine, as a CI runner is, the launch gate queues a session
+ * instead of starting it. The card's Start now is how a person gets past it.
+ */
+async function passLaunchGate() {
+	await page(
+		`document.querySelector('button[title="Start this session now, gate or no gate"]')?.click()`,
+	);
+}
 /** Fill the New task dialog and start it, with Start now switched on. */
 async function startNewTask(prompt: string) {
 	const dialog = '[role="dialog"][aria-label="New task"]';
@@ -1488,9 +1497,7 @@ await step(
 		// the launch, and the card's Start now is how a person gets past the
 		// gate - click it whenever it shows.
 		for (const end = Date.now() + 60_000; !sessionPid; await sleep(500)) {
-			await page(
-				`document.querySelector('button[title="Start this session now, gate or no gate"]')?.click()`,
-			);
+			await passLaunchGate();
 			if (Date.now() > end) {
 				const runs = fakeClaudeRuns().map((r) => r.args.replace(/\n/g, " "));
 				throw new Error(`no claude got the prompt; runs: ${runs.join(" | ")}`);
@@ -1864,6 +1871,7 @@ if (!WIN)
 			for (const end = Date.now() + 45_000; !retries().length; ) {
 				if (Date.now() > end)
 					throw new Error("the session did not restart after the sign-in");
+				await passLaunchGate();
 				await sleep(500);
 			}
 			// Once: the chat and the board both hear of the sign-in.
@@ -1938,6 +1946,7 @@ await step("⌘Z after Done resumes the session onto the board", async () => {
 	for (const end = Date.now() + 30_000; ; await sleep(500)) {
 		if (fakeClaudeRuns().some((r) => r.args.includes("--resume"))) break;
 		if (Date.now() > end) throw new Error("no claude --resume ran");
+		await passLaunchGate();
 	}
 	// Its ping is back with it.
 	await waitForText(PING);
@@ -1980,6 +1989,7 @@ await step(
 			)
 				break;
 			if (Date.now() > end) throw new Error("no claude --resume ran");
+			await passLaunchGate();
 		}
 		// Back on the board with its drawer open; the next step wants the card.
 		for (let i = 0; i < 2; i++)
@@ -2046,6 +2056,7 @@ await step(
 			)
 				break;
 			if (Date.now() > end) throw new Error("Use plan didn't restart it");
+			await passLaunchGate();
 		}
 		for (let i = 0; i < 2; i++)
 			await page(
@@ -2111,9 +2122,7 @@ await step(
 			await click("button", "Describe a task and start it");
 			await start(`Drawer list ${name} ${stamp}`);
 			await sleep(2000);
-			await page(
-				`document.querySelector('button[title="Start this session now, gate or no gate"]')?.click()`,
-			);
+			await passLaunchGate();
 		}
 		await page(`(() => {
 			if (document.querySelector('nav[aria-label="Sessions"]')) return;

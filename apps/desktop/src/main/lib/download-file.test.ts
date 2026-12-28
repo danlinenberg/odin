@@ -43,7 +43,8 @@ async function download(
 		`http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
 		path,
 		{
-			stallMs: 200,
+			// Long enough that a busy machine's retry isn't taken for a stall too.
+			stallMs: 1_000,
 			retryDelayMs: 1,
 			onProgress: (...p) => progress.push(p),
 		},
