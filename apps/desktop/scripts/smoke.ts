@@ -2458,7 +2458,7 @@ if (!WIN)
 		async () => {
 			writeFileSync(
 				join(home, "talk"),
-				"What did we decide about exports?|We **stream** the rows. It was in [Fix the CSV export](#session=x).\nHow long does it take?|About a minute.\n",
+				"What did we decide about exports?|Let me look.|We **stream** the rows. It was in [Fix the CSV export](#session=x).\nHow long does it take?|About a minute.\n",
 			);
 			// A runner has no voices: this one says nothing and writes down what it was asked to.
 			await page(`(() => {
@@ -2482,7 +2482,7 @@ if (!WIN)
 			const said = await page<string[]>("window.__said");
 			if (
 				said.join("|") !==
-				"We stream the rows. It was in Fix the CSV export.|About a minute."
+				"Let me look.|We stream the rows. It was in Fix the CSV export.|About a minute."
 			)
 				throw new Error(`he said: ${said.join("|")}`);
 			if (!readFileSync(join(home, "talk-note"), "utf8").includes("out loud"))

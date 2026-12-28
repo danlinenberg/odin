@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { wavOf } from "../huginn-voice/wav";
+import { trimSilence, wavOf } from "../huginn-voice/wav";
 import { fetchFile } from "./huginn-voice";
 
 const realFetch = globalThis.fetch;
@@ -36,4 +36,11 @@ test("samples become a 16-bit WAV", () => {
 	expect([44, 46, 48].map((at) => wav.readInt16LE(at))).toEqual([
 		0, 32767, -32767,
 	]);
+});
+
+test("the silence around a sentence is cut to a breath", () => {
+	const samples = new Float32Array(48_000);
+	samples.fill(0.5, 20_000, 30_000);
+	expect(trimSilence(samples).length).toBe(1_200 + 10_000 + 4_800);
+	expect(trimSilence(new Float32Array(10)).length).toBe(10);
 });
