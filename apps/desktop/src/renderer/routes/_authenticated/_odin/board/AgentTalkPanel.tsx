@@ -35,7 +35,8 @@ export const AgentTalkIcon = LuBot;
  * The drawer's Agent to agent view (main/lib/agent-talk): this session's
  * conversations with teammates' agents, folded to one line until opened
  * (no message text until then), with Pause, a teammate match waiting for Connect or No,
- * and one I said yes to that waits for the teammate's yes. Nothing shows
+ * and one I said yes to that waits for the teammate's yes. Those I said no to
+ * fold into one line. Nothing shows
  * for a session that never talked with one and has no match waiting.
  */
 export function AgentTalkPanel({ paneId }: { paneId: string }) {
@@ -56,17 +57,26 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 		.data?.filter((m) => m.paneId === paneId);
 	const { answer, ignore, busy } = useAnswerMatch();
 	if (!experiment || (!data?.length && !matches?.length)) return null;
+	const live = matches?.filter((m) => !m.declined) ?? [];
+	const declined = matches?.filter((m) => m.declined) ?? [];
+	const row = (m: Match) => (
+		<MatchRow
+			key={m.id}
+			m={m}
+			busy={busy}
+			answer={(yes, reason) => answer(m.id, yes, reason)}
+			ignore={() => ignore(m.id)}
+		/>
+	);
 	return (
-		<div className={cn("space-y-1 border-b px-4 py-1 text-xs", AGENT_TALK.bar)}>
-			{matches?.map((m) => (
-				<MatchRow
-					key={m.id}
-					m={m}
-					busy={busy}
-					answer={(yes, reason) => answer(m.id, yes, reason)}
-					ignore={() => ignore(m.id)}
-				/>
-			))}
+		<div
+			className={cn(
+				"space-y-1 border-b px-4 py-1 text-xs",
+				// Only settled matches left: nothing to act on, so no colour.
+				(data?.length || live.length) && AGENT_TALK.bar,
+			)}
+		>
+			{live.map(row)}
 			{data?.map((c) => (
 				<div key={c.id}>
 					<div className="flex items-center gap-2">
@@ -141,6 +151,15 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 					)}
 				</div>
 			))}
+			{declined.length > 0 && (
+				<details>
+					<summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">
+						{declined.length} declined teammate{" "}
+						{declined.length === 1 ? "match" : "matches"}
+					</summary>
+					<div className="mt-1 space-y-1">{declined.map(row)}</div>
+				</details>
+			)}
 		</div>
 	);
 }
