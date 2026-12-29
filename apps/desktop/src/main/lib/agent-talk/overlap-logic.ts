@@ -216,11 +216,6 @@ export function displayName(name: string): string {
 		.join(" ");
 }
 
-/** The note a session gets: who it is stays hidden until both say yes. Only the user answers, in Odin. */
-export function askNote(topic?: string): string {
-	return `${CONNECT_NOTE_START}${topic ? `someone on your team follows "${topic}", and this session looks related to it.` : "someone on your team may be working on the same thing as this session."} Odin asks the user itself, in Huginn's bubble and this session's bar, until they say Connect or No; who it is stays hidden until both say yes, then your agents can talk. You can't answer it: tell the user in one line, and leave no action item for it.`;
-}
-
 /** Both said yes: who it is, what they work on, and who starts the conversation. */
 export function revealNote(
 	name: string,

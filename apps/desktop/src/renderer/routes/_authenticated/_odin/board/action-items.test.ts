@@ -5,7 +5,7 @@ import {
 	contactNote,
 	talkNote,
 } from "main/lib/agent-talk/logic";
-import { askNote, revealNote } from "main/lib/agent-talk/overlap-logic";
+import { revealNote } from "main/lib/agent-talk/overlap-logic";
 import { CONNECT_NOTE_START, leaderNote } from "shared/session-group";
 import {
 	agentConnectMessage,
@@ -587,9 +587,6 @@ describe("agentConnectMessage", () => {
 		);
 		expect(agentConnectMessage(contactNote("Alex"))).toBe(
 			"This task came from Alex, who is on your team in Odin, and their agent can answer for them.",
-		);
-		expect(agentConnectMessage(askNote())).toEndWith(
-			"then your agents can talk.",
 		);
 		expect(
 			agentConnectMessage(

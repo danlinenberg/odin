@@ -11,9 +11,7 @@ import {
 	transcriptTail,
 } from "main/lib/claude-sessions/claude-sessions";
 import { claudePrint } from "main/lib/claude-sessions/summarize";
-import { CONNECT_NOTE_START } from "shared/session-group";
 import {
-	askNote,
 	autoTopicsPrompt,
 	heldMatches,
 	isTopicId,
@@ -43,7 +41,9 @@ import { ask, handle, peerName, talkSession, team } from "./peers";
  * whether one of its own sessions works on the same thing, and answers with
  * an opaque match id only. Both people are asked, in Huginn's bubble and the
  * session's bar, with what their session works on and
- * its latest reply, and the question stays until they answer. The agents
+ * its latest reply, and the question stays until they answer. The session is
+ * told nothing before both say yes: a note starts a turn, and it could do
+ * nothing with it but repeat its last reply. The agents
  * talk only after both say yes. A "no" stays changeable to a yes later, and
  * is sent only with a reason the user wrote for it.
  *
@@ -94,8 +94,6 @@ type MatchState = {
 	/** My yes reached them. */
 	sent?: boolean;
 	told?: boolean;
-	/** My session hasn't got the note yet: another teammate's question goes first. */
-	unasked?: boolean;
 	/** A conversation already started from it. */
 	used?: boolean;
 	at: number;
@@ -230,13 +228,6 @@ const deliver = async (paneId: string, text: string) => {
 	if (isTopicId(paneId)) return;
 	await (await import("./index")).deliver(paneId, text);
 };
-
-/** Tells my session about the question, or leaves that to the tick while it waits its turn. */
-async function noteAsk(state: OverlapState, id: string) {
-	const m = state.matches[id];
-	m.unasked = heldMatches(state.matches).has(id) || undefined;
-	if (!m.unasked) await deliver(m.paneId, askNote(m.follows));
-}
 
 /** Sonnet's answer to a prompt, with no tools and no transcript left behind. */
 export async function askSonnet(prompt: string): Promise<string> {
@@ -393,7 +384,6 @@ handle("/sessions", async (key, body) => {
 		};
 		// `mine` is opaque: it only keeps them from asking about this pair again.
 		found.push({ id, session: pair.theirs, mine: pair.mine, topic });
-		if (!talking) await noteAsk(state, id);
 	}
 	save(state);
 	return { matches: found };
@@ -466,10 +456,6 @@ handle("/no", async (key, body) => {
 		throw new Error("no such match");
 	m.theirNo = plainLine(body.reason).slice(0, MAX_REASON);
 	save(state);
-	await deliver(
-		m.paneId,
-		`${CONNECT_NOTE_START}the teammate who may be working on the same thing said no to connecting your agents for now: "${m.theirNo}". They can still say yes later. Who it is stays hidden.`,
-	);
 	return {};
 });
 
@@ -580,10 +566,6 @@ export async function answerMatch(
 		if (m.myYes) {
 			m.myYes = undefined;
 			m.sent = undefined;
-			await deliver(
-				m.paneId,
-				`${CONNECT_NOTE_START}the user cancelled their yes to connecting with the teammate who may be working on the same thing. Nobody learns anything unless they say yes again.`,
-			);
 		}
 		m.myNo = true;
 		const why = reason && plainLine(reason).slice(0, MAX_REASON);
@@ -600,10 +582,6 @@ export async function answerMatch(
 	m.myYes = true;
 	m.yesAt = Date.now();
 	save(state);
-	await deliver(
-		m.paneId,
-		`${CONNECT_NOTE_START}the user said yes to connecting with the teammate who may be working on the same thing. If they say yes too, Odin tells this session who it is. Until then nobody learns anything.`,
-	);
 	await sendYes(id).catch(() => {});
 	save(state);
 }
@@ -697,7 +675,6 @@ export async function overlapTick(): Promise<void> {
 					at: Date.now(),
 					myYes: talking || undefined,
 				};
-				if (!talking) await noteAsk(state, id);
 			}
 		} catch {
 			// Their Odin is closed, asleep or has this off: try again next minute.
@@ -707,10 +684,6 @@ export async function overlapTick(): Promise<void> {
 		if (m.myYes && !m.sent) await sendYes(id).catch(() => {});
 		else if (m.myNo && m.noReason && !m.noSent)
 			await sendNo(id).catch(() => {});
-	// The question before it is settled: this one's turn.
-	for (const [id, m] of Object.entries(state.matches))
-		if (m.unasked && !m.myYes && !m.told && mySide(m.paneId))
-			await noteAsk(state, id);
 	// A waiting question shows their session as it is now.
 	for (const [id, m] of Object.entries(state.matches)) {
 		if (m.myYes || m.myNo || !team().peers[m.peer]) continue;
