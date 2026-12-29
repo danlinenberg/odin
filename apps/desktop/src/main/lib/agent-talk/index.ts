@@ -3,7 +3,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import { deliver } from "./deliver";
-import { type Digest, digestPrompt, parseDigest } from "./digest";
+import {
+	type Digest,
+	digestPrompt,
+	handledPrompt,
+	parseDigest,
+	parseHandled,
+} from "./digest";
 import {
 	cleanName,
 	cleanNames,
@@ -17,9 +23,11 @@ import {
 	landedNote,
 	localRefusal,
 	mayAnswer,
+	maySettle,
 	notRelated,
 	notSentNote,
 	pickPerson,
+	prLinks,
 	questionNote,
 	quietSince,
 	repliesNote,
@@ -135,6 +143,10 @@ export type Conversation = {
 	digest?: Digest;
 	/** When I marked it done on the page: a newer turn brings it back. */
 	doneAt?: number;
+	/** Odin marked it done, not me: what showed that nothing is left. */
+	doneWhy?: string;
+	/** When I brought it back: Odin leaves it there until a newer turn. */
+	reopenedAt?: number;
 	/** I took it back, but they had already let it in: it stays. */
 	kept?: boolean;
 	at: number;
@@ -973,6 +985,8 @@ export function markDone(id: string, done: boolean) {
 	const c = conversations()[id];
 	if (!c) return;
 	c.doneAt = done ? Date.now() : undefined;
+	c.reopenedAt = done ? undefined : Date.now();
+	c.doneWhy = undefined;
 	save();
 	if (done) void withdraw(id).catch(() => {});
 }
@@ -998,8 +1012,9 @@ async function digestTick(): Promise<void> {
 		const now = Date.now();
 		const turns = c.messages.length;
 		if (c.question === "waiting" || c.question === "declined") continue;
-		if (!turns || c.digest?.turns === turns || now - c.at < DIGEST_AFTER_MS)
-			continue;
+		// One written before Odin asked if it is over is asked again.
+		if (c.digest?.turns === turns && c.digest.over !== undefined) continue;
+		if (!turns || now - c.at < DIGEST_AFTER_MS) continue;
 		if (now - (digestTried.get(id) ?? 0) < DIGEST_RETRY_MS) continue;
 		digestTried.set(id, now);
 		const me = displayName(myName());
@@ -1026,6 +1041,80 @@ async function digestTick(): Promise<void> {
 	}
 }
 
+/** What was last read of each conversation, so Claude is asked only when something new happened. */
+const SETTLE_EVERY_MS = 10 * 60_000;
+const settleTried = new Map<string, { at: number; since?: string }>();
+
+/** What happened after a conversation's last turn: in my sessions in it, and to the pull requests it names. */
+async function sinceThen(c: Conversation, waits: string): Promise<string> {
+	const { appState } = await import("main/lib/app-state");
+	const { transcriptTail } = await import(
+		"main/lib/claude-sessions/claude-sessions"
+	);
+	const { sharedPullRequestState } = await import(
+		"lib/trpc/routers/terminal/pr-state"
+	);
+	const lastAt = c.messages.findLast((t) => !t.odin)?.at ?? c.at;
+	const me = displayName(myName());
+	const out: string[] = [];
+	for (const id of c.paneId ? [c.paneId] : (c.asked ?? [])) {
+		const pane = appState.data.tabsState.panes?.[id];
+		if (!pane) continue;
+		const tail = pane.claudeSessionId
+			? await transcriptTail({ sessionId: pane.claudeSessionId }).catch(
+					() => [],
+				)
+			: [];
+		// A reply's end says what is still open.
+		for (const m of tail
+			.filter((m) => m.at && Date.parse(m.at) > lastAt)
+			.slice(-10))
+			out.push(
+				`[${m.role === "user" ? `Typed into ${me}'s session` : `${me}'s agent`}] ${m.text.slice(-2000)}`,
+			);
+		if (pane.completed) out.push(`${me} marked that session as finished.`);
+	}
+	const text = [...c.messages.map((t) => t.text), waits, ...out].join("\n");
+	for (const url of prLinks(text)) {
+		const pr = await sharedPullRequestState(url).catch(() => null);
+		if (pr)
+			out.push(
+				`Pull request ${url} "${pr.title ?? ""}" is ${pr.state.toLowerCase()}${pr.state === "OPEN" && pr.approved ? " and approved" : ""}.`,
+			);
+	}
+	return out.join("\n\n");
+}
+
+/** Marks done each conversation with nothing left for me, or for anyone. */
+export async function settleTick(): Promise<void> {
+	const { askSonnet } = await import("./overlap");
+	for (const [id, c] of Object.entries(conversations())) {
+		const may = maySettle(c);
+		if (!may || !c.digest) continue;
+		const turns = c.messages.length;
+		let why: string | null = "Nothing was left for anyone to do.";
+		if (may !== "over") {
+			const tried = settleTried.get(id);
+			if (tried && Date.now() - tried.at < SETTLE_EVERY_MS) continue;
+			settleTried.set(id, { ...tried, at: Date.now() });
+			const since = await sinceThen(c, may.waits);
+			if (!since || since === tried?.since) continue;
+			const said = await askSonnet(
+				handledPrompt(displayName(myName()), may.waits, c.digest, since),
+			).catch(() => null);
+			if (said === null) continue;
+			settleTried.set(id, { at: Date.now(), since });
+			why = parseHandled(said);
+		}
+		// Meanwhile somebody wrote, or I pressed Done or Bring back.
+		if (!why || c.messages.length !== turns || !maySettle(c)) continue;
+		if (conversations()[id] !== c) continue;
+		c.doneAt = Date.now();
+		c.doneWhy = why;
+		save();
+	}
+}
+
 /** Every conversation, for the Agent to agent page: newest first, with the session each is in. */
 export async function allConversations() {
 	const out = [];
@@ -1045,6 +1134,7 @@ export async function allConversations() {
 			outOfTurns: c.messages.length >= turnLimit(c),
 			withdrawable: withdrawable(c),
 			doneAt: c.doneAt,
+			doneWhy: c.doneWhy,
 			question: c.question,
 			tasked: c.tasked,
 			asked: c.asked ? await Promise.all(c.asked.map(paneTitle)) : undefined,
@@ -1190,6 +1280,7 @@ async function tick(): Promise<void> {
 	if (!digesting) {
 		digesting = true;
 		void digestTick()
+			.then(settleTick)
 			.catch((error) => console.warn("[agent-talk] digest", error))
 			.finally(() => {
 				digesting = false;
