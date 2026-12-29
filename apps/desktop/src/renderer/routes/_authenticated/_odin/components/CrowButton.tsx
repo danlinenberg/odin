@@ -81,7 +81,7 @@ function useCheer() {
 /**
  * A teammate may be working on the same thing as one of your sessions: Huginn
  * asks in one bubble at a time that stays, whichever session is open, until
- * you say Connect or No (the session's bar asks too). Back after a restart.
+ * you say Connect, No or Ignore things like this (the session's bar asks too). Back after a restart.
  */
 function useTeammateMatches() {
 	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
@@ -89,19 +89,26 @@ function useTeammateMatches() {
 		enabled: on,
 		refetchInterval: 15_000,
 	});
-	const { answer } = useAnswerMatch();
+	const { answer, ignore, ignoring } = useAnswerMatch();
 	const panes = useTabsStore((s) => s.panes);
 	// One bubble at a time: the next match shows once this one is answered.
 	const shownKey = useRef<string | null>(null);
+	// Each match its own toast: a new one under the id of one still closing closes with it.
+	const shownToast = useRef<string | null>(null);
 	// Answered here: kept out until the list catches up, as the answer can take seconds.
 	const answered = useRef(new Set<string>());
 	useEffect(() => {
+		// The next one may be like the one just ignored: wait until those are gone.
+		if (ignoring) return;
 		const m = data?.find(
 			(match) =>
 				!match.waiting && !match.declined && !answered.current.has(match.id),
 		);
+		const toastId = m && `teammate-match-${m.id}`;
+		if (shownToast.current && shownToast.current !== toastId)
+			toast.dismiss(shownToast.current);
+		shownToast.current = toastId ?? null;
 		if (!m) {
-			if (shownKey.current) toast.dismiss("teammate-match");
 			shownKey.current = null;
 			return;
 		}
@@ -135,14 +142,12 @@ function useTeammateMatches() {
 				`${onTopic} ${m.topic ? "Connect with their agent?" : "Connect your agents?"}`
 			) : (
 				<>
-					<span className="font-serif text-[15px] italic text-violet-300">
-						Someone on your team
-					</span>{" "}
-					may be working on the same thing as "{title}". Connect your agents?
+					<span className="text-violet-300">Someone on your team</span> may be
+					working on the same thing as "{title}". Connect your agents?
 				</>
 			),
 			{
-				id: "teammate-match",
+				id: toastId,
 				// Bold question, a rule under it, the buttons on their own row at the bottom.
 				...huginnToast({
 					toast: "flex-wrap! items-start! gap-y-3!",
@@ -161,7 +166,7 @@ function useTeammateMatches() {
 						)}
 						<ConnectMeans topic={m.topic} />
 						<p>
-							Say No and they’re never told.
+							Say No or ignore it and they’re never told.
 							{more > 0 &&
 								` ${more} more ${more === 1 ? "match" : "matches"} waiting.`}
 						</p>
@@ -172,22 +177,39 @@ function useTeammateMatches() {
 				action: { label: "Connect", onClick: () => reply(true) },
 				// Our own button: sonner drops a cancel's click when dismissible is false.
 				cancel: (
-					<button
-						type="button"
-						data-button
-						data-cancel
-						className="ml-auto!"
-						onClick={() => {
-							reply(false);
-							toast.dismiss("teammate-match");
-						}}
-					>
-						No
-					</button>
+					<>
+						<button
+							type="button"
+							data-button
+							data-cancel
+							className="mr-auto! ml-6! bg-transparent! px-0! text-muted-foreground! hover:text-foreground!"
+							title="Say No, and don't ask about similar work again"
+							onClick={() => {
+								shownKey.current = null;
+								answered.current.add(m.id);
+								ignore(m.id);
+								toast.dismiss(toastId);
+							}}
+						>
+							Ignore things like this
+						</button>
+						<button
+							type="button"
+							data-button
+							data-cancel
+							className="ml-auto!"
+							onClick={() => {
+								reply(false);
+								toast.dismiss(toastId);
+							}}
+						>
+							No
+						</button>
+					</>
 				),
 			},
 		);
-	}, [data, panes, answer]);
+	}, [data, panes, answer, ignore, ignoring]);
 }
 
 /**
@@ -225,10 +247,8 @@ function useTeammateQuestions() {
 		toast(
 			<>
 				<TeammateFaces name={q.name} />{" "}
-				<span className="font-serif text-[15px] italic text-violet-300">
-					{q.name}'s agent
-				</span>{" "}
-				asks your sessions something. Let it in?
+				<span className="text-violet-300">{q.name}'s agent</span> asks your
+				sessions something. Let it in?
 			</>,
 			{
 				id: "teammate-question",

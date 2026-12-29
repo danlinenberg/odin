@@ -355,13 +355,15 @@ export interface OdinFileConfig {
 	 * computer talks only when the user asks it to (Talk with a teammate's agent).
 	 * `topics`: what the user follows, in their words: a teammate's session
 	 * about one is a match too. Unset: Odin picks them from the user's work.
-	 * `topicsOn: false` follows none.
+	 * `topicsOn: false` follows none. `ignored`: what the user said to ignore,
+	 * and matches like it aren't asked about.
 	 */
 	agentTalk?: {
 		on?: boolean;
 		name?: string;
 		topics?: string[];
 		topicsOn?: boolean;
+		ignored?: string[];
 	};
 	/**
 	 * Settings > Remote > Auto-start: the sources (AUTO_START_SOURCES) whose

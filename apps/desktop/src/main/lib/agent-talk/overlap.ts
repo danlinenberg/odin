@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readOdinConfig } from "lib/trpc/routers/odin-config";
+import { readOdinConfig, updateOdinConfig } from "lib/trpc/routers/odin-config";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
 import { appState } from "main/lib/app-state";
 import {
@@ -13,7 +13,9 @@ import {
 import { claudePrint } from "main/lib/claude-sessions/summarize";
 import {
 	autoTopicsPrompt,
+	cleanTopics,
 	heldMatches,
+	ignoredPrompt,
 	isTopicId,
 	MIN_AUTO_SESSIONS,
 	matchIdFor,
@@ -85,6 +87,8 @@ type MatchState = {
 	yesAt?: number;
 	/** I said no: the bar keeps it, so a yes later still works. */
 	myNo?: boolean;
+	/** The no came from "Ignore things like this", here or on a match like it. */
+	ignored?: boolean;
 	/** Why, in my words: sent to them only when I wrote one. */
 	noReason?: string;
 	/** My reason reached them. */
@@ -272,6 +276,23 @@ async function compare(
 	return out;
 }
 
+/** What a match is about: my session, or theirs when a topic of mine matched it. */
+function subjectOf(m: MatchState): string {
+	if (isTopicId(m.paneId)) return m.about ?? "";
+	const pane = appState.data.tabsState.panes?.[m.paneId];
+	return summaryOf(pane?.odinTaskTitle ?? "", pane?.odinBrief ?? "");
+}
+
+/** The ids of those like something on my ignored list. None when Claude fails: asking beats losing a match. */
+async function likeIgnored(items: Summary[]): Promise<Set<string>> {
+	const ignored = topicSummaries(readOdinConfig().agentTalk?.ignored ?? []);
+	const pairs = await compare(items, ignored, ignoredPrompt).catch((error) => {
+		console.warn("[agent-talk] ignored", error);
+		return [];
+	});
+	return new Set(pairs.map((p) => p.theirs));
+}
+
 /** My session already started a conversation: a new match joins it instead of starting a pair. */
 const hosted = async (paneId: string) =>
 	(await import("./index")).hostedConversation(paneId);
@@ -358,7 +379,18 @@ handle("/sessions", async (key, body) => {
 			delete state.matches[id];
 	// A session of mine on the same thing asks already: its topic doesn't ask again.
 	const onTopic = about.filter((p) => !same.some((s) => s.theirs === p.theirs));
-	for (const pair of [...same, ...onTopic]) {
+	const pairs = [...same, ...onTopic];
+	const ignored = await likeIgnored(
+		pairs.map((p) => ({
+			id: `${p.mine} ${p.theirs}`,
+			summary:
+				(isTopicId(p.mine)
+					? theirs.find((s: Summary) => s.id === p.theirs)
+					: mySide(p.mine)
+				)?.summary ?? "",
+		})),
+	);
+	for (const pair of pairs) {
 		const topic = topics.find((t) => t.id === pair.mine)?.summary;
 		// Once per session of theirs, whatever the topic is called by then.
 		const pairKey = `${key} ${topic ? "topic" : pair.mine} ${pair.theirs}`;
@@ -370,10 +402,12 @@ handle("/sessions", async (key, body) => {
 		// One question at a time per session; a topic asks about every task on it.
 		if (state.pairs[pairKey] || (!topic && asked(state, key, pair.mine)))
 			continue;
-		state.pairs[pairKey] = Date.now();
-		const id = randomBytes(12).toString("hex");
 		// A session already talking with them chose them: that counts as my yes.
 		const talking = talksWith(pair.mine, key);
+		// Neither of us is asked. Not kept as a pair, so it asks once I take it off the list.
+		if (!talking && ignored.has(`${pair.mine} ${pair.theirs}`)) continue;
+		state.pairs[pairKey] = Date.now();
+		const id = randomBytes(12).toString("hex");
 		state.matches[id] = {
 			peer: key,
 			paneId: pair.mine,
@@ -501,6 +535,8 @@ export function pendingMatches(): {
 	follows?: string;
 	waiting: boolean;
 	declined: boolean;
+	/** That no is "Ignore things like this". */
+	ignored: boolean;
 	/** The reason I gave with my no. */
 	reason?: string;
 	/** Their no, with their reason. */
@@ -523,6 +559,7 @@ export function pendingMatches(): {
 			// No name: who it is shows only once both said yes.
 			waiting: m.myYes === true,
 			declined: m.myNo === true,
+			ignored: m.ignored === true,
 			reason: m.noReason,
 			theirNo: m.theirNo,
 			about: m.about,
@@ -579,10 +616,45 @@ export async function answerMatch(
 		return;
 	}
 	m.myNo = undefined;
+	m.ignored = undefined;
 	m.myYes = true;
 	m.yesAt = Date.now();
 	save(state);
 	await sendYes(id).catch(() => {});
+	save(state);
+}
+
+/**
+ * "Ignore things like this": a no to this match, to the ones like it that wait
+ * already, and to every later one. What it is about goes on the ignored list in Settings.
+ */
+export async function ignoreMatch(id: string): Promise<void> {
+	const state = load();
+	const m = state.matches[id];
+	if (!m) return;
+	const saved = readOdinConfig().agentTalk;
+	updateOdinConfig({
+		agentTalk: {
+			...saved,
+			// The newest first: a full list drops its oldest.
+			ignored: cleanTopics([
+				subjectOf(m).split("\n")[0],
+				...(saved?.ignored ?? []),
+			]),
+		},
+	});
+	m.ignored = true;
+	await answerMatch(id, false);
+	const waiting = Object.entries(state.matches).filter(
+		([, o]) => !o.told && !o.myYes && !o.myNo,
+	);
+	const like = await likeIgnored(
+		waiting.map(([id, o]) => ({ id, summary: subjectOf(o) })),
+	);
+	// Answered while Claude was reading: that answer stands.
+	for (const [id, o] of waiting)
+		if (like.has(id) && !o.told && !o.myYes && !o.myNo)
+			Object.assign(o, { myNo: true, ignored: true });
 	save(state);
 }
 
@@ -651,7 +723,14 @@ export async function overlapTick(): Promise<void> {
 				sessions: sessions.map(({ id, summary }) => ({ id, summary })),
 			});
 			state.sent[key] = { hash, at: Date.now() };
-			for (const found of Array.isArray(reply.matches) ? reply.matches : []) {
+			const matches = Array.isArray(reply.matches) ? reply.matches : [];
+			const ignored = await likeIgnored(
+				matches.map((f) => ({
+					id: String(f.id ?? ""),
+					summary: sessions.find((s) => s.paneId === f.session)?.summary ?? "",
+				})),
+			);
+			for (const found of matches) {
 				const id = String(found.id ?? "");
 				const paneId = String(found.session ?? "");
 				if (
@@ -675,6 +754,9 @@ export async function overlapTick(): Promise<void> {
 					at: Date.now(),
 					myYes: talking || undefined,
 				};
+				// Their Odin asks them already: mine says no without asking me.
+				if (!talking && ignored.has(id))
+					Object.assign(state.matches[id], { myNo: true, ignored: true });
 			}
 		} catch {
 			// Their Odin is closed, asleep or has this off: try again next minute.

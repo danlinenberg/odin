@@ -187,6 +187,13 @@ writeFileSync(
 				about: "Smoke shorter sign-up",
 				at: now,
 			},
+			ffffffffffffffffffffffff: {
+				peer: "teammate-sam",
+				paneId: topicSummaries([TOPIC])[0].id,
+				theirSession: "pane-s2",
+				about: "Smoke welcome email",
+				at: now + 1,
+			},
 		},
 	}),
 );
@@ -659,6 +666,27 @@ await step(
 	},
 );
 
+await step(
+	"Agent to agent: Ignore things like this closes the match and puts it on the list in Settings",
+	async () => {
+		await waitForText("their session: smoke welcome email");
+		await click("[data-sonner-toast] button", "Say No, and don't ask about");
+		await waitForText("odin won't ask about things like this again");
+		await waitForText("their session: smoke welcome email", false);
+		await rail("Agent to agent");
+		await click("a", "Settings");
+		await waitForText("ignored matches");
+		const list = `document.querySelector("#agent-talk-ignored")?.value`;
+		for (const end = Date.now() + 5_000; ; await sleep(200)) {
+			if ((await page<string>(list)) === "Smoke welcome email") break;
+			if (Date.now() > end)
+				throw new Error(`the list holds "${await page<string>(list)}"`);
+		}
+		await click("a", "Close settings");
+		await rail("Dev Board");
+	},
+);
+
 for (const [label, line] of SCREENS) {
 	await step(`rail: ${label} opens`, async () => {
 		await rail(label);
@@ -771,13 +799,10 @@ await step(
 			throw new Error(`the ask opened ${dialogs[0] ?? "no question"}`);
 		await click("button", "Ask the raven");
 		// The rest runs with a folder, as after a pick. The spare starts by itself.
-		writeFileSync(
-			odinConfig,
-			JSON.stringify({
-				...JSON.parse(readFileSync(odinConfig, "utf8")),
-				defaultRepo: repo,
-			}),
-		);
+		// Odin's own first write moved the flat file's settings into a profile.
+		const config = JSON.parse(readFileSync(odinConfig, "utf8"));
+		(config.profiles?.[0].config ?? config).defaultRepo = repo;
+		writeFileSync(odinConfig, JSON.stringify(config));
 		await send("Page.reload");
 		await sleep(1000);
 		await waitForText("next in line", true, 60_000);
