@@ -50,6 +50,7 @@ export function RowMenu({
 		<DropRuleMenu
 			// "Tasks like this from now on" is for what other apps send.
 			item={picked || row.source === "Tasks" ? undefined : row.item}
+			foldDrops
 			actions={
 				picked ? (
 					<PickedItems rows={picked} actions={actions} onPicked={onPicked} />
