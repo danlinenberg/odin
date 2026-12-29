@@ -56,7 +56,11 @@ import { useTabsStore } from "renderer/stores/tabs/store";
 import { create } from "zustand";
 import type { AllItem } from "../all/all-items";
 import { allItems, plainText } from "../all/all-items";
-import { applyManualMerges, useManualMerges } from "../all/manual-merges";
+import {
+	applyManualMerges,
+	mergeTicked,
+	useManualMerges,
+} from "../all/manual-merges";
 import { useRowPreview } from "../all/row-preview";
 import { nextSelection, visibleSelection } from "../all/selection";
 import { cleanTitle, TaskDetails } from "../all/TaskDetails";
@@ -88,6 +92,7 @@ import {
 	type LedgerRow,
 	liveRows,
 	ownTaskRows,
+	waitingRepeats,
 } from "./duplicates";
 import { applyManualOrder, movedOrder } from "./manual-order";
 import { useNightAgentIntro } from "./NightAgentIntro";
@@ -402,6 +407,13 @@ export function useNextInLineQueue(showHidden = false) {
 			return found.get(item.key) ?? null;
 		};
 	}, [known, rows]);
+	// Two waiting tasks for one ask: the later one suggests merging them.
+	const waitingKey = waiting.map((item) => item.key).join("\n");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: waiting is a new array every render, its keys and rows say when it changed
+	const mergeTargetOf = useMemo(
+		() => waitingRepeats(waiting),
+		[waitingKey, rows],
+	);
 	// Rows not waiting (a session on them, now or ever, or Done) and waiting
 	// rows that repeat one: the host's Night Agent must skip these too.
 	const waitingKeys = new Set(waiting.map((item) => item.key));
@@ -460,6 +472,7 @@ export function useNextInLineQueue(showHidden = false) {
 		isAiHidden,
 		aiHiddenCount,
 		duplicateFor,
+		mergeTargetOf,
 		next,
 		pinned,
 		unpinned,
@@ -511,6 +524,7 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 		isAiHidden,
 		aiHiddenCount,
 		duplicateFor,
+		mergeTargetOf,
 		pinned,
 		unpinned,
 	} = useNextInLineQueue(showHidden);
@@ -592,6 +606,13 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 		);
 	// Drop by hand, same as every row's: the sweep's verdict isn't needed.
 	const dropByHand = useDropByHand();
+	const mergeWithUndo = (target: AllItem, item: AllItem) => {
+		const undo = mergeTicked([target, item]);
+		if (undo)
+			toast.success("Merged 2 tasks into one", {
+				action: { label: "Undo", onClick: undo },
+			});
+	};
 	const dropWithUndo = (item: AllItem) =>
 		void dropByHand({ ...item, title: cleanTitle(item.title) });
 	// Ticked cards, for acting on many at once: Start, Done or Drop the lot.
@@ -930,17 +951,24 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 		const { id, title } = splitTitle(item);
 		const wait = parked[item.key];
 		const drop = dropFor(item);
+		// A repeat of work a session already ran is not two tasks to merge.
+		const mergeInto =
+			!drop && (!duplicate || duplicate.added)
+				? mergeTargetOf.get(item.key)
+				: undefined;
 		const line = wait
 			? wait.on
 				? `Waiting on ${wait.on}`
 				: "Waiting"
 			: drop
 				? `Drop? ${drop.evidence}`
-				: duplicate
-					? `Same as: ${cleanTitle(duplicate.title)}`
-					: [id ?? item.context, item.person].filter(Boolean).join(" · ") ||
-						plainText(item.body ?? "") ||
-						"Your own task";
+				: mergeInto
+					? `Merge? Same as: ${cleanTitle(mergeInto.title)}`
+					: duplicate
+						? `Same as: ${cleanTitle(duplicate.title)}`
+						: [id ?? item.context, item.person].filter(Boolean).join(" · ") ||
+							plainText(item.body ?? "") ||
+							"Your own task";
 		const Icon = ICON[item.to];
 		const launching = launchingKey === item.launch.key;
 		const inToday = view === "today";
@@ -1016,7 +1044,14 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 								{Icon && item.source !== "Tasks" && (
 									<Icon className="size-3 shrink-0" aria-hidden />
 								)}
-								<span className="min-w-0 flex-1 truncate">{line}</span>
+								<span
+									className={cn(
+										"min-w-0 flex-1 truncate",
+										mergeInto && "text-attention",
+									)}
+								>
+									{line}
+								</span>
 								{due && (
 									<span
 										className={cn(
@@ -1092,6 +1127,16 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 							className={`mr-auto shrink-0 rounded-md px-2 py-0.5 text-[12px] font-semibold disabled:opacity-60 ${BUTTON.primary}`}
 						>
 							{launching ? "starting…" : "▶ Start"}
+						</button>
+					)}
+					{mergeInto && (
+						<button
+							type="button"
+							onClick={() => mergeWithUndo(mergeInto, item)}
+							title={`Merge with “${cleanTitle(mergeInto.title)}” into one task that keeps both links`}
+							className="shrink-0 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-soft-foreground hover:bg-accent hover:text-foreground"
+						>
+							Merge
 						</button>
 					)}
 					<RowAction

@@ -634,29 +634,45 @@ function Hover({
 export interface BriefDrop extends CatchUpSuggestion {
 	/** Opens the other card, on a duplicate. */
 	open?: () => void;
+	/** Merges the two cards into one session, on a duplicate. */
+	merge?: () => void;
 }
 
 /**
  * Says up top that the board thinks this task is a duplicate or can be
  * dropped, so you Done it instead of reading the rest. On a duplicate the
- * click opens the other card.
+ * click opens the other card and Merge makes the two one session.
  */
 function DropBanner({ drop }: { drop: BriefDrop }) {
 	const label = drop.kind === "duplicate" ? "Duplicate?" : "Can be dropped?";
 	return (
-		<button
-			type="button"
-			disabled={!drop.open}
-			title={drop.open ? "Open the other session" : undefined}
-			onClick={drop.open}
+		<div
 			className={cn(
-				"rounded-[5px] px-2 py-1.5 text-left text-[12px] font-medium enabled:hover:brightness-125",
+				"flex items-start gap-2 rounded-[5px] px-2 py-1.5 text-[12px] font-medium",
 				PILL.attention,
 			)}
 		>
-			{label} {drop.why}
-			<span className="font-normal opacity-70"> - {drop.from}</span>
-		</button>
+			<button
+				type="button"
+				disabled={!drop.open}
+				title={drop.open ? "Open the other session" : undefined}
+				onClick={drop.open}
+				className="min-w-0 flex-1 text-left enabled:hover:brightness-125"
+			>
+				{label} {drop.why}
+				<span className="font-normal opacity-70"> - {drop.from}</span>
+			</button>
+			{drop.merge && (
+				<button
+					type="button"
+					title="Merge - one new session carries both on as one task; these two go to Done"
+					onClick={drop.merge}
+					className="shrink-0 underline underline-offset-2 hover:brightness-125"
+				>
+					Merge
+				</button>
+			)}
+		</div>
 	);
 }
 

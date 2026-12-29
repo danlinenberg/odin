@@ -7,6 +7,7 @@ import {
 	liveRows,
 	ownTaskRows,
 	threadKeys,
+	waitingRepeats,
 } from "./duplicates";
 
 function item(
@@ -245,5 +246,47 @@ describe("duplicateOf: my own task typed twice", () => {
 			createdAt: 300,
 		};
 		expect(duplicateOf(asItem(other), rows)).toBeNull();
+	});
+});
+
+describe("waitingRepeats (Next in line's Merge suggestion)", () => {
+	const ticket = item(
+		"Jira",
+		"ACME-12",
+		"ACME-12: Export fails on large files",
+		{
+			createdAt: 1,
+		},
+	);
+	const ping = item("Slack", "C0123:1795628465.453299", "can you look?", {
+		createdAt: 2,
+		body: "see ACME-12",
+	});
+
+	it("points the later task at the older one, across feeds", () => {
+		const repeats = waitingRepeats([ping, ticket]);
+		expect([...repeats].map(([key, to]) => [key, to.key])).toEqual([
+			[ping.key, ticket.key],
+		]);
+	});
+
+	it("leaves unrelated tasks alone", () => {
+		const other = item("Jira", "ACME-13", "ACME-13: Login page is slow today", {
+			createdAt: 3,
+		});
+		expect(waitingRepeats([ticket, other]).size).toBe(0);
+	});
+
+	it("stops marking a task as a repeat of one merged into it", () => {
+		const old = {
+			id: "t1",
+			title: "export fails on large files",
+			createdAt: 0,
+		};
+		const task = item("Tasks", "t1", old.title);
+		expect(duplicateOf(ticket, ownTaskRows([old]))?.externalId).toBe("t1");
+		expect(
+			duplicateOf({ ...ticket, also: [task] }, ownTaskRows([old])),
+		).toBeNull();
 	});
 });

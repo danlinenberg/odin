@@ -133,8 +133,14 @@ export function duplicateOf(
 	return (
 		ledger.find((row) => {
 			if (row.externalId === item.launch.key) return false;
-			// Of two open tasks for one ask, only the later one repeats.
-			if (row.added && row.startedAt >= item.createdAt) return false;
+			// Of two open tasks for one ask, only the later one repeats - and a
+			// task already merged into this one is no longer another task.
+			if (
+				row.added &&
+				(row.startedAt >= item.createdAt ||
+					item.also?.some((copy) => copy.launch.key === row.externalId))
+			)
+				return false;
 			const keys = rowKeys(row);
 			return (
 				keys.refs.some((ref) => mine.has(ref)) ||
@@ -142,6 +148,32 @@ export function duplicateOf(
 				sameAsk(words, keys.words)
 			);
 		}) ?? null
+	);
+}
+
+/**
+ * The older waiting task each task repeats, by row key: the pairs Next in line
+ * suggests merging. The same test as duplicateOf, across every feed, so a
+ * Slack ping about a ticket still in line finds that ticket.
+ */
+export function waitingRepeats(waiting: AllItem[]): Map<string, AllItem> {
+	const rows = waiting.map(
+		(item): LedgerRow => ({
+			source: "tasks",
+			externalId: item.launch.key,
+			title: item.launch.title,
+			startedAt: item.createdAt,
+			added: true,
+			text: [item.url, item.source === "Slack" && item.body]
+				.filter(Boolean)
+				.join(" "),
+		}),
+	);
+	return new Map(
+		waiting.flatMap((item) => {
+			const row = duplicateOf(item, rows);
+			return row ? [[item.key, waiting[rows.indexOf(row)]] as const] : [];
+		}),
 	);
 }
 
