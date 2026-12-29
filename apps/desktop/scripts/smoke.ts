@@ -1574,12 +1574,14 @@ await step(
 		await menu("Next 7 days");
 		await waitForText("Your next 7 days");
 		await click("button", "Close");
-		// A task's right-click menu.
-		await page(`(() => {
-			const row = [...document.querySelectorAll("li")].find((e) => e.innerText.includes(${JSON.stringify(TASK)}));
+		// A task's right-click menu, on any open one: earlier steps finished some.
+		const opened = await page<boolean>(`(() => {
+			const row = [...document.querySelectorAll("li")].find((e) => e.innerText.includes("Added in Odin"));
 			const at = row?.getBoundingClientRect();
 			row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: at?.x, clientY: at?.y }));
+			return !!row;
 		})()`);
+		if (!opened) throw new Error("no open task to right-click");
 		await waitForText("Waiting on someone else");
 		await waitForText("Add to project");
 		await click('[role="menuitem"]', "When...");
