@@ -125,7 +125,7 @@ export function SimpleShell({
 						))}
 					</select>
 				)}
-				<div className="[&_button]:py-0">
+				<div className="shrink-0 max-sm:[&_button:last-child]:hidden [&_button]:py-0">
 					<Segments
 						label="Page"
 						value={

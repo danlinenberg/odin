@@ -58,7 +58,7 @@ export function TaskTimeline({
 	const sessionId =
 		usePaneMeta((s) => (pane ? s.sessionIdByPane[pane.id] : undefined)) ??
 		pane?.claudeSessionId;
-	const { data: transcript } =
+	const { data: transcript, isLoading } =
 		electronTrpc.terminal.readClaudeTranscript.useQuery(
 			{ sessionId: sessionId ?? "" },
 			{
@@ -149,13 +149,16 @@ export function TaskTimeline({
 						<AgentTalks row={row} />
 						{row.doneHint && <LooksDone row={row} actions={actions} />}
 						{pane && now ? (
-							<Now
-								now={now}
-								pane={pane}
-								latest={latest}
-								canStop={row.alive && row.status === "progress"}
-								onStopped={() => setStoppedAt(Date.now())}
-							/>
+							// Its last words say which step it is at.
+							!isLoading && (
+								<Now
+									now={now}
+									pane={pane}
+									latest={latest}
+									canStop={row.alive && row.status === "progress"}
+									onStopped={() => setStoppedAt(Date.now())}
+								/>
+							)
 						) : (
 							<NotStarted
 								row={row}
