@@ -33,21 +33,21 @@ export const WAIT_DAYS = [
 export const canMerge = (rows: SimpleRow[]): boolean =>
 	rows.length > 1 && rows.every((row) => row.item && !row.pane);
 
-/** Done, Archive, When and Run tonight, for one task or every ticked one. */
+/** Done, Not needed, When and Run tonight, for one task or every ticked one. */
 export function useRowActions(
 	tasks: TaskRows,
 	showWeek: (from: string) => void,
 ) {
-	const dropMany = useDropMany();
+	const dropMany = useDropMany("Not needed");
 	const night = useNightAgentIntro();
 	const { pingDialog, pingWhen, stopPing } = usePing();
 
-	const finish = (rows: SimpleRow[], archive: boolean) => {
+	const finish = (rows: SimpleRow[], isNotNeeded: boolean) => {
 		const items = rows.flatMap((row): AllItem[] =>
 			row.item ? [row.item] : [],
 		);
 		guardTasksDone(items, async () => {
-			if (archive) {
+			if (isNotNeeded) {
 				// A row Slack refused to put away stays, and its session with it.
 				if (items.length && (await dropMany(items)) < items.length) return;
 			} else for (const item of items) tasks.finish(item);
@@ -95,7 +95,8 @@ export function useRowActions(
 		pingWhen,
 		stopPing,
 		done: (rows: SimpleRow[]) => finish(rows, false),
-		archive: (rows: SimpleRow[]) => finish(rows, true),
+		/** What full Odin calls Drop: off the list, and not work you did. */
+		notNeeded: (rows: SimpleRow[]) => finish(rows, true),
 		setTonight,
 		setWhen,
 		showWeek,

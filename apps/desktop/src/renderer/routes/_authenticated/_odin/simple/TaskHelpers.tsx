@@ -6,7 +6,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useId, useState } from "react";
 import type { IconType } from "react-icons";
 import {
-	LuArchive,
+	LuBan,
 	LuBellPlus,
 	LuBot,
 	LuCloud,
@@ -182,10 +182,10 @@ function More({
 				/>
 			)}
 			<Tile
-				Icon={LuArchive}
-				name="Archive"
-				says="Not needed. You can put it back from Done"
-				end={<Btn onClick={() => actions.archive([row])}>Archive</Btn>}
+				Icon={LuBan}
+				name="Not needed"
+				says="Off your list. You can put it back from Done"
+				end={<Btn onClick={() => actions.notNeeded([row])}>Not needed</Btn>}
 			/>
 		</section>
 	);

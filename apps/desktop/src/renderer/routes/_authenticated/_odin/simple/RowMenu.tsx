@@ -165,8 +165,11 @@ function RowItems({
 					Split merged tasks
 				</ContextMenuItem>
 			)}
-			<ContextMenuItem onSelect={() => actions.archive([row])} className={ITEM}>
-				Archive
+			<ContextMenuItem
+				onSelect={() => actions.notNeeded([row])}
+				className={ITEM}
+			>
+				Not needed
 			</ContextMenuItem>
 		</>
 	);
@@ -201,8 +204,8 @@ function PickedItems({
 					Merge into one
 				</ContextMenuItem>
 			)}
-			<ContextMenuItem onSelect={onPicked(actions.archive)} className={ITEM}>
-				Archive
+			<ContextMenuItem onSelect={onPicked(actions.notNeeded)} className={ITEM}>
+				Not needed
 			</ContextMenuItem>
 		</>
 	);

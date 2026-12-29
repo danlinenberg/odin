@@ -4,7 +4,7 @@ import { cn } from "@odin/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
-	LuArchive,
+	LuBan,
 	LuCheck,
 	LuChevronDown,
 	LuChevronRight,
@@ -38,7 +38,7 @@ import { useTeammate } from "../components/PersonChip";
 import { PILL } from "../components/pill";
 import { dueLabel, dueTone } from "../components/Reminders";
 import { Face, TeammateFaces } from "../components/TeammateFaces";
-import { useReview } from "../hooks/useBacklogReview";
+import { DROPPED_BY_HAND, useReview } from "../hooks/useBacklogReview";
 import { useDone } from "../hooks/useDone";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useOdinProfile } from "../hooks/useOdinProfile";
@@ -110,19 +110,22 @@ export function TasksPage({
 		const owners = new Map(
 			allTasks.map((task) => [`task:${task.id}`, task.profileId]),
 		);
-		const archived = new Set(dropped.map((row) => row.key));
+		const notNeeded = new Set(dropped.map((row) => row.key));
 		return [
 			...recent
 				.filter(
 					(row) =>
-						!archived.has(row.key) &&
+						!notNeeded.has(row.key) &&
 						profileOf(row.profileId ?? owners.get(row.key)) === activeId,
 				)
 				.map((row) => ({ ...row, note: "" })),
 			...dropped.map((row) => ({
 				...row,
 				at: row.droppedAt,
-				note: `Archived. ${row.evidence}`,
+				note:
+					row.evidence === DROPPED_BY_HAND
+						? "Not needed"
+						: `Not needed. ${row.evidence}`,
 			})),
 		].sort((a, b) => b.at - a.at);
 	}, [recent, dropped, allTasks, activeId]);
@@ -422,7 +425,7 @@ export function TasksPage({
 					</div>
 
 					{tickedRows.length > 0 && (
-						<div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2.5">
+						<div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-border px-2 py-2.5">
 							<Btn
 								className="mr-auto"
 								aria-label="Untick all"
@@ -440,7 +443,7 @@ export function TasksPage({
 							{canMerge(tickedRows) && (
 								<Btn onClick={onTicked(actions.merge)}>Merge</Btn>
 							)}
-							<Btn onClick={onTicked(actions.archive)}>Archive</Btn>
+							<Btn onClick={onTicked(actions.notNeeded)}>Not needed</Btn>
 						</div>
 					)}
 				</div>
@@ -694,9 +697,9 @@ function TaskRow({
 						onOpenChange={setWhenOpen}
 					/>
 					<QuickAction
-						label="Archive"
-						onClick={() => actions.archive([row])}
-						icon={<LuArchive className="size-3.5" aria-hidden />}
+						label="Not needed"
+						onClick={() => actions.notNeeded([row])}
+						icon={<LuBan className="size-3.5" aria-hidden />}
 					/>
 				</div>
 			</li>
