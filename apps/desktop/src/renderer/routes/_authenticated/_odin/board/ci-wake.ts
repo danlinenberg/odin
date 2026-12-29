@@ -26,8 +26,8 @@ export interface CiRed {
 	gaveUp?: boolean;
 	/** Not woken: every failed check fails on the base branch too. */
 	onBase?: boolean;
-	/** Not woken: these checks were all that failed, and only need an approval. */
-	needApproval?: string[];
+	/** Not woken: when the newest failure it was judged on finished (ISO). */
+	skippedAt?: string | null;
 }
 
 export type CiRedByPr = Record<string, CiRed>;
@@ -49,6 +49,7 @@ export interface CiWake {
 	failed: string[];
 	/** Which red run in a row this is, from 1. */
 	run: number;
+	failedAt?: string | null;
 	base?: string;
 	/** Same red run as before, woken again because the base branch moved. */
 	baseMoved?: boolean;
@@ -91,11 +92,10 @@ export function ciWakePlan(
 			continue;
 		}
 		if (!pr.failed?.length) continue;
-		// A check that only needed an approval says nothing about one that fails
-		// later on the same commit, like tests that start once a draft is ready.
+		// A skipped run says nothing about a check that fails later on the same
+		// commit, like tests that start once a draft is ready.
 		const newFailure =
-			!!seen?.needApproval &&
-			pr.failed.some((name) => !seen.needApproval?.includes(name));
+			!!seen?.skippedAt && (pr.failedAt ?? "") > seen.skippedAt;
 		if (seen?.sha === pr.headSha && !newFailure) {
 			next[url] = seen;
 			const baseMoved =
@@ -110,6 +110,7 @@ export function ciWakePlan(
 					sha: pr.headSha,
 					failed: pr.failed,
 					run: seen.wakes + 1,
+					failedAt: pr.failedAt,
 					base: pr.baseSha ?? undefined,
 					baseMoved: true,
 				});
@@ -133,6 +134,7 @@ export function ciWakePlan(
 			sha: pr.headSha,
 			failed: pr.failed,
 			run: wakesSoFar + 1,
+			failedAt: pr.failedAt,
 			base: pr.baseSha ?? undefined,
 		});
 	}
@@ -168,6 +170,7 @@ export function skippedOnBase(
 			base: wake.base,
 			at: now,
 			onBase: true,
+			skippedAt: wake.failedAt,
 		},
 	};
 }
@@ -183,7 +186,7 @@ export function skippedForApproval(
 ): CiRedByPr {
 	return {
 		...records,
-		[wake.url]: { sha: wake.sha, wakes: 0, needApproval: wake.failed },
+		[wake.url]: { sha: wake.sha, wakes: 0, skippedAt: wake.failedAt },
 	};
 }
 

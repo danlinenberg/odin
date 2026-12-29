@@ -151,7 +151,7 @@ export async function failedChecks(
 
 /** "Needs an approval from an engineer", "Requires 2 approvals", "Waiting for approval". */
 const APPROVAL =
-	/\b(needs?|requires?|waiting (for|on)|awaiting) (\S+ ){0,4}approvals?\b/i;
+	/\b(needs?|requires?|waiting (for|on)|awaiting) ((?!to |before |for )\S+ ){0,4}approvals?\b/i;
 
 /** What the runner adds to any failed step, whatever broke. */
 const EXIT_CODE = /^Process completed with exit code \d+\.?$/;

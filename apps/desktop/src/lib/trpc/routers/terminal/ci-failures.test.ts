@@ -196,6 +196,8 @@ test("a job only needs an approval when that is all its errors say", async () =>
 		await says("These files are out of scope:\n- a.ts\nNeeds an approval.\n"),
 	).toBe(false);
 	expect(await says("Process completed with exit code 1.\n")).toBe(false);
+	expect(await says("Tests need to pass before approval\n")).toBe(false);
+	expect(await says("Waiting for approval from a code owner\n")).toBe(true);
 	expect(await says("expected approval to be true\n")).toBe(false);
 	expect(await says("")).toBe(false);
 });
