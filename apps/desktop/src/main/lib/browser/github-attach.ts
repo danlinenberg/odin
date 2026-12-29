@@ -158,11 +158,21 @@ async function signedIn(): Promise<boolean> {
 	return cookies.some((cookie) => cookie.value === "yes");
 }
 
+let signingIn: Promise<boolean> | null = null;
+
+/** Uploads that need the sign-in at the same time share one window. */
+function signIn(): Promise<boolean> {
+	signingIn ??= showSignIn().finally(() => {
+		signingIn = null;
+	});
+	return signingIn;
+}
+
 /**
  * Shows GitHub's sign-in page in a window of Odin's browser and waits until
  * the sign-in lands (5 minutes at most). True when signed in.
  */
-async function signIn(): Promise<boolean> {
+async function showSignIn(): Promise<boolean> {
 	const win = new BrowserWindow({
 		width: 520,
 		height: 720,

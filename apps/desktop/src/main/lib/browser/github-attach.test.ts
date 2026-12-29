@@ -6,7 +6,9 @@ const windows: {
 	listeners: Record<string, (event: { preventDefault: () => void }) => void>;
 }[] = [];
 
+const electron = await import("electron");
 mock.module("electron", () => ({
+	...electron,
 	BrowserWindow: class {
 		listeners: (typeof windows)[number]["listeners"] = {};
 		webContents = {
@@ -105,14 +107,17 @@ describe("parseAttachRequest", () => {
 	});
 });
 
-test("the sign-in window has no passkeys, which would hang it, and keeps its own title", async () => {
+test("the sign-in window has no passkeys, which would hang it, keeps its own title, and serves every waiting upload", async () => {
 	const request = {
 		repo: "acme/app",
 		number: 1,
 		files: [{ name: "a.png", data: png }],
 	};
-	expect(await attachToPr(request, ["image/png"])).toHaveLength(1);
-	const [signInWindow] = windows;
+	const uploads = [1, 2].map(() => attachToPr(request, ["image/png"]));
+	for (const links of await Promise.all(uploads)) expect(links).toHaveLength(1);
+	const signInWindows = windows.filter(({ options }) => options.show !== false);
+	expect(signInWindows).toHaveLength(1);
+	const [signInWindow] = signInWindows;
 	expect(signInWindow.options.title).toBe("Sign in to GitHub for Odin");
 	expect(signInWindow.options.webPreferences?.disableBlinkFeatures).toBe(
 		"WebAuth",

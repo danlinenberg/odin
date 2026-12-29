@@ -85,9 +85,9 @@ function sitesOf(config: OdinFileConfig): LinkSiteId[] {
 }
 
 /**
- * The only sites whose cookies the in-app browser keeps: claude.ai and the
- * connections you are signed in to, in any profile. Gmail's sign-in is Google's, which covers every
- * Google app. Cookies sit in the in-app browser where any process running as
+ * The sites whose cookies the in-app browser keeps, with keptDomains' GitHub:
+ * claude.ai and the connections you are signed in to, in any profile. Gmail's
+ * sign-in is Google's, which covers every Google app. Cookies sit in the in-app browser where any process running as
  * you can read them - none for your bank, your mail or anything else.
  */
 export function cookieDomains(connected = connectedSites()): string[] {

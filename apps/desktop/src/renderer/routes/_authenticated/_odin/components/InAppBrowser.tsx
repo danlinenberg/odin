@@ -401,7 +401,7 @@ export function InAppBrowser() {
 			onError: (error) => toast(error.message),
 		});
 	// The first time the panel opens each launch, Odin clears cookies of sites
-	// that are not connections, and offers the import once ever.
+	// it doesn't keep (keptDomains), and offers the import once ever.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: importSignIns and reloadAll only read refs and a stable mutation.
 	useEffect(() => {
 		if (!url || askedToImport.current) return;

@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createCipheriv, createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { session } from "electron";
 import {
 	type CookieRow,
 	connectedSites,
@@ -11,8 +12,8 @@ import {
 	decryptValue,
 	importDomains,
 	isConnectionCookie,
-	keptDomains,
 	newestCookieDb,
+	pruneOtherCookies,
 	toCookie,
 } from "./import-cookies";
 
@@ -162,13 +163,38 @@ describe("cookieDomains", () => {
 		expect(isConnectionCookie("notclaude.ai", cookieDomains([]))).toBe(false);
 	});
 
-	test("the clean-up keeps GitHub's sign-in with no GitHub connection, and an import still leaves it out", () => {
-		const domains = cookieDomains(["slack"]);
-		expect(isConnectionCookie("github.com", keptDomains(domains))).toBe(true);
-		expect(isConnectionCookie(".chase.com", keptDomains(domains))).toBe(false);
-		expect(isConnectionCookie("github.com", importDomains(domains))).toBe(
-			false,
-		);
+	test("the clean-up keeps GitHub's sign-in with no GitHub connection, and an import still leaves it out", async () => {
+		const removed: string[] = [];
+		const cookie = { name: "s", path: "/", secure: true };
+		const store = {
+			get: async () => [
+				{ ...cookie, domain: "github.com" },
+				{ ...cookie, domain: ".example.com" },
+			],
+			remove: async (url: string) => {
+				removed.push(url);
+			},
+			flushStore: async () => {},
+		};
+		const partition = spyOn(session, "fromPartition").mockReturnValue({
+			cookies: store,
+		} as unknown as Electron.Session);
+		const before = process.env.ODIN_CONFIG_PATH;
+		const dir = mkdtempSync(path.join(os.tmpdir(), "odin-config-"));
+		process.env.ODIN_CONFIG_PATH = path.join(dir, "odin.json");
+		try {
+			writeFileSync(
+				process.env.ODIN_CONFIG_PATH,
+				JSON.stringify({ slackToken: "x" }),
+			);
+			await pruneOtherCookies();
+			expect(removed).toEqual(["https://example.com/"]);
+			expect(isConnectionCookie("github.com", importDomains())).toBe(false);
+		} finally {
+			partition.mockRestore();
+			if (before === undefined) delete process.env.ODIN_CONFIG_PATH;
+			else process.env.ODIN_CONFIG_PATH = before;
+		}
 	});
 
 	test("keeps the sign-ins of every profile, not only the active one's", () => {
