@@ -17,7 +17,7 @@ function fakeGithub(answers: Record<string, unknown>) {
 }
 
 describe("the host's own GitHub sign-in", () => {
-	test("starts the device flow with the app's client id and the repo scope", async () => {
+	test("starts the device flow with the app's client id and the scopes a push needs", async () => {
 		const github = fakeGithub({
 			"https://github.com/login/device/code": {
 				device_code: "dev-1",
@@ -35,7 +35,7 @@ describe("the host's own GitHub sign-in", () => {
 			expiresInSeconds: 899,
 		});
 		expect(github.calls[0].body).toBe(
-			"client_id=Ov23host&scope=repo+read%3Aorg",
+			"client_id=Ov23host&scope=repo+read%3Aorg+workflow",
 		);
 	});
 

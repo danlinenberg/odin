@@ -1102,9 +1102,10 @@ export function RemoteHostSection() {
 								<span className="select-text cursor-text">
 									Sessions on the host use the account that owns the repo, else
 									the main one. Turning an account on signs it in on the host,
-									so pushes work with this computer shut. Anyone with a shell on
-									the instance can use these tokens: keep personal accounts off
-									a work host.
+									so pushes work with this computer shut. If GitHub refuses a
+									push that changes a workflow file, sign the account in again
+									here. Anyone with a shell on the instance can use these
+									tokens: keep personal accounts off a work host.
 								</span>
 							}
 						>

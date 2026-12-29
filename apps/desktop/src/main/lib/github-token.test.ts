@@ -20,6 +20,7 @@ import {
 	githubApiFetch,
 	githubOwner,
 	githubTokenForLogin,
+	lacksWorkflowScope,
 	liveGithubTokenForLogin,
 	onGithubTokensChanged,
 	storeGithubTokens,
@@ -54,6 +55,18 @@ function mockFetch(body: unknown) {
 	}) as unknown as typeof fetch;
 	return calls;
 }
+
+describe("lacksWorkflowScope", () => {
+	test("true only for a token whose listed scopes leave workflow out", () => {
+		expect(lacksWorkflowScope("read:org, repo")).toBe(true);
+		expect(lacksWorkflowScope("read:org, repo, workflow")).toBe(false);
+	});
+
+	test("no scopes listed is no evidence", () => {
+		expect(lacksWorkflowScope(null)).toBe(false);
+		expect(lacksWorkflowScope("")).toBe(false);
+	});
+});
 
 describe("liveGithubTokenForLogin", () => {
 	test("a token GitHub revoked goes to the remote host as gh's token for that login", async () => {

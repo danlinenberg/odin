@@ -31,6 +31,7 @@ import {
 	GITHUB_DEVICE_SCOPE,
 	GITHUB_TOKEN_URL,
 	githubAccountTokens,
+	lacksWorkflowScope,
 	refreshGithubAccessToken,
 } from "main/lib/github-token";
 import { GMAIL_SIGNED_OUT } from "main/lib/gmail-service";
@@ -116,11 +117,11 @@ export interface ConnectionStatus {
 	identity: string | null;
 	error: string | null;
 	/** GitHub only: every connected account, the main one first. */
-	accounts?: { login: string; ok: boolean }[];
+	accounts?: { login: string; ok: boolean; needsScopes: boolean }[];
 }
 
-/** The Slack row's error when the token lacks a scope Odin now asks for. */
-export const SLACK_NEEDS_SCOPES = "Odin needs new permissions - Reconnect";
+/** A row's error when its token lacks a scope Odin now asks for. */
+export const NEEDS_SCOPES = "Odin needs new permissions - Reconnect";
 
 /**
  * A 401 can be a token another call just replaced (refresh tokens rotate) or
@@ -157,7 +158,7 @@ async function probeSlack(): Promise<ConnectionStatus> {
 		// A release that asks Slack for more leaves the old token without it:
 		// auth.test still passes while the new feature fails.
 		if (missingSlackScopes(res.headers.get("x-oauth-scopes")).length)
-			return failed("slack", SLACK_NEEDS_SCOPES);
+			return failed("slack", NEEDS_SCOPES);
 		return {
 			provider: "slack",
 			configured: true,
@@ -233,16 +234,26 @@ async function probeGithub(): Promise<ConnectionStatus> {
 					return {
 						login: login ?? "GitHub",
 						ok: false,
+						needsScopes: false,
 						error: probeError(res.status),
 					};
 				const json = (await res.json()) as { login?: string };
+				const needsScopes = lacksWorkflowScope(
+					res.headers.get("x-oauth-scopes"),
+				);
 				return {
 					login: json.login ?? login ?? "GitHub",
-					ok: true,
-					error: null,
+					ok: !needsScopes,
+					needsScopes,
+					error: needsScopes ? NEEDS_SCOPES : null,
 				};
 			} catch (error) {
-				return { login: login ?? "GitHub", ok: false, error: message(error) };
+				return {
+					login: login ?? "GitHub",
+					ok: false,
+					needsScopes: false,
+					error: message(error),
+				};
 			}
 		}),
 	);
@@ -252,7 +263,11 @@ async function probeGithub(): Promise<ConnectionStatus> {
 		configured: true,
 		identity: main.ok ? main.login : null,
 		error: main.error,
-		accounts: accounts.map(({ login, ok }) => ({ login, ok })),
+		accounts: accounts.map(({ login, ok, needsScopes }) => ({
+			login,
+			ok,
+			needsScopes,
+		})),
 	};
 }
 
