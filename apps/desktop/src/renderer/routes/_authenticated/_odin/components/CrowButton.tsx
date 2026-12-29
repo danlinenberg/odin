@@ -79,6 +79,13 @@ function useCheer() {
 }
 
 /**
+ * For a toast an effect shows: sonner stops listening while the effects of a
+ * change to its own list run, and drops what is sent then.
+ */
+const toastSoon = (...args: Parameters<typeof toast>) =>
+	queueMicrotask(() => toast(...args));
+
+/**
  * A teammate may be working on the same thing as one of your sessions: Huginn
  * asks in one bubble at a time that stays, whichever session is open, until
  * you say Connect, No or Ignore things like this (the session's bar asks too). Back after a restart.
@@ -137,7 +144,7 @@ function useTeammateMatches() {
 		// A follower has no session: their topic is in the question already.
 		const theirs = m.follows ? undefined : m.about?.split("\n")[0];
 		const onTopic = matchQuestion(m, `"${title}"`);
-		toast(
+		toastSoon(
 			onTopic ? (
 				`${onTopic} ${m.topic ? "Connect with their agent?" : "Connect your agents?"}`
 			) : (
@@ -244,7 +251,7 @@ function useTeammateQuestions() {
 			answer(q.id, allow);
 			toast.dismiss("teammate-question");
 		};
-		toast(
+		toastSoon(
 			<>
 				<TeammateFaces name={q.name} />{" "}
 				<span className="text-violet-300">{q.name}'s agent</span> asks your
