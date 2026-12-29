@@ -1,4 +1,3 @@
-import { cn } from "@odin/ui/utils";
 import { useEffect, useState } from "react";
 import { LuCheck, LuExternalLink } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
@@ -10,10 +9,9 @@ import type { TaskRows } from "../all/TaskTable";
 import { useTitleOverrides } from "../all/title-overrides";
 import { sessionIdOf, sessionIdsOn, useShowOnScreen } from "../hooks/on-screen";
 import { usePendingFocus } from "../hooks/usePendingFocus";
-import { STATUS_LABEL } from "./simple-rows";
 import { type StartWith, TaskHelpers } from "./TaskHelpers";
 import { TaskTimeline, useVerdict } from "./TaskTimeline";
-import { Btn, STATUS_PILL } from "./ui";
+import { Btn } from "./ui";
 import type { RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
 
@@ -86,14 +84,6 @@ export function TaskPane({
 							</h2>
 						)}
 						<p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground">
-							<span
-								className={cn(
-									"rounded-[5px] px-1.5 py-px text-[11px] font-medium",
-									STATUS_PILL[row.status],
-								)}
-							>
-								{STATUS_LABEL[row.status]}
-							</span>
 							{[
 								row.person && `with ${row.person}`,
 								row.at > 0 && `updated ${formatRelativeTime(row.at)}`,

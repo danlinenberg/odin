@@ -135,7 +135,8 @@ export function SimpleShell({
 						<span className="text-[12px] font-semibold">{page.label}</span>
 					</>
 				)}
-				{needsYou > 0 && (
+				{/* On the tasks themselves the list's first heading has this count. */}
+				{page && needsYou > 0 && (
 					<span
 						className={cn(
 							"rounded-full px-2 py-[2px] text-[11px] font-semibold tabular-nums",
@@ -147,7 +148,12 @@ export function SimpleShell({
 				)}
 				<div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />
 				<Raven />
-				<MoreMenu />
+				<MoreMenu
+					onWeek={() => {
+						setOpen({ week: true });
+						if (page) void showTasks();
+					}}
+				/>
 			</TopBar>
 			<UpdateBanner />
 			{/* The welcome screen asks for the sign-in itself, with the task. */}

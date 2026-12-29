@@ -57,11 +57,11 @@ const FOLDED = { later: true, repeating: true, done: true };
 /** The most finished tasks one list draws. Search reaches the rest. */
 const MAX_CLOSED = 100;
 
-/** A task, a conversation between agents, or the next seven days (`from`: the task it was opened on). */
+/** A task, a conversation between agents, or the next seven days (`from`: the task it was opened on, if any). */
 export type OpenTask =
 	| { key: string }
 	| { talk: string }
-	| { week: true; from: string }
+	| { week: true; from?: string }
 	| null;
 
 const NEW_TASK_ID = "simple-new-task";
@@ -452,7 +452,7 @@ export function TasksPage({
 								const row = rows.find((r) => r.key === key);
 								if (row) actions.remind(row, day);
 							}}
-							onBack={() => onOpen({ key: open.from })}
+							onBack={() => onOpen(open.from ? { key: open.from } : null)}
 						/>
 					) : openTalk ? (
 						<div className="flex h-full flex-col">
@@ -568,6 +568,10 @@ function TaskRow({
 }) {
 	const title = emojify(row.title);
 	const tone = row.due && dueTone(row.due, Date.now());
+	// A status says it all, unless there is more to say.
+	const subline =
+		row.doneHint ??
+		(row.line || (row.status === "todo" && sourceName(row.source)));
 	const Icon = (row.item && SOURCE_ICON[row.item.to]) || LuClipboardCheck;
 	return (
 		<li
@@ -623,12 +627,14 @@ function TaskRow({
 							: row.at > 0 && formatRelativeTime(row.at)}
 					</span>
 				</span>
-				<span
-					dir="auto"
-					className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-muted-foreground"
-				>
-					{row.doneHint ?? (row.line || sourceName(row.source))}
-				</span>
+				{subline && (
+					<span
+						dir="auto"
+						className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-muted-foreground"
+					>
+						{subline}
+					</span>
+				)}
 				{(row.status !== "todo" || row.doneHint || row.person) && (
 					<span className="mt-1.5 flex items-center gap-2 text-[11px]">
 						{row.status !== "todo" && (

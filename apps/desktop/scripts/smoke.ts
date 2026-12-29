@@ -1571,6 +1571,9 @@ await step(
 			throw new Error("no box for a new task");
 		await click("button", "Repeating");
 		await waitForText("Nothing repeats yet");
+		await menu("Next 7 days");
+		await waitForText("Your next 7 days");
+		await click("button", "Close");
 		// Full Odin's pages open here too, with a way back.
 		await menu("Insights");
 		await waitForText("who asks");

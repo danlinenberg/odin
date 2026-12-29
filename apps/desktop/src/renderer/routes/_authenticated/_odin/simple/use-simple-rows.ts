@@ -19,7 +19,6 @@ import { useReviewRows } from "../review/use-review-rows";
 import {
 	type Placed,
 	placeOf,
-	type SimpleStatus,
 	statusOf,
 } from "./simple-rows";
 
@@ -43,16 +42,11 @@ export interface SimpleRow extends Placed {
 	doneHint: string | null;
 }
 
-const SESSION_LINE: Record<Exclude<SimpleStatus, "todo">, string> = {
-	needs: "Odin has a question for you",
-	review: "Odin finished. Check it and close it",
-	progress: "Odin is working on it",
-};
-
 /** Open at its prompt with nothing asked: stopped, or put down. */
 export const isWaiting = (row: Pick<SimpleRow, "pane" | "alive" | "status">) =>
 	row.status === "needs" && row.alive && row.pane?.status === "idle";
 
+/** What the row's status leaves out: empty when it says it all, null when nobody started. */
 const lineOf = (row: Pick<SimpleRow, "pane" | "alive" | "status">) =>
 	row.status === "todo"
 		? null
@@ -60,7 +54,7 @@ const lineOf = (row: Pick<SimpleRow, "pane" | "alive" | "status">) =>
 			? "Waiting for room to start"
 			: isWaiting(row)
 				? "Stopped. Write to Odin to go on"
-				: SESSION_LINE[row.status];
+				: "";
 
 export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 	const { open, sessions } = useProjectItems();

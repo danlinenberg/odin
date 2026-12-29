@@ -2,7 +2,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@odin/ui/popover";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { IconType } from "react-icons";
-import { LuMenu, LuPanelLeft } from "react-icons/lu";
+import { LuCalendarDays, LuMenu, LuPanelLeft } from "react-icons/lu";
 import { SECTION_LABEL } from "../components/FeedChrome";
 import { RAIL_ITEMS, SETTINGS_ITEM } from "../components/rail-items";
 import { Btn } from "./ui";
@@ -30,7 +30,7 @@ export const simplePageAt = (pathname: string) =>
 	PAGES.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`));
 
 /** In the place of a side menu: Settings, and the pages no single task owns. */
-export function MoreMenu() {
+export function MoreMenu({ onWeek }: { onWeek: () => void }) {
 	const navigate = useNavigate();
 	const openInFull = useOpenInFull();
 	const [open, setOpen] = useState(false);
@@ -56,6 +56,12 @@ export function MoreMenu() {
 				<h4 className={`${SECTION_LABEL} px-2.5 pt-2`}>
 					Across all your tasks
 				</h4>
+				<Entry
+					Icon={LuCalendarDays}
+					label="Next 7 days"
+					says="What Odin starts, and what comes back to you"
+					onClick={pick(onWeek)}
+				/>
 				{PAGES.map(({ to, label, Icon }) => (
 					<Entry
 						key={to}
