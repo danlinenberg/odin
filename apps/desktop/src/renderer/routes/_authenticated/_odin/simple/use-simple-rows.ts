@@ -16,11 +16,7 @@ import type { TaskRows } from "../all/TaskTable";
 import { effectiveDue, isDue, useReminders } from "../components/Reminders";
 import { useProjectItems } from "../projects/use-project-items";
 import { useReviewRows } from "../review/use-review-rows";
-import {
-	type Placed,
-	placeOf,
-	statusOf,
-} from "./simple-rows";
+import { type Placed, placeOf, statusOf } from "./simple-rows";
 
 /** A task as Simple mode shows it: a row of Tasks, or a session with no row. */
 export interface SimpleRow extends Placed {
