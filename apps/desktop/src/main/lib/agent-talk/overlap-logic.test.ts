@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-	askNote,
 	displayName,
 	heldMatches,
 	matchIdFor,
@@ -50,10 +49,7 @@ describe("overlap", () => {
 		expect(parseMatches("no json", theirs, mine)).toEqual([]);
 	});
 
-	test("the question hides the teammate and the reveal names them", () => {
-		expect(askNote()).toContain("someone on your team");
-		expect(askNote()).not.toContain("action=overlap");
-		expect(askNote()).toContain("You can't answer it");
+	test("the reveal names the teammate, and only the starter gets the command", () => {
 		expect(revealNote("Alex", "fix login", true)).toContain("invite=Alex");
 		expect(revealNote("Alex", "fix login", false)).not.toContain("invite=");
 		// A session that already started a conversation adds them to it.

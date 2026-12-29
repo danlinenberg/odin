@@ -188,7 +188,7 @@ test("my own session on the same thing asks instead, and a removed topic asks no
 	expect(asking()).toEqual(["pane-1"]);
 });
 
-test("the matched session learns which topic it touches, not who follows it", async () => {
+test("the question says which topic a session touches, and types nothing into it", async () => {
 	topics = [];
 	panes = { "pane-2": { id: "pane-2", odinTaskTitle: "Shorter sign-up" } };
 	answer = (path) =>
@@ -208,9 +208,7 @@ test("the matched session learns which topic it touches, not who follows it", as
 	expect(overlap.pendingMatches()).toMatchObject([
 		{ paneId: "pane-2", follows: topic.summary, waiting: false },
 	]);
-	expect(notes).toHaveLength(1);
-	expect(notes[0]).toContain(`follows "${topic.summary}"`);
-	expect(notes[0]).not.toContain("Alex");
+	expect(notes).toEqual([]);
 });
 
 test("a yes leads to the session's conversation with them, only once both said yes", async () => {
@@ -224,7 +222,12 @@ test("a yes leads to the session's conversation with them, only once both said y
 	await overlap.answerMatch(id, false);
 	expect(await overlap.matchConversation(id)).toBeNull();
 	await overlap.answerMatch(id, true);
+	await call("/no", { id, session: "s6", reason: "busy" });
+	// My yes, taking it back and their no show in Odin: a note would restart the session.
+	expect(notes).toEqual([]);
 	await call("/yes", { id, session: "s6", summary: "Shorter sign-up" });
+	expect(notes).toHaveLength(1);
+	expect(notes[0]).toContain("both said yes");
 	expect(await overlap.matchConversation(id)).toEqual({ id: "pane-3 alex" });
 });
 
@@ -238,20 +241,15 @@ test("a second teammate on the same session waits until the first question is se
 	await call("/sessions", { sessions: [session("s8")] }, "riley");
 	expect(overlap.pendingMatches().map((m) => m.id)).toEqual([id]);
 
-	// My yes waits for theirs: still the only one, and one note.
+	// My yes waits for theirs: still the only one.
 	await overlap.answerMatch(id, true);
 	await overlap.overlapTick();
 	expect(overlap.pendingMatches().map((m) => m.id)).toEqual([id]);
-	const asks = () => notes.filter((n) => n.includes("Odin asks the user"));
-	expect(asks()).toHaveLength(1);
 
 	await call("/yes", { id, session: "s7", summary: "Shorter sign-up" });
 	expect(overlap.pendingMatches()).toMatchObject([
 		{ about: session("s8").summary, waiting: false },
 	]);
-	await overlap.overlapTick();
-	await overlap.overlapTick();
-	expect(asks()).toHaveLength(2);
 });
 
 test("topics are trimmed, without blanks or repeats", () => {
