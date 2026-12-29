@@ -1254,6 +1254,18 @@ await step(
 			"Smoke export fails on large files",
 			"Large files: the smoke export fails",
 		];
+		// By its button: the row's "Merge? Same as" line hides under the pointer,
+		// which an earlier step can leave there.
+		const suggested = async (want: boolean) => {
+			for (const end = Date.now() + 15_000; ; await sleep(200)) {
+				const title = await page<string | undefined>(
+					`__find("aside button", "Merge with")?.title`,
+				);
+				if (want ? title?.includes(pair[0]) : !title) return;
+				if (Date.now() > end)
+					throw new Error(`the Merge button says "${title}"`);
+			}
+		};
 		await rail("Tasks");
 		for (const typed of pair) {
 			await fill('textarea[placeholder="What needs doing?"]', typed);
@@ -1264,14 +1276,14 @@ await step(
 		await click("button", "Open Next in line");
 		// The Night Agent step left it on Tonight.
 		await click('aside[aria-label="Next in line"] button', "today");
-		await waitForText(`merge? same as: ${pair[0]}`);
+		await suggested(true);
 		await click("aside button", "Merge with");
 		await waitForText("merged 2 tasks into one");
-		await waitForText("merge? same as", false);
+		await suggested(false);
 		await click("[data-sonner-toast] button", "Undo");
-		await waitForText(`merge? same as: ${pair[0]}`);
+		await suggested(true);
 		await click("aside button", "Merge with");
-		await waitForText("merge? same as", false);
+		await suggested(false);
 		await click("button", "Fold Next in line");
 		await rail("Tasks");
 	},
