@@ -78,20 +78,13 @@ const DONE_MS = 20_000;
 /**
  * After the release, the box holds Claude's final text once it sat still
  * `stillMs`. Claude shows "Transcribing…" until it is done, so after that
- * one quiet read is enough, as it is when you had `paused` before the release:
- * the words were all in. A wide status line can hide that hint: then wait
+ * one quiet read is enough. A wide status line can hide that hint: then wait
  * longer, and longest for an empty box - when Claude hears nothing it clears
- * the box and says nothing.
+ * the box and says nothing. Never sooner, even when you had fallen silent:
+ * text taken before Claude is done is typed into its box a second time.
  */
-export function settled(
-	sawProcessing: boolean,
-	text: string,
-	stillMs: number,
-	paused = false,
-) {
-	return (
-		stillMs >= (sawProcessing || (paused && text) ? 0 : text ? 1000 : 3000)
-	);
+export function settled(sawProcessing: boolean, text: string, stillMs: number) {
+	return stillMs >= (sawProcessing ? 0 : text ? 1000 : 3000);
 }
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -100,8 +93,6 @@ type Hold = {
 	/** Lets the held Space go. */
 	pump?: () => void;
 	released: boolean;
-	/** Released after a pause, not on your last word. */
-	paused?: boolean;
 	/** Ended by `cancel`: what was heard goes nowhere. */
 	cancelled?: boolean;
 };
@@ -232,7 +223,7 @@ export function useHoldToTalk({
 			if (now === null || now !== last) {
 				last = now;
 				since = Date.now();
-			} else if (settled(sawProcessing, now, Date.now() - since, h.paused)) {
+			} else if (settled(sawProcessing, now, Date.now() - since)) {
 				text = now;
 				break;
 			}
@@ -271,11 +262,10 @@ export function useHoldToTalk({
 		else h.timer = setTimeout(start, HOLD_MS);
 	};
 
-	const release = (paused = false) => {
+	const release = () => {
 		const h = hold.current;
 		if (!h || h.released) return;
 		h.released = true;
-		h.paused = paused;
 		if (h.timer) {
 			clearTimeout(h.timer);
 			hold.current = null;
@@ -306,9 +296,7 @@ export function useHoldToTalk({
 		heard,
 		holding: () => hold.current !== null,
 		press,
-		release: () => release(),
-		/** Release once you had fallen silent: the words are in already. */
-		releasePaused: () => release(true),
+		release,
 		cancel,
 	};
 }

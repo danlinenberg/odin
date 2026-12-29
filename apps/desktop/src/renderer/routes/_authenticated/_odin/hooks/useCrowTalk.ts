@@ -4,7 +4,7 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { interruptClaude } from "shared/interrupt-claude";
 import { useHoldToTalk } from "../board/voice";
-import { hearSpeech } from "./crow-ear";
+import { hearSpeech, hearTurn, turnOver } from "./crow-ear";
 import {
 	repliesSince,
 	spokenWords,
@@ -12,12 +12,6 @@ import {
 	stopSpeaking,
 } from "./crow-voice";
 
-/** No new word for this long after you spoke: your turn is over. */
-const PAUSE_MS = 1_500;
-/** The same, when your words so far end a sentence. */
-const SENTENCE_PAUSE_MS = 1_000;
-/** Nothing said for this long: the conversation ends, and the microphone with it. */
-const SILENCE_MS = 30_000;
 const POLL_MS = 250;
 /** How long a finished turn's reply may take to reach the transcript. */
 const REPLY_MS = 10_000;
@@ -115,14 +109,25 @@ export function useCrowTalk({
 	}, [stage, paneId]);
 
 	const { heard, phase } = voice;
+	const yourTurn = stage === "listening" && phase === "listening";
+	const talkedAt = useRef<number | null>(null);
 	useEffect(() => {
-		if (stage !== "listening" || phase !== "listening") return;
-		const timer = setTimeout(
-			() => hold.current.releasePaused(),
-			!heard ? SILENCE_MS : /[.!?]$/.test(heard) ? SENTENCE_PAUSE_MS : PAUSE_MS,
-		);
-		return () => clearTimeout(timer);
-	}, [stage, phase, heard]);
+		if (!yourTurn) return;
+		talkedAt.current = null;
+		return hearTurn(() => {
+			talkedAt.current = Date.now();
+		});
+	}, [yourTurn]);
+	useEffect(() => {
+		if (!yourTurn) return;
+		const since = Date.now();
+		const timer = setInterval(() => {
+			const now = Date.now();
+			const quietMs = talkedAt.current && now - talkedAt.current;
+			if (turnOver(heard, quietMs, now - since)) hold.current.release();
+		}, 100);
+		return () => clearInterval(timer);
+	}, [yourTurn, heard]);
 
 	const answering = stage === "thinking" || stage === "speaking";
 	useEffect(() => {

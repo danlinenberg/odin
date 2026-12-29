@@ -1,5 +1,6 @@
 /**
- * Hears you talk over Huginn, so he stops and listens. The microphone runs
+ * Hears whether you are talking: over Huginn, so he stops and listens, and
+ * while he listens, so he waits until you are done. The microphone runs
  * through the browser's echo canceller, which takes his own voice out of it.
  */
 
@@ -12,26 +13,59 @@ const WINDOW = 8;
 /** Never speech below this, however quiet the room. */
 const MIN_LEVEL = 0.02;
 const OVER_ROOM = 4;
+/** Easier to hear while it is your turn: missing a quiet word cuts you off. */
+const YOUR_TURN = { minLevel: 0.01, loudReads: 3 };
+
+/** You stopped talking for this long: your turn is over. */
+const PAUSE_MS = 2_000;
+/** The same, when your words so far end a sentence. */
+const SENTENCE_PAUSE_MS = 1_500;
+/** No new word for this long, when the microphone can't tell if you talk. */
+const UNHEARD_PAUSE_MS = 3_000;
+/** No new word for this long: what the microphone hears is noise, not you. */
+const NOISE_MS = 8_000;
+/** Nothing said for this long: the conversation ends, and the microphone with it. */
+const SILENCE_MS = 30_000;
+
+/**
+ * Whether you are done talking. Claude's words can stand still for seconds
+ * while you talk on, so they alone don't tell: `quietMs` is how long ago the
+ * microphone last heard you, null when it hasn't this turn, and `stillMs` how
+ * long ago the last new word came.
+ */
+export function turnOver(
+	heard: string,
+	quietMs: number | null,
+	stillMs: number,
+): boolean {
+	if (!heard) return stillMs >= SILENCE_MS;
+	if (quietMs === null) return stillMs >= UNHEARD_PAUSE_MS;
+	const pause = /[.!?]$/.test(heard) ? SENTENCE_PAUSE_MS : PAUSE_MS;
+	return stillMs >= NOISE_MS || Math.min(quietMs, stillMs) >= pause;
+}
 
 /** Fed the microphone's level every 50 ms; true once somebody is talking. */
-export function speechDetector(): (level: number) => boolean {
-	let room = MIN_LEVEL / OVER_ROOM;
+export function speechDetector({
+	minLevel = MIN_LEVEL,
+	loudReads = LOUD,
+} = {}): (level: number) => boolean {
+	let room = minLevel / OVER_ROOM;
 	const recent: boolean[] = [];
 	return (level) => {
-		const loud = level > Math.max(MIN_LEVEL, room * OVER_ROOM);
+		const loud = level > Math.max(minLevel, room * OVER_ROOM);
 		// The room's own noise, followed slowly, and not while someone talks.
 		if (!loud) room += (level - room) * 0.1;
 		recent.push(loud);
 		if (recent.length > WINDOW) recent.shift();
-		return recent.filter(Boolean).length >= LOUD;
+		return recent.filter(Boolean).length >= loudReads;
 	};
 }
 
 /**
- * Calls `onSpeech` once when you start talking. Returns how to stop, which
- * lets go of the microphone. Without a microphone it never calls.
+ * Calls `onLevel` with the microphone's level every 50 ms. Returns how to
+ * stop, which lets go of the microphone. Without a microphone it never calls.
  */
-export function hearSpeech(onSpeech: () => void): () => void {
+function readLevel(onLevel: (level: number) => void): () => void {
 	let stopped = false;
 	let release = () => {};
 	const stop = () => {
@@ -55,19 +89,34 @@ export function hearSpeech(onSpeech: () => void): () => void {
 		analyser.fftSize = 2048;
 		audio.createMediaStreamSource(stream).connect(analyser);
 		const samples = new Float32Array(analyser.fftSize);
-		const isSpeech = speechDetector();
-		const from = Date.now() + DEAF_MS;
 		timer = setInterval(() => {
-			if (Date.now() < from) return;
 			analyser.getFloatTimeDomainData(samples);
 			const power = samples.reduce((sum, s) => sum + s * s, 0);
-			if (!isSpeech(Math.sqrt(power / samples.length))) return;
-			stop();
-			onSpeech();
+			onLevel(Math.sqrt(power / samples.length));
 		}, EVERY_MS);
 	})().catch((error) =>
-		// The Interrupt button still works.
-		console.warn("[huginn-voice] can't hear you over him:", error),
+		// The Interrupt button still works, and a pause in the words ends a turn.
+		console.warn("[huginn-voice] can't hear if you talk:", error),
 	);
 	return stop;
+}
+
+/** Calls `onSpeech` once when you start talking over him. Returns how to stop. */
+export function hearSpeech(onSpeech: () => void): () => void {
+	const isSpeech = speechDetector();
+	let reads = 0;
+	const stop = readLevel((level) => {
+		if (++reads * EVERY_MS <= DEAF_MS || !isSpeech(level)) return;
+		stop();
+		onSpeech();
+	});
+	return stop;
+}
+
+/** Calls `onTalking` again and again while you talk. Returns how to stop. */
+export function hearTurn(onTalking: () => void): () => void {
+	const isSpeech = speechDetector(YOUR_TURN);
+	return readLevel((level) => {
+		if (isSpeech(level)) onTalking();
+	});
 }

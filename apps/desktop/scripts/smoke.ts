@@ -2458,7 +2458,8 @@ if (!WIN)
 		async () => {
 			writeFileSync(
 				join(home, "talk"),
-				"What did we decide about exports?|Let me look.|We **stream** the rows. It was in [Fix the CSV export](#session=x).\nHow long does it take?|About a minute.\n",
+				// Each extra space is 150 ms in which no new word comes.
+				`What did we decide${" ".repeat(16)}about exports?|Let me look.|We **stream** the rows. It was in [Fix the CSV export](#session=x).\nHow long does it take?|About a minute.\n`,
 			);
 			// A runner has no voices: this one says nothing and writes down what it was asked to.
 			await page(`(() => {
