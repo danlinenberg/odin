@@ -1,10 +1,8 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
 import { cn } from "@odin/ui/utils";
-import { Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
+import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import type { IconType } from "react-icons";
-import { LuClipboardCheck, LuSettings } from "react-icons/lu";
+import { LuArrowLeft } from "react-icons/lu";
 import { QUEUE_POLL } from "renderer/hooks/useTaskQueue";
 import { useZoomFactor } from "renderer/hooks/useZoomFactor";
 import { parseBinding, useBinding, useHotkey } from "renderer/hotkeys";
@@ -20,7 +18,7 @@ import { ClaudeSignInBanner } from "../components/ClaudeSignInBanner";
 import { CrowButton } from "../components/CrowButton";
 import { InAppBrowser } from "../components/InAppBrowser";
 import { OpenTodosDialog } from "../components/OpenTodosDialog";
-import { BUTTON, PILL } from "../components/pill";
+import { PILL } from "../components/pill";
 import { SessionContextDialog } from "../components/SessionContextDialog";
 import { StatusAnnouncer } from "../components/StatusAnnouncer";
 import { UpdateBanner } from "../components/UpdateBanner";
@@ -29,10 +27,10 @@ import { FirstRunRunner, useFirstRun } from "../hooks/useFirstRun";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { NewProjectDialog } from "../projects/NewProjectDialog";
+import { MoreMenu, simplePageAt } from "./MoreMenu";
 import { needsYouCount } from "./simple-rows";
 import { focusNewTask, isWide, type OpenTask, TasksPage } from "./TasksPage";
 import { Btn } from "./ui";
-import { useOpenInFull } from "./use-open-in-full";
 import { useAnswersResume } from "./use-resume";
 import { useRowActions } from "./use-row-actions";
 import { useSimpleRows } from "./use-simple-rows";
@@ -48,10 +46,10 @@ export function SimpleShell({
 	renderRunners: (profile: { id: string; isLoading: boolean }) => ReactNode;
 }) {
 	const navigate = useNavigate();
-	const openInFull = useOpenInFull();
 	const [open, setOpen] = useState<OpenTask>(null);
-	// The one page of full Odin shown here: Connect on a notice, and Settings, open it.
-	const isAgentTalk = !!useMatchRoute()({ to: "/agent-talk" });
+	// A page of full Odin, from the menu, a notice or Settings, in the tasks' place.
+	const page = simplePageAt(useLocation().pathname);
+	const isPage = !!page;
 	const showTasks = () => navigate({ to: "/all" });
 	const {
 		activeId,
@@ -68,7 +66,7 @@ export function SimpleShell({
 	const { stage, isWelcome } = useFirstRun();
 	const tasks = useTaskRows();
 	const rows = useSimpleRows(tasks);
-	const actions = useRowActions(tasks);
+	const actions = useRowActions(tasks, (from) => setOpen({ week: true, from }));
 	const needsYou = needsYouCount(rows);
 	useAnswersResume(tasks.sessionAlive);
 	const myNotes = useTaskMeta((s) => s.notes);
@@ -87,22 +85,23 @@ export function SimpleShell({
 		if (!wantedKey) return;
 		setOpen({ key: wantedKey });
 		usePendingFocus.getState().clear();
-	}, [wantedKey]);
+		if (isPage) void navigate({ to: "/all" });
+	}, [wantedKey, isPage, navigate]);
 
 	useNewTaskShortcut(() => {
 		// A narrow window shows an open task in the place of the list and its box.
 		if (!isWide()) flushSync(() => setOpen(null));
-		if (!isAgentTalk) return focusNewTask();
+		if (!isPage) return focusNewTask();
 		wantsNewTask.current = true;
 		void showTasks();
 	});
 	// The box is on screen only once the page has changed.
 	const wantsNewTask = useRef(false);
 	useEffect(() => {
-		if (isAgentTalk || !wantsNewTask.current) return;
+		if (isPage || !wantsNewTask.current) return;
 		wantsNewTask.current = false;
 		focusNewTask();
-	}, [isAgentTalk]);
+	}, [isPage]);
 	useHotkey("OPEN_SETTINGS", () => void navigate({ to: "/settings" }));
 
 	return (
@@ -127,6 +126,15 @@ export function SimpleShell({
 						))}
 					</select>
 				)}
+				{page && (
+					<>
+						<Btn onClick={() => void showTasks()} className={BAR_BTN}>
+							<LuArrowLeft className="size-3" aria-hidden />
+							Tasks
+						</Btn>
+						<span className="text-[12px] font-semibold">{page.label}</span>
+					</>
+				)}
 				{needsYou > 0 && (
 					<span
 						className={cn(
@@ -138,60 +146,36 @@ export function SimpleShell({
 					</span>
 				)}
 				<div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />
-				<Btn
-					onClick={() => openInFull()}
-					className="h-[22px] rounded-[6px] px-2 text-[11px]"
-				>
-					Full Odin
-				</Btn>
+				<Raven />
+				<MoreMenu />
 			</TopBar>
 			<UpdateBanner />
 			{/* The welcome screen asks for the sign-in itself, with the task. */}
 			{!isWelcome && <ClaudeSignInBanner />}
 			<FirstRunRunner />
 
-			<div className="flex min-h-0 flex-1">
-				<nav
-					aria-label="Odin"
-					className="pointer-events-auto relative z-[55] flex w-[52px] shrink-0 flex-col items-center gap-1.5 border-r border-border bg-tertiary/70 py-2.5"
-				>
-					<RailButton
-						label="Tasks"
-						Icon={LuClipboardCheck}
-						active={!isAgentTalk}
-						onClick={() => (isAgentTalk ? void showTasks() : setOpen(null))}
-					/>
-					<div className="flex-1" />
-					<RailButton
-						label="Settings"
-						Icon={LuSettings}
-						onClick={() => void navigate({ to: "/settings" })}
-					/>
-					<Raven />
-				</nav>
-				<div className="relative min-w-0 flex-1 overflow-hidden">
-					{isAgentTalk ? (
-						<Outlet />
-					) : stage === "checking" ? null : isWelcome ? (
-						<Welcome />
-					) : (
-						<div className="flex h-full flex-col">
-							<FirstTaskStopped />
-							<div className="min-h-0 flex-1">
-								<TasksPage
-									rows={rows}
-									tasks={tasks}
-									actions={actions}
-									open={open}
-									onOpen={setOpen}
-								/>
-							</div>
+			<div className="relative min-h-0 flex-1 overflow-hidden">
+				{page ? (
+					<Outlet />
+				) : stage === "checking" ? null : isWelcome ? (
+					<Welcome />
+				) : (
+					<div className="flex h-full flex-col">
+						<FirstTaskStopped />
+						<div className="min-h-0 flex-1">
+							<TasksPage
+								rows={rows}
+								tasks={tasks}
+								actions={actions}
+								open={open}
+								onOpen={setOpen}
+							/>
 						</div>
-					)}
-					<InAppBrowser />
-					<StatusAnnouncer />
-					<GsdBackground />
-				</div>
+					</div>
+				)}
+				<InAppBrowser />
+				<StatusAnnouncer />
+				<GsdBackground />
 			</div>
 
 			{actions.dialog}
@@ -201,6 +185,8 @@ export function SimpleShell({
 		</div>
 	);
 }
+
+const BAR_BTN = "h-[22px] rounded-[6px] px-2 text-[11px]";
 
 /** The full shell's top bar: room for the Mac's window buttons, the name, then what it is given. */
 function TopBar({ children }: { children: ReactNode }) {
@@ -224,42 +210,7 @@ function TopBar({ children }: { children: ReactNode }) {
 	);
 }
 
-/** An icon on the rail, as the full shell draws it. */
-function RailButton({
-	label,
-	Icon,
-	active,
-	onClick,
-}: {
-	label: string;
-	Icon: IconType;
-	active?: boolean;
-	onClick: () => void;
-}) {
-	return (
-		<Tooltip delayDuration={300}>
-			<TooltipTrigger asChild>
-				<button
-					type="button"
-					aria-label={label}
-					aria-current={active ? "page" : undefined}
-					onClick={onClick}
-					className={cn(
-						"flex size-9 shrink-0 items-center justify-center rounded-[9px] transition-colors",
-						active
-							? BUTTON.selected
-							: "text-muted-foreground hover:text-foreground",
-					)}
-				>
-					<Icon className="size-[17px]" />
-				</button>
-			</TooltipTrigger>
-			<TooltipContent side="right">{label}</TooltipContent>
-		</Tooltip>
-	);
-}
-
-/** Odin's raven, with its panel - the same one as at the foot of the rail. */
+/** Odin's raven, with its panel - the same one as in full Odin. */
 function Raven() {
 	const navigate = useNavigate();
 	const { ask, listenIn, resume } = useCrow();
@@ -269,6 +220,7 @@ function Raven() {
 	const keys = useHotkey("ODIN_ASK_CROW", () => setOpen(true));
 	return (
 		<CrowButton
+			compact
 			open={isOpen}
 			onOpen={() => setOpen(true)}
 			onClose={() => setOpen(false)}

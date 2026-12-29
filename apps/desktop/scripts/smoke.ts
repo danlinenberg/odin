@@ -601,6 +601,12 @@ async function step(name: string, flow: () => Promise<void>) {
 	}
 }
 
+/** An entry of Simple mode's Menu, which holds what full Odin has on its rail. */
+async function menu(label: string) {
+	await click("button", "Menu");
+	await click("button", label);
+}
+
 const isSimple = () =>
 	page<boolean>(`!!document.querySelector("[data-simple-mode]")`);
 
@@ -613,7 +619,7 @@ await step(
 		await click("button", "Go to the empty list");
 		// Not "Nothing to do": a teammate's question may already be in the list.
 		await waitForText("show here too");
-		await click("button", "Full Odin");
+		await menu("Full Odin");
 		await rail("Dev Board");
 		await waitForText("next in line");
 		for (const column of ["working", "needs you", "final review", "idle"])
@@ -1559,33 +1565,35 @@ await step(
 		await click("a", "Appearance");
 		await click("#simple-mode", "");
 		await click("a", "Back");
-		await waitForText("Full Odin");
+		await waitForText("repeating");
 		if (!(await isSimple())) throw new Error("the switch did not turn it on");
 		if (!(await page<boolean>(`!!__find("textarea", "New task")`)))
 			throw new Error("no box for a new task");
-		await click("button", "Next 7 days");
-		await waitForText("Your next 7 days");
-		await click("button", "Close");
 		await click("button", "Repeating");
 		await waitForText("Nothing repeats yet");
-		// The one page of full Odin that opens here, and the way back.
-		await rail("Settings");
+		// Full Odin's pages open here too, with a way back.
+		await menu("Insights");
+		await waitForText("who asks");
+		if (!(await isSimple())) throw new Error("Insights left Simple mode");
+		await rail("Tasks");
+		await waitForText("repeating");
+		await menu("Settings");
 		await fill('input[type="search"]', "agent conversations");
 		await click("button", "Agent conversations");
 		await waitForText("Match me on topics");
 		if (!(await isSimple())) throw new Error("that page left Simple mode");
 		await rail("Tasks");
-		await waitForText("Full Odin");
+		await waitForText("repeating");
 		if (!(await page<boolean>(`!!__find("textarea", "New task")`)))
 			throw new Error("Tasks did not come back");
 		await expectHealthy();
-		await click("button", "Full Odin");
+		await menu("Full Odin");
 		await rail("Tasks");
 		await waitForText("waiting on you");
 		if (await isSimple()) throw new Error("Full Odin did not turn it off");
 		await click("button", "Simple mode");
 		if (!(await isSimple())) throw new Error("no way back from the top bar");
-		await click("button", "Full Odin");
+		await menu("Full Odin");
 		await rail("Tasks");
 	},
 );

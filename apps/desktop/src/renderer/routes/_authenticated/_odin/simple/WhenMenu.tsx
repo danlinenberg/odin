@@ -163,6 +163,10 @@ function Choices({
 					))}
 				</>
 			)}
+			<div className="my-1.5 border-t border-border" />
+			<Item onClick={pick(() => actions.showWeek(row.key))}>
+				See your next 7 days
+			</Item>
 		</>
 	);
 }

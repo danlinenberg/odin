@@ -792,6 +792,7 @@ export function CrowButton({
 	conversation,
 	onShowOnBoard,
 	keys,
+	compact,
 }: {
 	open: boolean;
 	onOpen: () => void;
@@ -803,6 +804,8 @@ export function CrowButton({
 	onShowOnBoard: (paneId: string, stay?: boolean) => void;
 	/** The hotkey, for the tooltip. */
 	keys?: string;
+	/** In a top bar: a small button, with the panel under the bar. */
+	compact?: boolean;
 }) {
 	useCheer();
 	useTeammateMatches();
@@ -855,7 +858,7 @@ export function CrowButton({
 						data-crow
 						aria-label="Ask the raven"
 						ref={button}
-						className={`relative z-[60] flex size-9 items-center justify-center rounded-[9px] transition-colors ${open ? "bg-violet-500/20 text-violet-200" : "text-muted-foreground hover:text-foreground"}`}
+						className={`relative z-[60] flex ${compact ? "size-6" : "size-9"} items-center justify-center rounded-[9px] transition-colors ${open ? "bg-violet-500/20 text-violet-200" : "text-muted-foreground hover:text-foreground"}`}
 						onClick={open ? onClose : onOpen}
 					>
 						<CrowIcon
@@ -864,13 +867,17 @@ export function CrowButton({
 						/>
 						{(working || waiting) && !open && (
 							<span
-								className={`absolute right-1 top-1 size-2 rounded-full ring-2 ring-tertiary ${working ? "animate-pulse bg-working" : "bg-attention"}`}
+								className={`absolute ${compact ? "-right-0.5 -top-0.5" : "right-1 top-1"} size-2 rounded-full ring-2 ring-tertiary ${working ? "animate-pulse bg-working" : "bg-attention"}`}
 							/>
 						)}
 					</button>
 				</TooltipTrigger>
 				{!open && (
-					<TooltipContent side="right" align="end" className="max-w-[240px]">
+					<TooltipContent
+						side={compact ? "bottom" : "right"}
+						align="end"
+						className="max-w-[240px]"
+					>
 						<div className="font-semibold">
 							{!seen && "New: "}Huginn, Odin's raven{keys && ` (${keys})`}
 						</div>
@@ -888,7 +895,7 @@ export function CrowButton({
 			</Tooltip>
 			{rect && (
 				<CrowPanel
-					anchor={{ x: rect.x, y: rect.y }}
+					anchor={{ x: rect.x, y: compact ? rect.bottom + 6 : rect.y }}
 					conversation={liveConversation}
 					onAsk={onAsk}
 					listenIn={listenIn}

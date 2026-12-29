@@ -20,7 +20,10 @@ export const canRunTonight = (row: SimpleRow): boolean =>
 	!!row.item && !row.pane && canPickForTonight(row.item);
 
 /** Done, Archive, When and Run tonight, for one task or every ticked one. */
-export function useRowActions(tasks: TaskRows) {
+export function useRowActions(
+	tasks: TaskRows,
+	showWeek: (from: string) => void,
+) {
 	const dropMany = useDropMany();
 	const night = useNightAgentIntro();
 
@@ -73,6 +76,7 @@ export function useRowActions(tasks: TaskRows) {
 		archive: (rows: SimpleRow[]) => finish(rows, true),
 		setTonight,
 		setWhen,
+		showWeek,
 		/** Off the list until its day, which then beats this "later" (placeOf). */
 		remind: (row: SimpleRow, day: string) => {
 			const today = dayOf(Date.now());

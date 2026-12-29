@@ -1,15 +1,16 @@
 import { Checkbox } from "@odin/ui/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@odin/ui/popover";
 import { cn } from "@odin/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
 	LuArchive,
-	LuCalendarDays,
 	LuCheck,
 	LuChevronDown,
 	LuChevronRight,
 	LuClipboardCheck,
 	LuExternalLink,
+	LuListFilter,
 } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
@@ -51,16 +52,16 @@ import { TASK_DRAG, WeekView } from "./WeekView";
 import { WhenMenu } from "./WhenMenu";
 
 /** Folded until you open them: nothing in them asks for you today. */
-const FOLDED = { later: true, repeating: true };
+const FOLDED = { later: true, repeating: true, done: true };
 
 /** The most finished tasks one list draws. Search reaches the rest. */
 const MAX_CLOSED = 100;
 
-/** A task, a conversation between agents, or the next seven days. */
+/** A task, a conversation between agents, or the next seven days (`from`: the task it was opened on). */
 export type OpenTask =
 	| { key: string }
 	| { talk: string }
-	| { week: true }
+	| { week: true; from: string }
 	| null;
 
 const NEW_TASK_ID = "simple-new-task";
@@ -81,7 +82,6 @@ export function TasksPage({
 	open: OpenTask;
 	onOpen: (open: OpenTask) => void;
 }) {
-	const [view, setView] = useState<"open" | "done">("open");
 	const [find, setFind] = useState("");
 	const [source, setSource] = useState("");
 	const [project, setProject] = useState("");
@@ -139,12 +139,12 @@ export function TasksPage({
 				!!row.person?.toLowerCase().includes(words) &&
 				matches({ ...row, title: words })),
 	);
-	const groups = view === "open" ? groupsOf(shown) : [];
+	const groups = groupsOf(shown);
 	// A search opens every group, so nothing it finds stays hidden.
 	const isFolded = (id: string) => !words && !!folded[id];
 	const fold = (id: string) => setFolded({ ...folded, [id]: !folded[id] });
 	// A search looks in Done too.
-	const finished = view === "done" || words ? closed.filter(matches) : [];
+	const finished = onlyClosable ? [] : closed.filter(matches);
 	const selected =
 		open && "key" in open ? rows.find((row) => row.key === open.key) : null;
 	// The first task is open from the start, and the next one after you close it.
@@ -167,89 +167,30 @@ export function TasksPage({
 	const onTasks = new Set(
 		rows.flatMap((row) => (row.pane ? [row.key, row.pane.id] : [row.key])),
 	);
-	const looseTalks =
-		view === "open" && !onlyClosable
-			? talks.filter(
-					(c) =>
-						c.stage.group === "needs" &&
-						!source &&
-						!project &&
-						(!words ||
-							`${topicOf(c)} ${c.name}`.toLowerCase().includes(words)) &&
-						!onTasks.has(c.paneId ?? "") &&
-						!onTasks.has(asks[c.id] ?? ""),
-				)
-			: [];
+	const looseTalks = !onlyClosable
+		? talks.filter(
+				(c) =>
+					c.stage.group === "needs" &&
+					!source &&
+					!project &&
+					(!words || `${topicOf(c)} ${c.name}`.toLowerCase().includes(words)) &&
+					!onTasks.has(c.paneId ?? "") &&
+					!onTasks.has(asks[c.id] ?? ""),
+			)
+		: [];
 	const tickedRows = rows.filter((row) => ticked.has(row.key));
 	const onTicked = (act: (rows: SimpleRow[]) => void) => () => {
 		act(tickedRows);
 		setTicked(new Set());
 	};
 	const sources = [...new Set(rows.map((row) => row.source))].sort();
+	const sync = (
+		<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
+	);
 
 	return (
 		<div className="flex h-full flex-col">
-			<div className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-border px-[18px] py-2.5">
-				<h1 className="text-[13px] font-semibold text-foreground">Tasks</h1>
-				<Segments
-					label="What the list shows"
-					value={view}
-					onChange={(next) => {
-						setView(next);
-						// A narrow window shows the open task in the list's place.
-						if (!isWide()) onOpen(null);
-						setClosable(false);
-						setTicked(new Set());
-					}}
-					options={[
-						{ id: "open", label: "Open", count: rows.length },
-						{ id: "done", label: "Done", count: closed.length },
-					]}
-				/>
-				<Btn
-					look={isWeek ? "selected" : "secondary"}
-					aria-pressed={isWeek}
-					onClick={() => onOpen(isWeek ? null : { week: true })}
-				>
-					<LuCalendarDays className="size-3.5" aria-hidden />
-					Next 7 days
-				</Btn>
-				<div className="ml-auto flex flex-wrap items-center gap-2">
-					<FeedSearch value={find} onChange={setFind} label="Search tasks" />
-					{sources.length > 1 && (
-						<Segments
-							label="Where tasks come from"
-							value={source}
-							onChange={(next) => {
-								setSource(next);
-								if (!isWide()) onOpen(null);
-							}}
-							options={[
-								{ id: "", label: "All" },
-								...sources.map((id) => ({
-									id,
-									label: id === "Tasks" ? "Mine" : id,
-									count:
-										view === "open"
-											? rows.filter((row) => row.source === id).length
-											: undefined,
-								})),
-							]}
-						/>
-					)}
-					{projects.length > 0 && (
-						<FeedSelect value={project} onChange={setProject} title="Project">
-							<option value="">All projects</option>
-							{projects.map(({ id, label }) => (
-								<option key={id} value={id}>
-									{label}
-								</option>
-							))}
-						</FeedSelect>
-					)}
-					<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
-				</div>
-			</div>
+			<h1 className="sr-only">Tasks</h1>
 			<div className="flex min-h-0 flex-1">
 				<div
 					className={cn(
@@ -261,8 +202,7 @@ export function TasksPage({
 						tasks={tasks}
 						actions={actions}
 						onAdded={(key) => {
-							// Done or a search would leave the new task out of the list.
-							setView("open");
+							// A search or a filter would leave the new task out of the list.
 							setFind("");
 							setSource("");
 							setProject("");
@@ -270,9 +210,59 @@ export function TasksPage({
 							onOpen({ key });
 						}}
 					/>
+					<div className="flex shrink-0 items-center gap-2 px-2 py-1 [&>input]:w-0 [&>input]:min-w-0 [&>input]:flex-1">
+						<FeedSearch value={find} onChange={setFind} label="Search tasks" />
+						{sources.length > 1 || projects.length > 0 ? (
+							<Popover>
+								<PopoverTrigger asChild>
+									<Btn look={source || project ? "selected" : "secondary"}>
+										<LuListFilter className="size-3" aria-hidden />
+										{source ? sourceLabel(source) : "Filter"}
+									</Btn>
+								</PopoverTrigger>
+								<PopoverContent
+									align="end"
+									className="flex w-64 flex-col items-start gap-3 p-3"
+								>
+									{sources.length > 1 && (
+										<Segments
+											label="Where tasks come from"
+											value={source}
+											onChange={setSource}
+											options={[
+												{ id: "", label: "All" },
+												...sources.map((id) => ({
+													id,
+													label: sourceLabel(id),
+													count: rows.filter((row) => row.source === id).length,
+												})),
+											]}
+										/>
+									)}
+									{projects.length > 0 && (
+										<FeedSelect
+											value={project}
+											onChange={setProject}
+											title="Project"
+										>
+											<option value="">All projects</option>
+											{projects.map(({ id, label }) => (
+												<option key={id} value={id}>
+													{label}
+												</option>
+											))}
+										</FeedSelect>
+									)}
+									{sync}
+								</PopoverContent>
+							</Popover>
+						) : (
+							sync
+						)}
+					</div>
 					{/* relative: keeps the rows' hidden checkboxes from stretching the page. */}
 					<div className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-						{view === "open" && looksDone.length > 0 && (
+						{looksDone.length > 0 && (
 							<div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-2 text-[12px]">
 								<span className="min-w-32 flex-1">
 									{looksDone.length === 1
@@ -359,50 +349,16 @@ export function TasksPage({
 								)}
 							</section>
 						))}
-						{view === "open" && finished.length > 0 && (
-							<GroupHeading
-								title="Done"
-								count={finished.length}
-								needsYou={false}
-							/>
-						)}
-						{finished.slice(0, MAX_CLOSED).map((row) => (
-							<div
-								key={row.key}
-								className="group flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-accent/50"
-							>
-								<div className="min-w-0 flex-1">
-									<p dir="auto" className="truncate text-[13px] font-semibold">
-										{emojify(row.title)}
-									</p>
-									<p className="mt-0.5 truncate text-[12px] text-muted-foreground">
-										{[formatRelativeTime(row.at), row.note]
-											.filter(Boolean)
-											.join(" - ")}
-									</p>
-								</div>
-								{row.url && (
-									<Btn
-										aria-label={`Open in ${row.source}`}
-										title={`Open in ${row.source}`}
-										onClick={() => row.url && openUrl(row.url)}
-									>
-										<LuExternalLink className="size-3.5" aria-hidden />
-									</Btn>
-								)}
-								<Btn onClick={() => undo(row)}>Put back</Btn>
-							</div>
-						))}
-						{!looseTalks.length && !groups.length && !finished.length && (
-							<Empty>
-								{words || source || project
-									? "No task matches here."
-									: view === "done"
-										? "Nothing done yet."
+						{!looseTalks.length &&
+							!groups.length &&
+							!(words && finished.length) && (
+								<Empty>
+									{words || source || project
+										? "No task matches here."
 										: "Nothing to do. Add a task to start."}
-							</Empty>
-						)}
-						{view === "open" && !onlyClosable && !words && (
+								</Empty>
+							)}
+						{!onlyClosable && !words && (
 							<section className="mb-3">
 								<GroupHeading
 									title="Repeating"
@@ -414,6 +370,47 @@ export function TasksPage({
 								/>
 								{!isFolded("repeating") && <Repeats />}
 							</section>
+						)}
+						{finished.length > 0 && (
+							<GroupHeading
+								title="Done"
+								count={finished.length}
+								needsYou={false}
+								folded={isFolded("done")}
+								onFold={() => fold("done")}
+							/>
+						)}
+						{(isFolded("done") ? [] : finished.slice(0, MAX_CLOSED)).map(
+							(row) => (
+								<div
+									key={row.key}
+									className="group flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-accent/50"
+								>
+									<div className="min-w-0 flex-1">
+										<p
+											dir="auto"
+											className="truncate text-[13px] font-semibold"
+										>
+											{emojify(row.title)}
+										</p>
+										<p className="mt-0.5 truncate text-[12px] text-muted-foreground">
+											{[formatRelativeTime(row.at), row.note]
+												.filter(Boolean)
+												.join(" - ")}
+										</p>
+									</div>
+									{row.url && (
+										<Btn
+											aria-label={`Open in ${row.source}`}
+											title={`Open in ${row.source}`}
+											onClick={() => row.url && openUrl(row.url)}
+										>
+											<LuExternalLink className="size-3.5" aria-hidden />
+										</Btn>
+									)}
+									<Btn onClick={() => undo(row)}>Put back</Btn>
+								</div>
+							),
 						)}
 					</div>
 
@@ -446,7 +443,7 @@ export function TasksPage({
 							actions={actions}
 							onBack={() => onOpen(null)}
 						/>
-					) : isWeek ? (
+					) : open && "week" in open ? (
 						<WeekView
 							rows={rows.filter(matches)}
 							repeating={words ? [] : automations}
@@ -455,7 +452,7 @@ export function TasksPage({
 								const row = rows.find((r) => r.key === key);
 								if (row) actions.remind(row, day);
 							}}
-							onBack={() => onOpen(null)}
+							onBack={() => onOpen({ key: open.from })}
 						/>
 					) : openTalk ? (
 						<div className="flex h-full flex-col">
@@ -496,6 +493,7 @@ export function TasksPage({
 export const isWide = () => window.matchMedia("(min-width: 768px)").matches;
 
 /** Your own tasks have no app behind them. */
+const sourceLabel = (source: string) => (source === "Tasks" ? "Mine" : source);
 const sourceName = (source: string) =>
 	source === "Tasks" ? "Added in Odin" : source;
 
