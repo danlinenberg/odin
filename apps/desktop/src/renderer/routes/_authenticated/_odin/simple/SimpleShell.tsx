@@ -2,7 +2,6 @@ import { cn } from "@odin/ui/utils";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { LuArrowLeft } from "react-icons/lu";
 import { QUEUE_POLL } from "renderer/hooks/useTaskQueue";
 import { useZoomFactor } from "renderer/hooks/useZoomFactor";
 import { parseBinding, useBinding, useHotkey } from "renderer/hotkeys";
@@ -30,7 +29,7 @@ import { NewProjectDialog } from "../projects/NewProjectDialog";
 import { MoreMenu, simplePageAt } from "./MoreMenu";
 import { needsYouCount } from "./simple-rows";
 import { focusNewTask, isWide, type OpenTask, TasksPage } from "./TasksPage";
-import { Btn } from "./ui";
+import { Segments } from "./ui";
 import { useAnswersResume } from "./use-resume";
 import { useRowActions } from "./use-row-actions";
 import { useSimpleRows } from "./use-simple-rows";
@@ -126,25 +125,47 @@ export function SimpleShell({
 						))}
 					</select>
 				)}
-				{page && (
-					<>
-						<Btn onClick={() => void showTasks()} className={BAR_BTN}>
-							<LuArrowLeft className="size-3" aria-hidden />
-							Tasks
-						</Btn>
-						<span className="text-[12px] font-semibold">{page.label}</span>
-					</>
-				)}
-				{/* On the tasks themselves the list's first heading has this count. */}
-				{page && needsYou > 0 && (
-					<span
-						className={cn(
-							"rounded-full px-2 py-[2px] text-[11px] font-semibold tabular-nums",
-							PILL.attention,
-						)}
-					>
-						{needsYou} {needsYou === 1 ? "needs" : "need"} you
-					</span>
+				<div className="[&_button]:py-0">
+					<Segments
+						label="Page"
+						value={
+							!page
+								? "tasks"
+								: page.to === "/automations"
+									? "automations"
+									: null
+						}
+						onChange={(id) =>
+							void (id === "tasks"
+								? showTasks()
+								: navigate({ to: "/automations" }))
+						}
+						options={[
+							{
+								id: "tasks",
+								label: (
+									<>
+										Tasks
+										{needsYou > 0 && (
+											<span
+												title={`${needsYou} ${needsYou === 1 ? "needs" : "need"} you`}
+												className={cn(
+													"rounded-full px-1.5 text-[11px] tabular-nums",
+													PILL.attention,
+												)}
+											>
+												{needsYou}
+											</span>
+										)}
+									</>
+								),
+							},
+							{ id: "automations", label: "Automations" },
+						]}
+					/>
+				</div>
+				{page && page.to !== "/automations" && (
+					<span className="text-[12px] font-semibold">{page.label}</span>
 				)}
 				<div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />
 				<Raven />
@@ -191,8 +212,6 @@ export function SimpleShell({
 		</div>
 	);
 }
-
-const BAR_BTN = "h-[22px] rounded-[6px] px-2 text-[11px]";
 
 /** The full shell's top bar: room for the Mac's window buttons, the name, then what it is given. */
 function TopBar({ children }: { children: ReactNode }) {

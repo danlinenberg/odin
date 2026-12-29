@@ -98,7 +98,7 @@ const GROUPS: {
 	{
 		id: "todo",
 		label: "To do",
-		hint: "nobody started these",
+		hint: "not started, or paused",
 		has: (row) => isToday(row) && row.status === "todo",
 	},
 	{

@@ -14,16 +14,13 @@ import {
 	LuEllipsis,
 	LuFolder,
 	LuScale,
-	LuShip,
 } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
-import { useDangerMode } from "renderer/stores/danger-mode";
 import { useSimpleMode } from "renderer/stores/simple-mode";
 import { MetaOptionSelect } from "../all/MetaOptionSelect";
 import { useTaskMeta } from "../all/task-meta";
 import { useTalkWithTeammate } from "../board/AgentTalkPanel";
 import { FeedSelect } from "../components/FeedChrome";
-import { BUTTON } from "../components/pill";
 import {
 	hasWatchFor,
 	useReplyWatch,
@@ -34,90 +31,46 @@ import { Btn, FIELD } from "./ui";
 import { useOpenInFull } from "./use-open-in-full";
 import type { RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
-import { WhenMenu } from "./WhenMenu";
 
-/** How a task will start: what its switches say before there is a session. */
+/** How a task will start: what is picked before there is a session. */
 export interface StartWith {
 	autopilot: boolean;
 	onHost: boolean | undefined;
 }
 
-/**
- * What you can change about a task: when, on Autopilot or not, and under More
- * each of Odin's other features, saying what it does to this one.
- */
-export function TaskHelpers({
-	row,
-	actions,
-	startWith,
-	onStartWith,
-}: {
+interface HelperProps {
 	row: SimpleRow;
 	actions: RowActions;
-	startWith: StartWith;
-	onStartWith: (next: StartWith) => void;
-}) {
-	const { pane } = row;
-	const id = useId();
-	const running = useDangerMode((s) => !!pane && !!s.on[pane.id]);
-	const toggleAutopilot = useDangerMode((s) => s.toggle);
-	const autopilot = pane ? running : startWith.autopilot;
+	/** Undefined: as the remote host's own switch says. */
+	onHost: boolean | undefined;
+	onOnHost: (on: boolean) => void;
+}
+
+/** Under More: each of Odin's other features, saying what it does to this task. */
+export function TaskHelpers(props: HelperProps) {
 	return (
-		<div className="flex flex-wrap items-center gap-2">
-			<WhenMenu row={row} actions={actions} />
-			<label
-				htmlFor={id}
-				title="Odin goes on without asking you at every step"
-				className={cn(
-					"flex h-6 cursor-pointer items-center gap-1.5 rounded-[7px] px-2.5 text-xs font-semibold",
-					autopilot ? BUTTON.selected : BUTTON.secondary,
-				)}
-			>
-				<LuShip className="size-3" aria-hidden />
-				Autopilot
-				<Switch
-					id={id}
-					checked={autopilot}
-					onCheckedChange={(on) =>
-						pane
-							? toggleAutopilot(pane.id, on)
-							: onStartWith({ ...startWith, autopilot: on })
-					}
-				/>
-			</label>
-			<Popover>
-				<PopoverTrigger asChild>
-					<Btn>
-						<LuEllipsis className="size-3" aria-hidden />
-						More
-					</Btn>
-				</PopoverTrigger>
-				<PopoverContent align="start" className="w-[340px] p-2">
-					<More
-						row={row}
-						actions={actions}
-						startWith={startWith}
-						onStartWith={onStartWith}
-					/>
-				</PopoverContent>
-			</Popover>
-		</div>
+		<Popover>
+			<PopoverTrigger asChild>
+				<Btn>
+					<LuEllipsis className="size-3" aria-hidden />
+					More
+				</Btn>
+			</PopoverTrigger>
+			<PopoverContent align="start" className="w-[340px] p-2">
+				<More {...props} />
+			</PopoverContent>
+		</Popover>
 	);
 }
 
-function More({
-	row,
-	actions,
-	startWith,
-	onStartWith,
-}: React.ComponentProps<typeof TaskHelpers>) {
+function More({ row, actions, onHost: picked, onOnHost }: HelperProps) {
 	const { pane } = row;
 	const navigate = useNavigate();
 	const openInFull = useOpenInFull();
 	const { data: remote } = electronTrpc.remoteHost.get.useQuery();
 	const project = useTaskMeta((s) => s.projects[row.key] ?? "");
 	const setProject = useTaskMeta((s) => s.setProject);
-	const onHost = startWith.onHost ?? remote?.host?.on ?? false;
+	const onHost = picked ?? remote?.host?.on ?? false;
 	return (
 		<section aria-label="More for this task" className="flex flex-col gap-1.5">
 			<AskTeammate row={row} />
@@ -130,7 +83,7 @@ function More({
 						name="Run remotely"
 						says={`On ${remote.host.name || "your remote host"}, so your computer can sleep`}
 						on={onHost}
-						onChange={(on) => onStartWith({ ...startWith, onHost: on })}
+						onChange={onOnHost}
 					/>
 				) : (
 					<Tile

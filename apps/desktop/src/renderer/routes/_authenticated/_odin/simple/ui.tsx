@@ -1,15 +1,6 @@
 import { cn } from "@odin/ui/utils";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { BUTTON, PILL } from "../components/pill";
-import type { SimpleStatus } from "./simple-rows";
-
-/** The board's colours: what a status looks like everywhere else in Odin. */
-export const STATUS_PILL: Record<SimpleStatus, string> = {
-	needs: PILL.attention,
-	review: PILL.success,
-	progress: PILL.working,
-	todo: PILL.neutral,
-};
+import { BUTTON } from "../components/pill";
 
 const CONTROL =
 	"inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2.5 py-1 text-xs font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
@@ -41,7 +32,8 @@ export function Segments<T extends string>({
 	onChange,
 }: {
 	label: string;
-	value: T;
+	/** Null: none of them is on. */
+	value: T | null;
 	options: { id: T; label: ReactNode; count?: number }[];
 	onChange: (id: T) => void;
 }) {

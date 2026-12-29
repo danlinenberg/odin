@@ -1565,12 +1565,15 @@ await step(
 		await click("a", "Appearance");
 		await click("#simple-mode", "");
 		await click("a", "Back");
-		await waitForText("repeating");
+		await waitForText("Tonight");
 		if (!(await isSimple())) throw new Error("the switch did not turn it on");
+		await click("button", "New task");
 		if (!(await page<boolean>(`!!__find("textarea", "New task")`)))
 			throw new Error("no box for a new task");
-		await click("button", "Repeating");
+		await click("button", "Cancel");
+		await click("button", "Later");
 		await waitForText("Nothing repeats yet");
+		await click("button", "Today");
 		await menu("Next 7 days");
 		await waitForText("Your next 7 days");
 		await click("button", "Close");
@@ -1594,17 +1597,15 @@ await step(
 		await menu("Insights");
 		await waitForText("who asks");
 		if (!(await isSimple())) throw new Error("Insights left Simple mode");
-		await rail("Tasks");
-		await waitForText("repeating");
+		await click("button", "Tasks");
+		await waitForText("Tonight");
 		await menu("Settings");
 		await fill('input[type="search"]', "agent conversations");
 		await click("button", "Agent conversations");
 		await waitForText("Match me on topics");
 		if (!(await isSimple())) throw new Error("that page left Simple mode");
-		await rail("Tasks");
-		await waitForText("repeating");
-		if (!(await page<boolean>(`!!__find("textarea", "New task")`)))
-			throw new Error("Tasks did not come back");
+		await click("button", "Tasks");
+		await waitForText("Tonight");
 		await expectHealthy();
 		await menu("Full Odin");
 		await rail("Tasks");

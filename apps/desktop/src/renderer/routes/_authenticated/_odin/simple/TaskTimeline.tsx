@@ -1,7 +1,7 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { Fragment, type ReactNode, useState } from "react";
-import { LuSquare } from "react-icons/lu";
+import { LuCheck, LuShip, LuSquare, LuUser } from "react-icons/lu";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { startQueuedPane } from "renderer/hooks/useTaskQueue";
 import { electronTrpc } from "renderer/lib/electron-trpc";
@@ -19,14 +19,12 @@ import { AGENT_TALK, ConversationTurns } from "../board/AgentTalkPanel";
 import { AnswerItem, useSendToSession } from "../board/AnswerItem";
 import { openChatFile, userText } from "../board/ChatView";
 import { useTeammate } from "../components/PersonChip";
-import { PILL } from "../components/pill";
 import { Face } from "../components/TeammateFaces";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { useBacklogReview } from "../hooks/useBacklogReview";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { SessionChat, useStop } from "./SessionChat";
-import type { StartWith } from "./TaskHelpers";
 import { asksOf, gist, myWords, stepsOf, type TimelineStep } from "./timeline";
 import { Btn, FIELD } from "./ui";
 import type { RowActions } from "./use-row-actions";
@@ -46,17 +44,16 @@ export function TaskTimeline({
 	row,
 	tasks,
 	actions,
-	startWith,
 	onStart,
 }: {
 	row: SimpleRow;
 	tasks: TaskRows;
 	actions: RowActions;
-	startWith: StartWith;
-	onStart: (note: string) => Promise<void>;
+	onStart: (note: string, autopilot: boolean) => Promise<void>;
 }) {
 	const { pane } = row;
 	const [whole, setWhole] = useState(false);
+	const [note, setNote] = useState("");
 	const [stoppedAt, setStoppedAt] = useState(0);
 	const sessionId =
 		usePaneMeta((s) => (pane ? s.sessionIdByPane[pane.id] : undefined)) ??
@@ -77,28 +74,76 @@ export function TaskTimeline({
 		);
 	const steps = stepsOf(transcript?.messages ?? [], userText);
 	const autopilot = useDangerMode((s) => !!pane && !!s.on[pane.id]);
+	const toggleAutopilot = useDangerMode((s) => s.toggle);
+	const verdict = useVerdict(row);
+	const starting = !!row.item && tasks.launchingKey === row.item.launch.key;
+	// Odin's own suggestion is the one bright button on a task nobody started.
+	const suggestAutopilot = !pane && !!verdict?.alone;
 
 	const latest = steps.at(-1);
 	const now = pane && nowOf(row, pane, latest, stoppedAt);
 
 	return (
-		<>
-			{whole && pane ? (
-				<div className="flex min-h-0 flex-1 flex-col">
-					<WholeToggle whole onClick={() => setWhole(false)} />
-					<SessionChat pane={pane} alive={row.alive} />
-				</div>
-			) : (
-				<div className="min-h-0 flex-1 overflow-y-auto">
+		<section
+			aria-label="Timeline"
+			className={cn(
+				"flex min-h-0 flex-1 flex-col",
+				!whole && "overflow-y-auto px-6 py-4",
+			)}
+		>
+			<div
+				className={cn(
+					whole
+						? "flex min-h-0 flex-1 flex-col"
+						: [COLUMN, "rounded-xl border border-border bg-card/60 pb-4"],
+				)}
+			>
+				<header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+					<h3 className="mr-auto text-[14px] font-semibold">
+						{whole ? "Conversation" : "Timeline"}
+					</h3>
 					{pane && !pane.odinQueued && (
-						<WholeToggle whole={false} onClick={() => setWhole(true)} />
+						<button
+							type="button"
+							aria-expanded={whole}
+							onClick={() => setWhole(!whole)}
+							className={TEXT_BUTTON}
+						>
+							{whole ? "Back to the timeline" : "Show the whole conversation"}
+						</button>
 					)}
-					<div
-						className={cn(
-							"flex flex-col gap-2 px-6 pb-4",
-							(!pane || pane.odinQueued) && "pt-4",
-						)}
-					>
+					{(pane || row.item) && (
+						<Btn
+							look={
+								autopilot
+									? "selected"
+									: suggestAutopilot
+										? "primary"
+										: "secondary"
+							}
+							className="px-3 py-1.5"
+							aria-pressed={autopilot}
+							disabled={starting}
+							title={
+								autopilot
+									? "Stop Autopilot: Odin asks you at every step again"
+									: "Odin goes on by itself, and stops only for something that needs you"
+							}
+							onClick={() =>
+								pane
+									? toggleAutopilot(pane.id, !autopilot)
+									: void onStart(note.trim(), true)
+							}
+						>
+							<LuShip className="size-3.5" aria-hidden />
+							{autopilot ? "Autopilot is on" : "Start Autopilot"}
+						</Btn>
+					)}
+				</header>
+				{whole && pane ? (
+					<SessionChat pane={pane} alive={row.alive} />
+				) : (
+					<ol className="px-4">
 						<Origin row={row} />
 						{pane && <Past steps={steps.slice(0, -1)} />}
 						<AgentTalks row={row} />
@@ -112,58 +157,34 @@ export function TaskTimeline({
 								onStopped={() => setStoppedAt(Date.now())}
 							/>
 						) : (
-							<Verdict row={row} />
+							<NotStarted
+								row={row}
+								verdict={verdict}
+								note={note}
+								onNote={setNote}
+								starting={starting}
+								quiet={suggestAutopilot}
+								onStart={() => void onStart(note.trim(), false)}
+							/>
 						)}
-						<p className="px-1 text-[12px] text-muted-foreground">
-							{nextWords(row, pane ? autopilot : startWith.autopilot)}
-						</p>
-					</div>
-				</div>
-			)}
-			{!pane ? (
-				<StartBox
-					row={row}
-					starting={tasks.launchingKey === row.item?.launch.key}
-					autopilot={startWith.autopilot}
-					onStart={onStart}
-				/>
-			) : (
-				!whole &&
-				now !== "queued" &&
-				now !== "asking" && (
-					<Reply
-						paneId={pane.id}
-						placeholder={
-							now === "working"
-								? "Add something while it works"
-								: "Tell Odin something"
-						}
-					/>
-				)
-			)}
-		</>
+						<Step
+							marker={
+								<span className="size-2.5 rounded-full border-2 border-muted-foreground/60" />
+							}
+						>
+							<p className="pt-1 text-[12px] text-muted-foreground">
+								{nextWords(row, autopilot)}
+							</p>
+						</Step>
+					</ol>
+				)}
+			</div>
+		</section>
 	);
 }
 
-/** Between what matters of the conversation and all of it. */
-const WholeToggle = ({
-	whole,
-	onClick,
-}: {
-	whole: boolean;
-	onClick: () => void;
-}) => (
-	<div className="flex shrink-0 justify-end px-6 py-2">
-		<button
-			type="button"
-			aria-expanded={whole}
-			onClick={onClick}
-			className={TEXT_BUTTON}
-		>
-			{whole ? "Show the short version" : "Show the whole conversation"}
-		</button>
-	</div>
-);
+/** The width a task is read at, however wide the window. */
+export const COLUMN = "mx-auto w-full max-w-[900px]";
 
 const TEXT_BUTTON =
 	"text-[12px] font-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:underline";
@@ -210,43 +231,64 @@ function nextWords(row: SimpleRow, autopilot: boolean): string {
 		: "Next: Odin comes back here with a question or a result.";
 }
 
-/** One turn, drawn like the turns in Agent to agent: yours on the right. */
-function Bubble({
-	mine,
+/** One event on the line: its marker, who and when, and what was said. */
+function Step({
+	marker,
 	who,
 	at,
 	children,
 }: {
-	mine?: boolean;
-	who: ReactNode;
+	marker: ReactNode;
+	who?: ReactNode;
 	at?: ReactNode;
 	children?: ReactNode;
 }) {
 	return (
-		<div
-			className={cn(
-				"w-fit min-w-48 max-w-[85%] cursor-text select-text break-words rounded-2xl border px-3 py-2 text-[13px] leading-relaxed shadow-sm",
-				mine
-					? "ml-auto rounded-br-md border-primary/40 bg-primary/15"
-					: "mr-auto rounded-bl-md border-border bg-card",
-			)}
-		>
-			<div
-				className={cn(
-					"flex items-center gap-1.5 text-xs font-medium",
-					mine ? "text-primary" : "text-soft-foreground",
-					!!children && "mb-1",
-				)}
+		<li className="relative flex gap-3 pb-5 before:absolute before:top-7 before:bottom-0 before:left-[13px] before:w-px before:bg-border last:pb-0 last:before:hidden">
+			<span
+				aria-hidden
+				className="flex size-7 shrink-0 items-center justify-center"
 			>
-				{who}
-				<span className="ml-auto shrink-0 pl-2 font-normal text-muted-foreground">
-					{at}
-				</span>
+				{marker}
+			</span>
+			<div className="min-w-0 flex-1">
+				{who && (
+					<p className="flex min-h-7 flex-wrap items-center gap-x-2 text-[13px] font-medium">
+						{who}
+						<span className="text-[12px] font-normal text-muted-foreground">
+							{at}
+						</span>
+					</p>
+				)}
+				{children}
 			</div>
-			{children}
-		</div>
+		</li>
 	);
 }
+
+const DISC = "flex size-7 items-center justify-center rounded-full";
+
+const YOU = (
+	<span className={cn(DISC, "bg-primary/15 text-primary-ink")}>
+		<LuUser className="size-3.5" />
+	</span>
+);
+
+const ODIN_DID = (
+	<span className={cn(DISC, "bg-success/15 text-success-ink")}>
+		<LuCheck className="size-3.5" />
+	</span>
+);
+
+/** Somebody's own words. */
+const Quote = ({ children }: { children: ReactNode }) => (
+	<div
+		dir="auto"
+		className="mt-1 max-h-[190px] cursor-text select-text overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-background px-3 py-2 text-[13px] leading-relaxed"
+	>
+		{children}
+	</div>
+);
 
 /** What started the task, in the words it was sent in. */
 function Origin({ row }: { row: SimpleRow }) {
@@ -255,28 +297,21 @@ function Origin({ row }: { row: SimpleRow }) {
 	const photo = useTeammate(who)?.photo;
 	const text = (item?.mention?.text ?? item?.body ?? "").trim();
 	return (
-		<Bubble
-			mine={!who}
-			who={
+		<Step
+			marker={
 				who ? (
-					<>
-						<Face name={who} photo={photo} />
-						{who}
-						<span className="font-normal text-muted-foreground">
-							{item?.context}
-						</span>
-					</>
+					<Face name={who} photo={photo} className="size-7 text-[12px]" />
 				) : (
-					"You added this"
+					YOU
 				)
 			}
-			at={row.at > 0 && formatRelativeTime(row.at)}
+			who={who ? `${who} wrote` : "You added this"}
+			at={[row.at > 0 && formatRelativeTime(row.at), who && item?.context]
+				.filter(Boolean)
+				.join(", ")}
 		>
 			{(text || item?.image) && (
-				<div
-					dir="auto"
-					className="max-h-[190px] overflow-y-auto whitespace-pre-wrap"
-				>
+				<Quote>
 					{item?.image && (
 						<img
 							src={item.image}
@@ -285,9 +320,9 @@ function Origin({ row }: { row: SimpleRow }) {
 						/>
 					)}
 					{text && <Linked text={text.slice(0, 6000)} />}
-				</div>
+				</Quote>
 			)}
-		</Bubble>
+		</Step>
 	);
 }
 
@@ -299,24 +334,32 @@ function Past({ steps }: { steps: TimelineStep[] }) {
 	return (
 		<>
 			{hidden > 0 && (
-				<button
-					type="button"
-					onClick={() => setAll(true)}
-					className={cn(TEXT_BUTTON, "self-center py-1")}
-				>
-					Show {hidden} earlier {hidden === 1 ? "step" : "steps"}
-				</button>
+				<Step marker={<span className="size-2 rounded-full bg-border" />}>
+					<button
+						type="button"
+						onClick={() => setAll(true)}
+						className={cn(TEXT_BUTTON, "py-1.5")}
+					>
+						Show {hidden} earlier {hidden === 1 ? "step" : "steps"}
+					</button>
+				</Step>
 			)}
 			{shown.map((step) => (
 				<Fragment key={step.id}>
 					<YouSaid text={step.you} />
 					{step.odin && (
-						<Bubble
+						<Step
+							marker={ODIN_DID}
 							who="Odin"
 							at={step.at && formatRelativeTime(new Date(step.at).getTime())}
 						>
-							<p dir="auto">{gist(step.odin)}</p>
-						</Bubble>
+							<p
+								dir="auto"
+								className="cursor-text select-text text-[13px] leading-relaxed text-soft-foreground"
+							>
+								{gist(step.odin)}
+							</p>
+						</Step>
 					)}
 				</Fragment>
 			))}
@@ -326,11 +369,11 @@ function Past({ steps }: { steps: TimelineStep[] }) {
 
 const YouSaid = ({ text }: { text: string | null }) =>
 	text ? (
-		<Bubble mine who="You">
-			<p dir="auto" className="line-clamp-4">
-				{myWords(text)}
-			</p>
-		</Bubble>
+		<Step marker={YOU} who="You">
+			<Quote>
+				<p className="line-clamp-4">{myWords(text)}</p>
+			</Quote>
+		</Step>
 	) : null;
 
 /** What teammates' agents and yours said about this task. */
@@ -344,26 +387,30 @@ function AgentTalks({ row }: { row: SimpleRow }) {
 		(c) => asks[c.id] === row.key || (!!row.pane && c.paneId === row.pane.id),
 	);
 	return talks.map((c) => (
-		<details
+		<Step
 			key={c.id}
-			open={c.stage.group === "needs"}
-			className={cn("rounded-lg border px-3 py-2", AGENT_TALK.surface)}
+			marker={<span className="size-2.5 rounded-full bg-primary" />}
 		>
-			<summary className="cursor-pointer text-[12px] font-medium">
-				<span className={AGENT_TALK.text}>Talking with {c.name}'s agent</span>{" "}
-				<span className="text-muted-foreground">{c.stage.label}</span>
-			</summary>
-			<ConversationTurns c={c} className="mt-2 max-h-80 pr-1" />
-			{c.stage.group === "needs" && (
-				<Btn
-					disabled={done.isPending}
-					onClick={() => done.mutate({ id: c.id, done: true })}
-					className="mt-2"
-				>
-					Got it
-				</Btn>
-			)}
-		</details>
+			<details
+				open={c.stage.group === "needs"}
+				className={cn("rounded-lg border px-3 py-2", AGENT_TALK.surface)}
+			>
+				<summary className="cursor-pointer text-[12px] font-medium">
+					<span className={AGENT_TALK.text}>Talking with {c.name}'s agent</span>{" "}
+					<span className="text-muted-foreground">{c.stage.label}</span>
+				</summary>
+				<ConversationTurns c={c} className="mt-2 max-h-80 pr-1" />
+				{c.stage.group === "needs" && (
+					<Btn
+						disabled={done.isPending}
+						onClick={() => done.mutate({ id: c.id, done: true })}
+						className="mt-2"
+					>
+						Got it
+					</Btn>
+				)}
+			</details>
+		</Step>
 	));
 }
 
@@ -389,13 +436,13 @@ function LooksDone({ row, actions }: { row: SimpleRow; actions: RowActions }) {
 	);
 }
 
-/** The tinted box of the session's Action items, one tint a state. */
+/** The step it is at now, one colour a state: the box, its label and its marker. */
 const BOX = {
-	attention: "border-attention/35 bg-attention/[0.07]",
-	working: "border-working/35 bg-working/[0.07]",
-	success: "border-success/35 bg-success/[0.07]",
-	brand: "border-primary/35 bg-primary/[0.07]",
-	neutral: "border-border bg-card",
+	attention: ["border-attention/60", "text-attention-ink", "bg-attention"],
+	working: ["border-working/60", "text-working-ink", "bg-working"],
+	success: ["border-success/60", "text-success-ink", "bg-success"],
+	brand: ["border-primary/60", "text-primary-ink", "bg-primary"],
+	neutral: ["border-border", "text-soft-foreground", "bg-muted-foreground"],
 } as const;
 
 function NowBox({
@@ -407,78 +454,75 @@ function NowBox({
 	label: string;
 	children: ReactNode;
 }) {
+	const [box, ink, dot] = BOX[tone];
 	return (
-		<section
-			className={cn(
-				"flex flex-col gap-2.5 rounded-lg border px-3 py-2.5",
-				BOX[tone],
-			)}
-		>
-			<h3
+		<Step marker={<span className={cn("size-3 rounded-full", dot)} />}>
+			<div
 				className={cn(
-					"self-start rounded-[5px] px-1.5 py-px text-[11px] font-medium",
-					PILL[tone],
+					"flex flex-col gap-3 rounded-lg border bg-background px-4 py-3",
+					box,
 				)}
 			>
-				{label}
-			</h3>
-			{children}
-		</section>
+				<h4 className={cn("text-[13px] font-semibold", ink)}>{label}</h4>
+				{children}
+			</div>
+		</Step>
 	);
 }
 
-/** Whether Odin can do the task alone, and why. */
-function Verdict({ row }: { row: SimpleRow }) {
-	const judged = useVerdict(row);
-	if (!judged?.line) return null;
-	return (
-		<NowBox
-			tone={judged.alone ? "brand" : "neutral"}
-			label={judged.alone ? "Odin can do this alone" : "This one needs you"}
-		>
-			<p dir="auto" className="text-[13px]">
-				{judged.line}
-			</p>
-		</NowBox>
-	);
-}
-
-/** The start of a task, where its replies go once it runs. */
-function StartBox({
+/** A task with no session: whether Odin can do it alone, and its start. */
+function NotStarted({
 	row,
+	verdict,
+	note,
+	onNote,
 	starting,
-	autopilot,
+	quiet,
 	onStart,
 }: {
 	row: SimpleRow;
+	verdict: HandsOffNote | null;
+	note: string;
+	onNote: (note: string) => void;
 	starting: boolean;
-	autopilot: boolean;
-	onStart: (note: string) => Promise<void>;
+	/** Start Autopilot is the button to press. */
+	quiet: boolean;
+	onStart: () => void;
 }) {
-	const [note, setNote] = useState("");
+	const judged = verdict?.line ? verdict : null;
 	return (
-		<WriteBox
-			label="Note for Odin"
-			placeholder="Add anything Odin should know (optional)"
-			value={note}
-			onChange={setNote}
-			onSend={() => void onStart(note.trim())}
-			disabled={starting}
-			button={
-				starting
-					? "Starting..."
-					: row.tonight
-						? "Start now instead"
-						: autopilot
-							? "Let Odin do it"
+		<NowBox
+			tone={judged?.alone ? "brand" : "neutral"}
+			label={
+				!judged
+					? "Now: not started"
+					: judged.alone
+						? "Now: Odin can do this alone"
+						: "Now: this one needs you"
+			}
+		>
+			{judged && (
+				<p dir="auto" className="text-[13px]">
+					{judged.line}
+				</p>
+			)}
+			<WriteBox
+				label="Note for Odin"
+				placeholder="Add anything Odin should know (optional)"
+				value={note}
+				onChange={onNote}
+				onSend={onStart}
+				disabled={starting}
+				quiet={quiet}
+				button={
+					starting
+						? "Starting..."
+						: row.tonight
+							? "Start now instead"
 							: "Start task"
-			}
-			hint={
-				autopilot
-					? "On Autopilot. It never merges, sends or deletes by itself unless you allowed it."
-					: "Odin asks you when it needs something."
-			}
-		/>
+				}
+			/>
+		</NowBox>
 	);
 }
 
@@ -490,12 +534,12 @@ export function useVerdict(row: SimpleRow): HandsOffNote | null {
 }
 
 const NOW: Record<NowState, [keyof typeof BOX, string]> = {
-	queued: ["working", "Waiting for room"],
-	working: ["working", "Odin is working"],
-	asking: ["attention", "Needs you"],
-	needs: ["attention", "Needs you"],
-	paused: ["neutral", "Paused"],
-	ready: ["success", "Ready for you"],
+	queued: ["working", "Now: waiting for room"],
+	working: ["working", "Now: Odin is working"],
+	asking: ["attention", "Now: needs you"],
+	needs: ["attention", "Now: needs you"],
+	paused: ["neutral", "Now: paused"],
+	ready: ["success", "Now: ready for you"],
 };
 
 function Now({
@@ -519,7 +563,7 @@ function Now({
 	if (now === "asking")
 		return (
 			<NowBox tone={tone} label={label}>
-				<div className="-mx-3 -mb-2.5 flex h-[420px] flex-col">
+				<div className="-mx-4 -mb-3 flex h-[420px] flex-col">
 					<SessionChat pane={pane} alive />
 				</div>
 			</NowBox>
@@ -590,6 +634,16 @@ function Now({
 							/>
 						))}
 					</ol>
+				)}
+				{now !== "queued" && (
+					<Reply
+						paneId={pane.id}
+						placeholder={
+							now === "working"
+								? "Add something while it works"
+								: "Tell Odin something"
+						}
+					/>
 				)}
 			</NowBox>
 		</>
@@ -670,7 +724,7 @@ function Reply({
 	);
 }
 
-/** The box at the foot of a task. Enter sends; Shift+Enter is a new line. */
+/** Where you write to Odin. Enter sends; Shift+Enter is a new line. */
 function WriteBox({
 	label,
 	placeholder,
@@ -679,7 +733,7 @@ function WriteBox({
 	onSend,
 	button,
 	disabled,
-	hint,
+	quiet,
 }: {
 	label: string;
 	placeholder: string;
@@ -688,11 +742,11 @@ function WriteBox({
 	onSend: () => void;
 	button: string;
 	disabled: boolean;
-	hint?: string;
+	/** Another button is the one to press. */
+	quiet?: boolean;
 }) {
 	return (
 		<form
-			className="shrink-0 border-t border-border px-6 py-3"
 			onSubmit={(e) => {
 				e.preventDefault();
 				if (!disabled) onSend();
@@ -714,16 +768,18 @@ function WriteBox({
 					}}
 					className={cn(
 						FIELD,
-						"max-h-40 resize-none py-2 [field-sizing:content]",
+						"block max-h-40 resize-none py-2 [field-sizing:content]",
 					)}
 				/>
-				<Btn look="primary" type="submit" disabled={disabled} className="py-2">
+				<Btn
+					look={quiet ? "secondary" : "primary"}
+					type="submit"
+					disabled={disabled}
+					className="py-2"
+				>
 					{button}
 				</Btn>
 			</div>
-			{hint && (
-				<p className="mt-1.5 text-[11px] text-muted-foreground">{hint}</p>
-			)}
 		</form>
 	);
 }

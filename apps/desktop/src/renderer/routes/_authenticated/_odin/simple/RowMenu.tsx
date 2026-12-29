@@ -14,7 +14,6 @@ import type { TaskRows } from "../all/TaskTable";
 import { hasWatchFor, useReplyWatch } from "../components/ReplyWatch";
 import { ProjectMenuItems } from "../projects/ProjectMenuItems";
 import { startTask } from "./start-task";
-import { useVerdict } from "./TaskTimeline";
 import { canMerge, type RowActions, WAIT_DAYS } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
 
@@ -84,7 +83,6 @@ function RowItems({
 	onWhen: () => void;
 }) {
 	const { item, pane, url } = row;
-	const verdict = useVerdict(row);
 	const isWatching = useReplyWatch(
 		(s) => !!pane && hasWatchFor(s.watches, pane.id),
 	);
@@ -96,7 +94,7 @@ function RowItems({
 					onSelect={() => {
 						onOpen();
 						void startTask(row, tasks, {
-							autopilot: verdict?.alone ?? false,
+							autopilot: false,
 							onHost: undefined,
 						});
 					}}
