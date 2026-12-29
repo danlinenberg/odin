@@ -21,6 +21,8 @@ import { profileOf } from "shared/odin-profile";
 import { ConversationPane } from "../agent-talk/ConversationPane";
 import { topicOf } from "../agent-talk/stage";
 import { useAgentInbox } from "../agent-talk/use-agent-inbox";
+import { DropRules } from "../all/DropRules";
+import { useDropRules } from "../all/drop-rules";
 import { useMetaOptions } from "../all/MetaOptionSelect";
 import { SOURCE_ICON, type TaskRows } from "../all/TaskTable";
 import { useTaskMeta } from "../all/task-meta";
@@ -42,11 +44,12 @@ import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { useMyTasks, useOdinTasks } from "../hooks/useOdinTasks";
 import { Repeats } from "./Repeats";
+import { RowMenu } from "./RowMenu";
 import { groupsOf, STATUS_LABEL, whoOf } from "./simple-rows";
 import { TaskPane } from "./TaskPane";
 import { Btn, Empty, Segments, STATUS_PILL } from "./ui";
 import { type NewWhen, useCreateTask } from "./use-create-task";
-import type { RowActions } from "./use-row-actions";
+import { canMerge, type RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
 import { TASK_DRAG, WeekView } from "./WeekView";
 import { WhenMenu } from "./WhenMenu";
@@ -184,6 +187,7 @@ export function TasksPage({
 		setTicked(new Set());
 	};
 	const sources = [...new Set(rows.map((row) => row.source))].sort();
+	const hasRules = useDropRules((s) => s.rules.length > 0);
 	const sync = (
 		<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
 	);
@@ -212,7 +216,7 @@ export function TasksPage({
 					/>
 					<div className="flex shrink-0 items-center gap-2 px-2 py-1 [&>input]:w-0 [&>input]:min-w-0 [&>input]:flex-1">
 						<FeedSearch value={find} onChange={setFind} label="Search tasks" />
-						{sources.length > 1 || projects.length > 0 ? (
+						{sources.length > 1 || projects.length > 0 || hasRules ? (
 							<Popover>
 								<PopoverTrigger asChild>
 									<Btn look={source || project ? "selected" : "secondary"}>
@@ -253,6 +257,7 @@ export function TasksPage({
 											))}
 										</FeedSelect>
 									)}
+									<DropRules />
 									{sync}
 								</PopoverContent>
 							</Popover>
@@ -335,7 +340,9 @@ export function TasksPage({
 												selected={row === selected}
 												draggable={isWeek && row.status !== "progress"}
 												ticked={ticked.has(row.key)}
-												anyTicked={tickedRows.length > 0}
+												tasks={tasks}
+												tickedRows={tickedRows}
+												onTicked={onTicked}
 												onTick={() => {
 													const next = new Set(ticked);
 													if (!next.delete(row.key)) next.add(row.key);
@@ -423,8 +430,17 @@ export function TasksPage({
 							<Btn onClick={onTicked((list) => actions.setWhen(list, "later"))}>
 								Later
 							</Btn>
+							{canMerge(tickedRows) && (
+								<Btn onClick={onTicked(actions.merge)}>Merge</Btn>
+							)}
 							<Btn onClick={onTicked(actions.archive)}>Archive</Btn>
-							<Btn onClick={() => setTicked(new Set())}>Cancel</Btn>
+							<Btn
+								aria-label="Untick all"
+								title="Untick all"
+								onClick={() => setTicked(new Set())}
+							>
+								×
+							</Btn>
 						</div>
 					)}
 				</div>
@@ -551,7 +567,9 @@ function TaskRow({
 	selected,
 	draggable,
 	ticked,
-	anyTicked,
+	tasks,
+	tickedRows,
+	onTicked,
 	onTick,
 	onOpen,
 	actions,
@@ -561,11 +579,15 @@ function TaskRow({
 	/** Onto a day, while the week is open. */
 	draggable: boolean;
 	ticked: boolean;
-	anyTicked: boolean;
+	tasks: TaskRows;
+	tickedRows: SimpleRow[];
+	onTicked: (act: (rows: SimpleRow[]) => void) => () => void;
 	onTick: () => void;
 	onOpen: () => void;
 	actions: RowActions;
 }) {
+	const [whenOpen, setWhenOpen] = useState(false);
+	const anyTicked = tickedRows.length > 0;
 	const title = emojify(row.title);
 	const tone = row.due && dueTone(row.due, Date.now());
 	// A status says it all, unless there is more to say.
@@ -574,95 +596,111 @@ function TaskRow({
 		(row.line || (row.status === "todo" && sourceName(row.source)));
 	const Icon = (row.item && SOURCE_ICON[row.item.to]) || LuClipboardCheck;
 	return (
-		<li
-			draggable={draggable}
-			onDragStart={(e) => e.dataTransfer.setData(TASK_DRAG, row.key)}
-			className={cn(
-				"group relative flex items-start gap-2 rounded-lg px-2.5 transition-colors [contain-intrinsic-size:auto_64px] [content-visibility:auto]",
-				selected ? "bg-accent" : "hover:bg-accent/50",
-			)}
+		<RowMenu
+			row={row}
+			tasks={tasks}
+			actions={actions}
+			picked={ticked && tickedRows.length > 1 ? tickedRows : null}
+			onOpen={onOpen}
+			onWhen={() => setWhenOpen(true)}
+			onPicked={onTicked}
 		>
-			<span className="relative mt-2.5 flex size-4 shrink-0 items-center justify-center text-muted-foreground">
-				<Icon
-					aria-hidden
-					className={cn(
-						"size-3.5 group-focus-within:invisible group-hover:invisible",
-						anyTicked && "invisible",
-					)}
-				/>
-				<Checkbox
-					aria-label={`Pick ${title}`}
-					checked={ticked}
-					onCheckedChange={onTick}
-					className={cn(
-						"absolute opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
-						anyTicked && "opacity-100",
-					)}
-				/>
-			</span>
-			<button
-				type="button"
-				aria-current={selected || undefined}
-				onClick={onOpen}
-				className="min-w-0 flex-1 py-2 text-left outline-none focus-visible:underline hover:bg-none!"
+			<li
+				draggable={draggable}
+				onDragStart={(e) => e.dataTransfer.setData(TASK_DRAG, row.key)}
+				className={cn(
+					"group relative flex items-start gap-2 rounded-lg px-2.5 transition-colors [contain-intrinsic-size:auto_64px] [content-visibility:auto]",
+					selected ? "bg-accent" : "hover:bg-accent/50",
+				)}
 			>
-				<span className="flex items-baseline gap-2">
-					<span
-						dir="auto"
-						className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground"
-					>
-						{title}
-					</span>
-					<span
+				<span className="relative mt-2.5 flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+					<Icon
+						aria-hidden
 						className={cn(
-							"shrink-0 text-[11px] text-muted-foreground tabular-nums group-hover:invisible",
-							tone === "overdue" && "font-semibold text-danger-ink",
-							tone === "today" && "font-semibold text-attention-ink",
+							"size-3.5 group-focus-within:invisible group-hover:invisible",
+							anyTicked && "invisible",
 						)}
-					>
-						{whoOf(row)}
-						{" · "}
-						{row.due
-							? dueLabel(row.due, Date.now())
-							: row.at > 0 && formatRelativeTime(row.at)}
-					</span>
+					/>
+					<Checkbox
+						aria-label={`Pick ${title}`}
+						checked={ticked}
+						onCheckedChange={onTick}
+						className={cn(
+							"absolute opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
+							anyTicked && "opacity-100",
+						)}
+					/>
 				</span>
-				{subline && (
-					<span
-						dir="auto"
-						className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-muted-foreground"
-					>
-						{subline}
+				<button
+					type="button"
+					aria-current={selected || undefined}
+					onClick={onOpen}
+					className="min-w-0 flex-1 py-2 text-left outline-none focus-visible:underline hover:bg-none!"
+				>
+					<span className="flex items-baseline gap-2">
+						<span
+							dir="auto"
+							className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground"
+						>
+							{title}
+						</span>
+						<span
+							className={cn(
+								"shrink-0 text-[11px] text-muted-foreground tabular-nums group-hover:invisible",
+								tone === "overdue" && "font-semibold text-danger-ink",
+								tone === "today" && "font-semibold text-attention-ink",
+							)}
+						>
+							{whoOf(row)}
+							{" · "}
+							{row.due
+								? dueLabel(row.due, Date.now())
+								: row.at > 0 && formatRelativeTime(row.at)}
+						</span>
 					</span>
-				)}
-				{(row.status !== "todo" || row.doneHint || row.person) && (
-					<span className="mt-1.5 flex items-center gap-2 text-[11px]">
-						{row.status !== "todo" && (
-							<span className={cn(CHIP, STATUS_PILL[row.status])}>
-								{STATUS_LABEL[row.status]}
-							</span>
-						)}
-						{row.doneHint && (
-							<span className={cn(CHIP, PILL.brand)}>Looks done</span>
-						)}
-						{row.person && <Person name={row.person} />}
-					</span>
-				)}
-			</button>
-			<div className="absolute top-1.5 right-2 hidden gap-0.5 rounded-[6px] bg-accent group-focus-within:flex group-hover:flex has-data-[state=open]:flex">
-				<QuickAction
-					label="Mark as done"
-					onClick={() => actions.done([row])}
-					icon={<LuCheck className="size-3.5" aria-hidden />}
-				/>
-				<WhenMenu row={row} actions={actions} compact />
-				<QuickAction
-					label="Archive"
-					onClick={() => actions.archive([row])}
-					icon={<LuArchive className="size-3.5" aria-hidden />}
-				/>
-			</div>
-		</li>
+					{subline && (
+						<span
+							dir="auto"
+							className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-muted-foreground"
+						>
+							{subline}
+						</span>
+					)}
+					{(row.status !== "todo" || row.doneHint || row.person) && (
+						<span className="mt-1.5 flex items-center gap-2 text-[11px]">
+							{row.status !== "todo" && (
+								<span className={cn(CHIP, STATUS_PILL[row.status])}>
+									{STATUS_LABEL[row.status]}
+								</span>
+							)}
+							{row.doneHint && (
+								<span className={cn(CHIP, PILL.brand)}>Looks done</span>
+							)}
+							{row.person && <Person name={row.person} />}
+						</span>
+					)}
+				</button>
+				<div className="absolute top-1.5 right-2 hidden gap-0.5 rounded-[6px] bg-accent group-focus-within:flex group-hover:flex has-data-[state=open]:flex">
+					<QuickAction
+						label="Mark as done"
+						onClick={() => actions.done([row])}
+						icon={<LuCheck className="size-3.5" aria-hidden />}
+					/>
+					<WhenMenu
+						row={row}
+						actions={actions}
+						compact
+						open={whenOpen}
+						onOpenChange={setWhenOpen}
+					/>
+					<QuickAction
+						label="Archive"
+						onClick={() => actions.archive([row])}
+						icon={<LuArchive className="size-3.5" aria-hidden />}
+					/>
+				</div>
+			</li>
+		</RowMenu>
 	);
 }
 

@@ -30,7 +30,7 @@ export function DropRuleMenu({
 	actions,
 	children,
 }: {
-	/** Unset when the row isn't in any feed any more: no menu, just the row. */
+	/** Unset when the row isn't in any feed any more: only `actions`, or no menu. */
 	item: AllItem | undefined;
 	/**
 	 * A task row's own actions (TaskRowMenu), in place of the wait items:
@@ -40,11 +40,12 @@ export function DropRuleMenu({
 	children: ReactNode;
 }) {
 	const waiting = useTaskMeta((s) => (item ? s.waiting[item.key] : undefined));
-	if (!item) return children;
-	const choices = rulesFor(item);
+	if (!item && !actions) return children;
+	const choices = item ? rulesFor(item) : [];
 	// Mail: the sender's address is junk from now on, and the junk filter
 	// takes the mail as an example for look-alikes from other senders.
 	const ignoreLikeThis = () => {
+		if (!item) return;
 		const sender = item.details.find(([label]) => label === "From")?.[1];
 		electronTrpcClient.work.ignoreEmail
 			.mutate({
@@ -79,7 +80,7 @@ export function DropRuleMenu({
 			<ContextMenuContent className="w-[320px]">
 				{actions ? (
 					actions
-				) : waiting ? (
+				) : !item ? null : waiting ? (
 					<ContextMenuItem
 						onSelect={() => useTaskMeta.getState().unwait(item.key, true)}
 						className="text-[12px]"
@@ -106,10 +107,10 @@ export function DropRuleMenu({
 						))}
 					</>
 				)}
-				{(item.source === "Email" || choices.length > 0) && (
+				{(item?.source === "Email" || choices.length > 0) && (
 					<ContextMenuSeparator />
 				)}
-				{item.source === "Email" && (
+				{item?.source === "Email" && (
 					<>
 						<ContextMenuItem onSelect={ignoreLikeThis} className="text-[12px]">
 							Ignore mail like this
@@ -119,7 +120,7 @@ export function DropRuleMenu({
 				)}
 				{choices.length > 0 && (
 					<ContextMenuLabel className="text-[11px] text-muted-foreground">
-						Drop {item.source} tasks like this from now on
+						Drop {item?.source} tasks like this from now on
 					</ContextMenuLabel>
 				)}
 				{choices.map((rule) => (

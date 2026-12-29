@@ -7,6 +7,7 @@ import { type ReactNode, useId, useState } from "react";
 import type { IconType } from "react-icons";
 import {
 	LuArchive,
+	LuBellPlus,
 	LuBot,
 	LuCloud,
 	LuCode,
@@ -23,6 +24,11 @@ import { useTaskMeta } from "../all/task-meta";
 import { useTalkWithTeammate } from "../board/AgentTalkPanel";
 import { FeedSelect } from "../components/FeedChrome";
 import { BUTTON } from "../components/pill";
+import {
+	hasWatchFor,
+	useReplyWatch,
+	watchConditions,
+} from "../components/ReplyWatch";
 import { useCheckOne } from "../hooks/useBacklogReview";
 import { Btn, FIELD } from "./ui";
 import { useOpenInFull } from "./use-open-in-full";
@@ -145,6 +151,7 @@ function More({
 					says="It goes on when your computer sleeps"
 				/>
 			)}
+			{pane && <Ping row={row} actions={actions} />}
 			{pane && (
 				<Tile
 					Icon={LuCode}
@@ -285,6 +292,32 @@ function AskTeammate({ row }: { row: SimpleRow }) {
 						</form>
 					</PopoverContent>
 				</Popover>
+			}
+		/>
+	);
+}
+
+/** Odin watches for something, and tells you when it happened. */
+function Ping({ row, actions }: { row: SimpleRow; actions: RowActions }) {
+	const watches = useReplyWatch((s) => s.watches);
+	const isOn = !!row.pane && hasWatchFor(watches, row.pane.id);
+	const conditions = row.pane ? watchConditions(watches, row.pane.id) : [];
+	return (
+		<Tile
+			Icon={LuBellPlus}
+			name="Ping me when…"
+			says={
+				conditions.length
+					? `Watching for: ${conditions.join("; ")}`
+					: "A deploy, a reply, anything Odin can check"
+			}
+			on={isOn}
+			end={
+				<Btn
+					onClick={() => (isOn ? actions.stopPing(row) : actions.pingWhen(row))}
+				>
+					{isOn ? "Stop" : "Set"}
+				</Btn>
 			}
 		/>
 	);

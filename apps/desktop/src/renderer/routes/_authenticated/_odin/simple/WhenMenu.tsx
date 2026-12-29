@@ -11,7 +11,7 @@ import { ROW_ICON_BUTTON, SECTION_LABEL } from "../components/FeedChrome";
 import { dueLabel, useReminders } from "../components/Reminders";
 import { useMyTasks } from "../hooks/useOdinTasks";
 import { Btn, FIELD } from "./ui";
-import { canRunTonight, type RowActions } from "./use-row-actions";
+import { canRunTonight, type RowActions, WAIT_DAYS } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
 
 const YOURS: { id: SimpleWhen; label: string }[] = [
@@ -30,6 +30,8 @@ const REPEATS = [
 /** The task's time in a few words, saying when it is Odin that starts it. */
 function whenWords(row: SimpleRow): string {
 	if (row.place === "tonight") return "Odin starts it tonight";
+	if (row.place === "later" && row.waitingUntil)
+		return `Waiting, back ${dueLabel(row.waitingUntil, Date.now())}`;
 	if (row.place === "later" && row.due)
 		return `Remind me: ${dueLabel(row.due, Date.now())}`;
 	return YOURS.find((when) => when.id === row.place)?.label ?? "Today";
@@ -43,13 +45,20 @@ export function WhenMenu({
 	row,
 	actions,
 	compact,
+	open: isOpen,
+	onOpenChange,
 }: {
 	row: SimpleRow;
 	actions: RowActions;
 	/** Only the clock, for a row of the list. */
 	compact?: boolean;
+	/** Opened from elsewhere too: the row's right-click menu. */
+	open?: boolean;
+	onOpenChange?: (open: boolean) => void;
 }) {
-	const [open, setOpen] = useState(false);
+	const [ownOpen, setOwnOpen] = useState(false);
+	const open = isOpen ?? ownOpen;
+	const setOpen = onOpenChange ?? setOwnOpen;
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
@@ -103,7 +112,9 @@ function Choices({
 			{YOURS.map(({ id, label }) => (
 				<Item
 					key={id}
-					on={row.place === id && !(id === "later" && row.due)}
+					on={
+						row.place === id && !(id === "later" && (row.due || row.waitingOn))
+					}
 					onClick={pick(() => actions.setWhen([row], id))}
 				>
 					{label}
@@ -131,6 +142,26 @@ function Choices({
 			</label>
 			{row.due && (
 				<Item onClick={pick(() => clear(row.key))}>Remove the date</Item>
+			)}
+			{row.item && (
+				<>
+					<Heading>Waiting on someone else</Heading>
+					<div className="flex flex-wrap">
+						{WAIT_DAYS.map(({ days, label }) => (
+							<button
+								key={days}
+								type="button"
+								title={`Back to you ${label}`}
+								onClick={pick(() => actions.wait([row], days))}
+								className="rounded-[6px] px-2.5 py-1 text-[12px] outline-none first-letter:uppercase hover:bg-accent focus-visible:bg-accent"
+							>
+								<span className="inline-block first-letter:uppercase">
+									{label}
+								</span>
+							</button>
+						))}
+					</div>
+				</>
 			)}
 			{row.item && (
 				<>

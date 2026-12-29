@@ -2,13 +2,12 @@ import { useEffect, useState } from "react";
 import { LuCheck, LuExternalLink } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
-import { useDangerMode } from "renderer/stores/danger-mode";
 import { openUrl } from "renderer/stores/in-app-browser";
-import { useSimpleMode } from "renderer/stores/simple-mode";
 import type { TaskRows } from "../all/TaskTable";
 import { useTitleOverrides } from "../all/title-overrides";
 import { sessionIdOf, sessionIdsOn, useShowOnScreen } from "../hooks/on-screen";
 import { usePendingFocus } from "../hooks/usePendingFocus";
+import { startTask } from "./start-task";
 import { type StartWith, TaskHelpers } from "./TaskHelpers";
 import { TaskTimeline, useVerdict } from "./TaskTimeline";
 import { Btn } from "./ui";
@@ -120,18 +119,7 @@ export function TaskPane({
 				tasks={tasks}
 				actions={actions}
 				startWith={startWith}
-				onStart={async (note) => {
-					if (!item) return;
-					const started = await tasks.start(item, undefined, {
-						guidelines: note,
-						images: [],
-						onHost: startWith.onHost,
-					});
-					if (!started.ok) return;
-					if (startWith.autopilot)
-						useDangerMode.getState().toggle(started.paneId, true);
-					useSimpleMode.getState().setWhen(row.key, "today");
-				}}
+				onStart={(note) => startTask(row, tasks, startWith, note)}
 			/>
 		</article>
 	);

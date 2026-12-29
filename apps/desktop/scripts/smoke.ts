@@ -1026,7 +1026,7 @@ await step("a new profile sees none of the first one's tasks", async () => {
 	if (!(await isSimple())) throw new Error("a new profile is in full Odin");
 	await waitForText(TASK, false);
 	// And back: the first profile's task is still there.
-	await rail("Settings");
+	await menu("Settings");
 	await click("button", "Switch to");
 	await click("a", "Back");
 	await rail("Tasks");
@@ -1574,6 +1574,20 @@ await step(
 		await menu("Next 7 days");
 		await waitForText("Your next 7 days");
 		await click("button", "Close");
+		// A task's right-click menu.
+		await page(`(() => {
+			const row = [...document.querySelectorAll("li")].find((e) => e.innerText.includes(${JSON.stringify(TASK)}));
+			const at = row?.getBoundingClientRect();
+			row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: at?.x, clientY: at?.y }));
+		})()`);
+		await waitForText("Waiting on someone else");
+		await waitForText("Add to project");
+		await click('[role="menuitem"]', "When...");
+		await waitForText("Odin starts it by itself");
+		await page(
+			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
+		);
+		await waitForText("Odin starts it by itself", false);
 		// Full Odin's pages open here too, with a way back.
 		await menu("Insights");
 		await waitForText("who asks");

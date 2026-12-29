@@ -11,8 +11,10 @@ import {
 	plainText,
 	previewPastTitle,
 } from "../all/all-items";
+import { useManualMerges } from "../all/manual-merges";
 import { cleanTitle } from "../all/TaskDetails";
 import type { TaskRows } from "../all/TaskTable";
+import { useTaskMeta } from "../all/task-meta";
 import { effectiveDue, isDue, useReminders } from "../components/Reminders";
 import { useProjectItems } from "../projects/use-project-items";
 import { useReviewRows } from "../review/use-review-rows";
@@ -33,7 +35,9 @@ export interface SimpleRow extends Placed {
 	/** That session's terminal still runs. */
 	alive: boolean;
 	tonight: boolean;
+	/** Who has to do their part first, and the day it comes back anyway. */
 	waitingOn: string | null;
+	waitingUntil: string | null;
 	/** Why the backlog sweep thinks it is already dealt with. */
 	doneHint: string | null;
 }
@@ -61,6 +65,8 @@ export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 	const picked = useNextInLinePrompt((s) => s.offHours.picked);
 	const panes = useTabsStore((s) => s.panes);
 	const { waiting, sessionAlive } = tasks;
+	const queue = useTaskMeta((s) => s.queue);
+	const merges = useManualMerges((s) => s.groups);
 
 	return useMemo(() => {
 		const now = Date.now();
@@ -71,6 +77,14 @@ export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 				.filter((row) => row.verdict === "DROP" && !row.stale)
 				.map((row) => [row.key, row.evidence]),
 		);
+		const keys = new Set(open.map((item) => item.key));
+		// A project brings back a row that another one took in.
+		const mergedAway = (item: AllItem) =>
+			!livePanesOn(list, item).length &&
+			merges.some(
+				([head, ...rest]) =>
+					!!head && keys.has(head) && rest.includes(item.key),
+			);
 		const place = (
 			key: string,
 			pane: Pane | undefined,
@@ -100,11 +114,16 @@ export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 				pane,
 				alive: !!alive,
 				tonight: tonight.has(key),
-				waitingOn: waiting[key]?.on ?? null,
+				waitingOn: waiting[key] ? waiting[key].on || "someone else" : null,
+				waitingUntil: waiting[key]?.until ?? null,
 				doneHint: hints.get(key) ?? null,
 				place: placeOf({
 					status,
-					band: item ? bandOf(item, dueNow, now) : "today",
+					band: queue.includes(key)
+						? "now"
+						: item
+							? bandOf(item, dueNow, now)
+							: "today",
 					pick: picks[key],
 					tonight: tonight.has(key),
 					waiting: key in waiting,
@@ -114,29 +133,31 @@ export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 			};
 		};
 		return [
-			...open.map((item): SimpleRow => {
-				const placed = place(
-					item.key,
-					livePanesOn(list, item)[0],
-					item.at,
-					item,
-				);
-				const title = cleanTitle(item.title);
-				return {
-					...placed,
-					item,
-					title,
-					source: item.source,
-					person: item.person,
-					url: item.url,
-					line:
-						lineOf(placed) ??
-						(placed.waitingOn
-							? `Waiting for ${placed.waitingOn}`
-							: previewPastTitle(title, plainText(item.body ?? "")) ||
-								[item.person, item.context].filter(Boolean).join(", ")),
-				};
-			}),
+			...open
+				.filter((item) => !mergedAway(item))
+				.map((item): SimpleRow => {
+					const placed = place(
+						item.key,
+						livePanesOn(list, item)[0],
+						item.at,
+						item,
+					);
+					const title = cleanTitle(item.title);
+					return {
+						...placed,
+						item,
+						title,
+						source: item.source,
+						person: item.person,
+						url: item.url,
+						line:
+							lineOf(placed) ??
+							(placed.waitingOn
+								? `Waiting on ${placed.waitingOn}`
+								: previewPastTitle(title, plainText(item.body ?? "")) ||
+									[item.person, item.context].filter(Boolean).join(", ")),
+					};
+				}),
 			...sessions.map((pane): SimpleRow => {
 				const placed = place(
 					`session:${pane.id}`,
@@ -161,6 +182,8 @@ export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 		reminders,
 		notifyAt,
 		picked,
+		queue,
+		merges,
 		panes,
 		waiting,
 		sessionAlive,
