@@ -281,7 +281,7 @@ function Matches({
 	matches: ReturnType<typeof useAgentInbox>["matches"];
 }) {
 	const panes = useTabsStore((s) => s.panes);
-	const { answer, busy } = useAnswerMatch();
+	const { answer, ignore, busy } = useAnswerMatch();
 	const folded = useFolds((state) => state.folded.includes("matches"));
 	return (
 		<section
@@ -315,6 +315,7 @@ function Matches({
 									m={m}
 									busy={busy}
 									answer={(yes, reason) => answer(m.id, yes, reason)}
+									ignore={() => ignore(m.id)}
 								/>
 							</div>
 						);

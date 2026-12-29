@@ -31,8 +31,6 @@ export function AgentTalkSettings() {
 	const remove = electronTrpc.agentTalk.removeTeammate.useMutation(done);
 	const [link, setLink] = useState("");
 	const [name, setName] = useState<string | null>(null);
-	const [topics, setTopics] = useState<string | null>(null);
-	const followed = data?.follows.topics.join("\n") ?? "";
 	return (
 		<SettingsSection
 			title="Agent to agent"
@@ -94,31 +92,29 @@ export function AgentTalkSettings() {
 										: "Odin picks up to 3 from your remote sessions once you have a few on the same area. Or write your own, one per line."
 							}
 						>
-							<Textarea
+							<LinesBox
 								id="agent-talk-topics"
-								rows={3}
 								placeholder={
 									"Everything about onboarding\nChanges to the billing API"
 								}
-								value={topics ?? followed}
-								onChange={(e) => setTopics(e.target.value)}
-								onBlur={() => {
-									if (topics === null) return;
-									if (topics === followed) return setTopics(null);
-									set.mutate(
-										{ on: true, topics: topics.split("\n") },
-										{
-											// Kept in the box when it fails, so nothing typed is lost.
-											onSuccess: async () => {
-												await utils.agentTalk.settings.invalidate();
-												setTopics(null);
-											},
-										},
-									);
-								}}
+								lines={data.follows.topics}
+								save={(topics) => set.mutateAsync({ on: true, topics })}
 							/>
 						</SettingRow>
 					)}
+					<SettingRow
+						label="Ignored matches"
+						htmlFor="agent-talk-ignored"
+						stacked
+						description="Odin doesn't ask you about work like these. Ignore things like this on a match adds a line. One per line; delete one to be asked about it again."
+					>
+						<LinesBox
+							id="agent-talk-ignored"
+							placeholder="Nothing ignored"
+							lines={data.ignored}
+							save={(ignored) => set.mutateAsync({ on: true, ignored })}
+						/>
+					</SettingRow>
 					<SettingRow
 						label="Your team link"
 						description="For a teammate who doesn't use your remote host: give it to them once (by any chat). They paste it below in their Odin; you get a request to accept. It holds your public key, relay and name, nothing secret."
@@ -217,5 +213,42 @@ export function AgentTalkSettings() {
 				</>
 			)}
 		</SettingsSection>
+	);
+}
+
+/** A list edited as text, one per line, saved when the box loses focus. */
+function LinesBox({
+	id,
+	placeholder,
+	lines,
+	save,
+}: {
+	id: string;
+	placeholder: string;
+	lines: string[];
+	save: (lines: string[]) => Promise<unknown>;
+}) {
+	const utils = electronTrpc.useUtils();
+	const [draft, setDraft] = useState<string | null>(null);
+	const saved = lines.join("\n");
+	return (
+		<Textarea
+			id={id}
+			rows={3}
+			placeholder={placeholder}
+			value={draft ?? saved}
+			onChange={(e) => setDraft(e.target.value)}
+			onBlur={async () => {
+				if (draft === null) return;
+				if (draft === saved) return setDraft(null);
+				try {
+					await save(draft.split("\n"));
+					await utils.agentTalk.settings.invalidate();
+					setDraft(null);
+				} catch {
+					// The mutation shows the error; the draft stays, so nothing typed is lost.
+				}
+			}}
+		/>
 	);
 }

@@ -27,6 +27,9 @@ const handlers = new Map<string, (key: string, body: Body) => Promise<Body>>();
 const topic = topicSummaries(["Everything about onboarding"])[0];
 let topics: string[] = [];
 let topicsOn: boolean | undefined;
+let ignored: string[] = [];
+/** What Claude answers to the ignored prompt; null: it fails. */
+let like: ((prompt: string) => { a: string; b: string }[]) | null = () => [];
 /** What Claude picks as my topics, and how often it was asked. */
 let picks: string[] = [];
 let picked = 0;
@@ -50,7 +53,10 @@ mock.module(paths.state, () => ({
 }));
 mock.module(paths.config, () => ({
 	...real.config,
-	readOdinConfig: () => ({ agentTalk: { topics, topicsOn } }),
+	readOdinConfig: () => ({ agentTalk: { topics, topicsOn, ignored } }),
+	updateOdinConfig: (next: { agentTalk: { ignored: string[] } }) => {
+		ignored = next.agentTalk.ignored;
+	},
 }));
 mock.module(paths.claude, () => ({
 	...real.claude,
@@ -58,6 +64,10 @@ mock.module(paths.claude, () => ({
 		if (prompt.startsWith("Below are one person's")) {
 			picked++;
 			return { stdout: JSON.stringify({ topics: picks }) };
+		}
+		if (prompt.startsWith("List A is tasks a person")) {
+			if (!like) throw new Error("no Claude");
+			return { stdout: JSON.stringify({ matches: like(prompt) }) };
 		}
 		return {
 			stdout: JSON.stringify({
@@ -106,6 +116,8 @@ afterAll(() => {
 beforeEach(() => {
 	topics = [topic.summary];
 	topicsOn = undefined;
+	ignored = [];
+	like = () => [];
 	panes = {};
 	onTopic = [];
 	same = [];
@@ -302,4 +314,74 @@ test("with no topics of mine Odin picks them from my work once; mine win, and of
 test("an answer that can't be read picks nothing, and an empty one is an answer", () => {
 	expect(parseAutoTopics("sorry")).toBeNull();
 	expect(parseAutoTopics('{"topics":[]}')).toEqual([]);
+});
+
+test("Ignore things like this says no to the ones waiting too, and to later ones", async () => {
+	for (const m of overlap.pendingMatches())
+		await overlap.answerMatch(m.id, false);
+	const open = () =>
+		overlap.pendingMatches().filter((m) => !m.declined && !m.waiting);
+	const sessions = ["i1", "i2", "i3"].map(session);
+	onTopic = sessions.map((s) => ({ a: s.id, b: topic.id }));
+	await call("/sessions", { sessions });
+	expect(open()).toHaveLength(3);
+	/** Claude finds these sessions like the one line on the list. */
+	const find =
+		(...names: string[]) =>
+		(prompt: string) => {
+			const [a, b] = prompt.split("List B:\n");
+			const id = b.match(/\[(.+?)\]/)?.[1] ?? "";
+			return [...a.matchAll(/^\[(.+?)\] (.+)$/gm)]
+				.filter(([, , text]) => names.some((n) => text.endsWith(n)))
+				.map(([, a]) => ({ a, b: id }));
+		};
+	like = find("i2");
+	const first = open().find((m) => m.about?.endsWith("i1"));
+	await overlap.ignoreMatch(first?.id ?? "");
+	expect(ignored).toEqual(["Shorter sign-up i1"]);
+	expect(open().map((m) => m.about)).toEqual(["Shorter sign-up i3"]);
+	// Nobody is told.
+	expect(sent.filter((s) => s.path === "/no")).toEqual([]);
+
+	like = find("i4");
+	onTopic = [{ a: "i4", b: topic.id }];
+	const later = { sessions: [...sessions, session("i4")] };
+	expect((await call("/sessions", later)).matches).toEqual([]);
+	// Off the list again: it asks.
+	ignored = [];
+	expect((await call("/sessions", later)).matches).toHaveLength(1);
+});
+
+test("a match their Odin found is a quiet no when ignored, and asks when Claude fails", async () => {
+	const pane = (id: string) => ({
+		id,
+		odinTaskTitle: `Sign-up ${id}`,
+		odinStatusAt: 1,
+	});
+	const found = (id: string, paneId: string) => {
+		panes = { [paneId]: pane(paneId) };
+		answer = (path) =>
+			path === "/sessions"
+				? { matches: [{ id, session: paneId, mine: `t-${paneId}` }] }
+				: {};
+	};
+	const state = (id: string) =>
+		overlap.pendingMatches().find((m) => m.id === id);
+	ignored = ["Sign-up"];
+	const line = topicSummaries(ignored)[0].id;
+	const quiet = "d".repeat(24);
+	found(quiet, "p1");
+	like = () => [{ a: quiet, b: line }];
+	await overlap.overlapTick();
+	expect(state(quiet)).toMatchObject({ declined: true, ignored: true });
+	expect(notes).toEqual([]);
+	await overlap.answerMatch(quiet, true);
+	expect(state(quiet)).toMatchObject({ waiting: true, ignored: false });
+
+	const loud = "e".repeat(24);
+	found(loud, "p2");
+	like = null;
+	notes = [];
+	await overlap.overlapTick();
+	expect(state(loud)).toMatchObject({ declined: false, ignored: false });
 });

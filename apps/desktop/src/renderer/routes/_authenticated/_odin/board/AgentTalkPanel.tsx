@@ -54,7 +54,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 	const matches = electronTrpc.agentTalk.matches
 		.useQuery(undefined, { enabled: experiment, refetchInterval: 15_000 })
 		.data?.filter((m) => m.paneId === paneId);
-	const { answer, busy } = useAnswerMatch();
+	const { answer, ignore, busy } = useAnswerMatch();
 	if (!experiment || (!data?.length && !matches?.length)) return null;
 	return (
 		<div className={cn("space-y-1 border-b px-4 py-1 text-xs", AGENT_TALK.bar)}>
@@ -64,6 +64,7 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 					m={m}
 					busy={busy}
 					answer={(yes, reason) => answer(m.id, yes, reason)}
+					ignore={() => ignore(m.id)}
 				/>
 			))}
 			{data?.map((c) => (
@@ -326,10 +327,12 @@ export function MatchRow({
 	m,
 	busy,
 	answer,
+	ignore,
 }: {
 	m: Match;
 	busy: boolean;
 	answer: (yes: boolean, reason?: string) => void;
+	ignore: () => void;
 }) {
 	const [asking, setAsking] = useState(false);
 	const [reason, setReason] = useState("");
@@ -430,7 +433,9 @@ export function MatchRow({
 			<div>
 				<div className="flex items-center gap-2">
 					<span className="mr-auto min-w-0 cursor-text select-text text-muted-foreground">
-						You said no to connecting with this teammate's agent.
+						{m.ignored
+							? "Ignored: it is like something you said to ignore."
+							: "You said no to connecting with this teammate's agent."}
 						{theirWork}
 						{m.reason ? (
 							<span className="block text-xs">Sent to them: “{m.reason}”</span>
@@ -471,6 +476,15 @@ export function MatchRow({
 					)}
 					{theirNo}
 				</span>
+				<button
+					type="button"
+					disabled={busy}
+					onClick={ignore}
+					title="Say No, and don't ask about similar work again"
+					className="shrink-0 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+				>
+					Ignore things like this
+				</button>
 				{connect("Connect")}
 				{!asking && (
 					<button
