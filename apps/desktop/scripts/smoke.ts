@@ -1491,6 +1491,9 @@ await step(
 		if (!(await isSimple())) throw new Error("the switch did not turn it on");
 		if (!(await page<boolean>(`!!__find("textarea", "New task")`)))
 			throw new Error("no box for a new task");
+		await click("button", "Next 7 days");
+		await waitForText("Your next 7 days");
+		await click("button", "Close");
 		await click("button", "Repeating");
 		await waitForText("Nothing repeats yet");
 		// The one page of full Odin that opens here, and the way back.

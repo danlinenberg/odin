@@ -22,7 +22,7 @@ export function Btn({
 	className,
 	...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
-	look?: "primary" | "secondary" | "done";
+	look?: "primary" | "secondary" | "done" | "selected";
 }) {
 	return (
 		<button

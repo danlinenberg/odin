@@ -89,16 +89,11 @@ function Choices({
 	onDone: () => void;
 }) {
 	const { add } = useMyTasks();
-	const { setDue, clear } = useReminders.getState();
+	const { clear } = useReminders.getState();
 	const nightStart = useNextInLinePrompt((s) => s.offHours.start);
 	const pick = (act: () => void) => () => {
 		act();
 		onDone();
-	};
-	// Off the list until its day, which then beats this "later" (placeOf).
-	const remind = (day: string) => {
-		actions.setWhen([row], "later");
-		setDue(row.key, day, row.title);
 	};
 	const tomorrow = dayAfter(Date.now(), 1);
 	const monday = dayAfter(Date.now(), (8 - new Date().getDay()) % 7 || 7);
@@ -115,9 +110,11 @@ function Choices({
 				</Item>
 			))}
 			<Heading>Remind me</Heading>
-			<Item onClick={pick(() => remind(tomorrow))}>Tomorrow</Item>
+			<Item onClick={pick(() => actions.remind(row, tomorrow))}>Tomorrow</Item>
 			{monday !== tomorrow && (
-				<Item onClick={pick(() => remind(monday))}>Next Monday</Item>
+				<Item onClick={pick(() => actions.remind(row, monday))}>
+					Next Monday
+				</Item>
 			)}
 			<label className="flex items-center gap-2 px-2.5 py-1 text-[12px]">
 				On
@@ -126,7 +123,9 @@ function Choices({
 					aria-label="Remind me on"
 					min={tomorrow}
 					value={row.due ?? ""}
-					onChange={(e) => e.target.value >= tomorrow && remind(e.target.value)}
+					onChange={(e) =>
+						e.target.value >= tomorrow && actions.remind(row, e.target.value)
+					}
 					className={cn(FIELD, "px-2 py-0.5 text-[12px]")}
 				/>
 			</label>

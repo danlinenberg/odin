@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
 	LuArchive,
+	LuCalendarDays,
 	LuCheck,
 	LuChevronDown,
 	LuChevronRight,
@@ -46,6 +47,7 @@ import { Btn, Empty, Segments, STATUS_PILL } from "./ui";
 import { type NewWhen, useCreateTask } from "./use-create-task";
 import type { RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
+import { TASK_DRAG, WeekView } from "./WeekView";
 import { WhenMenu } from "./WhenMenu";
 
 /** Folded until you open them: nothing in them asks for you today. */
@@ -54,8 +56,12 @@ const FOLDED = { later: true, repeating: true };
 /** The most finished tasks one list draws. Search reaches the rest. */
 const MAX_CLOSED = 100;
 
-/** A task, or a conversation between agents. */
-export type OpenTask = { key: string } | { talk: string } | null;
+/** A task, a conversation between agents, or the next seven days. */
+export type OpenTask =
+	| { key: string }
+	| { talk: string }
+	| { week: true }
+	| null;
 
 const NEW_TASK_ID = "simple-new-task";
 
@@ -156,6 +162,7 @@ export function TasksPage({
 	}, [selected, open, openKey, first, onOpen]);
 	const openTalk =
 		open && "talk" in open ? talks.find((c) => c.id === open.talk) : null;
+	const isWeek = !!open && "week" in open;
 	// One about a task you can open is on that task's timeline.
 	const onTasks = new Set(
 		rows.flatMap((row) => (row.pane ? [row.key, row.pane.id] : [row.key])),
@@ -199,6 +206,14 @@ export function TasksPage({
 						{ id: "done", label: "Done", count: closed.length },
 					]}
 				/>
+				<Btn
+					look={isWeek ? "selected" : "secondary"}
+					aria-pressed={isWeek}
+					onClick={() => onOpen(isWeek ? null : { week: true })}
+				>
+					<LuCalendarDays className="size-3.5" aria-hidden />
+					Next 7 days
+				</Btn>
 				<div className="ml-auto flex flex-wrap items-center gap-2">
 					<FeedSearch value={find} onChange={setFind} label="Search tasks" />
 					{sources.length > 1 && (
@@ -239,7 +254,7 @@ export function TasksPage({
 				<div
 					className={cn(
 						"flex h-full w-full shrink-0 flex-col border-r border-border md:w-[360px]",
-						(selected || openTalk) && "max-md:hidden",
+						(selected || openTalk || isWeek) && "max-md:hidden",
 					)}
 				>
 					<NewTask
@@ -328,6 +343,7 @@ export function TasksPage({
 												key={row.key}
 												row={row}
 												selected={row === selected}
+												draggable={isWeek && row.status !== "progress"}
 												ticked={ticked.has(row.key)}
 												anyTicked={tickedRows.length > 0}
 												onTick={() => {
@@ -419,7 +435,7 @@ export function TasksPage({
 				<main
 					className={cn(
 						"h-full min-w-0 flex-1",
-						!selected && !openTalk && "max-md:hidden",
+						!selected && !openTalk && !isWeek && "max-md:hidden",
 					)}
 				>
 					{selected ? (
@@ -428,6 +444,17 @@ export function TasksPage({
 							row={selected}
 							tasks={tasks}
 							actions={actions}
+							onBack={() => onOpen(null)}
+						/>
+					) : isWeek ? (
+						<WeekView
+							rows={rows.filter(matches)}
+							repeating={words ? [] : automations}
+							onOpen={(key) => onOpen({ key })}
+							onMove={(key, day) => {
+								const row = rows.find((r) => r.key === key);
+								if (row) actions.remind(row, day);
+							}}
 							onBack={() => onOpen(null)}
 						/>
 					) : openTalk ? (
@@ -524,6 +551,7 @@ function GroupHeading({
 function TaskRow({
 	row,
 	selected,
+	draggable,
 	ticked,
 	anyTicked,
 	onTick,
@@ -532,6 +560,8 @@ function TaskRow({
 }: {
 	row: SimpleRow;
 	selected: boolean;
+	/** Onto a day, while the week is open. */
+	draggable: boolean;
 	ticked: boolean;
 	anyTicked: boolean;
 	onTick: () => void;
@@ -543,6 +573,8 @@ function TaskRow({
 	const Icon = (row.item && SOURCE_ICON[row.item.to]) || LuClipboardCheck;
 	return (
 		<li
+			draggable={draggable}
+			onDragStart={(e) => e.dataTransfer.setData(TASK_DRAG, row.key)}
 			className={cn(
 				"group relative flex items-start gap-2 rounded-lg px-2.5 transition-colors [contain-intrinsic-size:auto_64px] [content-visibility:auto]",
 				selected ? "bg-accent" : "hover:bg-accent/50",

@@ -10,6 +10,7 @@ import type { AllItem } from "../all/all-items";
 import type { TaskRows } from "../all/TaskTable";
 import { useNightAgentIntro } from "../board/NightAgentIntro";
 import { useDropMany } from "../components/DropHint";
+import { dayOf, useReminders } from "../components/Reminders";
 import { guardTasksDone } from "../hooks/done-guard";
 import { endSession } from "../hooks/useDone";
 import type { SimpleRow } from "./use-simple-rows";
@@ -57,18 +58,29 @@ export function useRowActions(tasks: TaskRows) {
 		});
 	};
 
+	const setWhen = (rows: SimpleRow[], when: SimpleWhen) => {
+		for (const row of rows) {
+			if (row.tonight) toggleNightPick(row.key);
+			if (row.waitingOn) tasks.unwait(row.key);
+			useSimpleMode.getState().setWhen(row.key, when);
+		}
+	};
+
 	return {
 		/** The first-use notice about the computer staying awake. */
 		dialog: night.dialog,
 		done: (rows: SimpleRow[]) => finish(rows, false),
 		archive: (rows: SimpleRow[]) => finish(rows, true),
 		setTonight,
-		setWhen: (rows: SimpleRow[], when: SimpleWhen) => {
-			for (const row of rows) {
-				if (row.tonight) toggleNightPick(row.key);
-				if (row.waitingOn) tasks.unwait(row.key);
-				useSimpleMode.getState().setWhen(row.key, when);
-			}
+		setWhen,
+		/** Off the list until its day, which then beats this "later" (placeOf). */
+		remind: (row: SimpleRow, day: string) => {
+			const today = dayOf(Date.now());
+			const { setDue, markNotified } = useReminders.getState();
+			setWhen([row], day > today ? "later" : "today");
+			setDue(row.key, day, row.title);
+			// You just put it on today: no reminder about it as well.
+			if (day <= today) markNotified(row.key, today);
 		},
 	};
 }
