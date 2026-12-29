@@ -26,6 +26,8 @@ export interface CiRed {
 	gaveUp?: boolean;
 	/** Not woken: every failed check fails on the base branch too. */
 	onBase?: boolean;
+	/** Not woken: these checks were all that failed, and only need an approval. */
+	needApproval?: string[];
 }
 
 export type CiRedByPr = Record<string, CiRed>;
@@ -89,7 +91,12 @@ export function ciWakePlan(
 			continue;
 		}
 		if (!pr.failed?.length) continue;
-		if (seen?.sha === pr.headSha) {
+		// A check that only needed an approval says nothing about one that fails
+		// later on the same commit, like tests that start once a draft is ready.
+		const newFailure =
+			!!seen?.needApproval &&
+			pr.failed.some((name) => !seen.needApproval?.includes(name));
+		if (seen?.sha === pr.headSha && !newFailure) {
 			next[url] = seen;
 			const baseMoved =
 				(seen.wakes > 0 || !!seen.onBase) &&
@@ -165,10 +172,25 @@ export function skippedOnBase(
 	};
 }
 
+/**
+ * A red run not sent because all it needs is a person's approval. Nothing is
+ * broken, so it ends the streak like a green run, and a base that moves
+ * doesn't bring it back.
+ */
+export function skippedForApproval(
+	records: CiRedByPr,
+	wake: CiWake,
+): CiRedByPr {
+	return {
+		...records,
+		[wake.url]: { sha: wake.sha, wakes: 0, needApproval: wake.failed },
+	};
+}
+
 /** The message that wakes the session. */
 export function ciWakeMessage(wake: CiWake, checks: FailedCheck[]): string {
 	const pr = wake.url.match(/\/pull\/(\d+)/)?.[1] ?? "?";
-	const named = checks.length
+	const named: FailedCheck[] = checks.length
 		? checks
 		: wake.failed.map((name) => ({ name, link: null, log: null }));
 	const parts = [
@@ -179,9 +201,11 @@ export function ciWakeMessage(wake: CiWake, checks: FailedCheck[]): string {
 			: []),
 		`CI failed on PR #${pr} (${wake.url}): ${named.map((c) => c.name).join(", ")}.`,
 		...named.map((check) =>
-			check.log
-				? `${check.name} (${check.link}):\n\`\`\`\n${check.log}\n\`\`\``
-				: `${check.name}: no log to show${check.link ? `, see ${check.link}` : ""}.`,
+			check.needsApproval
+				? `${check.name}: only needs a person's approval. Nothing to fix there, leave it.`
+				: check.log
+					? `${check.name} (${check.link}):\n\`\`\`\n${check.log}\n\`\`\``
+					: `${check.name}: no log to show${check.link ? `, see ${check.link}` : ""}.`,
 		),
 		`Find the cause, fix it, push to the same branch, and watch CI again. This is red run ${wake.run} of ${CI_RETRIES} in a row that Odin sends you; after that it hands the PR back to the user.`,
 		"First check whether the base branch fails the same check. If it does, this PR didn't break it: don't patch around it here. Look for a fix already on the base branch or an open PR for it, and update this branch once that fix is merged. If there is none, say so in one line.",

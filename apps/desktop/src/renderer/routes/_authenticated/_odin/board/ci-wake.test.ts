@@ -12,6 +12,7 @@ import {
 	conflictWakePlan,
 	conflictWoke,
 	gaveUpPanes,
+	skippedForApproval,
 	skippedOnBase,
 	wakesColumn,
 	woke,
@@ -205,4 +206,33 @@ test("a red run the base fails too is not sent, and is looked at again when the 
 	// The base moved: it may have the fix now.
 	const later = ciWakePlan(records, at("m2"), SINCE, t0 + HOUR);
 	expect(later.wakes[0]).toMatchObject({ run: 1, base: "m2", baseMoved: true });
+});
+
+test("a run that only needs an approval stays quiet until something else fails", () => {
+	const HOUR = 60 * 60_000;
+	const t0 = Date.parse("2026-10-29T10:00:00Z");
+	const at = (base: string, failed = ["gate"], sha = "a") => ({
+		[URL]: { ...pr(sha), failed, baseSha: base },
+	});
+	const before = { [URL]: { sha: "old", wakes: 2, base: "m1", at: t0 } };
+	const first = ciWakePlan(before, at("m1"), SINCE, t0);
+	const records = skippedForApproval(first.next, first.wakes[0] as CiWake);
+	expect(records[URL]?.wakes).toBe(0);
+	expect(ciWakePlan(records, at("m2"), SINCE, t0 + 5 * HOUR).wakes).toEqual([]);
+	// Tests that started later on the same commit.
+	expect(
+		ciWakePlan(records, at("m1", ["gate", "test"]), SINCE, t0).wakes[0],
+	).toMatchObject({ failed: ["gate", "test"], run: 1 });
+});
+
+test("the message says to leave a check that only needs an approval", () => {
+	const text = ciWakeMessage(
+		{ url: URL, sha: "a", failed: ["gate", "test"], run: 1 },
+		[
+			{ name: "gate", link: null, log: "error", needsApproval: true },
+			{ name: "test", link: null, log: "expected 1, received 2" },
+		],
+	);
+	expect(text).toContain("gate: only needs a person's approval");
+	expect(text).toContain("expected 1, received 2");
 });

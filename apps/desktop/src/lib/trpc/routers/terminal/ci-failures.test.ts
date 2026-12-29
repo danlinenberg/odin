@@ -5,6 +5,7 @@ import {
 	failsOnBase,
 	failureReason,
 	logExcerpt,
+	onlyNeedsApproval,
 	reasonLine,
 } from "./ci-failures";
 
@@ -175,4 +176,26 @@ test("a job that also failed in its workflow's latest base-branch run is on the 
 			exec("Run pr agent\tfailure\n"),
 		),
 	).toBe(false);
+});
+
+test("a job only needs an approval when that is all its errors say", async () => {
+	const says = (errors: string) =>
+		onlyNeedsApproval("o/r", "22", async (args) => {
+			expect(args[1]).toStartWith("repos/o/r/check-runs/22/annotations");
+			return { stdout: errors };
+		});
+	expect(
+		await says("Needs an approval from an engineer before it can merge.\n"),
+	).toBe(true);
+	expect(
+		await says(
+			"Requires 2 more approvals\nProcess completed with exit code 1.\n",
+		),
+	).toBe(true);
+	expect(
+		await says("These files are out of scope:\n- a.ts\nNeeds an approval.\n"),
+	).toBe(false);
+	expect(await says("Process completed with exit code 1.\n")).toBe(false);
+	expect(await says("expected approval to be true\n")).toBe(false);
+	expect(await says("")).toBe(false);
 });

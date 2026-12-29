@@ -16,6 +16,8 @@ export interface FailedCheck {
 	log: string | null;
 	/** The same job failed in its workflow's latest run on the base branch too. */
 	onBase?: boolean;
+	/** All it says is that a person still has to approve: no push turns it green. */
+	needsApproval?: boolean;
 }
 
 interface RollupEntry {
@@ -133,9 +135,53 @@ export async function failedChecks(
 							exec,
 						)
 					: false;
-			return { name, link, log, ...(onBase ? { onBase } : {}) };
+			const needsApproval = job
+				? await onlyNeedsApproval(job[1] ?? "", job[3] ?? "", exec)
+				: false;
+			return {
+				name,
+				link,
+				log,
+				...(onBase ? { onBase } : {}),
+				...(needsApproval ? { needsApproval } : {}),
+			};
 		}),
 	);
+}
+
+/** "Needs an approval from an engineer", "Requires 2 approvals", "Waiting for approval". */
+const APPROVAL =
+	/\b(needs?|requires?|waiting (for|on)|awaiting) (\S+ ){0,4}approvals?\b/i;
+
+/** What the runner adds to any failed step, whatever broke. */
+const EXIT_CODE = /^Process completed with exit code \d+\.?$/;
+
+/**
+ * Whether every error an Actions job reported only asks for an approval, like
+ * a merge gate that stays red until a reviewer approves. Read from its
+ * annotations, which carry each whole message: a job that also reports
+ * something to fix is not one of these.
+ */
+export async function onlyNeedsApproval(
+	repo: string,
+	job: string,
+	exec: GhExec = gh,
+): Promise<boolean> {
+	const errors = await ghAsAnyAccount(
+		[
+			"api",
+			`repos/${repo}/check-runs/${job}/annotations?per_page=100`,
+			"--jq",
+			'.[] | select(.annotation_level == "failure") | .message',
+		],
+		(stdout) =>
+			stdout
+				.split("\n")
+				.map((line) => line.trim())
+				.filter((line) => line && !EXIT_CODE.test(line)),
+		exec,
+	);
+	return !!errors?.length && errors.every((line) => APPROVAL.test(line));
 }
 
 /**
