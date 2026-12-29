@@ -15,6 +15,7 @@ import {
 	localRefusal,
 	MAX_TURNS,
 	mayAnswer,
+	maySettle,
 	mergeHostTeam,
 	nameFromSlack,
 	notRelated,
@@ -22,6 +23,7 @@ import {
 	type Peer,
 	parseTeamLink,
 	pickPerson,
+	prLinks,
 	QUIET_MS,
 	questionNote,
 	quietSince,
@@ -526,4 +528,54 @@ describe("telling a connected agent what the user decided", () => {
 		);
 		expect(toldToTell([no], [], "Alex")).toBeUndefined();
 	});
+});
+
+describe("maySettle", () => {
+	const turn = (mine: boolean, text: string, at: number) => ({
+		mine,
+		text,
+		at,
+	});
+	const talk = (over: Partial<Parameters<typeof maySettle>[0]> = {}) =>
+		maySettle({
+			paneId: "pane-1",
+			messages: [turn(true, "Which env?", 1), turn(false, "Staging.", 2)],
+			digest: { turns: 2, over: true },
+			...over,
+		});
+
+	test("nothing left for anyone: over, only while the summary is current", () => {
+		expect(talk()).toBe("over");
+		expect(talk({ digest: { turns: 2, over: false } })).toBeNull();
+		expect(talk({ digest: { turns: 1, over: true } })).toBeNull();
+	});
+
+	test("something left is checked first, from the summary or a NEEDS line", () => {
+		const digest = { turns: 2, over: true, forMe: "Merge the PR" };
+		expect(talk({ digest })).toEqual({ waits: "Merge the PR" });
+		const messages = [turn(true, "Ok?", 1), turn(false, "Hm.\nNEEDS Sam", 2)];
+		expect(talk({ messages })).toEqual({ waits: "NEEDS Sam" });
+	});
+
+	test("Done and Bring back hold until somebody writes again", () => {
+		expect(talk({ doneAt: 2 })).toBeNull();
+		expect(talk({ reopenedAt: 3 })).toBeNull();
+		expect(talk({ reopenedAt: 1 })).toBe("over");
+	});
+
+	test("what I still have to read or answer stays", () => {
+		expect(talk({ paneId: undefined })).toBeNull();
+		expect(talk({ question: "waiting" })).toBeNull();
+		const messages = [turn(true, "Which env?", 1)];
+		expect(talk({ messages, digest: { turns: 1, over: true } })).toBeNull();
+	});
+});
+
+test("prLinks: each pull request once, the latest first", () => {
+	const url = (n: number) => `https://github.com/acme/app/pull/${n}`;
+	expect(prLinks(`${url(1)}, ${url(2)}/files and ${url(1)}`)).toEqual([
+		url(1),
+		url(2),
+	]);
+	expect(prLinks("app#3")).toEqual([]);
 });

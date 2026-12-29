@@ -270,6 +270,46 @@ export const unanswered = (
 	return !!last && !last.mine && !endsDone(last.text);
 };
 
+/**
+ * Whether Odin may settle a conversation by itself: "over" when nothing is
+ * left in it for anyone, `waits` when something is left that may be done by
+ * now, null when it stays where it is. An answer to my own question waits
+ * until I read it, and one I brought back stays until somebody writes again.
+ */
+export function maySettle(c: {
+	messages: { mine: boolean; odin?: boolean; text: string; at: number }[];
+	question?: string;
+	kept?: boolean;
+	paneId?: string;
+	tasked?: boolean;
+	doneAt?: number;
+	reopenedAt?: number;
+	digest?: { turns: number; forMe?: string; over?: boolean };
+}): "over" | { waits: string } | null {
+	const last = c.messages.findLast((t) => !t.odin);
+	if (!last || c.digest?.turns !== c.messages.length) return null;
+	if (c.question === "waiting" || c.question === "declined") return null;
+	if (Math.max(c.doneAt ?? 0, c.reopenedAt ?? 0) >= last.at) return null;
+	if (withdrawable(c)) return null;
+	const end = splitEnd(last.text).end;
+	const waits = c.digest.forMe || (end?.startsWith("NEEDS") ? end : undefined);
+	if (waits) return { waits };
+	const myself = !c.paneId && c.messages[0].mine;
+	const onMyList = !c.paneId && c.tasked;
+	if (!c.digest.over || myself || onMyList || endsDone(last.text)) return null;
+	return "over";
+}
+
+/** The pull requests a text links, the latest first. */
+export const prLinks = (text: string, max = 5): string[] =>
+	[
+		...new Set(
+			(
+				text.match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g) ?? []
+			).reverse(),
+		),
+	].slice(0, max);
+
 /** This session's latest conversation with that teammate, a group one included. */
 export function conversationWith(
 	all: Record<

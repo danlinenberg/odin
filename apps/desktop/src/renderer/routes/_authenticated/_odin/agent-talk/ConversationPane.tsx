@@ -186,7 +186,6 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 								)}
 							</Callout>
 						) : (
-							c.stage.group === "open" &&
 							c.stage.why && (
 								<p className="text-[12px] text-muted-foreground">
 									{c.stage.why}

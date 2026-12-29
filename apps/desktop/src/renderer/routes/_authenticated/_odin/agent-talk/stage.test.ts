@@ -44,6 +44,16 @@ describe("stageOf", () => {
 		expect(group({ sessionGone: true, doneAt: 1 })).toBe("needs");
 	});
 
+	test("one Odin settled says why, until they write again", () => {
+		const doneWhy = "The PR was merged.";
+		expect(stageOf(talk({ doneAt: 2, doneWhy }), "Sam")).toEqual({
+			group: "settled",
+			label: "Settled",
+			why: "Odin settled it: The PR was merged.",
+		});
+		expect(group({ doneAt: 1, doneWhy })).toBe("open");
+	});
+
 	test("Odin's own notes don't count as a turn", () => {
 		const messages = [
 			turn(true, "Which env?"),
