@@ -69,7 +69,7 @@ export function MoreMenu() {
 				<Entry
 					Icon={LuPanelLeft}
 					label="Full Odin"
-					says="Every screen, the Dev Board and the side menu"
+					says="The Dev Board and the side menu"
 					onClick={pick(() => openInFull())}
 				/>
 			</PopoverContent>
