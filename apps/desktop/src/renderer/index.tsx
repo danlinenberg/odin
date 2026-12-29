@@ -36,6 +36,9 @@ pruneExpiredTerminalState();
 sweepDeadPersistedKeys();
 startFreezeReporter();
 startAnimationSync();
+// React's dev build records a timing entry for every render and the window keeps
+// them all: gigabytes in a day, until the system kills it.
+if (import.meta.env.DEV) setInterval(() => performance.clearMeasures(), 60_000);
 // Pauses CSS animations while the window is hidden (globals.css), and puts them
 // back in step once it shows again.
 document.addEventListener("visibilitychange", () => {

@@ -202,14 +202,25 @@ export function TasksPage({
 				<div className="ml-auto flex flex-wrap items-center gap-2">
 					<FeedSearch value={find} onChange={setFind} label="Search tasks" />
 					{sources.length > 1 && (
-						<FeedSelect value={source} onChange={setSource} title="From">
-							<option value="">All sources</option>
-							{sources.map((id) => (
-								<option key={id} value={id}>
-									{sourceName(id)}
-								</option>
-							))}
-						</FeedSelect>
+						<Segments
+							label="Where tasks come from"
+							value={source}
+							onChange={(next) => {
+								setSource(next);
+								if (!isWide()) onOpen(null);
+							}}
+							options={[
+								{ id: "", label: "All" },
+								...sources.map((id) => ({
+									id,
+									label: id === "Tasks" ? "Mine" : id,
+									count:
+										view === "open"
+											? rows.filter((row) => row.source === id).length
+											: undefined,
+								})),
+							]}
+						/>
 					)}
 					{projects.length > 0 && (
 						<FeedSelect value={project} onChange={setProject} title="Project">
