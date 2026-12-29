@@ -1247,6 +1247,36 @@ await step("ticking two tasks marks both done at once", async () => {
 	await waitForText(TASK);
 });
 
+await step(
+	"Next in line suggests merging two tasks for one ask, with Undo",
+	async () => {
+		const pair = [
+			"Smoke export fails on large files",
+			"Large files: the smoke export fails",
+		];
+		await rail("Tasks");
+		for (const typed of pair) {
+			await fill('textarea[placeholder="What needs doing?"]', typed);
+			await click("button", "Add task");
+			await waitForText(typed);
+		}
+		await rail("Dev Board");
+		await click("button", "Open Next in line");
+		// The Night Agent step left it on Tonight.
+		await click('aside[aria-label="Next in line"] button', "today");
+		await waitForText(`merge? same as: ${pair[0]}`);
+		await click("aside button", "Merge with");
+		await waitForText("merged 2 tasks into one");
+		await waitForText("merge? same as", false);
+		await click("[data-sonner-toast] button", "Undo");
+		await waitForText(`merge? same as: ${pair[0]}`);
+		await click("aside button", "Merge with");
+		await waitForText("merge? same as", false);
+		await click("button", "Fold Next in line");
+		await rail("Tasks");
+	},
+);
+
 /** Right-click the row whose title is `title`; true when it was there. */
 async function rightClickTaskRow(title: string): Promise<boolean> {
 	return page<boolean>(`(() => {
@@ -2518,6 +2548,36 @@ if (!WIN)
 			await click("button", "Ask the raven");
 		},
 	);
+
+await step(
+	"Merge on a duplicate's card makes the two sessions one",
+	async () => {
+		const pair = ["SMOKE-12: first ask", "SMOKE-12 asked again"];
+		await rail("Dev Board");
+		for (const typed of pair) {
+			await click("button", "Describe a task and start it");
+			await startNewTask(typed);
+			await waitForText(typed, true, 30_000);
+			for (const end = Date.now() + 60_000; ; await sleep(500)) {
+				if (fakeClaudeRuns().some((r) => r.args.includes(typed))) break;
+				if (Date.now() > end) throw new Error(`"${typed}" never started`);
+				await passLaunchGate();
+			}
+		}
+		await waitForText("duplicate? same ask as");
+		await click("button", "Merge - one new session carries both");
+		for (const end = Date.now() + 60_000; ; await sleep(500)) {
+			const run = fakeClaudeRuns().find((r) =>
+				r.args.includes("These 2 sessions are merged into this one"),
+			);
+			if (run && pair.every((typed) => run.args.includes(typed))) break;
+			if (Date.now() > end)
+				throw new Error("no claude got both sessions' asks");
+			await passLaunchGate();
+		}
+		await waitForText("duplicate? same ask as", false);
+	},
+);
 
 await step("no uncaught errors in the renderer", async () => {
 	if (exceptions.length) throw new Error(exceptions.join("\n     "));
