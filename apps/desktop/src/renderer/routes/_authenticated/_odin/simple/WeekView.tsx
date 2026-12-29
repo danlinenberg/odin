@@ -103,6 +103,7 @@ export function WeekView({
 							{dayName(day, i)}
 						</h3>
 						<div className="mt-1 flex flex-col gap-1.5">
+							{due.map((row) => card(row, whenOf(row)))}
 							{runs[i]?.map((run) => (
 								<Card
 									key={run.id}
@@ -111,7 +112,6 @@ export function WeekView({
 									title={run.title}
 								/>
 							))}
-							{due.map((row) => card(row, whenOf(row)))}
 						</div>
 					</section>
 				))}
