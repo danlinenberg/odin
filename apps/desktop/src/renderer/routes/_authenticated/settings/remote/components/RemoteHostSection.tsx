@@ -1150,9 +1150,11 @@ export function RemoteHostSection() {
 										) : account.onHost ? (
 											<>
 												<span className="text-muted-foreground">
-													{account.hostSignIn
-														? "Signed in on the host."
-														: "Uses this computer's token."}
+													{account.needsScopes
+														? "Odin needs new permissions on the host."
+														: account.hostSignIn
+															? "Signed in on the host."
+															: "Uses this computer's token."}
 												</span>
 												<Button
 													size="sm"

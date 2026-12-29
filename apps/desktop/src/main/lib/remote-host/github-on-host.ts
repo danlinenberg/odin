@@ -26,6 +26,8 @@ export interface HostGithubAccount {
 	 * whenever this computer refreshes it.
 	 */
 	hostSignIn: boolean;
+	/** That sign-in predates `workflow`; refreshing it keeps its old scopes. */
+	needsScopes: boolean;
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -36,6 +38,7 @@ export function hostGithubAccounts(config: Config): HostGithubAccount[] {
 		config.remoteHost?.githubOnHost ??
 		(config.githubLogin ? [config.githubLogin] : []);
 	const signedIn = config.remoteHost?.githubHostSignIns ?? [];
+	const withWorkflow = config.remoteHost?.githubHostWorkflowSignIns ?? [];
 	const logins = [
 		...(config.githubLogin ? [config.githubLogin] : []),
 		...(config.githubAccounts ?? []).map((account) => account.login),
@@ -47,6 +50,9 @@ export function hostGithubAccounts(config: Config): HostGithubAccount[] {
 			onHost: allowed.some((l) => same(l, login)),
 			main: !!config.githubLogin && same(login, config.githubLogin),
 			hostSignIn: signedIn.some((l) => same(l, login)),
+			needsScopes:
+				signedIn.some((l) => same(l, login)) &&
+				!withWorkflow.some((l) => same(l, login)),
 		}));
 }
 

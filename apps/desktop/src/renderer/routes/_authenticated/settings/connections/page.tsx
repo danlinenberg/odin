@@ -255,7 +255,9 @@ function ConnectionsSettings() {
 												<span>{account.login}</span>
 												{!account.ok && (
 													<span className="text-muted-foreground">
-														token rejected - remove and add it again
+														{account.needsScopes
+															? "needs new permissions - sign in to it again"
+															: "token rejected - remove and add it again"}
 													</span>
 												)}
 												<Button
