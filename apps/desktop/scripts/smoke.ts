@@ -187,6 +187,13 @@ writeFileSync(
 				about: "Smoke shorter sign-up",
 				at: now,
 			},
+			ffffffffffffffffffffffff: {
+				peer: "teammate-sam",
+				paneId: topicSummaries([TOPIC])[0].id,
+				theirSession: "pane-s2",
+				about: "Smoke welcome email",
+				at: now + 1,
+			},
 		},
 	}),
 );
@@ -654,6 +661,11 @@ await step(
 				Buffer.from(data as string, "base64"),
 			);
 		}
+		// The heading folds the matches away, and brings them back.
+		await click("button", "Hide Teammates on the same thing");
+		await waitForText("waiting to connect to someone's agent", false);
+		await click("button", "Show Teammates on the same thing");
+		await waitForText("waiting to connect to someone's agent");
 		// My yes taken back: the page goes on to the other conversations.
 		await click("button", "Take back your yes");
 		await waitForText(
@@ -661,6 +673,27 @@ await step(
 			false,
 		);
 		await waitForText("smoke migration question");
+		await rail("Dev Board");
+	},
+);
+
+await step(
+	"Agent to agent: Ignore things like this closes the match and puts it on the list in Settings",
+	async () => {
+		await waitForText("their session: smoke welcome email");
+		await click("[data-sonner-toast] button", "Say No, and don't ask about");
+		await waitForText("odin won't ask about things like this again");
+		await waitForText("their session: smoke welcome email", false);
+		await rail("Agent to agent");
+		await click("a", "Settings");
+		await waitForText("ignored matches");
+		const list = `document.querySelector("#agent-talk-ignored")?.value`;
+		for (const end = Date.now() + 5_000; ; await sleep(200)) {
+			if ((await page<string>(list)) === "Smoke welcome email") break;
+			if (Date.now() > end)
+				throw new Error(`the list holds "${await page<string>(list)}"`);
+		}
+		await click("a", "Close settings");
 		await rail("Dev Board");
 	},
 );
@@ -777,13 +810,10 @@ await step(
 			throw new Error(`the ask opened ${dialogs[0] ?? "no question"}`);
 		await click("button", "Ask the raven");
 		// The rest runs with a folder, as after a pick. The spare starts by itself.
-		writeFileSync(
-			odinConfig,
-			JSON.stringify({
-				...JSON.parse(readFileSync(odinConfig, "utf8")),
-				defaultRepo: repo,
-			}),
-		);
+		// Odin's own first write moved the flat file's settings into a profile.
+		const config = JSON.parse(readFileSync(odinConfig, "utf8"));
+		(config.profiles?.[0].config ?? config).defaultRepo = repo;
+		writeFileSync(odinConfig, JSON.stringify(config));
 		await send("Page.reload");
 		await sleep(1000);
 		await waitForText("next in line", true, 60_000);
@@ -1228,6 +1258,48 @@ await step("ticking two tasks marks both done at once", async () => {
 	await waitForText("2 selected", false);
 	await waitForText(TASK);
 });
+
+await step(
+	"Next in line suggests merging two tasks for one ask, with Undo",
+	async () => {
+		const pair = [
+			"Smoke export fails on large files",
+			"Large files: the smoke export fails",
+		];
+		// By its button: the row's "Merge? Same as" line hides under the pointer,
+		// which an earlier step can leave there.
+		const suggested = async (want: boolean) => {
+			for (const end = Date.now() + 15_000; ; await sleep(200)) {
+				const title = await page<string | undefined>(
+					`__find("aside button", "Merge with")?.title`,
+				);
+				if (want ? title?.includes(pair[0]) : !title) return;
+				if (Date.now() > end)
+					throw new Error(`the Merge button says "${title}"`);
+			}
+		};
+		await rail("Tasks");
+		for (const typed of pair) {
+			await fill('textarea[placeholder="What needs doing?"]', typed);
+			await click("button", "Add task");
+			await waitForText(typed);
+		}
+		await rail("Dev Board");
+		await click("button", "Open Next in line");
+		// The Night Agent step left it on Tonight.
+		await click('aside[aria-label="Next in line"] button', "today");
+		await suggested(true);
+		await click("aside button", "Merge with");
+		await waitForText("merged 2 tasks into one");
+		await suggested(false);
+		await click("[data-sonner-toast] button", "Undo");
+		await suggested(true);
+		await click("aside button", "Merge with");
+		await suggested(false);
+		await click("button", "Fold Next in line");
+		await rail("Tasks");
+	},
+);
 
 /** Right-click the row whose title is `title`; true when it was there. */
 async function rightClickTaskRow(title: string): Promise<boolean> {
@@ -2504,7 +2576,8 @@ if (!WIN)
 		async () => {
 			writeFileSync(
 				join(home, "talk"),
-				"What did we decide about exports?|We **stream** the rows. It was in [Fix the CSV export](#session=x).\nHow long does it take?|About a minute.\n",
+				// Each extra space is 150 ms in which no new word comes.
+				`What did we decide${" ".repeat(16)}about exports?|Let me look.|We **stream** the rows. It was in [Fix the CSV export](#session=x).\nHow long does it take?|About a minute.\n`,
 			);
 			// A runner has no voices: this one says nothing and writes down what it was asked to.
 			await page(`(() => {
@@ -2528,7 +2601,7 @@ if (!WIN)
 			const said = await page<string[]>("window.__said");
 			if (
 				said.join("|") !==
-				"We stream the rows. It was in Fix the CSV export.|About a minute."
+				"Let me look.|We stream the rows. It was in Fix the CSV export.|About a minute."
 			)
 				throw new Error(`he said: ${said.join("|")}`);
 			if (!readFileSync(join(home, "talk-note"), "utf8").includes("out loud"))
@@ -2538,6 +2611,36 @@ if (!WIN)
 			await click("button", "Ask the raven");
 		},
 	);
+
+await step(
+	"Merge on a duplicate's card makes the two sessions one",
+	async () => {
+		const pair = ["SMOKE-12: first ask", "SMOKE-12 asked again"];
+		await rail("Dev Board");
+		for (const typed of pair) {
+			await click("button", "Describe a task and start it");
+			await startNewTask(typed);
+			await waitForText(typed, true, 30_000);
+			for (const end = Date.now() + 60_000; ; await sleep(500)) {
+				if (fakeClaudeRuns().some((r) => r.args.includes(typed))) break;
+				if (Date.now() > end) throw new Error(`"${typed}" never started`);
+				await passLaunchGate();
+			}
+		}
+		await waitForText("duplicate? same ask as");
+		await click("button", "Merge - one new session carries both");
+		for (const end = Date.now() + 60_000; ; await sleep(500)) {
+			const run = fakeClaudeRuns().find((r) =>
+				r.args.includes("These 2 sessions are merged into this one"),
+			);
+			if (run && pair.every((typed) => run.args.includes(typed))) break;
+			if (Date.now() > end)
+				throw new Error("no claude got both sessions' asks");
+			await passLaunchGate();
+		}
+		await waitForText("duplicate? same ask as", false);
+	},
+);
 
 await step("no uncaught errors in the renderer", async () => {
 	if (exceptions.length) throw new Error(exceptions.join("\n     "));

@@ -957,31 +957,49 @@ function DropPill({
 	return row ? <DropHint row={row} end={() => actions.endCard(card)} /> : null;
 }
 
-/** Another live card is on the same ask. The click opens it, to Done one. */
+/** Another live card is on the same ask. The click opens it; Merge makes them one. */
 function DuplicateHint({
+	card,
 	other,
-	titleOf,
+	actions,
 }: {
+	card: BoardCard;
 	other: BoardCard | undefined;
-	titleOf: (card: BoardCard) => string;
+	actions: CardActions;
 }) {
 	if (!other) return null;
 	return (
-		<button
-			type="button"
-			title="Looks like the same ask as another session - open it"
-			onClick={(event) => {
-				// The card itself opens its own drawer; the hint opens the other one.
-				event.stopPropagation();
-				usePendingFocus.getState().focus(other.pane.id);
-			}}
+		<div
 			className={cn(
-				"mt-1 line-clamp-2 w-full rounded-[5px] px-[7px] py-px text-left text-[11px] font-medium hover:brightness-125",
+				"mt-1 flex items-start gap-2 rounded-[5px] px-[7px] py-px text-[11px] font-medium",
 				PILL.attention,
 			)}
 		>
-			Duplicate? Same ask as “{titleOf(other)}”
-		</button>
+			<button
+				type="button"
+				title="Looks like the same ask as another session - open it"
+				onClick={(event) => {
+					// The card itself opens its own drawer; the hint opens the other one.
+					event.stopPropagation();
+					usePendingFocus.getState().focus(other.pane.id);
+				}}
+				className="line-clamp-2 min-w-0 flex-1 text-left hover:brightness-125"
+			>
+				Duplicate? Same ask as “{actions.cardTitle(other)}”
+			</button>
+			<button
+				type="button"
+				title="Merge - one new session carries both on as one task; these two go to Done"
+				onClick={(event) => {
+					event.stopPropagation();
+					actions.mergeCards([card, other]);
+				}}
+				className="flex shrink-0 items-center gap-1 underline underline-offset-2 hover:brightness-125"
+			>
+				<LuGitMerge className="size-3" aria-hidden />
+				Merge
+			</button>
+		</div>
 	);
 }
 
@@ -3008,6 +3026,8 @@ interface CardActions {
 	markDone: (card: BoardCard) => void;
 	/** Off the board with no toast of its own; returns the undo. */
 	endCard: (card: BoardCard) => (() => void) | undefined;
+	/** One new session carries these on as one task; they go to Done. */
+	mergeCards: (cards: BoardCard[]) => void;
 	remindMe: (card: BoardCard, day: string, at?: string) => void;
 	resumeCard: (card: BoardCard) => Promise<void>;
 	cardTitle: (card: BoardCard) => string;
@@ -3460,7 +3480,7 @@ const BoardCardTile = memo(
 							/>
 						</div>
 						<DropPill card={card} actions={actions} />
-						<DuplicateHint other={duplicate} titleOf={actions.cardTitle} />
+						<DuplicateHint card={card} other={duplicate} actions={actions} />
 						<div className="mt-1 flex flex-wrap items-center gap-1.5">
 							<ReviewPill card={card} />
 							<MergeOnlyPill card={card} />
@@ -5914,6 +5934,10 @@ function DevBoardPage() {
 			open: other
 				? () => usePendingFocus.getState().focus(other.pane.id)
 				: undefined,
+			merge:
+				other && call.kind === "duplicate"
+					? () => cardActions.mergeCards([card, other])
+					: undefined,
 		};
 	};
 
@@ -8488,13 +8512,13 @@ function DevBoardPage() {
 		);
 	};
 	/**
-	 * Merge: one new session carries every ticked session on as one task. Its
+	 * Merge: one new session carries every given session on as one task - the
+	 * ticked rows, or a card and the one it looks like a duplicate of. Its
 	 * prompt holds each one's ask, status and transcript; it starts in the
 	 * first row's checkout, and the merged rows go to Done (Undo brings them
 	 * back).
 	 */
-	const mergePicked = async () => {
-		const cards = pickedCards;
+	const mergeCards = async (cards: BoardCard[]) => {
 		const [first] = cards;
 		if (!first || cards.length < 2) return;
 		const prompt = mergePrompt(
@@ -8511,7 +8535,6 @@ function DevBoardPage() {
 			}),
 		);
 		const title = sessionTitle(prompt, cardTitle(first));
-		clearPicked();
 		// The merged rows go to Done now, not after the slow part of the launch:
 		// left up, they could be ticked and merged again into a duplicate.
 		const undos = cards
@@ -8572,6 +8595,7 @@ function DevBoardPage() {
 		toggleStar: (paneId) => cardActionsRef.current?.toggleStar(paneId),
 		markDone: (card) => cardActionsRef.current?.markDone(card),
 		endCard: (card) => cardActionsRef.current?.endCard(card),
+		mergeCards: (cards) => cardActionsRef.current?.mergeCards(cards),
 		remindMe: (card, day, at) =>
 			cardActionsRef.current?.remindMe(card, day, at),
 		resumeCard: async (card) => cardActionsRef.current?.resumeCard(card),
@@ -8662,6 +8686,7 @@ function DevBoardPage() {
 			setDrawerCard((open) => (open?.pane.id === card.pane.id ? null : open));
 			return endCard(card);
 		},
+		mergeCards: (cards) => void mergeCards(cards),
 		remindMe,
 		resumeCard: async (card) => {
 			await resumeCard(card);
@@ -9721,7 +9746,10 @@ function DevBoardPage() {
 															? "Select two or more sessions to merge"
 															: "Merge - one new session carries the selected ones on as one task; they go to Done"
 													}
-													onClick={() => void mergePicked()}
+													onClick={() => {
+														clearPicked();
+														void mergeCards(pickedCards);
+													}}
 													className="flex items-center gap-1 hover:text-foreground disabled:opacity-40 disabled:hover:text-muted-foreground"
 												>
 													<LuGitMerge className="size-3" aria-hidden />

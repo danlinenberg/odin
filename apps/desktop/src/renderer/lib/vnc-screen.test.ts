@@ -9,7 +9,11 @@ afterEach(() => {
 		Object.defineProperty(globalThis, "navigator", realNavigator);
 });
 
-function setup(platform: string, clipboardText = "from this computer") {
+function setup(
+	platform: string,
+	clipboardText = "from this computer",
+	screenWidth = 1440,
+) {
 	const written: string[] = [];
 	Object.defineProperty(globalThis, "navigator", {
 		configurable: true,
@@ -29,7 +33,9 @@ function setup(platform: string, clipboardText = "from this computer") {
 			),
 		clipboardPasteFrom: (text: string) => sent.push(`paste:${text}`),
 	});
-	const screen = new EventTarget() as unknown as HTMLElement;
+	const screen = Object.assign(new EventTarget(), {
+		querySelector: () => ({ width: screenWidth }),
+	}) as unknown as HTMLElement;
 	const untune = tuneForLink(rfb as unknown as RFB, screen);
 	const press = (key: string, mods: Partial<KeyboardEvent>) => {
 		const event = new Event("keydown", { cancelable: true });
@@ -43,6 +49,17 @@ function setup(platform: string, clipboardText = "from this computer") {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe("tuneForLink", () => {
+	it("a HiDPI screen takes a lower JPEG quality, a 1x one keeps 4", () => {
+		for (const [width, quality] of [
+			[1440, 4],
+			[2160, 2],
+		]) {
+			const { rfb } = setup("MacIntel", "", width);
+			rfb.dispatchEvent(new Event("connect"));
+			expect(rfb).toHaveProperty("qualityLevel", quality);
+		}
+	});
+
 	it("on a Mac, Cmd+V puts the clipboard on the host, then presses Ctrl+V there", async () => {
 		const { sent, press } = setup("MacIntel");
 		expect(press("v", { metaKey: true })).toBe(true);

@@ -18,7 +18,8 @@ const transcript = join(
 	"smoke",
 	`${process.argv[2]}.jsonl`,
 );
-// Each line: what I say | what Claude answers.
+// Each line: what I say | what Claude answers, or | what it says before it
+// looks something up | the answer.
 const lines = readFileSync(join(homedir(), "talk"), "utf8")
 	.trim()
 	.split("\n")
@@ -59,7 +60,10 @@ async function answer(asked: string) {
 	writeFileSync(join(homedir(), "talk-note"), await note.text());
 	log("user", asked);
 	await Bun.sleep(1500);
-	log("assistant", lines[turn++]?.[1] ?? "Nothing.");
+	for (const [i, text] of (lines[turn++]?.slice(1) ?? ["Nothing."]).entries()) {
+		if (i > 0) await Bun.sleep(4000);
+		log("assistant", text);
+	}
 	await fetch(
 		`${odin}/hook/complete?${new URLSearchParams({ paneId, eventType: "Stop" })}`,
 	);

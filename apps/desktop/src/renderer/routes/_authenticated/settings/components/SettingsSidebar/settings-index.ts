@@ -232,6 +232,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 		keywords: "agent to agent topics custom matching rules teammates area",
 	},
 	{
+		label: "Ignored matches",
+		to: "/agent-talk",
+		section: "Settings",
+		keywords: "agent to agent ignore things like this mute teammate matches",
+	},
+	{
 		label: "Your team link",
 		to: "/agent-talk",
 		section: "Settings",

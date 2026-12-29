@@ -43,10 +43,12 @@ const GROUPS: { group: Stage["group"]; title: string; pill: string }[] = [
 	{ group: "settled", title: "Settled", pill: PILL.neutral },
 ];
 
+type Foldable = Stage["group"] | "matches";
+
 /** The groups folded to their heading, kept after a restart. */
 const useFolds = create<{
 	folded: string[];
-	toggle: (group: Stage["group"]) => void;
+	toggle: (group: Foldable) => void;
 }>()(
 	persist(
 		(set) => ({
@@ -179,7 +181,7 @@ function GroupHeading({
 	pill,
 	count,
 }: {
-	group: Stage["group"];
+	group: Foldable;
 	title: string;
 	pill: string;
 	count: number;
@@ -269,39 +271,57 @@ function Row({
 	);
 }
 
-/** Teammates who may be working on the same thing: Connect or No, as in the session's drawer. */
+/**
+ * Teammates who may be working on the same thing: Connect or No, as in the
+ * session's drawer. Folds to its heading, amber while one waits for my answer.
+ */
 function Matches({
 	matches,
 }: {
 	matches: ReturnType<typeof useAgentInbox>["matches"];
 }) {
 	const panes = useTabsStore((s) => s.panes);
-	const { answer, busy } = useAnswerMatch();
+	const { answer, ignore, busy } = useAnswerMatch();
+	const folded = useFolds((state) => state.folded.includes("matches"));
 	return (
 		<section
 			aria-label="Teammates on the same thing"
-			className="max-h-60 shrink-0 space-y-2 overflow-y-auto border-b border-border px-[18px] py-3 text-xs"
+			className="max-h-60 shrink-0 overflow-y-auto border-b border-border px-2 pb-2 text-xs"
 		>
-			{matches.map((m) => {
-				const pane = panes[m.paneId];
-				return (
-					<div
-						key={m.id}
-						className={cn("rounded-lg border px-3 py-2", AGENT_TALK.surface)}
-					>
-						<div className="mb-1 truncate text-muted-foreground">
-							{m.topic
-								? `Topic you follow: ${m.topic}`
-								: `Your session: ${pane?.userTitle ?? pane?.odinTaskTitle ?? "open"}`}
-						</div>
-						<MatchRow
-							m={m}
-							busy={busy}
-							answer={(yes, reason) => answer(m.id, yes, reason)}
-						/>
-					</div>
-				);
-			})}
+			<GroupHeading
+				group="matches"
+				title="Teammates on the same thing"
+				pill={matches.some((m) => !m.waiting) ? PILL.attention : PILL.neutral}
+				count={matches.length}
+			/>
+			{!folded && (
+				<div className="space-y-2 px-2.5 py-1">
+					{matches.map((m) => {
+						const pane = panes[m.paneId];
+						return (
+							<div
+								key={m.id}
+								className={cn(
+									"rounded-lg border px-3 py-2",
+									AGENT_TALK.surface,
+								)}
+							>
+								<div className="mb-1 truncate text-muted-foreground">
+									{m.topic
+										? `Topic you follow: ${m.topic}`
+										: `Your session: ${pane?.userTitle ?? pane?.odinTaskTitle ?? "open"}`}
+								</div>
+								<MatchRow
+									m={m}
+									busy={busy}
+									answer={(yes, reason) => answer(m.id, yes, reason)}
+									ignore={() => ignore(m.id)}
+								/>
+							</div>
+						);
+					})}
+				</div>
+			)}
 		</section>
 	);
 }

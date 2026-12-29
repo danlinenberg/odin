@@ -5,6 +5,8 @@ import { type DoneRow, useDoneStore } from "renderer/stores/done";
 import { DEFAULT_PROFILE_ID } from "shared/odin-profile";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { OdinTask } from "../hooks/odin-task";
+import { useOdinTasks } from "../hooks/useOdinTasks";
 import { IconTip } from "./FeedChrome";
 import { PILL } from "./pill";
 
@@ -174,26 +176,38 @@ export function dayOf(now: number): string {
 	].join("-");
 }
 
+const TASK_PREFIX = "task:";
+
 /**
- * The reminders whose task isn't done. The date stays on a done row, so Undo
- * brings it back. Reading material is put away, not finished: it still reminds.
+ * The reminders whose task isn't done or deleted. The date stays on a done
+ * row, so Undo brings it back. Reading material is put away, not finished: it
+ * still reminds. A deleted task's leftover date read as a duplicate of the
+ * task that replaced it.
  */
 export function notDone<T>(
 	reminders: Record<string, T>,
 	done: Record<string, Pick<DoneRow, "reading">>,
+	tasks: Pick<OdinTask, "id">[],
 ): Record<string, T> {
+	const taskKeys = new Set(tasks.map((task) => TASK_PREFIX + task.id));
 	return Object.fromEntries(
 		Object.entries(reminders).filter(
-			([key]) => !done[key] || done[key].reading,
+			([key]) =>
+				(!done[key] || done[key].reading) &&
+				(!key.startsWith(TASK_PREFIX) || taskKeys.has(key)),
 		),
 	);
 }
 
-/** The active profile's reminders, without the ones on done tasks. */
+/** The active profile's reminders, without the ones on done or deleted tasks. */
 export function useOpenReminders(): Record<string, Reminder> {
 	const reminders = useReminders((s) => s.reminders);
 	const done = useDoneStore((s) => s.done);
-	return useMemo(() => notDone(reminders, done), [reminders, done]);
+	const tasks = useOdinTasks((s) => s.tasks);
+	return useMemo(
+		() => notDone(reminders, done, tasks),
+		[reminders, done, tasks],
+	);
 }
 
 /** The input's value as a local Date, rather than the UTC one `new Date(iso)` gives. */
@@ -474,6 +488,7 @@ export function useDueReminders(upstream: UpstreamDue[]): void {
 			const all = notDone(
 				mergeUpstream(reminders, latest.current),
 				useDoneStore.getState().done,
+				useOdinTasks.getState().tasks,
 			);
 			const keys = dueToFire(all, notified, now, notifyAt);
 			const firing = keys.flatMap((key) => all[key] ?? []);

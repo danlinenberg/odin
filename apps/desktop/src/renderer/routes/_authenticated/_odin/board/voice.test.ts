@@ -33,6 +33,7 @@ describe("voiceState", () => {
 	it("tells recording, processing and idle apart", () => {
 		expect(voiceState(screen("", "keep holding…"))).toBe("recording");
 		expect(voiceState(screen("", "Voice: processing…"))).toBe("processing");
+		expect(voiceState(screen("", "Transcribing…"))).toBe("processing");
 		expect(voiceState(screen('Try "fix lint"', "? for shortcuts"))).toBe(
 			"idle",
 		);

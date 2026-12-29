@@ -20,6 +20,7 @@ export const createAgentTalkRouter = () =>
 				on: readOdinConfig().agentTalk?.on !== false,
 				name: myName(),
 				follows: followedTopics(),
+				ignored: readOdinConfig().agentTalk?.ignored ?? [],
 				link: await myLink(),
 				teammates: Object.entries(state.peers).map(([key, p]) => ({
 					key,
@@ -41,6 +42,7 @@ export const createAgentTalkRouter = () =>
 					name: z.string().max(60).optional(),
 					topics: z.array(z.string().max(1000)).max(200).optional(),
 					topicsOn: z.boolean().optional(),
+					ignored: z.array(z.string().max(1000)).max(200).optional(),
 				}),
 			)
 			.mutation(async ({ input }) => {
@@ -51,6 +53,9 @@ export const createAgentTalkRouter = () =>
 				const saved = readOdinConfig().agentTalk;
 				const name = input.name === undefined ? saved?.name : input.name.trim();
 				const topics = input.topics ? cleanTopics(input.topics) : saved?.topics;
+				const ignored = input.ignored
+					? cleanTopics(input.ignored)
+					: saved?.ignored;
 				updateOdinConfig({
 					// On by default: only an explicit off is saved. Off turns everything under it off.
 					agentTalk: {
@@ -61,6 +66,7 @@ export const createAgentTalkRouter = () =>
 						// On by default too.
 						topicsOn:
 							(input.topicsOn ?? saved?.topicsOn) === false ? false : undefined,
+						ignored: ignored?.length ? ignored : undefined,
 					},
 				});
 				// Teammates on my hosts find me now, and lose me when it's off.
@@ -104,6 +110,12 @@ export const createAgentTalkRouter = () =>
 					input.yes,
 					input.reason,
 				),
+			),
+		/** Ignore things like this: a no to this match and to every one like it. */
+		ignoreMatch: publicProcedure
+			.input(z.object({ id: z.string() }))
+			.mutation(async ({ input }) =>
+				(await import("main/lib/agent-talk/overlap")).ignoreMatch(input.id),
 			),
 		/** The conversation a match I said yes to became, for the page to open once it starts. */
 		matchConversation: publicProcedure

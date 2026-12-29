@@ -38,6 +38,8 @@ export function askSecret(
 			),
 			{
 				duration: waitMs,
+				// A small downward drag swipes a toast away, which counted as "Don't give".
+				dismissible: false,
 				onDismiss: () => answer(false),
 				onAutoClose: () => answer(false),
 			},

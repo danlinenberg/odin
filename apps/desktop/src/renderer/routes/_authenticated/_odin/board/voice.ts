@@ -51,7 +51,8 @@ export function voiceState(screen: string): VoiceState {
 	const i = inputLine(lines);
 	if (i < 0) return "idle";
 	const box = lines.slice(i - 1).join("\n");
-	if (/Voice: processing/.test(box)) return "processing";
+	// "Transcribing…" since Claude Code 2.1.358 at the latest.
+	if (/Voice: processing|Transcribing…/.test(box)) return "processing";
 	// The words sit at the right end of the status line, and a wide status
 	// line pushes them off screen. The level meter at the cursor doesn't move.
 	if (
@@ -76,10 +77,11 @@ const DONE_MS = 20_000;
 
 /**
  * After the release, the box holds Claude's final text once it sat still
- * `stillMs`. Claude shows "Voice: processing" until it is done, so after that
+ * `stillMs`. Claude shows "Transcribing…" until it is done, so after that
  * one quiet read is enough. A wide status line can hide that hint: then wait
  * longer, and longest for an empty box - when Claude hears nothing it clears
- * the box and says nothing.
+ * the box and says nothing. Never sooner, even when you had fallen silent:
+ * text taken before Claude is done is typed into its box a second time.
  */
 export function settled(sawProcessing: boolean, text: string, stillMs: number) {
 	return stillMs >= (sawProcessing ? 0 : text ? 1000 : 3000);

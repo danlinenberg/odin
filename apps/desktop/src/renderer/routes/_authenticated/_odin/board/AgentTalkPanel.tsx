@@ -35,7 +35,8 @@ export const AgentTalkIcon = LuBot;
  * The drawer's Agent to agent view (main/lib/agent-talk): this session's
  * conversations with teammates' agents, folded to one line until opened
  * (no message text until then), with Pause, a teammate match waiting for Connect or No,
- * and one I said yes to that waits for the teammate's yes. Nothing shows
+ * and one I said yes to that waits for the teammate's yes. Those I said no to
+ * fold into one line. Nothing shows
  * for a session that never talked with one and has no match waiting.
  */
 export function AgentTalkPanel({ paneId }: { paneId: string }) {
@@ -54,18 +55,28 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 	const matches = electronTrpc.agentTalk.matches
 		.useQuery(undefined, { enabled: experiment, refetchInterval: 15_000 })
 		.data?.filter((m) => m.paneId === paneId);
-	const { answer, busy } = useAnswerMatch();
+	const { answer, ignore, busy } = useAnswerMatch();
 	if (!experiment || (!data?.length && !matches?.length)) return null;
+	const live = matches?.filter((m) => !m.declined) ?? [];
+	const declined = matches?.filter((m) => m.declined) ?? [];
+	const row = (m: Match) => (
+		<MatchRow
+			key={m.id}
+			m={m}
+			busy={busy}
+			answer={(yes, reason) => answer(m.id, yes, reason)}
+			ignore={() => ignore(m.id)}
+		/>
+	);
 	return (
-		<div className={cn("space-y-1 border-b px-4 py-1 text-xs", AGENT_TALK.bar)}>
-			{matches?.map((m) => (
-				<MatchRow
-					key={m.id}
-					m={m}
-					busy={busy}
-					answer={(yes, reason) => answer(m.id, yes, reason)}
-				/>
-			))}
+		<div
+			className={cn(
+				"space-y-1 border-b px-4 py-1 text-xs",
+				// Only settled matches left: nothing to act on, so no colour.
+				(data?.length || live.length) && AGENT_TALK.bar,
+			)}
+		>
+			{live.map(row)}
 			{data?.map((c) => (
 				<div key={c.id}>
 					<div className="flex items-center gap-2">
@@ -140,6 +151,15 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 					)}
 				</div>
 			))}
+			{declined.length > 0 && (
+				<details>
+					<summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">
+						{declined.length} declined teammate{" "}
+						{declined.length === 1 ? "match" : "matches"}
+					</summary>
+					<div className="mt-1 space-y-1">{declined.map(row)}</div>
+				</details>
+			)}
 		</div>
 	);
 }
@@ -326,10 +346,12 @@ export function MatchRow({
 	m,
 	busy,
 	answer,
+	ignore,
 }: {
 	m: Match;
 	busy: boolean;
 	answer: (yes: boolean, reason?: string) => void;
+	ignore: () => void;
 }) {
 	const [asking, setAsking] = useState(false);
 	const [reason, setReason] = useState("");
@@ -430,7 +452,9 @@ export function MatchRow({
 			<div>
 				<div className="flex items-center gap-2">
 					<span className="mr-auto min-w-0 cursor-text select-text text-muted-foreground">
-						You said no to connecting with this teammate's agent.
+						{m.ignored
+							? "Ignored: it is like something you said to ignore."
+							: "You said no to connecting with this teammate's agent."}
 						{theirWork}
 						{m.reason ? (
 							<span className="block text-xs">Sent to them: “{m.reason}”</span>
@@ -471,6 +495,15 @@ export function MatchRow({
 					)}
 					{theirNo}
 				</span>
+				<button
+					type="button"
+					disabled={busy}
+					onClick={ignore}
+					title="Say No, and don't ask about similar work again"
+					className="shrink-0 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+				>
+					Ignore things like this
+				</button>
 				{connect("Connect")}
 				{!asking && (
 					<button

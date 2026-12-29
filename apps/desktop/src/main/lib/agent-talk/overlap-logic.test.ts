@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
-	askNote,
 	displayName,
+	heldMatches,
 	matchIdFor,
 	overlapPrompt,
 	parseMatches,
@@ -14,6 +14,27 @@ import {
 } from "./overlap-logic";
 
 describe("overlap", () => {
+	test("one open question per session; a no or a day-old yes frees the next", () => {
+		const day = 24 * 3600_000;
+		const now = 10 * day;
+		const next = { paneId: "p", at: now };
+		const held = (first: object) => [
+			...heldMatches(
+				{ next, first: { paneId: "p", at: now - 2 * day, ...first } },
+				now,
+			),
+		];
+		expect(held({})).toEqual(["next"]);
+		expect(held({ myYes: true, yesAt: now - 1 })).toEqual(["next"]);
+		expect(held({ myYes: true })).toEqual([]);
+		expect(held({ myYes: true, yesAt: now, theirNo: "busy" })).toEqual([]);
+		expect(held({ myNo: true })).toEqual([]);
+		expect(held({ told: true })).toEqual([]);
+		expect(held({ paneId: "other" })).toEqual([]);
+		const topic = { paneId: "topic:1", at: 1 };
+		expect(heldMatches({ a: topic, b: topic }, now).size).toBe(0);
+	});
+
 	test("a thread asking each person for their own input is not shared work", () => {
 		expect(overlapPrompt([], [])).toContain("each answers for themselves");
 	});
@@ -28,10 +49,7 @@ describe("overlap", () => {
 		expect(parseMatches("no json", theirs, mine)).toEqual([]);
 	});
 
-	test("the question hides the teammate and the reveal names them", () => {
-		expect(askNote()).toContain("someone on your team");
-		expect(askNote()).not.toContain("action=overlap");
-		expect(askNote()).toContain("You can't answer it");
+	test("the reveal names the teammate, and only the starter gets the command", () => {
 		expect(revealNote("Alex", "fix login", true)).toContain("invite=Alex");
 		expect(revealNote("Alex", "fix login", false)).not.toContain("invite=");
 		// A session that already started a conversation adds them to it.

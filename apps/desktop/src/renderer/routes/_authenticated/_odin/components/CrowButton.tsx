@@ -1,7 +1,7 @@
 import { toast } from "@odin/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@odin/ui/tooltip";
-import { useEffect, useRef, useState } from "react";
-import { LuMic } from "react-icons/lu";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { LuAudioLines, LuMic } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { usePersistedDraft } from "renderer/stores/chat-drafts";
@@ -81,7 +81,7 @@ function useCheer() {
 /**
  * A teammate may be working on the same thing as one of your sessions: Huginn
  * asks in one bubble at a time that stays, whichever session is open, until
- * you say Connect or No (the session's bar asks too). Back after a restart.
+ * you say Connect, No or Ignore things like this (the session's bar asks too). Back after a restart.
  */
 function useTeammateMatches() {
 	const on = electronTrpc.agentTalk.settings.useQuery().data?.on === true;
@@ -89,19 +89,26 @@ function useTeammateMatches() {
 		enabled: on,
 		refetchInterval: 15_000,
 	});
-	const { answer } = useAnswerMatch();
+	const { answer, ignore, ignoring } = useAnswerMatch();
 	const panes = useTabsStore((s) => s.panes);
 	// One bubble at a time: the next match shows once this one is answered.
 	const shownKey = useRef<string | null>(null);
+	// Each match its own toast: a new one under the id of one still closing closes with it.
+	const shownToast = useRef<string | null>(null);
 	// Answered here: kept out until the list catches up, as the answer can take seconds.
 	const answered = useRef(new Set<string>());
 	useEffect(() => {
+		// The next one may be like the one just ignored: wait until those are gone.
+		if (ignoring) return;
 		const m = data?.find(
 			(match) =>
 				!match.waiting && !match.declined && !answered.current.has(match.id),
 		);
+		const toastId = m && `teammate-match-${m.id}`;
+		if (shownToast.current && shownToast.current !== toastId)
+			toast.dismiss(shownToast.current);
+		shownToast.current = toastId ?? null;
 		if (!m) {
-			if (shownKey.current) toast.dismiss("teammate-match");
 			shownKey.current = null;
 			return;
 		}
@@ -135,14 +142,12 @@ function useTeammateMatches() {
 				`${onTopic} ${m.topic ? "Connect with their agent?" : "Connect your agents?"}`
 			) : (
 				<>
-					<span className="font-serif text-[15px] italic text-violet-300">
-						Someone on your team
-					</span>{" "}
-					may be working on the same thing as "{title}". Connect your agents?
+					<span className="text-violet-300">Someone on your team</span> may be
+					working on the same thing as "{title}". Connect your agents?
 				</>
 			),
 			{
-				id: "teammate-match",
+				id: toastId,
 				// Bold question, a rule under it, the buttons on their own row at the bottom.
 				...huginnToast({
 					toast: "flex-wrap! items-start! gap-y-3!",
@@ -161,7 +166,7 @@ function useTeammateMatches() {
 						)}
 						<ConnectMeans topic={m.topic} />
 						<p>
-							Say No and they’re never told.
+							Say No or ignore it and they’re never told.
 							{more > 0 &&
 								` ${more} more ${more === 1 ? "match" : "matches"} waiting.`}
 						</p>
@@ -172,22 +177,39 @@ function useTeammateMatches() {
 				action: { label: "Connect", onClick: () => reply(true) },
 				// Our own button: sonner drops a cancel's click when dismissible is false.
 				cancel: (
-					<button
-						type="button"
-						data-button
-						data-cancel
-						className="ml-auto!"
-						onClick={() => {
-							reply(false);
-							toast.dismiss("teammate-match");
-						}}
-					>
-						No
-					</button>
+					<>
+						<button
+							type="button"
+							data-button
+							data-cancel
+							className="mr-auto! ml-6! bg-transparent! px-0! text-muted-foreground! hover:text-foreground!"
+							title="Say No, and don't ask about similar work again"
+							onClick={() => {
+								shownKey.current = null;
+								answered.current.add(m.id);
+								ignore(m.id);
+								toast.dismiss(toastId);
+							}}
+						>
+							Ignore things like this
+						</button>
+						<button
+							type="button"
+							data-button
+							data-cancel
+							className="ml-auto!"
+							onClick={() => {
+								reply(false);
+								toast.dismiss(toastId);
+							}}
+						>
+							No
+						</button>
+					</>
 				),
 			},
 		);
-	}, [data, panes, answer]);
+	}, [data, panes, answer, ignore, ignoring]);
 }
 
 /**
@@ -225,10 +247,8 @@ function useTeammateQuestions() {
 		toast(
 			<>
 				<TeammateFaces name={q.name} />{" "}
-				<span className="font-serif text-[15px] italic text-violet-300">
-					{q.name}'s agent
-				</span>{" "}
-				asks your sessions something. Let it in?
+				<span className="text-violet-300">{q.name}'s agent</span> asks your
+				sessions something. Let it in?
 			</>,
 			{
 				id: "teammate-question",
@@ -344,8 +364,8 @@ function TalkBar({ talk }: { talk: ReturnType<typeof useCrowTalk> }) {
 			{talk.stage === "speaking" && (
 				<button
 					type="button"
-					title="Stop the answer and talk"
-					onClick={talk.interrupt}
+					title="Stop the answer and talk (or just start talking)"
+					onClick={() => void talk.interrupt()}
 					className="shrink-0 rounded-md px-2 py-0.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
 				>
 					Interrupt
@@ -373,7 +393,7 @@ function TalkButton({ talk }: { talk: ReturnType<typeof useCrowTalk> }) {
 			onClick={() => void talk.start()}
 			className="flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
 		>
-			<LuMic className="size-3.5" aria-hidden="true" />
+			<LuAudioLines className="size-3.5" aria-hidden="true" />
 			Talk
 		</button>
 	);
@@ -523,27 +543,27 @@ function CrowPanel({
 				<div className="flex shrink-0 items-center gap-2 px-2.5 pt-2.5">
 					{icon}
 					{seen && <LookingAt title={seen} />}
-					<div className="ml-auto flex shrink-0 items-center gap-1.5">
-						<TalkButton talk={talk} />
-						<button
-							type="button"
-							title="Start a fresh conversation - this one stays under Earlier chats"
-							onClick={() => endSession(conversation.id)}
-							className="rounded-md px-2 py-0.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
-						>
-							New chat
-						</button>
-					</div>
+					<button
+						type="button"
+						title="Start a fresh conversation - this one stays under Earlier chats"
+						onClick={() => endSession(conversation.id)}
+						className="ml-auto shrink-0 rounded-md px-2 py-0.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground"
+					>
+						New chat
+					</button>
 				</div>
-				{talking && (
-					<div className="shrink-0 px-2.5 pt-2">
-						<TalkBar talk={talk} />
-					</div>
-				)}
 				<CrowChat
 					pane={conversation}
 					onAsk={onAsk}
 					onShowOnBoard={(paneId) => onShowOnBoard(paneId, talking)}
+					talkButton={<TalkButton talk={talk} />}
+					talkBar={
+						talking && (
+							<div className="shrink-0 px-4 pb-2">
+								<TalkBar talk={talk} />
+							</div>
+						)
+					}
 				/>
 			</div>
 		);
@@ -561,12 +581,8 @@ function CrowPanel({
 					<div className="font-semibold">Hi{name && ` ${name}`},</div>
 					<div className="text-foreground/85">How can I help you today?</div>
 				</div>
-				<div className="flex shrink-0 flex-col items-end gap-1">
-					<CrowModelPicker />
-					<TalkButton talk={talk} />
-				</div>
+				<CrowModelPicker />
 			</div>
-			<TalkBar talk={talk} />
 			<div className="flex flex-col gap-2">
 				{(seen ? [SCREEN_ASK, ...SUGGESTIONS] : SUGGESTIONS).map((ask) => (
 					<button
@@ -649,6 +665,7 @@ function CrowPanel({
 					))}
 				</div>
 			)}
+			<TalkBar talk={talk} />
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
@@ -685,6 +702,7 @@ function CrowPanel({
 					// Grows with the text, Shift+Enter for a new line, like the chat's reply box.
 					className="max-h-40 min-w-0 flex-1 resize-none self-center bg-transparent py-0.5 text-[13px] text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
 				/>
+				<TalkButton talk={talk} />
 				<button
 					type="submit"
 					aria-label="Send"
@@ -703,10 +721,14 @@ function CrowChat({
 	pane,
 	onAsk,
 	onShowOnBoard,
+	talkButton,
+	talkBar,
 }: {
 	pane: Pane;
 	onAsk: (text: string, files: PromptImage[]) => Promise<boolean>;
 	onShowOnBoard: (paneId: string) => void;
+	talkButton: ReactNode;
+	talkBar: ReactNode;
 }) {
 	const utils = electronTrpc.useUtils();
 	const workspaceId = useTabsStore(
@@ -725,6 +747,8 @@ function CrowChat({
 				noTerminal
 				tldrOnly
 				placeholder="What else can I do for you?"
+				talkButton={talkButton}
+				talkBar={talkBar}
 				// Through ask: it resumes a PTY a daemon restart killed, where
 				// typing straight in would vanish.
 				onSend={(text) => void onAsk(text, [])}

@@ -31,6 +31,8 @@ export type StageInput = {
 	tasked?: boolean;
 	asked?: string[];
 	doneAt?: number;
+	/** Odin marked it done, and this is what showed it. */
+	doneWhy?: string;
 	digest?: { turns: number; forMe?: string };
 };
 
@@ -51,7 +53,13 @@ export function stageOf(c: StageInput, me: string): Stage {
 	if (c.question === "declined")
 		return { group: "settled", label: "You said no" };
 	if (!last || (c.doneAt && c.doneAt >= last.at))
-		return { group: "settled", label: "Done" };
+		return c.doneAt && c.doneWhy
+			? {
+					group: "settled",
+					label: "Settled",
+					why: `Odin settled it: ${c.doneWhy}`,
+				}
+			: { group: "settled", label: "Done" };
 	const end = splitEnd(last.text).end;
 	if (c.sessionGone && !last.mine && end !== "DONE")
 		return {
