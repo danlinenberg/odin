@@ -167,8 +167,15 @@ async function signIn(): Promise<boolean> {
 		width: 520,
 		height: 720,
 		title: "Sign in to GitHub for Odin",
-		webPreferences: { partition: IN_APP_BROWSER_PARTITION },
+		webPreferences: {
+			partition: IN_APP_BROWSER_PARTITION,
+			// No passkeys, like the in-app browser: Electron can't show the Touch ID
+			// prompt, so a passkey step waits forever.
+			disableBlinkFeatures: "WebAuth",
+		},
 	});
+	// GitHub's own page title would hide who is asking.
+	win.on("page-title-updated", (event) => event.preventDefault());
 	void win.loadURL("https://github.com/login");
 	try {
 		for (const end = Date.now() + 5 * 60_000; Date.now() < end; ) {

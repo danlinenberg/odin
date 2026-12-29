@@ -11,6 +11,7 @@ import {
 	decryptValue,
 	importDomains,
 	isConnectionCookie,
+	keptDomains,
 	newestCookieDb,
 	toCookie,
 } from "./import-cookies";
@@ -159,6 +160,15 @@ describe("cookieDomains", () => {
 	test("keeps claude.ai, where artifacts open, with no connection", () => {
 		expect(isConnectionCookie(".claude.ai", cookieDomains([]))).toBe(true);
 		expect(isConnectionCookie("notclaude.ai", cookieDomains([]))).toBe(false);
+	});
+
+	test("the clean-up keeps GitHub's sign-in with no GitHub connection, and an import still leaves it out", () => {
+		const domains = cookieDomains(["slack"]);
+		expect(isConnectionCookie("github.com", keptDomains(domains))).toBe(true);
+		expect(isConnectionCookie(".chase.com", keptDomains(domains))).toBe(false);
+		expect(isConnectionCookie("github.com", importDomains(domains))).toBe(
+			false,
+		);
 	});
 
 	test("keeps the sign-ins of every profile, not only the active one's", () => {
