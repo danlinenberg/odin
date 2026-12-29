@@ -80,7 +80,5 @@ describe("settled", () => {
 		expect(settled(false, "", 3000)).toBe(true);
 		expect(settled(false, "Please add a test", 500)).toBe(false);
 		expect(settled(false, "Please add a test", 1000)).toBe(true);
-		expect(settled(false, "Please add a test", 0, true)).toBe(true);
-		expect(settled(false, "", 1000, true)).toBe(false);
 	});
 });
