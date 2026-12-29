@@ -76,6 +76,8 @@ export interface RemoteHostConfig {
 	 * and refreshes those; this computer's token goes for the others.
 	 */
 	githubHostSignIns?: string[];
+	/** The githubHostSignIns made since Odin asks GitHub for `workflow`. */
+	githubHostWorkflowSignIns?: string[];
 	/**
 	 * The host has a Jira sign-in of its own (jira-oauth for the host),
 	 * which it refreshes. Dropped with the Jira connector.

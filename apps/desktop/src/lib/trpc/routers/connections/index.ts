@@ -241,11 +241,12 @@ async function probeGithub(): Promise<ConnectionStatus> {
 				const needsScopes = lacksWorkflowScope(
 					res.headers.get("x-oauth-scopes"),
 				);
+				const signedInAs = json.login ?? login ?? "GitHub";
 				return {
-					login: json.login ?? login ?? "GitHub",
+					login: signedInAs,
 					ok: !needsScopes,
 					needsScopes,
-					error: needsScopes ? NEEDS_SCOPES : null,
+					error: needsScopes ? `${NEEDS_SCOPES} as ${signedInAs}` : null,
 				};
 			} catch (error) {
 				return {

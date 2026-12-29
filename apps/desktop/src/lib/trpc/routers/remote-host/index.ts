@@ -1958,15 +1958,19 @@ export const createRemoteHostRouter = () =>
 					pushHostGithubPair(host, result.login, result.pair),
 				);
 				const current = readOdinConfig().remoteHost ?? host;
+				const withLogin = (logins: string[] = []) => [
+					...logins.filter(
+						(l) => l.toLowerCase() !== result.login.toLowerCase(),
+					),
+					result.login,
+				];
 				updateOdinConfig({
 					remoteHost: {
 						...current,
-						githubHostSignIns: [
-							...(current.githubHostSignIns ?? []).filter(
-								(l) => l.toLowerCase() !== result.login.toLowerCase(),
-							),
-							result.login,
-						],
+						githubHostSignIns: withLogin(current.githubHostSignIns),
+						githubHostWorkflowSignIns: withLogin(
+							current.githubHostWorkflowSignIns,
+						),
 					},
 				});
 				return { state: "signed-in" as const, login: result.login };

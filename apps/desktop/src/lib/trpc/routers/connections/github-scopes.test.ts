@@ -46,7 +46,7 @@ test("a main sign-in without workflow asks to reconnect", async () => {
 		provider: "github",
 		configured: true,
 		identity: null,
-		error: "Odin needs new permissions - Reconnect",
+		error: "Odin needs new permissions - Reconnect as alex",
 		accounts: [
 			{ login: "alex", ok: false, needsScopes: true },
 			{ login: "riley", ok: true, needsScopes: false },
