@@ -423,7 +423,14 @@ export function TasksPage({
 
 					{tickedRows.length > 0 && (
 						<div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2.5">
-							<b className="mr-auto text-[12px]">{tickedRows.length} picked</b>
+							<Btn
+								className="mr-auto"
+								aria-label="Untick all"
+								title="Untick all"
+								onClick={() => setTicked(new Set())}
+							>
+								{tickedRows.length} ×
+							</Btn>
 							<Btn look="done" onClick={onTicked(actions.done)}>
 								Done
 							</Btn>
@@ -434,13 +441,6 @@ export function TasksPage({
 								<Btn onClick={onTicked(actions.merge)}>Merge</Btn>
 							)}
 							<Btn onClick={onTicked(actions.archive)}>Archive</Btn>
-							<Btn
-								aria-label="Untick all"
-								title="Untick all"
-								onClick={() => setTicked(new Set())}
-							>
-								×
-							</Btn>
 						</div>
 					)}
 				</div>
