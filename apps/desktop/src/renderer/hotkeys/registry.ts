@@ -205,6 +205,13 @@ export const HOTKEYS_REGISTRY = {
 		category: "Navigation",
 		description: "Send a reply into Odin's running turn, in Chat or Terminal",
 	},
+	CHAT_STASH: {
+		key: { mac: L("meta+s"), windows: L("ctrl+s"), linux: L("ctrl+s") },
+		label: "Stash message",
+		category: "Navigation",
+		description:
+			"Put the message you are writing aside, and bring it back later",
+	},
 	// Esc as inside Claude itself. Unassigned, Esc on the session screen only
 	// goes back to the board, as it did before.
 	STOP_TURN: {

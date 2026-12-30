@@ -44,6 +44,8 @@ const unsaved = new Map<string, string>();
 export const draftFor = (paneId: string) =>
 	useChatDrafts.getState().drafts.find(([id]) => id === paneId)?.[1] ?? "";
 
+export const stashKey = (paneId: string) => `stash:${paneId}`;
+
 /**
  * Keeps one box's draft in the store. A save rewrites every draft to
  * localStorage, too much for each keystroke, so typing saves once it pauses,

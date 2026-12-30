@@ -31,6 +31,7 @@ import {
 // biome-ignore lint/style/noRestrictedImports: the Bootstrap cloud is Odin's remote-session icon
 import { BsCloud } from "react-icons/bs";
 import {
+	LuArchive,
 	LuBookmark,
 	LuBookmarkCheck,
 	LuChevronRight,
@@ -61,7 +62,12 @@ import { isHotkey, useBinding, useHotkeyDisplay } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { ScrollToBottomPill } from "renderer/screens/main/components/WorkspaceView/ContentView/TabsContent/Terminal/ScrollToBottomButton";
-import { usePersistedDraft } from "renderer/stores/chat-drafts";
+import {
+	draftFor,
+	stashKey,
+	useChatDrafts,
+	usePersistedDraft,
+} from "renderer/stores/chat-drafts";
 import {
 	CLAUDE_MODELS,
 	useClaudeCommand,
@@ -125,6 +131,7 @@ import { quietCheckReader } from "shared/ping-check";
 import { groupNotifyMode } from "shared/session-group";
 import { typedText } from "shared/typed-text";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
+import { create } from "zustand";
 import {
 	announceClaudeSignedIn,
 	useClaudeSignIn,
@@ -6958,6 +6965,16 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 /** The reply box of a session on its way back: Enter waits for it. */
 const HOLD_REPLY = () => {};
 
+type Attachment = { preview: Preview; path: Promise<string> };
+
+const NO_FILES: Attachment[] = [];
+
+/** Each session's stashed attachments, kept while its reply box is away. */
+const useStashedFiles = create<Record<string, Attachment[]>>()(() => ({}));
+
+const attachmentCount = (count: number) =>
+	count === 1 ? "1 attachment" : `${count} attachments`;
+
 function Composer({
 	paneId,
 	working,
@@ -7001,9 +7018,36 @@ function Composer({
 	// "!" on an empty box switches to bash mode, like the terminal's prompt.
 	const [bash, setBash] = useState(false);
 	// A pasted screenshot shows at once; its path comes when its save lands.
-	const [attached, setAttached] = useState<
-		{ preview: Preview; path: Promise<string> }[]
-	>([]);
+	const [attached, setAttached] = useState<Attachment[]>([]);
+	const stashedText = useChatDrafts(
+		(s) => s.drafts.find(([key]) => key === stashKey(paneId))?.[1] ?? "",
+	);
+	const stashedFiles = useStashedFiles((s) => s[paneId]) ?? NO_FILES;
+	const setStashedFiles = (files: Attachment[]) =>
+		useStashedFiles.setState({ [paneId]: files });
+	const hasStash = !!stashedText || stashedFiles.length > 0;
+	const box = bash ? `!${draft}` : draft;
+	const boxRef = useRef(box);
+	boxRef.current = box;
+	const stashBackAt = useRef(0);
+	const saveStash = (text: string, files: Attachment[]) => {
+		useChatDrafts.getState().save(stashKey(paneId), text);
+		setStashedFiles(files);
+	};
+	const fillFromStash = () => {
+		const stashedBash = stashedText.startsWith("!");
+		setDraft(stashedBash ? stashedText.slice(1) : stashedText);
+		setBash(stashedBash);
+		setAttached((list) => [...list, ...stashedFiles]);
+	};
+	const swapStash = () => {
+		const hasBox = !!draft.trim() || attached.length > 0;
+		if (!hasStash && !hasBox) return;
+		setAttached([]);
+		fillFromStash();
+		saveStash(draft.trim() ? box : "", attached);
+		inputRef.current?.focus();
+	};
 	const attach = (files: File[]) => {
 		const media = files.filter(
 			(f) => f.type.startsWith("image/") || f.type.startsWith("video/"),
@@ -7048,6 +7092,9 @@ function Composer({
 			},
 			(error) => {
 				setAttached((list) => list.filter((item) => !items.includes(item)));
+				const stashed = useStashedFiles.getState()[paneId] ?? NO_FILES;
+				if (stashed.some((item) => items.includes(item)))
+					setStashedFiles(stashed.filter((item) => !items.includes(item)));
 				toast.error(String(error));
 			},
 		);
@@ -7076,6 +7123,8 @@ function Composer({
 	});
 	const setChat = useSessionView((s) => s.setChat);
 	const sendNowKeys = useHotkeyDisplay("CHAT_SEND_NOW").text;
+	const stashDisplay = useHotkeyDisplay("CHAT_STASH").text;
+	const stashKeys = useBinding("CHAT_STASH") ? stashDisplay : "";
 	// "" when the stop is unassigned in Settings -> Keyboard.
 	const stopDisplay = useHotkeyDisplay("STOP_TURN").text;
 	const stopKeys = useBinding("STOP_TURN") ? stopDisplay : "";
@@ -7173,6 +7222,10 @@ function Composer({
 		const body = command ?? draft.trim();
 		const sending = bash || command ? [] : attached;
 		if (!body && sending.length === 0) return;
+		// A resume swaps this box for another, which would drop the attachments:
+		// those wait in the stash.
+		const stashReturns =
+			!command && hasStash && !(onResume && stashedFiles.length > 0);
 		// The draft stays: the live session's box picks it up.
 		if (onResume === HOLD_REPLY) return;
 		if (!bash && body === "/login" && sending.length === 0 && onLogin()) {
@@ -7194,7 +7247,18 @@ function Composer({
 			markSent();
 			setBash(false);
 			if (!bash) setAttached([]);
+			if (stashReturns) {
+				// In the store too: a box that remounts here reads it from there.
+				useChatDrafts.getState().save(paneId, stashedText);
+				fillFromStash();
+				saveStash("", NO_FILES);
+				stashBackAt.current = Date.now();
+			}
 		}
+		const stashUntouched = () =>
+			boxRef.current === stashedText &&
+			!draftFor(stashKey(paneId)) &&
+			!useStashedFiles.getState()[paneId]?.length;
 		const paths = await Promise.all(sending.map((item) => item.path));
 		// On its way here: its files stay here, and it goes with the resume.
 		// Even when the box offers a resume: the move kills the host's Claude
@@ -7268,7 +7332,15 @@ function Composer({
 			if (!boxShown.current) handle.lost();
 			else {
 				handle.drop();
-				if (!command) {
+				if (stashReturns && stashUntouched()) {
+					saveStash(stashedText, stashedFiles);
+					setDraft(body);
+					setBash(bash);
+					setAttached((list) => [
+						...sending,
+						...list.filter((item) => !stashedFiles.includes(item)),
+					]);
+				} else if (!command) {
 					// After a slow copy the box may hold your next message, or
 					// another that failed with this one: keep those too.
 					setDraft((now) => [body, now].filter((t) => t.trim()).join("\n"));
@@ -7328,6 +7400,26 @@ function Composer({
 						</div>
 					</div>
 				)}
+				{hasStash && (
+					<button
+						type="button"
+						title="Bring the stashed message back"
+						disabled={voice.phase !== "idle"}
+						onClick={swapStash}
+						className="mb-2 flex w-full items-center gap-2 rounded-md bg-secondary/60 px-2 py-1 text-left text-[12px] text-muted-foreground hover:text-foreground"
+					>
+						<LuArchive className="size-3.5 shrink-0" />
+						<span className="min-w-0 flex-1 truncate">
+							Stashed:{" "}
+							<span className="text-foreground">
+								{stashedText || attachmentCount(stashedFiles.length)}
+							</span>
+						</span>
+						<span className="shrink-0">
+							Back after you send{stashKeys && `, or ${stashKeys}`}
+						</span>
+					</button>
+				)}
 				{attached.length > 0 && (
 					<PreviewStrip
 						previews={attached.map((item) => item.preview)}
@@ -7371,6 +7463,11 @@ function Composer({
 								event.preventDefault();
 						}}
 						onKeyDown={(event) => {
+							if (isHotkey("CHAT_STASH", event.nativeEvent)) {
+								event.preventDefault();
+								if (!event.repeat && voice.phase === "idle") swapStash();
+								return;
+							}
 							if (
 								event.key === " " &&
 								(voice.holding() || (canTalk && !draft && !bash))
@@ -7429,6 +7526,10 @@ function Composer({
 								!event.nativeEvent.isComposing
 							) {
 								event.preventDefault();
+								// The Enter that sent can repeat or bounce: not into the
+								// stash that just filled the box.
+								if (event.repeat || Date.now() - stashBackAt.current < 500)
+									return;
 								void send(isHotkey("CHAT_SEND_NOW", event.nativeEvent));
 							}
 						}}
@@ -7517,6 +7618,7 @@ function Composer({
 								<div>! for bash</div>
 								<div>/ for skills</div>
 								<div>@ for Library and files</div>
+								{stashKeys && <div>{stashKeys} to stash the message</div>}
 								{canTalk && <div>Hold Space to talk</div>}
 							</TooltipContent>
 						</Tooltip>

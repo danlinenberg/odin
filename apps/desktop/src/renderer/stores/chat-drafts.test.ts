@@ -3,6 +3,7 @@ import {
 	draftFor,
 	draftKeeper,
 	SAVE_AFTER_MS,
+	stashKey,
 	useChatDrafts,
 } from "./chat-drafts";
 
@@ -62,4 +63,17 @@ test("a box that replaces another mid-word starts with every letter typed", () =
 	expect(draftKeeper("pane-2").initial).toBe("And then the te");
 	old.flush();
 	expect(draftFor("pane-2")).toBe("And then the te");
+});
+
+test("a stash put back after a send outlives the box that sent", () => {
+	const { save } = useChatDrafts.getState();
+	const box = draftKeeper("pane-3");
+	box.type("Send this first");
+	save(stashKey("pane-3"), "The longer one");
+	box.sent();
+	save("pane-3", draftFor(stashKey("pane-3")));
+	save(stashKey("pane-3"), "");
+	box.flush();
+	expect(draftKeeper("pane-3").initial).toBe("The longer one");
+	expect(draftFor(stashKey("pane-3"))).toBe("");
 });
