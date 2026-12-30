@@ -45,6 +45,7 @@ import {
 	LuMic,
 	LuMonitor,
 	LuPencil,
+	LuReply,
 	LuSmartphone,
 	LuSquareTerminal,
 	LuTrash2,
@@ -93,6 +94,12 @@ import {
 	paneOfSession,
 	useReplyJump,
 } from "renderer/stores/reply-jump";
+import {
+	canCarryQuote,
+	splitQuote,
+	useReplyQuote,
+	withQuote,
+} from "renderer/stores/reply-quote";
 import { useSessionView } from "renderer/stores/session-view";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { runInSessionShell } from "renderer/stores/tabs/useAgentHookListener";
@@ -1532,6 +1539,8 @@ interface ItemViewProps {
 	tldr?: Tldr | null;
 	/** Your message can be changed (or deleted: null) - see `rewrite`. */
 	onRewrite?: (id: string, text: string | null) => void;
+	/** A reply box is there to answer this very reply from. */
+	canReply?: boolean;
 	/** The card's reply has no `!` commands: the latest earlier reply that has (earlierCommandsText). */
 	earlierText?: string;
 	/** Its `!local` commands already ran: their output is in the chat, so their code goes. */
@@ -1553,6 +1562,7 @@ function sameItemView(prev: ItemViewProps, next: ItemViewProps): boolean {
 		prev.tldr?.urgency === next.tldr?.urgency &&
 		prev.tldr?.long === next.tldr?.long &&
 		prev.onRewrite === next.onRewrite &&
+		prev.canReply === next.canReply &&
 		prev.earlierText === next.earlierText &&
 		prev.localRan === next.localRan
 	);
@@ -2025,7 +2035,8 @@ function YourBubble({
 			: full
 				? text
 				: withoutMediaPaths(request, hidden);
-	const long = shown.length > 300 || shown.split("\n").length > 4;
+	const { quote, said } = splitQuote(shown);
+	const long = said.length > 300 || said.split("\n").length > 4;
 	const [editing, setEditing] = useState(false);
 	const [deleting, setDeleting] = useState(false);
 	if (editing && onRewrite)
@@ -2052,10 +2063,16 @@ function YourBubble({
 			{previews.length > 0 && (
 				<PreviewStrip previews={previews} className={shown ? "mb-2" : ""} />
 			)}
+			{quote && (
+				<div className="mb-1.5 flex gap-1.5 border-l-2 border-primary/50 pl-2 text-[12px] text-muted-foreground">
+					<LuReply className="mt-0.5 size-3.5 shrink-0" />
+					<span className="line-clamp-2 min-w-0">{quote}</span>
+				</div>
+			)}
 			<div className={cn(long && !open && "line-clamp-3")}>
 				{/* Typed line breaks stay: markdown would fold them into spaces. */}
 				<MarkdownRenderer
-					content={withReplyLinks(shown)}
+					content={withReplyLinks(said)}
 					style="default"
 					allowHtml={false}
 					tagsAsText
@@ -4224,6 +4241,7 @@ const ItemView = memo(function ItemView({
 	tldr,
 	earlierText,
 	onRewrite,
+	canReply = false,
 	localRan = false,
 }: ItemViewProps) {
 	// A long latest reply opens on its TL;DR; this shows it whole.
@@ -4339,6 +4357,17 @@ const ItemView = memo(function ItemView({
 							>
 								<LuLink className="size-3.5" />
 							</button>
+							{canReply && (
+								<button
+									type="button"
+									title="Reply to this"
+									aria-label="Reply to this"
+									onClick={() => useReplyQuote.getState().quote(paneId, body)}
+									className="flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+								>
+									<LuReply className="size-3.5" />
+								</button>
+							)}
 						</>
 					)}
 				</div>
@@ -6048,6 +6077,7 @@ export function ChatView({
 											}
 											tldr={segment.id === lastTextId ? tldr : null}
 											localRan={localRanIds.has(segment.id)}
+											canReply={!!(onShowTerminal || onResumeWith)}
 											onRun={
 												// Only a live PTY runs a ! command; a resume or the raven's send can't.
 												onShowTerminal && !onSend ? runApproved : undefined
@@ -6998,6 +7028,11 @@ function Composer({
 	// Kept per pane until it is sent, through a remount, a window reload and
 	// a restart.
 	const [draft, setDraft, markSent] = usePersistedDraft(paneId);
+	const quote = useReplyQuote((s) => s.byPane[paneId]);
+	const clearQuote = () => useReplyQuote.getState().clear(paneId);
+	useEffect(() => {
+		if (quote) inputRef.current?.focus();
+	}, [quote]);
 	// "!" on an empty box switches to bash mode, like the terminal's prompt.
 	const [bash, setBash] = useState(false);
 	// A pasted screenshot shows at once; its path comes when its save lands.
@@ -7180,13 +7215,15 @@ function Composer({
 			markSent();
 			return;
 		}
+		const quoted = !command && !bash && canCarryQuote(body) ? quote : undefined;
 		// Not in bash mode: the note would run as part of the command.
 		const text = command
 			? command
 			: bash
 				? `!${body}`
-				: withDismissals(paneId, body);
+				: withDismissals(paneId, quoted ? withQuote(body, quoted) : body);
 		if (!command) {
+			if (quoted) clearQuote();
 			if (bash) sentAsBash.add(body);
 			setDraft("");
 			// Now, not via the effect: sending can remount this box (a resume, a
@@ -7267,6 +7304,7 @@ function Composer({
 			// message can't go back in it. Its bubble keeps it, Not delivered.
 			if (!boxShown.current) handle.lost();
 			else {
+				if (quoted) useReplyQuote.getState().quote(paneId, quoted);
 				handle.drop();
 				if (!command) {
 					// After a slow copy the box may hold your next message, or
@@ -7339,6 +7377,23 @@ function Composer({
 						}}
 						className="mb-2"
 					/>
+				)}
+				{quote && (
+					<div className="mb-2 flex items-center gap-2 rounded-md border-l-2 border-primary bg-secondary/60 py-1 pl-2.5 pr-1 text-[12px] text-muted-foreground">
+						<LuReply className="size-3.5 shrink-0" />
+						<span className="min-w-0 flex-1 truncate">
+							Replying to: <span className="text-foreground">{quote}</span>
+						</span>
+						<button
+							type="button"
+							title="Don't quote this reply"
+							aria-label="Don't quote this reply"
+							onClick={clearQuote}
+							className={BUBBLE_BUTTON}
+						>
+							<LuX className="size-3.5" />
+						</button>
+					</div>
 				)}
 				<div className="flex gap-1.5">
 					{bash && (
