@@ -54,7 +54,8 @@ export function ProjectMenuItems({
 				{projects.length > 0 && <ContextMenuSeparator />}
 				<ContextMenuItem
 					onSelect={() => {
-						useNewProject.getState().open(keys);
+						// Once the closing menu has given the focus back, which would close it.
+						setTimeout(() => useNewProject.getState().open(keys), 200);
 						after?.();
 					}}
 					className={ITEM}

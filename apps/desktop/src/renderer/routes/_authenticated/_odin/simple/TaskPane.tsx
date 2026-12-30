@@ -5,7 +5,7 @@ import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { openUrl } from "renderer/stores/in-app-browser";
 import type { AllItem } from "../all/all-items";
-import { MetaOptionSelect } from "../all/MetaOptionSelect";
+import { MetaOptionSelect, useMetaOptions } from "../all/MetaOptionSelect";
 import { OWN_PRIORITIES, SOURCE_PRIORITIES } from "../all/TaskSidePanel";
 import type { TaskRows } from "../all/TaskTable";
 import { useTaskMeta } from "../all/task-meta";
@@ -172,13 +172,14 @@ function Facts({ row }: { row: SimpleRow }) {
 	);
 }
 
-/** Its due date, priority and project, each changed where it is read. */
+/** Its due date, priority and, once you have one, project, each changed where it is read. */
 function Details({ item }: { item: AllItem }) {
 	const task = useOdinTasks((s) =>
 		s.tasks.find((t) => `task:${t.id}` === item.key),
 	);
 	const priority = useTitleOverrides((s) => s.priorities[item.key] ?? "");
 	const project = useTaskMeta((s) => s.projects[item.key] ?? "");
+	const hasProjects = useMetaOptions("project").length > 0;
 	return (
 		<>
 			<span className="[&_button]:text-[12px] [&_button]:opacity-100 @min-[1060px]:-ml-1.5">
@@ -211,27 +212,29 @@ function Details({ item }: { item: AllItem }) {
 					))}
 				</select>
 			</Fact>
-			<Fact name="Project">
-				<MetaOptionSelect
-					kind="project"
-					value={project}
-					empty={<option value="">None</option>}
-					onChange={(id) =>
-						useTaskMeta.getState().setProject(item.key, id || null)
-					}
-					inputClassName={cn(FIELD, "w-[130px] px-2 py-0.5 text-[12px]")}
-					select={(value, onChange, options) => (
-						<select
-							aria-label="Project"
-							value={value}
-							onChange={(e) => onChange(e.target.value)}
-							className={PICK}
-						>
-							{options}
-						</select>
-					)}
-				/>
-			</Fact>
+			{hasProjects && (
+				<Fact name="Project">
+					<MetaOptionSelect
+						kind="project"
+						value={project}
+						empty={<option value="">None</option>}
+						onChange={(id) =>
+							useTaskMeta.getState().setProject(item.key, id || null)
+						}
+						inputClassName={cn(FIELD, "w-[130px] px-2 py-0.5 text-[12px]")}
+						select={(value, onChange, options) => (
+							<select
+								aria-label="Project"
+								value={value}
+								onChange={(e) => onChange(e.target.value)}
+								className={PICK}
+							>
+								{options}
+							</select>
+						)}
+					/>
+				</Fact>
+			)}
 		</>
 	);
 }
