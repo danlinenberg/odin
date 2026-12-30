@@ -11,6 +11,7 @@ import {
 	conversationWith,
 	decisionNote,
 	deliveredNote,
+	isSettled,
 	landedNote,
 	localRefusal,
 	MAX_TURNS,
@@ -528,6 +529,23 @@ describe("telling a connected agent what the user decided", () => {
 		);
 		expect(toldToTell([no], [], "Alex")).toBeUndefined();
 	});
+});
+
+test("isSettled: closed until somebody writes again, not while something is left for me", () => {
+	const messages = [
+		{ text: "Which env?", at: 1 },
+		{ text: "Staging.\nDONE", at: 2 },
+		{ text: "Odin let it in", at: 3, odin: true },
+	];
+	expect(isSettled({ messages })).toBe(true);
+	expect(isSettled({ messages: messages.slice(0, 1) })).toBe(false);
+	expect(isSettled({ messages: messages.slice(0, 1), doneAt: 1 })).toBe(true);
+	const more = [...messages, { text: "One more thing", at: 4 }];
+	expect(isSettled({ messages: more, doneAt: 3 })).toBe(false);
+	const digest = { turns: 3, forMe: "Merge the PR" };
+	expect(isSettled({ messages, digest })).toBe(false);
+	expect(isSettled({ messages, digest, doneAt: 3 })).toBe(true);
+	expect(isSettled({ messages: [], question: "declined" })).toBe(true);
 });
 
 describe("maySettle", () => {

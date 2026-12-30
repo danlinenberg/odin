@@ -300,6 +300,24 @@ export function maySettle(c: {
 	return "over";
 }
 
+/**
+ * Nothing goes on in it until somebody writes again: refused, marked done, or
+ * closed by a DONE that leaves nothing for me. The Agent to agent page lists it under Settled.
+ */
+export function isSettled(c: {
+	messages: { odin?: boolean; text: string; at: number }[];
+	question?: string;
+	doneAt?: number;
+	digest?: { turns: number; forMe?: string };
+}): boolean {
+	if (c.question === "declined") return true;
+	const last = c.messages.findLast((t) => !t.odin);
+	if (!last || c.question === "waiting") return false;
+	if (c.doneAt && c.doneAt >= last.at) return true;
+	const forMe = c.digest?.turns === c.messages.length && c.digest.forMe;
+	return !forMe && endsDone(last.text);
+}
+
 /** The pull requests a text links, the latest first. */
 export const prLinks = (text: string, max = 5): string[] =>
 	[
