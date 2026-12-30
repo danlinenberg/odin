@@ -356,6 +356,7 @@ import {
 	conflictWoke,
 	gaveUpPanes,
 	isMergeColumn,
+	skippedForApproval,
 	skippedOnBase,
 	useCiWake,
 	wakesColumn,
@@ -7077,9 +7078,22 @@ function DevBoardPage() {
 							.query({ url: ciWake.url })
 							.catch(() => [])
 					: [];
+				// A merge gate waiting for a reviewer: no push turns it green.
+				if (ciWake && checks.length && checks.every((c) => c.needsApproval)) {
+					console.warn(
+						`[board] CI red on ${ciWake.url} only needs an approval, not waking ${paneId}`,
+					);
+					const state = useCiWake.getState();
+					set(paneId, skippedForApproval(state.byPane[paneId] ?? {}, ciWake));
+					continue;
+				}
 				// The base fails them too: waking only gets "not this PR" back, and
 				// the card back in Needs you. Looked at again when the base moves.
-				if (ciWake && checks.length && checks.every((c) => c.onBase)) {
+				if (
+					ciWake &&
+					checks.length &&
+					checks.every((c) => c.onBase || c.needsApproval)
+				) {
 					console.warn(
 						`[board] CI red on ${ciWake.url} fails on the base too, not waking ${paneId}`,
 					);
