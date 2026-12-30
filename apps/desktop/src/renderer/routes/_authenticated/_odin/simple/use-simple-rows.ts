@@ -19,7 +19,7 @@ import { useTaskMeta } from "../all/task-meta";
 import { effectiveDue, isDue, useReminders } from "../components/Reminders";
 import { useProjectItems } from "../projects/use-project-items";
 import { useReviewRows } from "../review/use-review-rows";
-import { type Placed, placeOf, statusOf } from "./simple-rows";
+import { type Placed, placeOf, sourceRating, statusOf } from "./simple-rows";
 
 /** A task as Simple mode shows it: a row of Tasks, or a session with no row. */
 export interface SimpleRow extends Placed {
@@ -110,7 +110,13 @@ export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 			return {
 				key,
 				at,
-				high: urgencyOf(item?.priority) === "high",
+				high:
+					!!item &&
+					urgencyOf(
+						item.sourcePriority !== undefined
+							? item.priority
+							: sourceRating(item),
+					) === "high",
 				status,
 				due,
 				pane,

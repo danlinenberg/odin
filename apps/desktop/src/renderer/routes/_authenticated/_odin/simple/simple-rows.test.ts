@@ -5,6 +5,7 @@ import {
 	type Placed,
 	placeOf,
 	type SimpleStatus,
+	sourceRating,
 	statusOf,
 	whoOf,
 } from "./simple-rows";
@@ -87,6 +88,15 @@ describe("groupsOf", () => {
 			{ ...row, key: "b", place: "now" },
 		]);
 		expect(todo?.rows.map((r) => r.key)).toEqual(["b", "high", "a"]);
+	});
+});
+
+describe("sourceRating", () => {
+	it("leaves out the High every message to you gets", () => {
+		const own = { ask: { kind: "own" as const, at: 0 }, priority: "High" };
+		expect(sourceRating({ ...own, ask: { kind: "asked", at: 0 } })).toBeNull();
+		expect(sourceRating(own)).toBe("High");
+		expect(sourceRating({ ...own, sourcePriority: null })).toBeNull();
 	});
 });
 

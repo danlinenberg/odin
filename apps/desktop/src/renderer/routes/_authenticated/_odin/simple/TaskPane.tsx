@@ -16,7 +16,7 @@ import { Face } from "../components/TeammateFaces";
 import { sessionIdOf, sessionIdsOn, useShowOnScreen } from "../hooks/on-screen";
 import { priorityOf, useOdinTasks } from "../hooks/useOdinTasks";
 import { usePendingFocus } from "../hooks/usePendingFocus";
-import { type SimpleStatus, STATUS_LABEL } from "./simple-rows";
+import { type SimpleStatus, STATUS_LABEL, sourceRating } from "./simple-rows";
 import { startTask } from "./start-task";
 import { TaskHelpers } from "./TaskHelpers";
 import { COLUMN, TaskTimeline } from "./TaskTimeline";
@@ -172,7 +172,6 @@ function Details({ item }: { item: AllItem }) {
 	);
 	const priority = useTitleOverrides((s) => s.priorities[item.key] ?? "");
 	const project = useTaskMeta((s) => s.projects[item.key] ?? "");
-	const own = item.sourcePriority ?? (priority ? null : item.priority);
 	return (
 		<>
 			<span className="[&_button]:text-[12px] [&_button]:opacity-100">
@@ -197,7 +196,7 @@ function Details({ item }: { item: AllItem }) {
 					}
 					className={PICK}
 				>
-					{!task && <option value="">{own ?? "None"}</option>}
+					{!task && <option value="">{sourceRating(item) ?? "None"}</option>}
 					{(task ? OWN_PRIORITIES : SOURCE_PRIORITIES).map(([id, label]) => (
 						<option key={id} value={id}>
 							{label}
@@ -232,7 +231,7 @@ function Details({ item }: { item: AllItem }) {
 
 /** Reads as text until you point at it. */
 const PICK =
-	"max-w-[160px] cursor-pointer rounded-[6px] bg-transparent py-0.5 font-medium text-foreground outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring [&>option]:bg-popover";
+	"max-w-[160px] cursor-pointer [field-sizing:content] rounded-[6px] bg-transparent py-0.5 font-medium text-foreground outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring [&>option]:bg-popover";
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
 	<div className="flex items-center gap-1.5">

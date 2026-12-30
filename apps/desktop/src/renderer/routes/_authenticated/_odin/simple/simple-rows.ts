@@ -1,6 +1,6 @@
 import type { SimpleWhen, WhenPick } from "renderer/stores/simple-mode";
 import type { PaneStatus } from "shared/tabs-types";
-import type { Band } from "../all/all-items";
+import type { AllItem, Band } from "../all/all-items";
 import { dayOf } from "../components/Reminders";
 
 /** Who acts next on an open task. */
@@ -48,6 +48,16 @@ export function placeOf(row: {
 	if (row.status !== "todo" && row.band === "later") return "today";
 	return row.band;
 }
+
+/** What its source rated it. A message to you is High on its own, which nobody picked. */
+export const sourceRating = (
+	item: Pick<AllItem, "ask" | "priority" | "sourcePriority">,
+): string | null =>
+	item.ask.kind === "asked" || item.ask.kind === "mentioned"
+		? null
+		: item.sourcePriority !== undefined
+			? item.sourcePriority
+			: item.priority;
 
 export interface Placed {
 	key: string;
