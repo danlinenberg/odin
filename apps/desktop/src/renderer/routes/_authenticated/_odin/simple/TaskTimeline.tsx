@@ -1,6 +1,6 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { LuCheck, LuShip, LuSquare, LuUser } from "react-icons/lu";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { startQueuedPane } from "renderer/hooks/useTaskQueue";
@@ -84,6 +84,14 @@ export function TaskTimeline({
 	const latest = steps.at(-1);
 	const now = pane && nowOf(row, pane, latest, stoppedAt);
 
+	// However long the history is, a task opens at the step it is at now.
+	const line = useRef<HTMLOListElement>(null);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: each is a new "now"
+	useEffect(() => {
+		const boxes = line.current?.querySelectorAll("[data-now]");
+		boxes?.[boxes.length - 1]?.scrollIntoView({ block: "nearest" });
+	}, [row.key, now, latest?.id, isLoading, whole]);
+
 	return (
 		<section
 			aria-label="Timeline"
@@ -144,7 +152,7 @@ export function TaskTimeline({
 				{whole && pane ? (
 					<SessionChat pane={pane} alive={row.alive} />
 				) : (
-					<ol className="px-4">
+					<ol ref={line} className="px-4">
 						<Origin row={row} />
 						{pane && <Past steps={steps.slice(0, -1)} />}
 						<AgentTalks row={row} />
@@ -471,8 +479,9 @@ function NowBox({
 	return (
 		<Step marker={<span className={cn("size-3 rounded-full", dot)} />}>
 			<div
+				data-now
 				className={cn(
-					"flex flex-col gap-3 rounded-lg border bg-background px-4 py-3",
+					"flex scroll-my-4 flex-col gap-3 rounded-lg border bg-background px-4 py-3",
 					box,
 				)}
 			>
