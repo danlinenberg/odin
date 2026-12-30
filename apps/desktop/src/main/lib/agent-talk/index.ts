@@ -620,7 +620,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	}
 	// Autopilot: nobody is watching, so the adversarial reviewer decides
 	// whether the turn goes out. No verdict is no turn.
-	const { inGsdMode } = await import("main/lib/gsd-guard");
+	const { inGsdMode, ownMessagesIn } = await import("main/lib/gsd-guard");
 	if (inGsdMode(paneId)) {
 		const { judgeGsdTalk } = await import("main/lib/gsd-judge");
 		const name = peerName(c.peer);
@@ -637,6 +637,10 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 				text: t.text,
 			})),
 			await pickedToTell(paneId, c),
+			{
+				name: displayName(myName()),
+				said: await ownMessagesIn(paneId).catch(() => []),
+			},
 		).catch(() => "the reviewer could not check it");
 		if (held) {
 			// The asker hears it was held, never what it said or why the reviewer held it.
