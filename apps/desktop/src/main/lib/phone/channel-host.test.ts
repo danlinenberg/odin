@@ -29,6 +29,12 @@ afterAll(() => {
 
 const ID = "abcdefghijklmnopqrstuv";
 
+/** Waits for it however slow the machine is, for 4 seconds at most. */
+const until = async (is: () => boolean) => {
+	for (let i = 0; i < 400 && !is(); i++) await Bun.sleep(10);
+	expect(is()).toBe(true);
+};
+
 test("a relay that lost this computer during sleep gets it back, with no close to tell it", async () => {
 	const { port } = network.address() as { port: number };
 	let phones = 0;
@@ -41,8 +47,11 @@ test("a relay that lost this computer during sleep gets it back, with no close t
 		100,
 	);
 	try {
-		await Bun.sleep(50);
+		// Cut before it is up, there would be nothing to get back.
+		await until(() => states.includes("connected"));
 		sleep();
+		// The next connection through the network is the new one to the relay.
+		await until(() => upstreams.length > 0);
 		await Bun.sleep(300);
 		// A phone asks the relay for this computer: it is there again.
 		const phone = await connectSocket(
