@@ -3,27 +3,46 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { IconType } from "react-icons";
 import { LuCalendarDays, LuMenu, LuPanelLeft } from "react-icons/lu";
-import { SECTION_LABEL } from "../components/FeedChrome";
 import { RAIL_ITEMS, SETTINGS_ITEM } from "../components/rail-items";
 import { Btn } from "./ui";
 import { useOpenInFull } from "./use-open-in-full";
 
-/** What each page adds to what a task already has. */
+/** The pages the menu names, and what each adds to what a task already has. */
 const SAYS = {
 	"/projects": "Your projects, with their files",
-	"/automations": "Schedules, rules and reminders",
-	"/night-agent": "What ran overnight, and its settings",
-	"/review": "Tasks that may be done already",
 	"/agent-talk": "Your agent and your teammates' agents",
 	"/insights": "What got done, and what it cost",
 } as const;
 
-type SimplePage = keyof typeof SAYS;
+type MenuPage = keyof typeof SAYS;
+
+const MENU_PAGES = RAIL_ITEMS.flatMap((item) =>
+	item.to in SAYS
+		? [
+				{
+					...item,
+					to: item.to as MenuPage,
+					label: item.to === "/agent-talk" ? "Your team" : item.label,
+				},
+			]
+		: [],
+);
+
+/** The tabs of Schedule: the week, and the two pages of what Odin starts by itself. */
+export const SCHEDULE = [
+	{ id: "week", label: "Next 7 days" },
+	{ id: "/automations", label: "Automations" },
+	{ id: "/night-agent", label: "Night Agent" },
+] as const;
 
 /** The pages of full Odin that open in Simple mode. The board and Tasks are its own screen. */
-const PAGES = RAIL_ITEMS.flatMap((item) =>
-	item.to in SAYS ? [{ ...item, to: item.to as SimplePage }] : [],
-);
+const PAGES: { to: string; label: string }[] = [
+	...MENU_PAGES,
+	...SCHEDULE.map(({ id, label }) => ({ to: id, label })),
+	// From a link or a search only.
+	{ to: "/review", label: "Review" },
+	{ to: "/sessions", label: "Past sessions" },
+];
 
 /** The page of full Odin at this address, or undefined for the tasks. */
 export const simplePageAt = (pathname: string) =>
@@ -53,16 +72,13 @@ export function MoreMenu({ onWeek }: { onWeek: () => void }) {
 					says="Accounts, looks and shortcuts"
 					onClick={pick(() => void navigate({ to: SETTINGS_ITEM.to }))}
 				/>
-				<h4 className={`${SECTION_LABEL} px-2.5 pt-2`}>
-					Across all your tasks
-				</h4>
 				<Entry
 					Icon={LuCalendarDays}
-					label="Next 7 days"
-					says="What Odin starts, and what comes back to you"
+					label="Schedule"
+					says="Your next 7 days, automations and nights"
 					onClick={pick(onWeek)}
 				/>
-				{PAGES.map(({ to, label, Icon }) => (
+				{MENU_PAGES.map(({ to, label, Icon }) => (
 					<Entry
 						key={to}
 						Icon={Icon}

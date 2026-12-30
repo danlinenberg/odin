@@ -17,6 +17,7 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useRecentlyViewed } from "renderer/stores/recently-viewed";
+import { useSimpleMode } from "renderer/stores/simple-mode";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import type { AllItem } from "../all/all-items";
 import { useSearchableItems } from "../all/use-all-items";
@@ -142,6 +143,10 @@ function useDebounced(value: string, ms: number): string {
  */
 export function SearchAll({ onClose }: { onClose: () => void }) {
 	const actionKeys = useHotkeyDisplay("ODIN_SEARCH_ROW_MENU").text;
+	// Simple mode has no board: a session there is its task.
+	const isSimple = useSimpleMode((s) => s.on);
+	const nameOf = (id: string) =>
+		isSimple && id === BOARD ? "Started tasks" : id;
 	const navigate = useNavigate();
 	const [query, setQuery] = useState("");
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -329,7 +334,10 @@ export function SearchAll({ onClose }: { onClose: () => void }) {
 	const actionsFor = (hit: Hit): Action[] => {
 		if (hit.kind === "board")
 			return [
-				{ label: "Open on board", run: () => goToPane(hit.session.paneId) },
+				{
+					label: isSimple ? "Open" : "Open on board",
+					run: () => goToPane(hit.session.paneId),
+				},
 			];
 		if (hit.kind === "history")
 			return [
@@ -353,7 +361,10 @@ export function SearchAll({ onClose }: { onClose: () => void }) {
 				? [{ label: "Open ↗", run: () => go(() => openUrl(item.url ?? "")) }]
 				: []),
 			livePane
-				? { label: "Open on board →", run: () => goToPane(livePane) }
+				? {
+						label: isSimple ? "Open" : "Open on board →",
+						run: () => goToPane(livePane),
+					}
 				: { label: "Start task", run: () => go(() => void start(item)) },
 			...(hit.row.done
 				? []
@@ -535,7 +546,7 @@ export function SearchAll({ onClose }: { onClose: () => void }) {
 									</CommandEmpty>
 								)}
 								{shown.map((group) => (
-									<CommandGroup key={group.id} heading={group.id}>
+									<CommandGroup key={group.id} heading={nameOf(group.id)}>
 										{group.items.map(renderItem)}
 										{group.more > 0 && (
 											<CommandItem
@@ -545,7 +556,7 @@ export function SearchAll({ onClose }: { onClose: () => void }) {
 													setExpanded((prev) => new Set(prev).add(group.id))
 												}
 											>
-												Show {group.more} more from {group.id}
+												Show {group.more} more from {nameOf(group.id)}
 											</CommandItem>
 										)}
 									</CommandGroup>

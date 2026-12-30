@@ -1,7 +1,9 @@
+import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { LuSearch } from "react-icons/lu";
 import { QUEUE_POLL } from "renderer/hooks/useTaskQueue";
 import { useZoomFactor } from "renderer/hooks/useZoomFactor";
 import { parseBinding, useBinding, useHotkey } from "renderer/hotkeys";
@@ -18,6 +20,7 @@ import { CrowButton } from "../components/CrowButton";
 import { InAppBrowser } from "../components/InAppBrowser";
 import { OpenTodosDialog } from "../components/OpenTodosDialog";
 import { PILL } from "../components/pill";
+import { SearchAll } from "../components/SearchAll";
 import { SessionContextDialog } from "../components/SessionContextDialog";
 import { StatusAnnouncer } from "../components/StatusAnnouncer";
 import { UpdateBanner } from "../components/UpdateBanner";
@@ -26,10 +29,10 @@ import { FirstRunRunner, useFirstRun } from "../hooks/useFirstRun";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { NewProjectDialog } from "../projects/NewProjectDialog";
-import { MoreMenu, simplePageAt } from "./MoreMenu";
+import { MoreMenu, SCHEDULE, simplePageAt } from "./MoreMenu";
 import { needsYouCount } from "./simple-rows";
 import { focusNewTask, isWide, type OpenTask, TasksPage } from "./TasksPage";
-import { Segments } from "./ui";
+import { Btn, Segments } from "./ui";
 import { useAnswersResume } from "./use-resume";
 import { useRowActions } from "./use-row-actions";
 import { useSimpleRows } from "./use-simple-rows";
@@ -47,7 +50,8 @@ export function SimpleShell({
 	const navigate = useNavigate();
 	const [open, setOpen] = useState<OpenTask>(null);
 	// A page of full Odin, from the menu, a notice or Settings, in the tasks' place.
-	const page = simplePageAt(useLocation().pathname);
+	const { pathname, search } = useLocation();
+	const page = simplePageAt(pathname);
 	const isPage = !!page;
 	const showTasks = () => navigate({ to: "/all" });
 	const {
@@ -86,6 +90,26 @@ export function SimpleShell({
 		usePendingFocus.getState().clear();
 		if (isPage) void navigate({ to: "/all" });
 	}, [wantedKey, isPage, navigate]);
+
+	// A task picked in Search all, which opens it the way full Odin does.
+	const found = isPage ? undefined : (search as { open?: string }).open;
+	const isListed = rows.some((row) => row.key === found);
+	useEffect(() => {
+		if (!found) return;
+		if (isListed) setOpen({ key: found });
+		else toast.info("That task is closed. Look under Done.");
+		void navigate({ to: "/all", search: {}, replace: true });
+	}, [found, isListed, navigate]);
+	const [isSearching, setIsSearching] = useState(false);
+	const searchKeys = useHotkey("ODIN_SEARCH_ALL", () =>
+		setIsSearching(true),
+	).text;
+
+	// Schedule is the week, beside the list, and two pages of full Odin.
+	const scheduleTab =
+		!page && open && "week" in open
+			? "week"
+			: SCHEDULE.find(({ id }) => id === page?.to)?.id;
 
 	useNewTaskShortcut(() => {
 		// A narrow window shows an open task in the place of the list and its box.
@@ -153,10 +177,34 @@ export function SimpleShell({
 						]}
 					/>
 				</div>
-				{page && (
-					<span className="text-[12px] font-semibold">{page.label}</span>
+				{scheduleTab ? (
+					<div className="min-w-0 [&_button]:py-0">
+						<Segments
+							label="Schedule"
+							value={scheduleTab}
+							options={[...SCHEDULE]}
+							onChange={(id) => {
+								if (id !== "week") return void navigate({ to: id });
+								setOpen({ week: true });
+								void showTasks();
+							}}
+						/>
+					</div>
+				) : (
+					page && (
+						<span className="text-[12px] font-semibold">{page.label}</span>
+					)
 				)}
 				<div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />
+				<Btn
+					className="h-[22px] rounded-[6px] px-2 text-[11px] max-sm:hidden"
+					aria-label="Search all"
+					title="Search every task, conversation and page"
+					onClick={() => setIsSearching(true)}
+				>
+					<LuSearch className="size-3" aria-hidden />
+					<span className="max-md:hidden">{searchKeys}</span>
+				</Btn>
 				<Raven />
 				<MoreMenu
 					onWeek={() => {
@@ -198,6 +246,7 @@ export function SimpleShell({
 			<SessionContextDialog />
 			<OpenTodosDialog />
 			<NewProjectDialog />
+			{isSearching && <SearchAll onClose={() => setIsSearching(false)} />}
 		</div>
 	);
 }

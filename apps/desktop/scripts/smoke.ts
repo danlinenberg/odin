@@ -1573,8 +1573,10 @@ await step(
 		await click("button", "Cancel");
 		await click("button", "Later");
 		await waitForText("Nothing repeats yet");
+		await click("button", "Backlog");
+		await waitForText("today, tonight and later together");
 		await click("button", "Today");
-		await menu("Next 7 days");
+		await menu("Schedule");
 		await waitForText("Your next 7 days");
 		await click("button", "Close");
 		// A task's right-click menu, on any open one: earlier steps finished some.
@@ -1599,7 +1601,8 @@ await step(
 		if (!(await isSimple())) throw new Error("Insights left Simple mode");
 		await click("button", "Tasks");
 		await waitForText("Tonight");
-		await menu("Automations");
+		await menu("Schedule");
+		await click("button", "Automations");
 		await waitForText("add automation");
 		await click("button", "Tasks");
 		await waitForText("Tonight");

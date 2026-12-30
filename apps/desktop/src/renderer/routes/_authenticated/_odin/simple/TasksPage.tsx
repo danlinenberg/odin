@@ -46,7 +46,7 @@ import { useOdinProfile } from "../hooks/useOdinProfile";
 import { useMyTasks, useOdinTasks } from "../hooks/useOdinTasks";
 import { Repeats } from "./Repeats";
 import { RowMenu } from "./RowMenu";
-import { groupsOf, type SimpleStatus } from "./simple-rows";
+import { backlogOf, groupsOf, type SimpleStatus } from "./simple-rows";
 import { startTask } from "./start-task";
 import { TaskPane } from "./TaskPane";
 import { verdictOf } from "./TaskTimeline";
@@ -58,7 +58,7 @@ import { TASK_DRAG, WeekView } from "./WeekView";
 import { WhenMenu } from "./WhenMenu";
 
 /** What the list shows: one part of your tasks at a time. A search looks in all of them. */
-type View = "today" | "tonight" | "later" | "done";
+type View = "today" | "tonight" | "later" | "backlog" | "done";
 
 const viewOf = (groupId: string): View =>
 	groupId === "tonight" || groupId === "later" ? groupId : "today";
@@ -68,6 +68,7 @@ const NOTHING: Record<View, string> = {
 	tonight:
 		"Nothing for tonight. Pick Tonight in a task's When, and Odin works on it while you are away.",
 	later: "Nothing put off.",
+	backlog: "Everything has been started.",
 	done: "Nothing finished yet.",
 };
 
@@ -171,7 +172,11 @@ export function TasksPage({
 	const everywhere = !!words || onlyClosable;
 	const isOn = (id: View) => everywhere || view === id;
 	const allGroups = groupsOf(shown);
-	const groups = allGroups.filter((group) => isOn(viewOf(group.id)));
+	const backlog = backlogOf(allGroups);
+	const groups =
+		!everywhere && view === "backlog"
+			? backlog
+			: allGroups.filter((group) => isOn(viewOf(group.id)));
 	const countOf = (id: View) =>
 		allGroups
 			.filter((group) => viewOf(group.id) === id)
@@ -284,33 +289,18 @@ export function TasksPage({
 					)}
 					<div className="flex shrink-0 items-center gap-2 px-4 py-1 [&>input]:w-0 [&>input]:min-w-0 [&>input]:flex-1">
 						<FeedSearch value={find} onChange={setFind} label="Search tasks" />
-						{sources.length > 1 || projects.length > 0 || hasRules ? (
+						{projects.length > 0 || hasRules ? (
 							<Popover>
 								<PopoverTrigger asChild>
-									<Btn look={source || project ? "selected" : "secondary"}>
+									<Btn look={project ? "selected" : "secondary"}>
 										<LuListFilter className="size-3" aria-hidden />
-										{source ? sourceLabel(source) : "Filter"}
+										Filter
 									</Btn>
 								</PopoverTrigger>
 								<PopoverContent
 									align="end"
 									className="flex w-64 flex-col items-start gap-3 p-3"
 								>
-									{sources.length > 1 && (
-										<Segments
-											label="Where tasks come from"
-											value={source}
-											onChange={setSource}
-											options={[
-												{ id: "", label: "All" },
-												...sources.map((id) => ({
-													id,
-													label: sourceLabel(id),
-													count: rows.filter((row) => row.source === id).length,
-												})),
-											]}
-										/>
-									)}
 									{projects.length > 0 && (
 										<FeedSelect
 											value={project}
@@ -346,10 +336,43 @@ export function TasksPage({
 								{ id: "today", label: "Today", count: countOf("today") },
 								{ id: "tonight", label: "Tonight", count: countOf("tonight") },
 								{ id: "later", label: "Later", count: countOf("later") },
+								{
+									id: "backlog",
+									label: "Backlog",
+									count: backlog[0]?.rows.length,
+								},
 								{ id: "done", label: "Done" },
 							]}
 						/>
 					</div>
+					{sources.length > 1 && (
+						<fieldset
+							aria-label="Where tasks come from"
+							className="flex shrink-0 flex-wrap gap-1 px-4 pb-1"
+						>
+							{["", ...sources].map((id) => (
+								<button
+									key={id}
+									type="button"
+									aria-pressed={source === id}
+									onClick={() => setSource(id)}
+									className={cn(
+										"rounded-full px-2 py-0.5 text-[11px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+										source === id
+											? "bg-accent text-foreground"
+											: "text-muted-foreground hover:text-foreground",
+									)}
+								>
+									{id ? `${sourceLabel(id)} ` : "All"}
+									{id && (
+										<span className="ml-1 tabular-nums opacity-70">
+											{rows.filter((row) => row.source === id).length}
+										</span>
+									)}
+								</button>
+							))}
+						</fieldset>
+					)}
 					{/* relative: keeps the rows' hidden checkboxes from stretching the page. */}
 					<div className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-4">
 						{looksDone.length > 0 && isOn("today") && (

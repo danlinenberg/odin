@@ -147,6 +147,26 @@ export function groupsOf<R extends Placed>(
 	})).filter((group) => group.rows.length > 0);
 }
 
+/** Everything nobody has started, whichever day it is on, in the list's own order. */
+export function backlogOf<R extends Placed & { pane?: unknown }>(
+	groups: readonly SimpleGroup<R>[],
+): SimpleGroup<R>[] {
+	const rows = groups
+		.flatMap((group) => group.rows)
+		.filter((row) => row.status === "todo" && !row.pane);
+	return rows.length === 0
+		? []
+		: [
+				{
+					id: "backlog",
+					label: "Not started",
+					hint: "today, tonight and later together",
+					needsYou: false,
+					rows,
+				},
+			];
+}
+
 /** How many tasks wait on you today: the yellow count beside Tasks. */
 export const needsYouCount = (rows: readonly Placed[]): number =>
 	rows.filter((row) => waitsOnYou(row) && isToday(row)).length;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	backlogOf,
 	groupsOf,
 	needsYouCount,
 	type Placed,
@@ -107,4 +108,28 @@ describe("whoOf", () => {
 		expect(whoOf({ ...row, status: "todo", place: "tonight" })).toBe("Odin");
 		expect(whoOf({ ...row, status: "review", place: "today" })).toBe("You");
 	});
+});
+
+it("the backlog is every task nobody started, whichever list it is on", () => {
+	const row = (key: string, over: object) => ({
+		key,
+		high: false,
+		status: "todo" as const,
+		place: "today" as const,
+		due: null,
+		at: 0,
+		pane: null as object | null,
+		...over,
+	});
+	const [group] = backlogOf(
+		groupsOf([
+			row("later", { place: "later" }),
+			row("today", {}),
+			row("paused", { pane: {} }),
+			row("needs", { status: "needs", pane: {} }),
+			row("tonight", { place: "tonight" }),
+		]),
+	);
+	expect(group?.rows.map((r) => r.key)).toEqual(["today", "tonight", "later"]);
+	expect(backlogOf(groupsOf([row("paused", { pane: {} })]))).toEqual([]);
 });
