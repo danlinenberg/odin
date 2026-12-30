@@ -51,6 +51,7 @@ import {
 	opensTerminalScreen,
 	outputTokens,
 	queuedAfterAll,
+	resendOrder,
 	rewindable,
 	segments,
 	shownTldr,
@@ -1420,6 +1421,12 @@ describe("currentTurn - the turn the Working row shows", () => {
 		expect(turn.prompt).toBe("");
 		expect(turn.id).toBe("");
 	});
+});
+
+test("resendOrder: a message sent now goes in ahead of the queue it was in", () => {
+	expect(resendOrder(3, 1, true)).toEqual([1, 0, 2]);
+	expect(resendOrder(3, 1, false)).toEqual([0, 1, 2]);
+	expect(resendOrder(2, -1, true)).toEqual([0, 1]);
 });
 
 describe("ToolGroup", () => {

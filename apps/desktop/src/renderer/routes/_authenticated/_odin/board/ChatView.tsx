@@ -35,6 +35,8 @@ import {
 	LuBookmarkCheck,
 	LuChevronRight,
 	LuCircleAlert,
+	LuClock,
+	LuCornerRightUp,
 	LuDownload,
 	LuFile,
 	LuGlobe,
@@ -682,6 +684,10 @@ export function applyQueue(queue: string[], lines: Line[]): string[] {
 	return next;
 }
 
+type MidTurn = "queued" | "now";
+
+const midTurnOf = (now: boolean): MidTurn => (now ? "now" : "queued");
+
 /** A message you just sent, shown until Claude's transcript echoes it. */
 type Sent = {
 	id: number;
@@ -696,6 +702,8 @@ type Sent = {
 	copying?: boolean;
 	/** Held instead for its session's move to this computer (moving-home.ts). */
 	moving?: boolean;
+	/** Sent while a turn ran: read at its next step, or at once. */
+	midTurn?: MidTurn;
 };
 
 /** What a sender tells the bubble about a reply on its way to the host. */
@@ -909,6 +917,17 @@ export function yourQueued(queue: string[]): string[] {
 		.filter((text) => !text.startsWith("<task-notification"))
 		.map(withoutWrapping)
 		.filter(Boolean);
+}
+
+export function resendOrder(
+	count: number,
+	target: number,
+	targetFirst: boolean,
+): number[] {
+	const order = Array.from({ length: count }, (_, i) => i);
+	return targetFirst && target >= 0
+		? [target, ...order.filter((i) => i !== target)]
+		: order;
 }
 
 function parseLines(parts: string[]): Line[] {
@@ -1967,6 +1986,39 @@ function AgentTalkBubble({
 	);
 }
 
+function MidTurnStatus({
+	now,
+	onSendNow,
+}: {
+	now: boolean;
+	onSendNow?: () => void;
+}) {
+	return (
+		<div className="mt-1.5 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-[12px] text-muted-foreground">
+			{now ? (
+				<>
+					<LuCornerRightUp className="size-3 shrink-0 text-primary" />
+					Sent now - Odin stops to read it
+				</>
+			) : (
+				<>
+					<LuClock className="size-3 shrink-0" />
+					Queued - Odin reads it at its next step
+					{onSendNow && (
+						<button
+							type="button"
+							onClick={onSendNow}
+							className="font-medium text-link hover:underline"
+						>
+							Send now
+						</button>
+					)}
+				</>
+			)}
+		</div>
+	);
+}
+
 /**
  * Your message: a violet bubble on the right with room above it, so a reply
  * opens a new turn instead of reading as a line in Claude's text.
@@ -1978,6 +2030,8 @@ function YourBubble({
 	starting,
 	lost,
 	onTheWay,
+	midTurn,
+	onSendNow,
 	onShowTerminal,
 	onDismiss,
 	onResend,
@@ -1999,6 +2053,10 @@ function YourBubble({
 	lost?: boolean;
 	/** Why it has not reached Claude yet (onItsWay). */
 	onTheWay?: string;
+	/** How it went to a Claude already at work. */
+	midTurn?: MidTurn;
+	/** Has a queued one read at once. */
+	onSendNow?: () => void;
 	onShowTerminal?: () => void;
 	onDismiss?: () => void;
 	/** Types a lost message into Claude again. */
@@ -2044,7 +2102,10 @@ function YourBubble({
 		<div
 			className={cn(
 				"group/yours mt-5 mb-1 ml-auto max-w-[75%] select-text cursor-text break-words rounded-2xl rounded-br-md border border-primary/30 bg-primary/15 px-4 py-2.5 text-[14px] leading-relaxed text-foreground shadow-sm first:mt-0",
-				pending && !lost && !starting && "opacity-60",
+				pending &&
+					!lost &&
+					!starting &&
+					(midTurn ? "border-dashed bg-primary/5" : "opacity-60"),
 				pending && ENTER,
 				lost && "border-danger/50",
 			)}
@@ -2148,6 +2209,9 @@ function YourBubble({
 					</AlertDialogFooter>
 				</AlertDialogContent>
 			</AlertDialog>
+			{midTurn && !onTheWay && !lost && (
+				<MidTurnStatus now={midTurn === "now"} onSendNow={onSendNow} />
+			)}
 			{onTheWay && !lost && (
 				<div className="mt-1.5 flex items-center justify-end gap-1.5 text-[12px] text-muted-foreground">
 					<BsCloud className="size-3 shrink-0" />
@@ -4760,6 +4824,11 @@ export function ChatView({
 		!!screenText &&
 		odinScreenStatus(screenText) === "review" &&
 		backgroundShellsOnScreen(screenText);
+	const turnRunning = working && !waitingOnShell;
+	// One sent just before the turn showed as running is found in the queue.
+	const midTurnNow = (sent: Sent) =>
+		sent.midTurn ??
+		(yourQueued(queued).includes(sent.text.trim()) ? "queued" : undefined);
 	// The turn's steps: its recorded commands, and the one running now.
 	const hasSteps = turn.tools.length > 0 || liveCommand !== undefined;
 	const stepsShown = showSteps && hasSteps;
@@ -4800,10 +4869,12 @@ export function ChatView({
 		message: string,
 		previews?: Preview[],
 		onHost = false,
+		now = false,
 	): SentHandle => {
 		// As its row will read: without the dismissal note it carries to Claude.
 		const text = withoutWrapping(message);
 		const id = Date.now();
+		const midTurn = turnRunning ? midTurnOf(now && !onSend) : undefined;
 		pinnedRef.current = true;
 		// A /btw never reaches the transcript - its answer card shows it instead,
 		// and a bubble waiting on an echo would read "Not delivered".
@@ -4820,7 +4891,7 @@ export function ChatView({
 				item.kind === "user" ? [item.id] : [],
 			),
 		);
-		setPending((list) => [...list, { id, text, previews, seen }]);
+		setPending((list) => [...list, { id, text, previews, seen, midTurn }]);
 		// Read from the view showing the pane now: this one may be gone by then.
 		const taken = () => {
 			if (takenBack.has(id)) return true;
@@ -4968,7 +5039,7 @@ export function ChatView({
 		};
 	}, []);
 	const sendToClaude = useCallback(
-		(message: string) => {
+		(message: string, now = false) => {
 			const text = withDismissals(paneId, message);
 			if (isMoving(paneId)) {
 				onSentRef.current(text, undefined, true).holdForMove(text);
@@ -4982,13 +5053,13 @@ export function ChatView({
 			const fail = (error: unknown) =>
 				toast.error(error instanceof Error ? error.message : String(error));
 			if (useTabsStore.getState().panes[paneId]?.odinRemote) {
-				const handle = onSentRef.current(text, undefined, true);
+				const handle = onSentRef.current(text, undefined, true, now);
 				return deliverOnHost(
 					paneId,
 					{
 						...handle,
 						line: promptLine(text),
-						type: () => typeIntoClaude(write.mutateAsync, paneId, text),
+						type: () => typeIntoClaude(write.mutateAsync, paneId, text, now),
 					},
 					hostDeps(paneId),
 				).catch((error) => {
@@ -4996,8 +5067,8 @@ export function ChatView({
 					fail(error);
 				});
 			}
-			onSentRef.current(text);
-			return typeIntoClaude(write.mutateAsync, paneId, text).catch(fail);
+			onSentRef.current(text, undefined, false, now);
+			return typeIntoClaude(write.mutateAsync, paneId, text, now).catch(fail);
 		},
 		[paneId, write.mutateAsync],
 	);
@@ -5042,7 +5113,11 @@ export function ChatView({
 	);
 	// The same for a message Claude still holds in its queue. It gives back the
 	// whole queue at once, so the others go in again, in their order.
-	const rewriteQueued = async (target: string, changed: string | null) => {
+	const rewriteQueued = async (
+		target: string,
+		changed: string | null,
+		now = false,
+	) => {
 		const held = yourQueued(queued);
 		const seen = new Set(items.map((item) => item.id));
 		setRewriting(true);
@@ -5069,11 +5144,13 @@ export function ChatView({
 			setPending((list) => list.filter((sent) => !takenBack.has(sent.id)));
 			const index = left.indexOf(target);
 			if (index < 0) toast.info("Odin had already started on that message");
-			for (const [i, text] of left.entries()) {
+			for (const i of resendOrder(left.length, index, now)) {
+				const text = left[i] ?? "";
 				const words = i === index ? changed : text;
 				if (!words) continue;
 				await sendToClaude(
 					i !== index && sentAsBash.has(text) ? `!${text}` : words,
+					now && i === index,
 				);
 			}
 		} catch (error) {
@@ -6102,13 +6179,24 @@ export function ChatView({
 									images={sent.previews}
 									at={sent.id}
 									pending
-									starting={sentStarts(sent)}
+									starting={!midTurnNow(sent) && sentStarts(sent)}
 									lost={sent.lost}
 									onTheWay={onItsWay(sent, host ?? "the host")}
 									onRewrite={
 										canTakeBack && yourQueued(queued).includes(sent.text.trim())
 											? (changed) =>
 													void rewriteQueued(sent.text.trim(), changed)
+											: undefined
+									}
+									midTurn={turnRunning ? midTurnNow(sent) : undefined}
+									onSendNow={
+										canTakeBack && yourQueued(queued).includes(sent.text.trim())
+											? () =>
+													void rewriteQueued(
+														sent.text.trim(),
+														sent.text.trim(),
+														true,
+													)
 											: undefined
 									}
 									onShowTerminal={onShowTerminal}
@@ -6157,6 +6245,12 @@ export function ChatView({
 										onRewrite={
 											canTakeBack
 												? (changed) => void rewriteQueued(text, changed)
+												: undefined
+										}
+										midTurn={turnRunning ? "queued" : undefined}
+										onSendNow={
+											canTakeBack
+												? () => void rewriteQueued(text, text, true)
 												: undefined
 										}
 									/>
@@ -6496,6 +6590,7 @@ export function ChatView({
 							<Composer
 								paneId={paneId}
 								working={working}
+								turnRunning={turnRunning}
 								onSent={onSent}
 								onLogin={startLogin}
 								onStop={onStop}
@@ -6961,6 +7056,7 @@ const HOLD_REPLY = () => {};
 function Composer({
 	paneId,
 	working,
+	turnRunning = false,
 	onSent,
 	onLogin,
 	onStop,
@@ -6976,7 +7072,14 @@ function Composer({
 }: {
 	paneId: string;
 	working: boolean;
-	onSent: (text: string, previews?: Preview[], onHost?: boolean) => SentHandle;
+	/** A turn is running, not just a background command. */
+	turnRunning?: boolean;
+	onSent: (
+		text: string,
+		previews?: Preview[],
+		onHost?: boolean,
+		now?: boolean,
+	) => SentHandle;
 	/** Takes a typed /login; false leaves it to Claude's own terminal screen. */
 	onLogin: () => boolean;
 	onStop?: () => void;
@@ -7217,6 +7320,7 @@ function Composer({
 			text,
 			sending.map((item) => item.preview),
 			onHost,
+			now,
 		);
 		if (onResume) {
 			onResume([text, ...paths].filter(Boolean).join(" "));
@@ -7512,7 +7616,9 @@ function Composer({
 							</TooltipTrigger>
 							<TooltipContent side="top" align="end" className="text-left">
 								<div>Enter to send</div>
-								<div>{sendNowKeys} to send now</div>
+								{!onSend && (
+									<div>{sendNowKeys} to send now, stopping Odin to read it</div>
+								)}
 								<div>Shift+Enter for a new line</div>
 								<div>! for bash</div>
 								<div>/ for skills</div>
@@ -7544,6 +7650,17 @@ function Composer({
 									voice.phase === "listening" && "animate-pulse",
 								)}
 							/>
+						</button>
+					)}
+					{turnRunning && canTalk && (draft.trim() || attached.length > 0) && (
+						<button
+							type="button"
+							title={`Odin stops what it is doing to read it (${sendNowKeys}). Enter queues it for its next step.`}
+							onClick={() => void send(true)}
+							className="flex h-7 shrink-0 items-center gap-1 rounded-full bg-primary px-2.5 text-[12px] font-medium text-primary-foreground hover:brightness-110"
+						>
+							<LuCornerRightUp className="size-3" />
+							Send now
 						</button>
 					)}
 					{working ? (
