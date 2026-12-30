@@ -29,7 +29,7 @@ const PAGES = RAIL_ITEMS.flatMap((item) =>
 export const simplePageAt = (pathname: string) =>
 	PAGES.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`));
 
-/** In the place of a side menu: Settings, and the pages no single task owns. Automations is in the top bar. */
+/** In the place of a side menu: Settings, and the pages no single task owns. */
 export function MoreMenu({ onWeek }: { onWeek: () => void }) {
 	const navigate = useNavigate();
 	const openInFull = useOpenInFull();
@@ -62,17 +62,15 @@ export function MoreMenu({ onWeek }: { onWeek: () => void }) {
 					says="What Odin starts, and what comes back to you"
 					onClick={pick(onWeek)}
 				/>
-				{PAGES.filter(({ to }) => to !== "/automations").map(
-					({ to, label, Icon }) => (
-						<Entry
-							key={to}
-							Icon={Icon}
-							label={label}
-							says={SAYS[to]}
-							onClick={pick(() => void navigate({ to }))}
-						/>
-					),
-				)}
+				{PAGES.map(({ to, label, Icon }) => (
+					<Entry
+						key={to}
+						Icon={Icon}
+						label={label}
+						says={SAYS[to]}
+						onClick={pick(() => void navigate({ to }))}
+					/>
+				))}
 				<div className="my-1.5 border-t border-border" />
 				<Entry
 					Icon={LuPanelLeft}

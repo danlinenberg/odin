@@ -550,10 +550,17 @@ function NotStarted({
 }
 
 /** Whether Odin can do the task alone, while that was said of these words. */
+export const verdictOf = (
+	{ item }: SimpleRow,
+	note: HandsOffNote | undefined,
+	mine: string | undefined,
+): HandsOffNote | null =>
+	note && item && note.of === stampOf(item, mine) ? note : null;
+
 export function useVerdict(row: SimpleRow): HandsOffNote | null {
 	const note = useHandsOff((s) => s.notes[row.key]);
 	const mine = useTaskMeta((s) => s.notes[row.key]);
-	return note && row.item && note.of === stampOf(row.item, mine) ? note : null;
+	return verdictOf(row, note, mine);
 }
 
 const NOW: Record<NowState, [keyof typeof BOX, string]> = {

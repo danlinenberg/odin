@@ -169,7 +169,7 @@ function Choices({
 					{(row.tonight || canRunTonight(row)) && (
 						<Item
 							on={row.tonight}
-							onClick={pick(() => actions.setTonight(row, !row.tonight))}
+							onClick={pick(() => actions.setTonight([row], !row.tonight))}
 						>
 							Tonight, from {nightStart}
 						</Item>

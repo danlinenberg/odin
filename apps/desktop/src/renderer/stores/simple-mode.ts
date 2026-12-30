@@ -31,7 +31,7 @@ export function withPick(
 /**
  * Settings > Appearance > Simple mode: the same tasks and sessions behind a
  * calmer set of screens. Each profile has its own answer: a new one starts in
- * it, one already in use does not (useSimpleShell). Everything but `picks` and `asks` lives in the stores full Odin uses.
+ * it, one already in use does not (useSimpleShell). Everything but `picks`, `asks` and `declined` lives in the stores full Odin uses.
  */
 export const useSimpleMode = create<{
 	/** The active profile's answer. */
@@ -48,6 +48,9 @@ export const useSimpleMode = create<{
 	/** Questions sent to a teammate's agent from a task: conversation to task. */
 	asks: Record<string, string>;
 	noteAsk: (conversationId: string, taskKey: string) => void;
+	/** Tasks you said "Not now" to when Odin offered to do them alone. */
+	declined: string[];
+	decline: (keys: string[]) => void;
 }>()(
 	persist(
 		(set) => ({
@@ -68,6 +71,11 @@ export const useSimpleMode = create<{
 			setWhen: (key, when) =>
 				set((s) => ({
 					picks: withPick(s.picks, key, when && { when, at: Date.now() }),
+				})),
+			declined: [],
+			decline: (keys) =>
+				set((s) => ({
+					declined: [...s.declined, ...keys].slice(-MAX_WHEN_PICKS),
 				})),
 			asks: {},
 			noteAsk: (conversationId, taskKey) =>

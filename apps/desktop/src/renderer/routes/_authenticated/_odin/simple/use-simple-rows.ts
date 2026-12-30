@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useNextInLinePrompt } from "renderer/stores/next-in-line-prompt";
 import { useSimpleMode } from "renderer/stores/simple-mode";
 import { useTabsStore } from "renderer/stores/tabs/store";
@@ -68,6 +69,21 @@ export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 	const { waiting, sessionAlive } = tasks;
 	const queue = useTaskMeta((s) => s.queue);
 	const merges = useManualMerges((s) => s.groups);
+
+	// One that just started is in no list of live sessions yet, and would wait
+	// under To do until the next poll.
+	const utils = electronTrpc.useUtils();
+	const unlisted = Object.values(panes)
+		.filter(
+			(pane) => pane.status === "working" && sessionAlive(pane.id) === false,
+		)
+		.map((pane) => pane.id)
+		.sort()
+		.join(",");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the id list is the trigger
+	useEffect(() => {
+		if (unlisted) void utils.terminal.listDaemonSessions.invalidate();
+	}, [unlisted]);
 
 	return useMemo(() => {
 		const now = Date.now();

@@ -1599,6 +1599,10 @@ await step(
 		if (!(await isSimple())) throw new Error("Insights left Simple mode");
 		await click("button", "Tasks");
 		await waitForText("Tonight");
+		await menu("Automations");
+		await waitForText("add automation");
+		await click("button", "Tasks");
+		await waitForText("Tonight");
 		await menu("Settings");
 		await fill('input[type="search"]', "agent conversations");
 		await click("button", "Agent conversations");

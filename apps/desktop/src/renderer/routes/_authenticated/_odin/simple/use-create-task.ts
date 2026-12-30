@@ -21,7 +21,7 @@ export function useCreateTask(tasks: TaskRows, actions: RowActions) {
 		const id = add(text);
 		if (!id) return;
 		const key = `task:${id}`;
-		if (when === "tonight") actions.setTonight({ key, tonight: false }, true);
+		if (when === "tonight") actions.setTonight([{ key, tonight: false }], true);
 		if (when === "later") useSimpleMode.getState().setWhen(key, "later");
 		if (when === "now") {
 			const task = useOdinTasks.getState().tasks.find((t) => t.id === id);

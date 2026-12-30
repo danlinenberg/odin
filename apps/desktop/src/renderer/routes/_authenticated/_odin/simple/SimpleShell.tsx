@@ -125,21 +125,11 @@ export function SimpleShell({
 						))}
 					</select>
 				)}
-				<div className="shrink-0 max-sm:[&_button:last-child]:hidden [&_button]:py-0">
+				<div className="shrink-0 [&_button]:py-0">
 					<Segments
 						label="Page"
-						value={
-							!page
-								? "tasks"
-								: page.to === "/automations"
-									? "automations"
-									: null
-						}
-						onChange={(id) =>
-							void (id === "tasks"
-								? showTasks()
-								: navigate({ to: "/automations" }))
-						}
+						value={page ? null : "tasks"}
+						onChange={() => void showTasks()}
 						options={[
 							{
 								id: "tasks",
@@ -160,11 +150,10 @@ export function SimpleShell({
 									</>
 								),
 							},
-							{ id: "automations", label: "Automations" },
 						]}
 					/>
 				</div>
-				{page && page.to !== "/automations" && (
+				{page && (
 					<span className="text-[12px] font-semibold">{page.label}</span>
 				)}
 				<div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />

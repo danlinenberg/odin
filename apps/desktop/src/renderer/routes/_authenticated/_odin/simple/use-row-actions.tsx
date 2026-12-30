@@ -60,19 +60,26 @@ export function useRowActions(
 		});
 	};
 
-	const setTonight = (row: Pick<SimpleRow, "key" | "tonight">, on: boolean) => {
-		if (row.tonight === on) return;
-		if (!on) return toggleNightPick(row.key);
+	const setTonight = (
+		rows: Pick<SimpleRow, "key" | "tonight">[],
+		on: boolean,
+	) => {
+		const changed = rows.filter((row) => row.tonight !== on);
+		if (!changed.length) return;
+		if (!on) {
+			for (const row of changed) toggleNightPick(row.key);
+			return;
+		}
 		night.gate(() => {
 			const { offHours, setOffHours } = useNextInLinePrompt.getState();
-			if (offHours.picked.length >= MAX_NIGHT_PICKS) {
+			if (offHours.picked.length + changed.length > MAX_NIGHT_PICKS) {
 				toast.error(`Tonight is full (${MAX_NIGHT_PICKS} tasks at most)`);
 				return;
 			}
 			if (!offHours.enabled) {
 				setOffHours({ enabled: true, picksOnly: true });
 			}
-			toggleNightPick(row.key);
+			for (const row of changed) toggleNightPick(row.key);
 		});
 	};
 

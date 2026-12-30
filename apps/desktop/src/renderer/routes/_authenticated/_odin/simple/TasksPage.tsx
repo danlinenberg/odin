@@ -24,6 +24,7 @@ import { topicOf } from "../agent-talk/stage";
 import { useAgentInbox } from "../agent-talk/use-agent-inbox";
 import { DropRules } from "../all/DropRules";
 import { useDropRules } from "../all/drop-rules";
+import { useHandsOff } from "../all/hands-off";
 import { useMetaOptions } from "../all/MetaOptionSelect";
 import { SOURCE_ICON, type TaskRows } from "../all/TaskTable";
 import { useTaskMeta } from "../all/task-meta";
@@ -46,10 +47,12 @@ import { useMyTasks, useOdinTasks } from "../hooks/useOdinTasks";
 import { Repeats } from "./Repeats";
 import { RowMenu } from "./RowMenu";
 import { groupsOf, type SimpleStatus } from "./simple-rows";
+import { startTask } from "./start-task";
 import { TaskPane } from "./TaskPane";
+import { verdictOf } from "./TaskTimeline";
 import { Btn, Empty, Segments } from "./ui";
 import { type NewWhen, useCreateTask } from "./use-create-task";
-import { canMerge, type RowActions } from "./use-row-actions";
+import { canMerge, canRunTonight, type RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
 import { TASK_DRAG, WeekView } from "./WeekView";
 import { WhenMenu } from "./WhenMenu";
@@ -67,6 +70,9 @@ const NOTHING: Record<View, string> = {
 	later: "Nothing put off.",
 	done: "Nothing finished yet.",
 };
+
+/** The most tasks Odin offers to do at once: each one is a session. */
+const MAX_OFFERED = 5;
 
 /** The most finished tasks one list draws. Search reaches the rest. */
 const MAX_CLOSED = 100;
@@ -115,6 +121,9 @@ export function TasksPage({
 	const { automations } = useMyTasks();
 	const { rows: talks } = useAgentInbox(15_000);
 	const asks = useSimpleMode((s) => s.asks);
+	const declined = useSimpleMode((s) => s.declined);
+	const verdicts = useHandsOff((s) => s.notes);
+	const myNotes = useTaskMeta((s) => s.notes);
 
 	const { activeId } = useOdinProfile();
 	const navigate = useNavigate();
@@ -167,6 +176,23 @@ export function TasksPage({
 		allGroups
 			.filter((group) => viewOf(group.id) === id)
 			.reduce((sum, group) => sum + group.rows.length, 0);
+	// What Odin can do alone, offered until you start it or say Not now.
+	const offered = everywhere
+		? []
+		: (allGroups.find((group) => group.id === "todo")?.rows ?? [])
+				.filter(
+					(row) =>
+						!row.pane &&
+						!row.doneHint &&
+						!declined.includes(row.key) &&
+						verdictOf(row, verdicts[row.key], myNotes[row.key])?.alone,
+				)
+				.slice(0, MAX_OFFERED);
+	const forTonight = offered.filter(canRunTonight);
+	const startOffered = async () => {
+		for (const row of offered)
+			await startTask(row, tasks, { autopilot: true, onHost: undefined });
+	};
 	// A search opens every group, so nothing it finds stays hidden.
 	const isFolded = (id: string) => !words && !!folded[id];
 	const fold = (id: string) => setFolded({ ...folded, [id]: !folded[id] });
@@ -343,6 +369,40 @@ export function TasksPage({
 								</Btn>
 							</div>
 						)}
+						{offered.length > 0 && isOn("today") && (
+							<div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-2 text-[12px]">
+								<span className="min-w-32 flex-1">
+									{offered.length === 1
+										? "Odin can do 1 of these alone"
+										: `Odin can do ${offered.length} of these alone`}
+								</span>
+								<Btn
+									look="primary"
+									disabled={tasks.isLaunching}
+									title="Starts them on Autopilot. Odin stops only for something that needs you"
+									onClick={() => void startOffered()}
+								>
+									Start now
+								</Btn>
+								{forTonight.length > 0 && (
+									<Btn
+										title="Odin starts them tonight, while you are away"
+										onClick={() => actions.setTonight(forTonight, true)}
+									>
+										Tonight
+									</Btn>
+								)}
+								<Btn
+									onClick={() =>
+										useSimpleMode
+											.getState()
+											.decline(offered.map((row) => row.key))
+									}
+								>
+									Not now
+								</Btn>
+							</div>
+						)}
 						{looseTalks.length > 0 && (
 							<section>
 								<GroupHeading
@@ -401,6 +461,7 @@ export function TasksPage({
 												key={row.key}
 												row={row}
 												selected={row === selected}
+												offered={offered.includes(row)}
 												draggable={isWeek && row.status !== "progress"}
 												ticked={ticked.has(row.key)}
 												tasks={tasks}
@@ -656,6 +717,7 @@ const NEXT: Record<SimpleStatus, string> = {
 function TaskRow({
 	row,
 	selected,
+	offered,
 	draggable,
 	ticked,
 	tasks,
@@ -667,6 +729,8 @@ function TaskRow({
 }: {
 	row: SimpleRow;
 	selected: boolean;
+	/** Odin offers to do this one alone. */
+	offered: boolean;
 	/** Onto a day, while the week is open. */
 	draggable: boolean;
 	ticked: boolean;
@@ -759,6 +823,9 @@ function TaskRow({
 					</span>
 					<span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
 						{row.high && <span className={cn(CHIP, PILL.danger)}>High</span>}
+						{offered && (
+							<span className={cn(CHIP, PILL.brand)}>Odin can do it</span>
+						)}
 						{row.doneHint ? (
 							<span className={cn(CHIP, PILL.brand)}>Done?</span>
 						) : (
