@@ -102,11 +102,10 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 							>
 								<LuBot className="size-3" />
 							</span>
-							<span
-								className={cn("flex", isQuiet(c) && "opacity-60 grayscale")}
-							>
-								<TeammateFaces name={c.name} />
-							</span>
+							<TeammateFaces
+								name={c.name}
+								className={cn(isQuiet(c) && "opacity-60 grayscale")}
+							/>
 							<span
 								className={cn(
 									"truncate text-xs font-semibold group-hover:opacity-80",
