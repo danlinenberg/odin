@@ -711,10 +711,12 @@ function GroupHeading({
 				aria-expanded={!folded}
 				aria-label={`${title}, ${count}`}
 				onClick={onFold}
-				className="flex w-full items-baseline gap-2 px-1 pt-4 pb-2 text-left text-[13px] outline-none focus-visible:underline"
+				className="flex w-full items-baseline gap-2 px-1 pt-4 pb-2 text-left text-[15px] outline-none focus-visible:underline"
 			>
 				<span className={cn("shrink-0 font-semibold", INK[tone])}>{title}</span>
-				<span className="text-soft-foreground tabular-nums">{count}</span>
+				<span className="text-[13px] text-soft-foreground tabular-nums">
+					{count}
+				</span>
 				<span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">
 					{hint}
 				</span>
@@ -828,7 +830,7 @@ function TaskRow({
 					<span className="flex items-baseline gap-2">
 						<span
 							dir="auto"
-							className="line-clamp-2 min-w-0 flex-1 text-[14px] leading-snug font-medium text-foreground"
+							className="line-clamp-2 min-w-0 flex-1 text-[14px] leading-snug font-semibold text-foreground"
 						>
 							{title}
 						</span>
