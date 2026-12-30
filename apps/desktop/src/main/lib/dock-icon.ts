@@ -71,9 +71,12 @@ function getIconsDir(): string {
 
 /**
  * Every build, canary included, uses the one Odin icon. Windows gets the
- * multi-size .ico so the title bar and taskbar don't shrink a 1024px PNG.
+ * multi-size .ico so the title bar and taskbar don't shrink a 1024px PNG,
+ * macOS the one with the margin of its icon grid.
  */
 export function getIconPath(): string {
+	if (process.platform === "darwin")
+		return join(getIconsDir(), "../../odin/icon.png");
 	return join(
 		getIconsDir(),
 		process.platform === "win32" ? "icon.ico" : "icon.png",

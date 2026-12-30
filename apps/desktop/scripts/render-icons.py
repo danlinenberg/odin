@@ -6,7 +6,7 @@ Edit the master, then run `python3 apps/desktop/scripts/render-icons.py`
 
   build/icons/icon.icns             app bundle icon (electron-builder, dev launcher)
   build/icons/icon.ico              Windows exe, installer and window icon
-  odin/icon.png                     dock icon set at startup
+  odin/icon.png                     macOS dock icon set at startup, and the dev app's icon
   tray/iconTemplate{,@2x}.png       menu-bar template (black + alpha)
   packages/ui/.../preset-icons/odin.png   preset icon in the renderer
   apps/mobile/.../AppIcon-512@2x.png      iOS app icon (opaque, full bleed)
@@ -34,6 +34,18 @@ IOS_BACKGROUND = (14, 14, 17)
 
 # Square box around the mark (horns to beard tip), inside the rounded square.
 FACE_BOX = (96, 96, 928, 928)
+
+# Apple's macOS icon grid: an 824px body centred on a 1024px canvas. A full-bleed
+# icon draws about 24% larger in the Dock than the apps beside it.
+MAC_CANVAS = 1024
+MAC_BODY = 824
+
+
+def on_mac_grid(src: Image.Image) -> Image.Image:
+    margin = (MAC_CANVAS - MAC_BODY) // 2
+    out = Image.new("RGBA", (MAC_CANVAS, MAC_CANVAS), (0, 0, 0, 0))
+    out.paste(src.resize((MAC_BODY, MAC_BODY), Image.LANCZOS), (margin, margin))
+    return out
 
 
 def icns(src: Image.Image) -> None:
@@ -167,9 +179,10 @@ def play(src: Image.Image) -> None:
 
 def main() -> None:
     src = Image.open(MASTER).convert("RGBA")
-    icns(src)
+    mac = on_mac_grid(src)
+    icns(mac)
     ico(src)
-    shutil.copyfile(MASTER, RES / "odin/icon.png")
+    mac.save(RES / "odin/icon.png", optimize=True)
     tray(src)
     src.resize((128, 128), Image.LANCZOS).save(PRESET)
     ios(src)

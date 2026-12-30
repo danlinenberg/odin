@@ -44,7 +44,9 @@ same `node_modules`, so a path match closes real sessions. Kill the UI by pid.
 
 `src/resources/build/icons/icon.png` is the only icon source. Every other copy - `icon.icns`, `icon.ico`,
 `resources/odin/icon.png`, the tray `iconTemplate` PNGs and the `odin` preset icon in
-`packages/ui` - is rendered from it by `python3 scripts/render-icons.py`. Edit the master and
+`packages/ui` - is rendered from it by `python3 scripts/render-icons.py`. `icon.icns` and
+`resources/odin/icon.png` are the macOS ones: they carry the margin of Apple's icon grid (an 824px
+body on a 1024px canvas), so Odin is the size of the other apps in the Dock. Edit the master and
 rerun the script; never hand-edit an output or add a per-channel (canary) variant.
 
 ## Server-driven announcements (desktop notices)
