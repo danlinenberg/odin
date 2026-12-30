@@ -18,6 +18,7 @@ import { priorityOf, useOdinTasks } from "../hooks/useOdinTasks";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { type SimpleStatus, STATUS_LABEL, sourceRating } from "./simple-rows";
 import { startTask } from "./start-task";
+import { TaskBrief } from "./TaskBrief";
 import { TaskHelpers } from "./TaskHelpers";
 import { TaskTimeline } from "./TaskTimeline";
 import { Btn, FIELD } from "./ui";
@@ -145,24 +146,29 @@ const DOT: Record<SimpleStatus, string> = {
 function Facts({ row }: { row: SimpleRow }) {
 	const photo = useTeammate(row.person)?.photo;
 	return (
-		<dl className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1.5 border-b border-border px-6 pb-4 text-[12px] @min-[1060px]:col-start-2 @min-[1060px]:row-start-2 @min-[1060px]:my-4 @min-[1060px]:mr-6 @min-[1060px]:flex-col @min-[1060px]:flex-nowrap @min-[1060px]:items-stretch @min-[1060px]:gap-y-3 @min-[1060px]:self-start @min-[1060px]:rounded-xl @min-[1060px]:border @min-[1060px]:bg-card/60 @min-[1060px]:p-4">
-			<dt className="sr-only">Status</dt>
-			<dd className="flex items-center gap-1.5 font-medium">
-				<span
-					aria-hidden
-					className={cn("size-2 rounded-full", DOT[row.status])}
-				/>
-				{STATUS_LABEL[row.status]}
-			</dd>
-			{row.item && <Details item={row.item} />}
-			{row.at > 0 && <Fact name="Updated">{formatRelativeTime(row.at)}</Fact>}
-			{row.person && (
-				<Fact name="With">
-					<Face name={row.person} photo={photo} className="size-5" />
-					{row.person}
-				</Fact>
+		<div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1.5 border-b border-border px-6 pb-4 text-[12px] @min-[1060px]:col-start-2 @min-[1060px]:row-start-2 @min-[1060px]:my-4 @min-[1060px]:mr-6 @min-[1060px]:flex-col @min-[1060px]:flex-nowrap @min-[1060px]:items-stretch @min-[1060px]:gap-y-3 @min-[1060px]:self-start @min-[1060px]:rounded-xl @min-[1060px]:border @min-[1060px]:bg-card/60 @min-[1060px]:p-4 @min-[1060px]:max-h-[calc(100%-2rem)] @min-[1060px]:overflow-y-auto">
+			<dl className="contents">
+				<dt className="sr-only">Status</dt>
+				<dd className="flex items-center gap-1.5 font-medium">
+					<span
+						aria-hidden
+						className={cn("size-2 rounded-full", DOT[row.status])}
+					/>
+					{STATUS_LABEL[row.status]}
+				</dd>
+				{row.item && <Details item={row.item} />}
+				{row.at > 0 && <Fact name="Updated">{formatRelativeTime(row.at)}</Fact>}
+				{row.person && (
+					<Fact name="With">
+						<Face name={row.person} photo={photo} className="size-5" />
+						{row.person}
+					</Fact>
+				)}
+			</dl>
+			{row.pane && (
+				<TaskBrief key={row.pane.id} pane={row.pane} source={row.url} />
 			)}
-		</dl>
+		</div>
 	);
 }
 
