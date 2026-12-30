@@ -4,20 +4,23 @@ import { LuCheck, LuExternalLink } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { openUrl } from "renderer/stores/in-app-browser";
-import { useMetaOptions } from "../all/MetaOptionSelect";
+import type { AllItem } from "../all/all-items";
+import { MetaOptionSelect } from "../all/MetaOptionSelect";
+import { OWN_PRIORITIES, SOURCE_PRIORITIES } from "../all/TaskSidePanel";
 import type { TaskRows } from "../all/TaskTable";
 import { useTaskMeta } from "../all/task-meta";
 import { useTitleOverrides } from "../all/title-overrides";
 import { useTeammate } from "../components/PersonChip";
-import { dueLabel } from "../components/Reminders";
+import { DueChip } from "../components/Reminders";
 import { Face } from "../components/TeammateFaces";
 import { sessionIdOf, sessionIdsOn, useShowOnScreen } from "../hooks/on-screen";
+import { priorityOf, useOdinTasks } from "../hooks/useOdinTasks";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { type SimpleStatus, STATUS_LABEL } from "./simple-rows";
 import { startTask } from "./start-task";
 import { TaskHelpers } from "./TaskHelpers";
 import { COLUMN, TaskTimeline } from "./TaskTimeline";
-import { Btn } from "./ui";
+import { Btn, FIELD } from "./ui";
 import type { RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
 import { WhenMenu } from "./WhenMenu";
@@ -137,10 +140,8 @@ const DOT: Record<SimpleStatus, string> = {
 	todo: "bg-muted-foreground",
 };
 
-/** The task in one line: where it stands, its project, its dates and who it is with. */
+/** The task in one line: where it stands, what you can set on it, and who it is with. */
 function Facts({ row }: { row: SimpleRow }) {
-	const projectId = useTaskMeta((s) => s.projects[row.key]);
-	const project = useMetaOptions("project").find((p) => p.id === projectId);
 	const photo = useTeammate(row.person)?.photo;
 	return (
 		<dl className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[12px]">
@@ -152,8 +153,7 @@ function Facts({ row }: { row: SimpleRow }) {
 				/>
 				{STATUS_LABEL[row.status]}
 			</dd>
-			{project && <Fact name="Project">{project.label}</Fact>}
-			{row.due && <Fact name="Due">{dueLabel(row.due, Date.now())}</Fact>}
+			{row.item && <Details item={row.item} />}
 			{row.at > 0 && <Fact name="Updated">{formatRelativeTime(row.at)}</Fact>}
 			{row.person && (
 				<Fact name="With">
@@ -164,6 +164,75 @@ function Facts({ row }: { row: SimpleRow }) {
 		</dl>
 	);
 }
+
+/** Its due date, priority and project, each changed where it is read. */
+function Details({ item }: { item: AllItem }) {
+	const task = useOdinTasks((s) =>
+		s.tasks.find((t) => `task:${t.id}` === item.key),
+	);
+	const priority = useTitleOverrides((s) => s.priorities[item.key] ?? "");
+	const project = useTaskMeta((s) => s.projects[item.key] ?? "");
+	const own = item.sourcePriority ?? (priority ? null : item.priority);
+	return (
+		<>
+			<span className="[&_button]:text-[12px] [&_button]:opacity-100">
+				<DueChip
+					itemKey={item.key}
+					title={item.title}
+					upstream={item.dueDate}
+				/>
+			</span>
+			<Fact name="Priority">
+				<select
+					aria-label="Priority"
+					value={task ? String(priorityOf(task)) : priority}
+					onChange={(e) =>
+						task
+							? useOdinTasks
+									.getState()
+									.setPriority(task.id, Number(e.target.value))
+							: useTitleOverrides
+									.getState()
+									.setPriority(item.key, e.target.value)
+					}
+					className={PICK}
+				>
+					{!task && <option value="">{own ?? "None"}</option>}
+					{(task ? OWN_PRIORITIES : SOURCE_PRIORITIES).map(([id, label]) => (
+						<option key={id} value={id}>
+							{label}
+						</option>
+					))}
+				</select>
+			</Fact>
+			<Fact name="Project">
+				<MetaOptionSelect
+					kind="project"
+					value={project}
+					empty={<option value="">None</option>}
+					onChange={(id) =>
+						useTaskMeta.getState().setProject(item.key, id || null)
+					}
+					inputClassName={cn(FIELD, "w-[130px] px-2 py-0.5 text-[12px]")}
+					select={(value, onChange, options) => (
+						<select
+							aria-label="Project"
+							value={value}
+							onChange={(e) => onChange(e.target.value)}
+							className={PICK}
+						>
+							{options}
+						</select>
+					)}
+				/>
+			</Fact>
+		</>
+	);
+}
+
+/** Reads as text until you point at it. */
+const PICK =
+	"max-w-[160px] cursor-pointer rounded-[6px] bg-transparent py-0.5 font-medium text-foreground outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring [&>option]:bg-popover";
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
 	<div className="flex items-center gap-1.5">

@@ -758,6 +758,7 @@ function TaskRow({
 						</span>
 					</span>
 					<span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+						{row.high && <span className={cn(CHIP, PILL.danger)}>High</span>}
 						{row.doneHint ? (
 							<span className={cn(CHIP, PILL.brand)}>Done?</span>
 						) : (

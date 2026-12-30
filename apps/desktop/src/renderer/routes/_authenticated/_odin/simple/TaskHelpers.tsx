@@ -12,15 +12,13 @@ import {
 	LuCloud,
 	LuCode,
 	LuEllipsis,
-	LuFolder,
+	LuPenLine,
 	LuScale,
+	LuText,
 } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useSimpleMode } from "renderer/stores/simple-mode";
-import { MetaOptionSelect } from "../all/MetaOptionSelect";
-import { useTaskMeta } from "../all/task-meta";
 import { useTalkWithTeammate } from "../board/AgentTalkPanel";
-import { FeedSelect } from "../components/FeedChrome";
 import {
 	hasWatchFor,
 	useReplyWatch,
@@ -67,13 +65,23 @@ function More({ row, actions, onHost: picked, onOnHost }: HelperProps) {
 	const { pane } = row;
 	const navigate = useNavigate();
 	const openInFull = useOpenInFull();
+	const { teammates } = useTalkWithTeammate();
 	const { data: remote } = electronTrpc.remoteHost.get.useQuery();
-	const project = useTaskMeta((s) => s.projects[row.key] ?? "");
-	const setProject = useTaskMeta((s) => s.setProject);
 	const onHost = picked ?? remote?.host?.on ?? false;
 	return (
 		<section aria-label="More for this task" className="flex flex-col gap-1.5">
-			<AskTeammate row={row} />
+			{!teammates.length && (
+				<Tile
+					Icon={LuBot}
+					name="Ask a teammate's agent"
+					says="Odin asks theirs, and the answer comes here"
+					end={
+						<Btn onClick={() => void navigate({ to: "/agent-talk" })}>
+							Set up
+						</Btn>
+					}
+				/>
+			)}
 			{/* One you typed yourself has no source to check it against. */}
 			{row.url && <StillNeeded row={row} />}
 			{!pane &&
@@ -104,34 +112,12 @@ function More({ row, actions, onHost: picked, onOnHost }: HelperProps) {
 					says="It goes on when your computer sleeps"
 				/>
 			)}
-			{pane && <Ping row={row} actions={actions} />}
 			{pane && (
 				<Tile
 					Icon={LuCode}
 					name="Code and terminal"
 					says="The session itself, on the Dev Board"
 					end={<Btn onClick={() => openInFull(pane.id)}>Open</Btn>}
-				/>
-			)}
-			{row.item && (
-				<Tile
-					Icon={LuFolder}
-					name="Project"
-					says="Keeps related tasks together"
-					end={
-						<MetaOptionSelect
-							kind="project"
-							value={project}
-							empty={<option value="">No project</option>}
-							onChange={(id) => setProject(row.key, id || null)}
-							inputClassName="w-[130px] rounded-full border border-primary bg-card px-2.5 py-1 text-[12px] text-foreground outline-none"
-							select={(value, onChange, options) => (
-								<FeedSelect value={value} onChange={onChange} title="Project">
-									{options}
-								</FeedSelect>
-							)}
-						/>
-					}
 				/>
 			)}
 			<Tile
@@ -144,9 +130,47 @@ function More({ row, actions, onHost: picked, onOnHost }: HelperProps) {
 	);
 }
 
+const DRAFT =
+	"Draft my reply to this in my voice. Only show it here, don't send it.";
+const SUM_UP =
+	"Sum up this task in a few short lines: what was asked, what is done and what is still open. Change nothing.";
+
+/** The asks people make most, one click each, under the box you write in. */
+export function QuickAsks({
+	row,
+	actions,
+	disabled,
+	onAsk,
+}: {
+	row: SimpleRow;
+	actions: RowActions;
+	disabled?: boolean;
+	onAsk: (text: string) => void;
+}) {
+	return (
+		<fieldset
+			aria-label="One click"
+			disabled={disabled}
+			className="flex flex-wrap gap-2"
+		>
+			{row.url && row.person && (
+				<Btn onClick={() => onAsk(DRAFT)}>
+					<LuPenLine className="size-3" aria-hidden />
+					Draft my reply
+				</Btn>
+			)}
+			<Btn onClick={() => onAsk(SUM_UP)}>
+				<LuText className="size-3" aria-hidden />
+				Sum it up
+			</Btn>
+			<AskTeammate row={row} />
+			{row.pane && <Ping row={row} actions={actions} />}
+		</fieldset>
+	);
+}
+
 /** Your agent asks a teammate's agent; the answer comes to this task. */
 function AskTeammate({ row }: { row: SimpleRow }) {
-	const navigate = useNavigate();
 	const utils = electronTrpc.useUtils();
 	const { teammates, connect } = useTalkWithTeammate();
 	const askMyself = electronTrpc.agentTalk.askMyself.useMutation({
@@ -155,20 +179,7 @@ function AskTeammate({ row }: { row: SimpleRow }) {
 	const [open, setOpen] = useState(false);
 	const [key, setKey] = useState("");
 	const [about, setAbout] = useState("");
-	const tile = {
-		Icon: LuBot,
-		name: "Ask a teammate's agent",
-		says: "Odin asks theirs, and the answer comes here",
-	};
-	if (!teammates.length)
-		return (
-			<Tile
-				{...tile}
-				end={
-					<Btn onClick={() => void navigate({ to: "/agent-talk" })}>Set up</Btn>
-				}
-			/>
-		);
+	if (!teammates.length) return null;
 	const who = teammates.find((t) => t.key === key) ?? teammates[0];
 	const sent = () => {
 		setAbout("");
@@ -195,58 +206,54 @@ function AskTeammate({ row }: { row: SimpleRow }) {
 		);
 	};
 	return (
-		<Tile
-			{...tile}
-			end={
-				<Popover open={open} onOpenChange={setOpen}>
-					<PopoverTrigger asChild>
-						<Btn>Ask</Btn>
-					</PopoverTrigger>
-					<PopoverContent align="end" className="w-80 p-3">
-						<form
-							className="flex flex-col gap-2"
-							onSubmit={(e) => {
-								e.preventDefault();
-								ask();
-							}}
-						>
-							<select
-								aria-label="Whose agent"
-								value={who?.key}
-								onChange={(e) => setKey(e.target.value)}
-								className={cn(FIELD, "h-8 [&>option]:bg-popover")}
-							>
-								{teammates.map((t) => (
-									<option key={t.key} value={t.key}>
-										{t.name}'s agent
-									</option>
-								))}
-							</select>
-							<textarea
-								required
-								rows={3}
-								maxLength={3500}
-								dir="auto"
-								aria-label="What do you want to know?"
-								placeholder="What do you want to know?"
-								value={about}
-								onChange={(e) => setAbout(e.target.value)}
-								className={cn(FIELD, "resize-none py-2")}
-							/>
-							<Btn
-								look="primary"
-								type="submit"
-								disabled={
-									!about.trim() || askMyself.isPending || connect.isPending
-								}
-							>
-								Ask
-							</Btn>
-						</form>
-					</PopoverContent>
-				</Popover>
-			}
-		/>
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger asChild>
+				<Btn>
+					<LuBot className="size-3" aria-hidden />
+					Ask a teammate's agent
+				</Btn>
+			</PopoverTrigger>
+			<PopoverContent align="start" className="w-80 p-3">
+				<form
+					className="flex flex-col gap-2"
+					onSubmit={(e) => {
+						e.preventDefault();
+						ask();
+					}}
+				>
+					<select
+						aria-label="Whose agent"
+						value={who?.key}
+						onChange={(e) => setKey(e.target.value)}
+						className={cn(FIELD, "h-8 [&>option]:bg-popover")}
+					>
+						{teammates.map((t) => (
+							<option key={t.key} value={t.key}>
+								{t.name}'s agent
+							</option>
+						))}
+					</select>
+					<textarea
+						required
+						rows={3}
+						maxLength={3500}
+						dir="auto"
+						aria-label="What do you want to know?"
+						placeholder="What do you want to know?"
+						value={about}
+						onChange={(e) => setAbout(e.target.value)}
+						className={cn(FIELD, "resize-none py-2")}
+					/>
+					<Btn
+						look="primary"
+						type="submit"
+						disabled={!about.trim() || askMyself.isPending || connect.isPending}
+					>
+						Ask
+					</Btn>
+				</form>
+			</PopoverContent>
+		</Popover>
 	);
 }
 
@@ -256,23 +263,19 @@ function Ping({ row, actions }: { row: SimpleRow; actions: RowActions }) {
 	const isOn = !!row.pane && hasWatchFor(watches, row.pane.id);
 	const conditions = row.pane ? watchConditions(watches, row.pane.id) : [];
 	return (
-		<Tile
-			Icon={LuBellPlus}
-			name="Ping me when…"
-			says={
-				conditions.length
-					? `Watching for: ${conditions.join("; ")}`
+		<Btn
+			look={isOn ? "selected" : "secondary"}
+			aria-pressed={isOn}
+			title={
+				isOn
+					? `Stop watching for: ${conditions.join("; ")}`
 					: "A deploy, a reply, anything Odin can check"
 			}
-			on={isOn}
-			end={
-				<Btn
-					onClick={() => (isOn ? actions.stopPing(row) : actions.pingWhen(row))}
-				>
-					{isOn ? "Stop" : "Set"}
-				</Btn>
-			}
-		/>
+			onClick={() => (isOn ? actions.stopPing(row) : actions.pingWhen(row))}
+		>
+			<LuBellPlus className="size-3" aria-hidden />
+			{isOn ? "Watching" : "Ping me when…"}
+		</Btn>
 	);
 }
 

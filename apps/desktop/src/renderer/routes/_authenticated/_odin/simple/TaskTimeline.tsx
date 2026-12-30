@@ -25,6 +25,7 @@ import { useBacklogReview } from "../hooks/useBacklogReview";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { SessionChat, useStop } from "./SessionChat";
+import { QuickAsks } from "./TaskHelpers";
 import { asksOf, gist, myWords, stepsOf, type TimelineStep } from "./timeline";
 import { Btn, FIELD } from "./ui";
 import type { RowActions } from "./use-row-actions";
@@ -152,6 +153,8 @@ export function TaskTimeline({
 							// Its last words say which step it is at.
 							!isLoading && (
 								<Now
+									row={row}
+									actions={actions}
 									now={now}
 									pane={pane}
 									latest={latest}
@@ -168,6 +171,13 @@ export function TaskTimeline({
 								starting={starting}
 								quiet={suggestAutopilot}
 								onStart={() => void onStart(note.trim(), false)}
+								actions={actions}
+								onAsk={(text) =>
+									void onStart(
+										[note.trim(), text].filter(Boolean).join("\n\n"),
+										false,
+									)
+								}
 							/>
 						)}
 						<Step
@@ -482,6 +492,8 @@ function NotStarted({
 	starting,
 	quiet,
 	onStart,
+	actions,
+	onAsk,
 }: {
 	row: SimpleRow;
 	verdict: HandsOffNote | null;
@@ -491,6 +503,8 @@ function NotStarted({
 	/** Start Autopilot is the button to press. */
 	quiet: boolean;
 	onStart: () => void;
+	actions: RowActions;
+	onAsk: (text: string) => void;
 }) {
 	const judged = verdict?.line ? verdict : null;
 	return (
@@ -525,6 +539,12 @@ function NotStarted({
 							: "Start task"
 				}
 			/>
+			<QuickAsks
+				row={row}
+				actions={actions}
+				disabled={starting}
+				onAsk={onAsk}
+			/>
 		</NowBox>
 	);
 }
@@ -546,12 +566,16 @@ const NOW: Record<NowState, [keyof typeof BOX, string]> = {
 };
 
 function Now({
+	row,
+	actions,
 	now,
 	pane,
 	latest,
 	canStop,
 	onStopped,
 }: {
+	row: SimpleRow;
+	actions: RowActions;
 	now: NowState;
 	pane: Pane;
 	latest: TimelineStep | undefined;
@@ -560,6 +584,7 @@ function Now({
 }) {
 	const utils = electronTrpc.useUtils();
 	const stop = useStop();
+	const send = useSendToSession();
 	const [stopping, setStopping] = useState(false);
 	const [tone, label] = NOW[now];
 	const { body, asks } = asksOf(latest?.odin ?? "");
@@ -645,6 +670,19 @@ function Now({
 							now === "working"
 								? "Add something while it works"
 								: "Tell Odin something"
+						}
+					/>
+				)}
+				{now !== "queued" && now !== "working" && (
+					<QuickAsks
+						row={row}
+						actions={actions}
+						onAsk={(text) =>
+							void send(pane.id, text).catch((error) =>
+								toast.error(
+									error instanceof Error ? error.message : String(error),
+								),
+							)
 						}
 					/>
 				)}

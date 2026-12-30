@@ -10,6 +10,7 @@ import {
 	livePanesOn,
 	plainText,
 	previewPastTitle,
+	urgencyOf,
 } from "../all/all-items";
 import { useManualMerges } from "../all/manual-merges";
 import { cleanTitle } from "../all/TaskDetails";
@@ -109,6 +110,7 @@ export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 			return {
 				key,
 				at,
+				high: urgencyOf(item?.priority) === "high",
 				status,
 				due,
 				pane,

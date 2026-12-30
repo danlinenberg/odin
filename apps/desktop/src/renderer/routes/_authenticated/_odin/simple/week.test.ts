@@ -6,6 +6,7 @@ import { runsOfWeek, weekOf } from "./week";
 const NOW = new Date(2026, 5, 10, 12).getTime();
 const row = (key: string, over: Partial<Placed> = {}): Placed => ({
 	key,
+	high: false,
 	status: "todo",
 	place: "later",
 	due: null,

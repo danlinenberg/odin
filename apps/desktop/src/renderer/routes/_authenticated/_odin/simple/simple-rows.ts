@@ -51,6 +51,8 @@ export function placeOf(row: {
 
 export interface Placed {
 	key: string;
+	/** High priority: first in its group. */
+	high: boolean;
 	status: SimpleStatus;
 	place: SimplePlace;
 	due: string | null;
@@ -122,6 +124,7 @@ export function groupsOf<R extends Placed>(
 	const sorted = [...rows].sort(
 		(a, b) =>
 			Number(b.place === "now") - Number(a.place === "now") ||
+			Number(b.high) - Number(a.high) ||
 			(a.due ?? "9999").localeCompare(b.due ?? "9999") ||
 			b.at - a.at,
 	);

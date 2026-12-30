@@ -68,6 +68,7 @@ describe("groupsOf", () => {
 				for (const due of [null, "2026-06-10"])
 					rows.push({
 						key: `${status}-${place}-${due}`,
+						high: false,
 						status,
 						place,
 						due,
@@ -78,19 +79,20 @@ describe("groupsOf", () => {
 		expect(needsYouCount(rows)).toBe(8);
 	});
 
-	it("puts what is for now first", () => {
-		const row = { status: "todo" as const, due: null, at: 0 };
+	it("puts what is for now first, then high priority, then the nearest date", () => {
+		const row = { status: "todo" as const, due: null, at: 0, high: false };
 		const [todo] = groupsOf([
 			{ ...row, key: "a", place: "today", due: "2026-06-10" },
+			{ ...row, key: "high", place: "today", high: true },
 			{ ...row, key: "b", place: "now" },
 		]);
-		expect(todo?.rows.map((r) => r.key)).toEqual(["b", "a"]);
+		expect(todo?.rows.map((r) => r.key)).toEqual(["b", "high", "a"]);
 	});
 });
 
 describe("whoOf", () => {
 	it("is Odin while it works or when it starts by itself", () => {
-		const row = { key: "a", due: null, at: 0 };
+		const row = { key: "a", due: null, at: 0, high: false };
 		expect(whoOf({ ...row, status: "progress", place: "today" })).toBe("Odin");
 		expect(whoOf({ ...row, status: "todo", place: "tonight" })).toBe("Odin");
 		expect(whoOf({ ...row, status: "review", place: "today" })).toBe("You");
