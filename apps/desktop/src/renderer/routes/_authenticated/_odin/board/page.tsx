@@ -1198,7 +1198,7 @@ function useAgentTalk(paneId: string) {
 function AgentTalkMark({ paneId }: { paneId: string }) {
 	const talk = useAgentTalk(paneId);
 	if (!talk) return null;
-	const label = `Agent to agent: talking with ${talk.name}'s agent${talk.paused ? " (paused)" : ""}`;
+	const label = `Agent to agent: talking with ${talk.name}'s agent${talk.quiet ? ` (${talk.quiet})` : ""}`;
 	return (
 		<Tooltip delayDuration={150}>
 			<TooltipTrigger asChild>
@@ -1208,7 +1208,7 @@ function AgentTalkMark({ paneId }: { paneId: string }) {
 						aria-label={label}
 						className={cn(
 							"size-3.5",
-							talk.paused ? "text-muted-foreground" : AGENT_TALK.text,
+							talk.quiet ? "text-muted-foreground" : AGENT_TALK.text,
 						)}
 					/>
 				</span>
@@ -1237,10 +1237,10 @@ function AgentTalkPill({
 	return (
 		<span className="inline-flex min-w-0 items-center">
 			<span
-				title={`Talking with ${talk.name}'s agent${talk.paused ? " (paused)" : ""} - open the session to read it`}
+				title={`Talking with ${talk.name}'s agent${talk.quiet ? ` (${talk.quiet})` : ""} - open the session to read it`}
 				className={cn(
 					"inline-flex min-w-0 items-center gap-1 rounded-[5px] px-[7px] text-[11px] font-medium",
-					talk.paused ? PILL.neutral : AGENT_TALK.badge,
+					talk.quiet ? PILL.neutral : AGENT_TALK.badge,
 				)}
 			>
 				<AgentTalkIcon className="size-3 shrink-0" aria-hidden />

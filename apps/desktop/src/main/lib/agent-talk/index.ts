@@ -20,6 +20,7 @@ import {
 	conversationWith,
 	decisionNote,
 	deliveredNote,
+	isSettled,
 	landedNote,
 	localRefusal,
 	mayAnswer,
@@ -1186,6 +1187,7 @@ function shown(id: string, c: Conversation) {
 		group: people(c).length > 1,
 		myself: asksMyself(c),
 		paused: !!c.paused,
+		settled: isSettled(c),
 		connected: c.connected,
 		quietSince: c.paused ? null : quietSince(c.messages, Date.now()),
 		digest: c.digest,
@@ -1226,16 +1228,22 @@ export const decisionNotes = (paneId: string): string =>
 /** The board cards' Agent to agent pill: each session in a conversation, with who it talks to. */
 export function talkingPanes(): Record<
 	string,
-	{ name: string; paused: boolean }
+	{ name: string; quiet?: "paused" | "settled" }
 > {
-	const out: Record<string, { name: string; paused: boolean }> = {};
+	const out: ReturnType<typeof talkingPanes> = {};
 	for (const c of Object.values(conversations())) {
 		const name = people(c).join(", ");
+		const quiet = isSettled(c) ? "settled" : c.paused ? "paused" : undefined;
 		for (const paneId of c.paneId ? [c.paneId] : (c.asked ?? [])) {
 			const prev = out[paneId];
 			out[paneId] = prev
-				? { name: `${prev.name}, ${name}`, paused: prev.paused && !!c.paused }
-				: { name, paused: !!c.paused };
+				? {
+						name: `${prev.name}, ${name}`,
+						// Settled only when all are; one still going keeps the colour.
+						quiet:
+							prev.quiet === quiet ? quiet : prev.quiet && quiet && "paused",
+					}
+				: { name, quiet };
 		}
 	}
 	return out;

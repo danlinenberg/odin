@@ -36,7 +36,7 @@ export const AgentTalkIcon = LuBot;
  * conversations with teammates' agents, folded to one line until opened
  * (no message text until then), with Pause, a teammate match waiting for Connect or No,
  * and one I said yes to that waits for the teammate's yes. Those I said no to
- * fold into one line. Nothing shows
+ * fold into one line. A settled or paused conversation is grey. Nothing shows
  * for a session that never talked with one and has no match waiting.
  */
 export function AgentTalkPanel({ paneId }: { paneId: string }) {
@@ -72,8 +72,8 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 		<div
 			className={cn(
 				"space-y-1 border-b px-4 py-1 text-xs",
-				// Only settled matches left: nothing to act on, so no colour.
-				(data?.length || live.length) && AGENT_TALK.bar,
+				// Nothing going on and nothing to act on: no colour.
+				(data?.some((c) => !isQuiet(c)) || live.length) && AGENT_TALK.bar,
 			)}
 		>
 			{live.map(row)}
@@ -94,45 +94,65 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 							/>
 							<span
 								className={cn(
-									"flex size-5 shrink-0 items-center justify-center rounded-full ring-1 ring-sky-500/30",
-									AGENT_TALK.badge,
+									"flex size-5 shrink-0 items-center justify-center rounded-full ring-1",
+									isQuiet(c)
+										? "bg-secondary text-muted-foreground ring-border"
+										: cn("ring-sky-500/30", AGENT_TALK.badge),
 								)}
 							>
 								<LuBot className="size-3" />
 							</span>
-							<TeammateFaces name={c.name} />
+							<span
+								className={cn("flex", isQuiet(c) && "opacity-60 grayscale")}
+							>
+								<TeammateFaces name={c.name} />
+							</span>
 							<span
 								className={cn(
 									"truncate text-xs font-semibold group-hover:opacity-80",
-									AGENT_TALK.text,
+									isQuiet(c) ? "text-muted-foreground" : AGENT_TALK.text,
 								)}
 							>
 								{c.group ? `Agents of ${c.name}` : `${c.name}'s agent`}
 							</span>
-							<span className="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium leading-4 text-muted-foreground">
+							<span
+								className={cn(
+									"shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4 text-muted-foreground",
+									isQuiet(c) ? "bg-secondary" : "bg-sky-500/15",
+								)}
+							>
 								{c.messages.length} {c.messages.length === 1 ? "turn" : "turns"}
-								{c.paused && " · replies paused, still connected"}
+								{c.settled
+									? " · settled"
+									: c.paused && " · replies paused, still connected"}
 							</span>
 						</button>
-						<button
-							type="button"
-							onClick={() => pause.mutate({ id: c.id, paused: !c.paused })}
-							title={
-								c.paused
-									? "Let both agents reply again"
-									: "Stop both agents from replying. Nobody leaves the conversation: Resume goes on where it stopped."
-							}
-							className="flex shrink-0 items-center gap-1.5 rounded-md border border-sky-500/30 px-2 py-px text-xs font-medium text-muted-foreground transition-colors hover:bg-sky-500/25 hover:text-foreground"
-						>
-							{c.paused ? (
-								<LuPlay className="size-3" />
-							) : (
-								<LuPause className="size-3" />
-							)}
-							{c.paused ? "Resume replies" : "Pause replies"}
-						</button>
+						{!c.settled && (
+							<button
+								type="button"
+								onClick={() => pause.mutate({ id: c.id, paused: !c.paused })}
+								title={
+									c.paused
+										? "Let both agents reply again"
+										: "Stop both agents from replying. Nobody leaves the conversation: Resume goes on where it stopped."
+								}
+								className={cn(
+									"flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-px text-xs font-medium text-muted-foreground transition-colors hover:text-foreground",
+									c.paused
+										? "border-border hover:bg-secondary"
+										: "border-sky-500/30 hover:bg-sky-500/25",
+								)}
+							>
+								{c.paused ? (
+									<LuPlay className="size-3" />
+								) : (
+									<LuPause className="size-3" />
+								)}
+								{c.paused ? "Resume replies" : "Pause replies"}
+							</button>
+						)}
 					</div>
-					{c.quietSince && (
+					{c.quietSince && !c.settled && (
 						<p className="ml-[3.25rem] cursor-text select-text text-xs text-muted-foreground">
 							No reply since{" "}
 							{new Date(c.quietSince).toLocaleTimeString(undefined, {
@@ -165,6 +185,9 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 }
 
 type Conversation = ElectronRouterOutputs["agentTalk"]["conversations"][number];
+
+/** No turn is coming: shown grey. */
+const isQuiet = (c: Conversation) => c.settled || c.paused;
 
 /**
  * A conversation's turns as chat bubbles: mine on the right, theirs on the
