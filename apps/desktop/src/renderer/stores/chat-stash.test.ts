@@ -1,5 +1,10 @@
 import { beforeEach, expect, test } from "bun:test";
-import { type StashedMessage, textsOnly, useChatStash } from "./chat-stash";
+import {
+	KEEP_PER_SESSION,
+	type StashedMessage,
+	textsOnly,
+	useChatStash,
+} from "./chat-stash";
 
 const file = (name: string): StashedMessage["files"][number] => ({
 	preview: { url: name, name, file: true },
@@ -46,4 +51,14 @@ test("a restart keeps the texts and not the attachments", () => {
 			two: [stash("c", "", [file("z")])],
 		}),
 	).toEqual({ one: [stash("a", "words")] });
+});
+
+test("storage is bounded: the newest stashes of the last sessions", () => {
+	const many = Array.from({ length: 60 }, (_, i) => stash(`${i}`));
+	const stored = textsOnly(
+		Object.fromEntries(many.map(({ id }) => [`pane-${id}`, many])),
+	);
+	expect(Object.keys(stored)).toHaveLength(50);
+	expect(stored["pane-59"]).toEqual(many.slice(-KEEP_PER_SESSION));
+	expect(stored["pane-0"]).toBeUndefined();
 });
