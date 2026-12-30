@@ -248,7 +248,7 @@ export function TasksPage({
 			<div className="flex min-h-0 flex-1">
 				<div
 					className={cn(
-						"flex h-full w-full shrink-0 flex-col border-r border-border md:w-[37%] md:min-w-[340px] md:max-w-[500px]",
+						"flex h-full w-full shrink-0 flex-col border-r border-border md:w-[37%] md:min-w-[340px] md:max-w-[620px]",
 						(selected || openTalk || isWeek) && "max-md:hidden",
 					)}
 				>

@@ -19,7 +19,7 @@ import { usePendingFocus } from "../hooks/usePendingFocus";
 import { type SimpleStatus, STATUS_LABEL, sourceRating } from "./simple-rows";
 import { startTask } from "./start-task";
 import { TaskHelpers } from "./TaskHelpers";
-import { COLUMN, TaskTimeline } from "./TaskTimeline";
+import { TaskTimeline } from "./TaskTimeline";
 import { Btn, FIELD } from "./ui";
 import type { RowActions } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
@@ -58,9 +58,10 @@ export function TaskPane({
 	}, [paneId]);
 
 	return (
-		<article className="flex h-full min-w-0 flex-col">
-			<header className="shrink-0 border-b border-border px-6 pt-5 pb-4">
-				<div className={cn(COLUMN, "space-y-3")}>
+		<article className="@container h-full min-w-0">
+			{/* With room to spare, its facts are a panel beside the timeline. */}
+			<div className="flex h-full flex-col @min-[1060px]:grid @min-[1060px]:grid-cols-[minmax(0,1200px)_300px] @min-[1060px]:grid-rows-[auto_minmax(0,1fr)]">
+				<header className="shrink-0 space-y-3 px-6 pt-5 pb-3 @min-[1060px]:col-span-2 @min-[1060px]:pb-1">
 					<div className="flex flex-wrap items-start gap-3">
 						<Btn className="md:hidden" onClick={onBack}>
 							Back
@@ -116,17 +117,17 @@ export function TaskPane({
 							onOnHost={setOnHost}
 						/>
 					</div>
-					<Facts row={row} />
-				</div>
-			</header>
-			<TaskTimeline
-				row={row}
-				tasks={tasks}
-				actions={actions}
-				onStart={(note, autopilot) =>
-					startTask(row, tasks, { autopilot, onHost }, note)
-				}
-			/>
+				</header>
+				<Facts row={row} />
+				<TaskTimeline
+					row={row}
+					tasks={tasks}
+					actions={actions}
+					onStart={(note, autopilot) =>
+						startTask(row, tasks, { autopilot, onHost }, note)
+					}
+				/>
+			</div>
 		</article>
 	);
 }
@@ -140,11 +141,11 @@ const DOT: Record<SimpleStatus, string> = {
 	todo: "bg-muted-foreground",
 };
 
-/** The task in one line: where it stands, what you can set on it, and who it is with. */
+/** The task in one line, or a panel when there is room: where it stands, what you can set on it, and who it is with. */
 function Facts({ row }: { row: SimpleRow }) {
 	const photo = useTeammate(row.person)?.photo;
 	return (
-		<dl className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[12px]">
+		<dl className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1.5 border-b border-border px-6 pb-4 text-[12px] @min-[1060px]:col-start-2 @min-[1060px]:row-start-2 @min-[1060px]:my-4 @min-[1060px]:mr-6 @min-[1060px]:flex-col @min-[1060px]:flex-nowrap @min-[1060px]:items-stretch @min-[1060px]:gap-y-3 @min-[1060px]:self-start @min-[1060px]:rounded-xl @min-[1060px]:border @min-[1060px]:bg-card/60 @min-[1060px]:p-4">
 			<dt className="sr-only">Status</dt>
 			<dd className="flex items-center gap-1.5 font-medium">
 				<span
@@ -174,7 +175,7 @@ function Details({ item }: { item: AllItem }) {
 	const project = useTaskMeta((s) => s.projects[item.key] ?? "");
 	return (
 		<>
-			<span className="[&_button]:text-[12px] [&_button]:opacity-100">
+			<span className="[&_button]:text-[12px] [&_button]:opacity-100 @min-[1060px]:-ml-1.5">
 				<DueChip
 					itemKey={item.key}
 					title={item.title}
@@ -234,7 +235,7 @@ const PICK =
 	"max-w-[160px] cursor-pointer [field-sizing:content] rounded-[6px] bg-transparent py-0.5 font-medium text-foreground outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring [&>option]:bg-popover";
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
-	<div className="flex items-center gap-1.5">
+	<div className="flex items-center gap-1.5 @min-[1060px]:justify-between">
 		<dt className="text-muted-foreground">{name}</dt>
 		<dd className="flex items-center gap-1.5 font-medium">{children}</dd>
 	</div>

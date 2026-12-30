@@ -96,7 +96,7 @@ export function TaskTimeline({
 		<section
 			aria-label="Timeline"
 			className={cn(
-				"flex min-h-0 flex-1 flex-col",
+				"flex min-h-0 flex-1 flex-col @min-[1060px]:col-start-1 @min-[1060px]:row-start-2",
 				!whole && "overflow-y-auto px-6 py-4",
 			)}
 		>
@@ -104,7 +104,7 @@ export function TaskTimeline({
 				className={cn(
 					whole
 						? "flex min-h-0 flex-1 flex-col"
-						: [COLUMN, "rounded-xl border border-border bg-card/60 pb-4"],
+						: "rounded-xl border border-border bg-card/60 pb-4",
 				)}
 			>
 				<header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -203,9 +203,6 @@ export function TaskTimeline({
 		</section>
 	);
 }
-
-/** The width a task is read at, however wide the window. */
-export const COLUMN = "mx-auto w-full max-w-[900px]";
 
 const TEXT_BUTTON =
 	"text-[12px] font-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:underline";

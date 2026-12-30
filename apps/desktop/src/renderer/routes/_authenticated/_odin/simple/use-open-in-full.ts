@@ -10,11 +10,17 @@ export function useOpenInFull() {
 		useSimpleMode.getState().setOn(false);
 		if (paneId) usePendingFocus.getState().focus(paneId);
 		void navigate({ to: paneId ? "/board" : "/all" });
-		toast("This is the full Odin", {
+		const notice = toast("This is the full Odin", {
 			action: {
 				label: "Back to Simple mode",
 				onClick: () => useSimpleMode.getState().setOn(true),
 			},
+		});
+		// However you go back, the notice goes too.
+		const stop = useSimpleMode.subscribe((s) => {
+			if (!s.on) return;
+			toast.dismiss(notice);
+			stop();
 		});
 	};
 }
