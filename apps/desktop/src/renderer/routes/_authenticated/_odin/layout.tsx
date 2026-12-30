@@ -17,6 +17,7 @@ import { parseBinding, useBinding, useHotkey } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useLaunchLimits } from "renderer/stores/launch-limits";
 import { useTabsStore } from "renderer/stores/tabs/store";
+import type { ClaudeSpend } from "shared/claude-spend";
 import {
 	type LaunchLimits,
 	type MachineLoad,
@@ -149,15 +150,24 @@ function usageStatus(
 	window: ClaudeUsageWindow,
 ): StatusItem {
 	return {
-		tone:
-			window.percent >= 90
-				? "danger"
-				: window.percent >= 75
-					? "attention"
-					: "ok",
+		tone: usageTone(window.percent),
 		bar: `${label} ${window.percent}%`,
 		detail: `${name}: ${window.percent}% used${resetsIn(window.resetsAt)}.`,
 	};
+}
+
+function spendStatus({ used, limit, percent }: ClaudeSpend): StatusItem {
+	return {
+		tone: usageTone(percent),
+		bar: `month ${used} of ${limit}`,
+		detail: limit
+			? `This month: ${used} of ${limit} in usage credits (${percent}%).`
+			: `This month: ${used} in usage credits, no limit set.`,
+	};
+}
+
+function usageTone(percent: number): StatusTone {
+	return percent >= 90 ? "danger" : percent >= 75 ? "attention" : "ok";
 }
 
 function resetsIn(resetsAt: string | null): string {
@@ -170,6 +180,8 @@ function resetsIn(resetsAt: string | null): string {
 type ClaudeUsage = {
 	fiveHour: ClaudeUsageWindow | null;
 	week: ClaudeUsageWindow | null;
+	/** Missing from a reading an older Odin stored. */
+	month?: ClaudeSpend | null;
 };
 
 const CLAUDE_USAGE_KEY = "odin:last-claude-usage";
@@ -191,11 +203,15 @@ function useLastClaudeUsage(
 		} catch {}
 	}
 	if (!last) return null;
-	const live = (w: ClaudeUsageWindow | null) =>
+	const live = <T extends { resetsAt: string | null }>(w?: T | null) =>
 		w && (!w.resetsAt || new Date(w.resetsAt).getTime() > Date.now())
 			? w
 			: null;
-	return { fiveHour: live(last.fiveHour), week: live(last.week) };
+	return {
+		fiveHour: live(last.fiveHour),
+		week: live(last.week),
+		month: live(last.month),
+	};
 }
 
 /**
@@ -369,7 +385,7 @@ function OdinShell() {
 			setFreeing(false);
 		}
 	};
-	// Claude plan usage - the 5-hour window and the week, as /usage shows them.
+	// Claude usage - the 5-hour window, the week and the month's credits.
 	// The endpoint 429s when polled hard (every Claude Code CLI hits it too)
 	// and a failed read comes back null - so poll gently and keep showing the
 	// last good reading rather than dropping the pill. The reading lives in
@@ -787,6 +803,7 @@ function StatusPill({
 	const items: StatusItem[] = [
 		usage?.fiveHour && usageStatus("5h", "5-hour window", usage.fiveHour),
 		usage?.week && usageStatus("week", "This week", usage.week),
+		usage?.month && spendStatus(usage.month),
 		thisMac,
 		...remoteHosts.map(([host, sessions], i): StatusItem => {
 			const gate = gates[i]?.data;
