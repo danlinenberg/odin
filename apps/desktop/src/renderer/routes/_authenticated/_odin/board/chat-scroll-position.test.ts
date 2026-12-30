@@ -39,7 +39,15 @@ test("a narrower chat, where the row is twice as tall, opens at the same lines",
 });
 
 test("in the gap above a row, the anchor is that row, a little before its top", () => {
-	expect(chatAnchorAt(rows, 106)).toEqual({ id: "b", part: -0.01 });
+	expect(chatAnchorAt(rows, 106)).toEqual({ id: "b", part: 0, pixelsAbove: 4 });
+});
+
+test("a place above a row holds when that row grows, as a wrench does into its reply", () => {
+	const anchor = chatAnchorAt([{ id: "w", top: 800, bottom: 828 }], 500);
+	if (!anchor) throw new Error("no anchor");
+	expect(chatAnchorTop([{ id: "w", top: 800, bottom: 1200 }], anchor)).toBe(
+		500,
+	);
 });
 
 test("a row that is not loaded gives no position, and no rows no anchor", () => {

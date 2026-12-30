@@ -23,6 +23,7 @@ import {
 	earlierCommandsText,
 	elapsedLabel,
 	filedUnder,
+	hasReplyBeside,
 	interruptClaude,
 	isAnswerItem,
 	isApprovalItem,
@@ -70,6 +71,7 @@ import {
 	withoutDeleted,
 	withoutDraftCopies,
 	withoutMediaPaths,
+	workedAround,
 	yourQueued,
 } from "./ChatView";
 import { unrecordedSteps } from "./screen-steps";
@@ -1427,20 +1429,36 @@ describe("ToolGroup", () => {
 		{ kind: "tool", id: "t1", name: "Bash", input: {}, result: "ok" } as const,
 	];
 
-	test("the Worked toggle opens the line, before its first words", () => {
-		const html = renderToStaticMarkup(
-			createElement(ToolGroup, {
-				group,
-				lead: createElement("p", null, "Three new findings are confirmed."),
-			}),
-		);
-		const toggle = html.indexOf('aria-label="Worked"');
-		const line = html.indexOf("Three new findings");
-		expect(toggle).toBeGreaterThan(-1);
-		expect(line).toBeGreaterThan(toggle);
-		// The line fills the row; the toggle sits on its first row.
-		expect(html).toContain('<div class="min-w-0 flex-1"><p>Three new');
-		expect(html).toContain("items-start");
+	const user = { kind: "user", id: "u1", text: "check it" } as const;
+	const reply = (id: string) => ({ kind: "text", id, text: "Done." }) as const;
+	const run = (id: string) => [
+		{ kind: "tool", id, name: "Bash", input: {}, result: "ok" } as const,
+	];
+
+	test("a reply carries the run before it and the run after it", () => {
+		const all = [user, run("t1"), reply("r1"), run("t2"), reply("r2")];
+		expect(workedAround(all, 2)?.steps.map((item) => item.id)).toEqual([
+			"t1",
+			"t2",
+		]);
+		expect(workedAround(all, 4)).toBeUndefined();
+		expect(hasReplyBeside(all, 1)).toBe(true);
+		expect(hasReplyBeside(all, 3)).toBe(true);
+	});
+
+	test("a run that ended in an error marks the reply, whichever side it is on", () => {
+		const failed = run("t1").map((item) => ({ ...item, isError: true }));
+		expect(
+			workedAround([user, failed, reply("r1"), run("t2")], 2)?.failed,
+		).toBe(true);
+		expect(
+			workedAround([user, run("t1"), reply("r1"), run("t2")], 2)?.failed,
+		).toBe(false);
+	});
+
+	test("a run with no reply beside it keeps its own row", () => {
+		const all = [user, run("t1"), { ...user, id: "u2" }];
+		expect(hasReplyBeside(all, 1)).toBe(false);
 	});
 
 	test("alone on its row, the toggle keeps the mark's height", () => {

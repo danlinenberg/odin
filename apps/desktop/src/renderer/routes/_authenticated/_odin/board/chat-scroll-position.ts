@@ -5,7 +5,7 @@
  * above it, and a share of its height still points at the same lines after
  * the chat got wider or narrower, where a scroll offset in pixels would not.
  */
-export type ChatAnchor = { id: string; part: number };
+export type ChatAnchor = { id: string; part: number; pixelsAbove?: number };
 /** A row's edges, measured from the top of the scrolled content. */
 export type ChatRow = { id: string; top: number; bottom: number };
 
@@ -26,6 +26,8 @@ export function chatAnchorAt(
 ): ChatAnchor | null {
 	const row = rows.find((row) => row.bottom > scrollTop) ?? rows.at(-1);
 	if (!row) return null;
+	if (scrollTop < row.top)
+		return { id: row.id, part: 0, pixelsAbove: row.top - scrollTop };
 	return {
 		id: row.id,
 		part: (scrollTop - row.top) / Math.max(1, row.bottom - row.top),
@@ -38,5 +40,7 @@ export function chatAnchorTop(
 	anchor: ChatAnchor,
 ): number | null {
 	const row = rows.find((row) => row.id === anchor.id);
-	return row ? row.top + anchor.part * (row.bottom - row.top) : null;
+	if (!row) return null;
+	const place = row.top + anchor.part * (row.bottom - row.top);
+	return place - (anchor.pixelsAbove ?? 0);
 }
