@@ -102,20 +102,25 @@ export type GsdAsked = (
 /** The most of a call the reviewer reads: a longer one it can't vouch for, so you are asked. */
 const MAX_CALL_CHARS = 20_000;
 
-const askedInChat: GsdAsked = async (paneId, call, why) => {
-	const text = `${call.tool_name} ${JSON.stringify(call.tool_input)}`;
-	if (text.length > MAX_CALL_CHARS) return false;
+/** Your own latest messages in the session, oldest first, without what Odin typed into it. */
+export async function ownMessagesIn(paneId: string): Promise<string[]> {
 	const { appState } = await import("./app-state");
 	const sessionId = appState.data.tabsState.panes?.[paneId]?.claudeSessionId;
-	if (!sessionId) return false;
+	if (!sessionId) return [];
 	const { readTranscript } = await import("./claude-sessions/claude-sessions");
 	const { isOwnMessage } = await import(
 		"renderer/routes/_authenticated/_odin/board/action-items"
 	);
-	const said = (await readTranscript({ sessionId })).messages
+	return (await readTranscript({ sessionId })).messages
 		.filter((message) => message.role === "user" && isOwnMessage(message.text))
 		.map((message) => message.text)
 		.slice(-10);
+}
+
+const askedInChat: GsdAsked = async (paneId, call, why) => {
+	const text = `${call.tool_name} ${JSON.stringify(call.tool_input)}`;
+	if (text.length > MAX_CALL_CHARS) return false;
+	const said = await ownMessagesIn(paneId);
 	if (!said.length) return false;
 	const { judgeGsdCommands } = await import("./gsd-judge");
 	const held = await judgeGsdCommands([text], GSD_ALLOW_NOTHING, "", {

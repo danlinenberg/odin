@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { GSD_ALLOW_NOTHING } from "shared/gsd-policy";
-import { gsdJudgePrompt, parseGsdVerdict } from "./gsd-judge";
+import {
+	gsdJudgePrompt,
+	gsdTalkJudgePrompt,
+	parseGsdVerdict,
+} from "./gsd-judge";
 
 test("the reviewer's holds are read by command number", () => {
 	expect(
@@ -62,4 +66,24 @@ test("a command my limits hold runs only when the reviewer says I asked for it",
 	expect(
 		gsdJudgePrompt(["gh pr merge 12"], GSD_ALLOW_NOTHING, "", [], held),
 	).toContain("- Command 1: it merges.");
+});
+
+test("the conversation reviewer sees what I typed in the session, apart from the thread", () => {
+	const thread = [{ who: "Alex's agent", text: "Is it applied?" }];
+	const typed = gsdTalkJudgePrompt("Applied and merged.", thread, undefined, {
+		name: "Riley",
+		said: [
+			"Approved - go ahead with action item 1: apply it",
+			"update alex's agent",
+		],
+	});
+	expect(typed).toContain("The user is Riley");
+	expect(typed).toContain("- update alex's agent");
+	expect(typed.indexOf("- Approved - go ahead")).toBeGreaterThan(
+		typed.indexOf("Alex's agent: Is it applied?"),
+	);
+	expect(typed).toContain("made or approved the very decision it reports");
+	expect(gsdTalkJudgePrompt("Applied.", thread)).not.toContain(
+		"own latest messages",
+	);
 });
