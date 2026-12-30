@@ -110,6 +110,18 @@ export function SimpleShell({
 		!page && open && "week" in open
 			? "week"
 			: SCHEDULE.find(({ id }) => id === page?.to)?.id;
+	const scheduleTabs = scheduleTab && (
+		<Segments
+			label="Schedule"
+			value={scheduleTab}
+			options={[...SCHEDULE]}
+			onChange={(id) => {
+				if (id !== "week") return void navigate({ to: id });
+				setOpen({ week: true });
+				void showTasks();
+			}}
+		/>
+	);
 
 	useNewTaskShortcut(() => {
 		// A narrow window shows an open task in the place of the list and its box.
@@ -178,18 +190,7 @@ export function SimpleShell({
 					/>
 				</div>
 				{scheduleTab ? (
-					<div className="min-w-0 [&_button]:py-0">
-						<Segments
-							label="Schedule"
-							value={scheduleTab}
-							options={[...SCHEDULE]}
-							onChange={(id) => {
-								if (id !== "week") return void navigate({ to: id });
-								setOpen({ week: true });
-								void showTasks();
-							}}
-						/>
-					</div>
+					<div className="max-md:hidden [&_button]:py-0">{scheduleTabs}</div>
 				) : (
 					page && (
 						<span className="text-[12px] font-semibold">{page.label}</span>
@@ -213,6 +214,12 @@ export function SimpleShell({
 					}}
 				/>
 			</TopBar>
+			{/* A narrow window has no room for them in the top bar. */}
+			{scheduleTabs && (
+				<div className="shrink-0 border-b border-border px-3 py-1.5 md:hidden">
+					{scheduleTabs}
+				</div>
+			)}
 			<UpdateBanner />
 			{/* The welcome screen asks for the sign-in itself, with the task. */}
 			{!isWelcome && <ClaudeSignInBanner />}
