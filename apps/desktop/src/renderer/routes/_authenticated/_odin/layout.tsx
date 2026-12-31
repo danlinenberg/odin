@@ -718,7 +718,7 @@ function OdinShell() {
 					<div className="flex items-center gap-1.5">
 						<button
 							type="button"
-							title="One screen, built around your tasks. Menu > Full Odin brings you back"
+							title="Simple mode: one screen, built around your tasks. Menu > Full Odin brings you back"
 							onClick={() => {
 								setSimple(true);
 								void navigate({ to: "/all" });
