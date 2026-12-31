@@ -222,6 +222,7 @@ import {
 	remoteFrozenReason,
 	remoteLaunchBlocker,
 } from "shared/launch-gate";
+import { neverTurnedOn } from "shared/never-turned-on";
 import { type OdinRule, ruleHooks } from "shared/odin-rules";
 import { remoteShellCommand } from "shared/remote-shell-command";
 import type { Client } from "ssh2";
@@ -701,6 +702,62 @@ async function launchPlace(
 	if (!clusterExtras().length) return { host: name, why: null };
 	const picked = (await pickHost(3_000))?.host ?? host;
 	return { host: picked.name || picked.instanceId, why: null };
+}
+
+/** Keeps these connectors' tokens on the host, and takes the others off it. */
+async function setHostConnectors(input: HostConnector[]) {
+	const host = readOdinConfig().remoteHost;
+	if (!host) throw new Error("No remote host is set up.");
+	// A connector off drops the host's own sign-in for it there too.
+	const next = hostFrom({
+		...host,
+		connectors: input,
+		jiraHostSignIn: input.includes("jira") && host.jiraHostSignIn,
+		notionHostSignIn: input.includes("notion") && host.notionHostSignIn,
+	});
+	const kept = await withAwsSignIn(host, () => pushHostTokens(next, input));
+	// The host as it is now: a Jira sign-in that landed meanwhile stays.
+	const now = readOdinConfig().remoteHost ?? host;
+	updateOdinConfig({
+		remoteHost: {
+			...now,
+			connectors: input,
+			jiraHostSignIn: input.includes("jira") && now.jiraHostSignIn,
+			notionHostSignIn: input.includes("notion") && now.notionHostSignIn,
+		},
+	});
+	return kept;
+}
+
+/** One try per profile until Odin restarts: a sign-in you turned down isn't asked for on every task. */
+const simpleTurnOns = new Map<string, Promise<void>>();
+
+/**
+ * A task started in Simple mode turns on a host Odin connected to by itself,
+ * with every connector, as the switch in Settings does the first time.
+ * Nothing goes to the host before Claude is approved, and a failure leaves
+ * the switch off.
+ */
+async function turnOnForSimple(): Promise<void> {
+	const profileId = activeProfileId();
+	const tried = simpleTurnOns.get(profileId);
+	if (tried) return tried.catch(() => {});
+	const host = readOdinConfig().remoteHost;
+	if (!host || !neverTurnedOn(host)) return;
+	const turnOn = async () => {
+		await ensureClaudeToken();
+		// The approval can take minutes: a profile switched to meanwhile is not this one's.
+		if (activeProfileId() !== profileId) return;
+		await setHostConnectors([...HOST_CONNECTORS]);
+		const now = readOdinConfig().remoteHost;
+		if (activeProfileId() !== profileId || !now) return;
+		updateOdinConfig({ remoteHost: { ...now, on: true } });
+		usedWhileOff.clear();
+		void refreshHostTokens();
+	};
+	const turningOn = turnOn();
+	simpleTurnOns.set(profileId, turningOn);
+	return turningOn;
 }
 
 /** Where Odin looks for hosts until a region is picked, as Settings shows it. */
@@ -1671,6 +1728,8 @@ export const createRemoteHostRouter = () =>
 				);
 			else if (input) void refreshHostTokens();
 		}),
+		/** Before a task starts in Simple mode: see turnOnForSimple. */
+		turnOnForSimple: publicProcedure.mutation(() => turnOnForSimple()),
 		/** Settings > Remote > Auto-start new tasks: the sources switched on. */
 		autoStart: publicProcedure.query(
 			() => readOdinConfig().autoStartSources ?? [],
@@ -1723,28 +1782,7 @@ export const createRemoteHostRouter = () =>
 		setConnectors: publicProcedure
 			.input(z.array(z.enum(HOST_CONNECTORS)))
 			.mutation(async ({ input }) => {
-				const host = readOdinConfig().remoteHost;
-				if (!host) throw new Error("No remote host is set up.");
-				// A connector off drops the host's own sign-in for it there too.
-				const next = hostFrom({
-					...host,
-					connectors: input,
-					jiraHostSignIn: input.includes("jira") && host.jiraHostSignIn,
-					notionHostSignIn: input.includes("notion") && host.notionHostSignIn,
-				});
-				const kept = await withAwsSignIn(host, () =>
-					pushHostTokens(next, input),
-				);
-				// The host as it is now: a Jira sign-in that landed meanwhile stays.
-				const now = readOdinConfig().remoteHost ?? host;
-				updateOdinConfig({
-					remoteHost: {
-						...now,
-						connectors: input,
-						jiraHostSignIn: input.includes("jira") && now.jiraHostSignIn,
-						notionHostSignIn: input.includes("notion") && now.notionHostSignIn,
-					},
-				});
+				const kept = await setHostConnectors(input);
 				return { kept };
 			}),
 		/**
