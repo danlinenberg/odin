@@ -51,10 +51,14 @@ export async function newestProject(
 
 /** The title only: nothing else of the conversation reaches the window. */
 async function newestConversation(): Promise<ComputerFacts["conversation"]> {
+	// Huginn's chats open with no launch prompt, so fromOdin misses them. Every
+	// session Odin ran has its id here.
+	const ranInOdin = cardProfiles();
 	const { sessions } = await searchSessions({
 		limit: 5,
 		maxFiles: 30,
 		fromOdin: false,
+		includes: (sessionId) => !(sessionId in ranInOdin),
 	});
 	const found = sessions.find(({ cwd }) => cwd && existsSync(cwd));
 	if (!found?.cwd) return null;
@@ -68,13 +72,15 @@ async function newestConversation(): Promise<ComputerFacts["conversation"]> {
 	};
 }
 
-/** A board card of this profile, open or closed since. */
-function hasHistory(): boolean {
+/** Whose board cards there are, open or closed since. */
+function cardHistory() {
 	const profiles = cardProfiles();
 	const active = activeProfileId();
-	return Object.keys(cardTitles()).some(
-		(id) => profileOf(profiles[id]) === active,
-	);
+	const owners = Object.keys(cardTitles()).map((id) => profileOf(profiles[id]));
+	return {
+		hasHistory: owners.includes(active),
+		usedElsewhere: owners.some((owner) => owner !== active),
+	};
 }
 
 export async function readComputerFacts(): Promise<ComputerFacts> {
@@ -110,6 +116,6 @@ export async function readComputerFacts(): Promise<ComputerFacts> {
 		connections: accounts
 			? accounts.filter((account) => account.configured).length
 			: null,
-		hasHistory: hasHistory(),
+		...cardHistory(),
 	};
 }

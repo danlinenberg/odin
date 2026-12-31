@@ -154,6 +154,22 @@ class Computer {
 			`${said("user", firstMessage)}\n${said("assistant", "On it.")}\n`,
 		);
 	}
+	/** Sessions Odin ran before: Claude session id to its card's profile and title. */
+	addCards(cards: Record<string, { profile: string; title?: string }>) {
+		const dir = join(this.home, ".odin");
+		mkdirSync(dir, { recursive: true });
+		const save = (file: string, field: "profile" | "title") =>
+			writeFileSync(
+				join(dir, file),
+				JSON.stringify(
+					Object.fromEntries(
+						Object.entries(cards).map(([id, card]) => [id, card[field]]),
+					),
+				),
+			);
+		save("card-profiles.json", "profile");
+		save("card-titles.json", "title");
+	}
 	/** What a session was asked and says, and the brief written about it. */
 	answerWith(asked: string, says: string, brief: string) {
 		const said = (type: string, content: unknown) =>
@@ -384,6 +400,11 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		const id = crypto.randomUUID();
 		pc.addRepo();
 		pc.addConversation(id, "Make the export button faster");
+		// A chat with Huginn, newer: Odin's own, so not one to pick up.
+		const huginn = crypto.randomUUID();
+		await sleep(20);
+		pc.addConversation(huginn, "Which plan do I need?");
+		pc.addCards({ [huginn]: { profile: "default" } });
 		pc.touch("login-ok");
 		await pc.boot();
 		await pc.sees('Pick up "Make the export button faster"', 60_000);
@@ -393,6 +414,24 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		if (!args.includes(`--resume\n${id}`))
 			throw new Error(`the session does not resume it: ${args}`);
 		await pc.sees(STARTED);
+	},
+	"new profile": async (pc) => {
+		pc.addRepo();
+		pc.addConversation(crypto.randomUUID(), "Make the export button faster");
+		pc.addCards({
+			[crypto.randomUUID()]: { profile: "work", title: "Plan the launch" },
+		});
+		pc.touch("login-ok");
+		await pc.boot();
+		await pc.sees(WELCOME, 60_000);
+		await pc.sees("Turn my notes into a plan");
+		await pc.seesNot("Pick up");
+		await pc.seesNot("What changed");
+		await pc.shoot("welcome");
+		if (
+			await pc.page(`!!document.querySelector('button[aria-pressed="true"]')`)
+		)
+			throw new Error("a task is picked before you pick one");
 	},
 	"no folders": async (pc) => {
 		pc.touch("login-ok");
