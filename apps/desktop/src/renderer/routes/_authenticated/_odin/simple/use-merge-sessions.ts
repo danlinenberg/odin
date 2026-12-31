@@ -172,6 +172,8 @@ export function useMergeSessions(tasks: TaskRows) {
 		toast.success(`Merged ${rows.length} tasks into one`, {
 			id,
 			description: "One new session carries their work on",
+			// Longer than most: the only way back once the old sessions ended.
+			duration: 15_000,
 			action: {
 				label: "Undo",
 				onClick: async () => {

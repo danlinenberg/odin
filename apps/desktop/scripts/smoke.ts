@@ -1803,7 +1803,8 @@ await step(
 			fakeClaudeRuns().some(
 				({ args }) =>
 					MERGE_TASKS.every((task) => args.includes(`. ${task}`)) &&
-					args.split(`Transcript: ${home}`).length === 3,
+					// Each file's full path, not the "~" one a host can't be sent.
+					args.match(/^Transcript: [^~\r\n]+\.jsonl\r?$/gm)?.length === 2,
 			),
 		);
 		const resumes = () =>
