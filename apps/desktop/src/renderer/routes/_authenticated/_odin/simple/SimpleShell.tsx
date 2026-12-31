@@ -78,7 +78,7 @@ export function SimpleShell({
 
 	const { stage, isWelcome } = useFirstRun();
 	const tasks = useTaskRows();
-	const { rows, found } = useSimpleRows(
+	const { rows, found, rowOn } = useSimpleRows(
 		tasks,
 		open && "key" in open ? (open.asked ?? null) : null,
 	);
@@ -280,6 +280,7 @@ export function SimpleShell({
 							<TasksPage
 								rows={rows}
 								found={found}
+								rowOn={rowOn}
 								tasks={tasks}
 								actions={actions}
 								open={open}
