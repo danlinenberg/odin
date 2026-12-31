@@ -7438,7 +7438,7 @@ function Composer({
 		<div className="px-4 pb-3 pt-1">
 			<div
 				className={cn(
-					"relative rounded-[14px] border border-border bg-background px-3 pb-2 pt-2.5 focus-within:border-primary/60",
+					"relative rounded-[14px] border border-border bg-background grey:not-focus-within:border-input grey:bg-card px-3 pb-2 pt-2.5 focus-within:border-primary/60",
 					bash && "border-pink-500/60 focus-within:border-pink-500",
 					dragging && "border-primary bg-primary/10",
 				)}

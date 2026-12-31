@@ -3172,7 +3172,7 @@ const SwitchRow = memo(function SwitchRow({
 					: open
 						? // The open row is outlined all round, not edged and tinted
 							// like a starred row, so it reads as the selection.
-							"bg-primary/30 font-semibold text-foreground shadow-[inset_0_0_0_1.5px_var(--primary)]"
+							"bg-primary/30 font-semibold text-foreground shadow-[inset_0_0_0_1.5px_var(--primary)] grey:bg-accent"
 						: picked
 							? "bg-primary/10 text-foreground"
 							: "text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -9374,7 +9374,7 @@ function DevBoardPage() {
 								// stay neutral - the colour says where they are, not what.
 								// A low floor, so zooming in narrows every column instead of
 								// pushing the last ones off screen.
-								"relative flex min-w-[120px] flex-1 flex-col overflow-hidden rounded-xl border bg-tertiary/85 bg-[linear-gradient(to_bottom,color-mix(in_oklab,var(--col)_9%,transparent),transparent_160px)]",
+								"relative flex min-w-[120px] flex-1 flex-col overflow-hidden rounded-xl border bg-tertiary/85 grey:bg-background bg-[linear-gradient(to_bottom,color-mix(in_oklab,var(--col)_9%,transparent),transparent_160px)]",
 								isDropTarget && dragOverIdle
 									? "border-primary bg-primary/15"
 									: "border-border",
@@ -9499,7 +9499,7 @@ function DevBoardPage() {
 					    traffic lights, and the native buttons eat the click. */}
 					<div
 						className={cn(
-							"@container absolute z-50 flex flex-col bg-tertiary",
+							"@container absolute z-50 flex flex-col bg-tertiary grey:bg-background",
 							"right-0 top-0 h-full max-w-full border-l border-border",
 						)}
 						style={{

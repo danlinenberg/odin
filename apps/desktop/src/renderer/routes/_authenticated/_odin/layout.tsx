@@ -640,7 +640,7 @@ function OdinShell() {
 			    a constant physical size (otherwise zooming out slides the bar under
 			    the lights). Same trick the stock TopBar uses. */}
 			<div
-				className="relative flex shrink-0 items-center gap-3 border-b border-border bg-tertiary/70 pr-3"
+				className="relative flex shrink-0 items-center gap-3 border-b border-border bg-tertiary/70 grey:bg-tertiary pr-3"
 				style={isMac ? { height: `${36 / zoomFactor}px` } : undefined}
 			>
 				<div
@@ -753,7 +753,7 @@ function OdinShell() {
 				    z-50), and pointer-events-auto beats the pointer-events: none a
 				    Radix modal puts on <body>. A click on it still dismisses a
 				    Radix dialog or menu, as any click outside one does. */}
-				<div className="hide-scrollbar pointer-events-auto relative z-[55] flex w-[52px] shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r border-border bg-tertiary/70 py-2.5 [&>*]:shrink-0">
+				<div className="hide-scrollbar pointer-events-auto relative z-[55] flex w-[52px] shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r border-border bg-tertiary/70 grey:bg-tertiary py-2.5 [&>*]:shrink-0">
 					{RAIL_ITEMS.map(renderRailItem)}
 					<div className="flex-1" />
 					{renderRailItem(SETTINGS_ITEM)}
