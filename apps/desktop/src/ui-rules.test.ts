@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { builtInThemes, lightTheme } from "shared/themes/built-in";
+import { builtInThemes, greyTheme, lightTheme } from "shared/themes/built-in";
 
 /**
  * UI rules that broke before and are cheap to hold with a scan: keyboard
@@ -126,7 +126,7 @@ describe("text contrast", () => {
 	});
 
 	// The dark faint token is held by odin-palette-contrast.test.ts.
-	test("light faint text reads at 4.5:1 on the light surfaces", () => {
+	test("light and grey faint text reads at 4.5:1 on its surfaces", () => {
 		const css = readFileSync(
 			join(import.meta.dir, "renderer/globals.css"),
 			"utf8",
@@ -134,9 +134,10 @@ describe("text contrast", () => {
 		const faint = [...css.matchAll(/--faint-foreground:\s*([^;]+);/g)].map(
 			(m) => m[1].trim(),
 		);
-		expect(faint.length).toBe(2);
-		const { ui } = lightTheme;
-		for (const surface of [ui.background, ui.card, ui.muted])
-			expect(contrast(faint[1], surface)).toBeGreaterThanOrEqual(4.5);
+		// Dark, Light, Grey: the order of their blocks in globals.css.
+		expect(faint.length).toBe(3);
+		for (const [i, { ui }] of [lightTheme, greyTheme].entries())
+			for (const surface of [ui.background, ui.card, ui.muted])
+				expect(contrast(faint[i + 1], surface)).toBeGreaterThanOrEqual(4.5);
 	});
 });

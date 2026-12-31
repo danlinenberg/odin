@@ -629,7 +629,7 @@ function OdinShell() {
 	return (
 		// The faint violet light over the top-left of every page is the shell's
 		// - it's what keeps a dark, mostly-neutral app from reading as grey.
-		<div className="flex h-full w-full flex-col bg-background bg-[radial-gradient(1200px_420px_at_18%_-160px,color-mix(in_oklab,var(--primary)_13%,transparent),transparent_70%)] text-foreground">
+		<div className="flex h-full w-full flex-col bg-background grey:bg-none bg-[radial-gradient(1200px_420px_at_18%_-160px,color-mix(in_oklab,var(--primary)_13%,transparent),transparent_70%)] text-foreground">
 			<ShellRunners
 				activeProfileId={activeProfileId}
 				isProfileLoading={isProfileLoading}

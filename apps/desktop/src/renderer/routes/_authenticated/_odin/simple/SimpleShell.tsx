@@ -180,7 +180,7 @@ export function SimpleShell({
 	return (
 		<div
 			data-simple-mode
-			className="flex h-full w-full flex-col bg-background bg-[radial-gradient(1200px_420px_at_18%_-160px,color-mix(in_oklab,var(--primary)_13%,transparent),transparent_70%)] text-foreground"
+			className="flex h-full w-full flex-col bg-background grey:bg-none bg-[radial-gradient(1200px_420px_at_18%_-160px,color-mix(in_oklab,var(--primary)_13%,transparent),transparent_70%)] text-foreground"
 		>
 			{renderRunners({ id: activeId, isLoading: isProfileLoading })}
 			<TopBar>

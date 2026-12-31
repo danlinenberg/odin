@@ -419,7 +419,7 @@ export function TasksPage({
 						className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-4"
 					>
 						{looksDone.length > 0 && isOn("today") && (
-							<div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-2 text-[12px]">
+							<div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 grey:border-working/50 grey:bg-working/10 px-2.5 py-2 text-[12px]">
 								<span className="min-w-32 flex-1">
 									{looksDone.length === 1
 										? "Odin thinks 1 task is already done"
@@ -436,7 +436,7 @@ export function TasksPage({
 							</div>
 						)}
 						{offered.length > 0 && isOn("today") && (
-							<div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-2 text-[12px]">
+							<div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 grey:border-working/50 grey:bg-working/10 px-2.5 py-2 text-[12px]">
 								<span className="min-w-32 flex-1">
 									{offered.length === 1
 										? "Odin can do 1 of these alone"

@@ -5,6 +5,8 @@
 /* dark: follows Odin's theme (the .dark class on <html>), not the OS: on a
    Windows set to light mode it left the Dark theme with light-mode images. */
 @custom-variant dark (&:is(.dark *));
+/* grey: only in the Odin Grey theme (applyTheme sets data-theme on <html>). */
+@custom-variant grey (&:is([data-theme="grey"] *));
 
 @source "./**/*.{ts,tsx}";
 @source "../../../../packages/ui/src/**/*.{ts,tsx}";
@@ -150,6 +152,38 @@
 	--danger-ink: color-mix(in oklab, var(--danger) 70%, black);
 }
 
+/* Odin Grey, a new install's theme: the surfaces the first paint needs before
+   the theme store hydrates, and what the store doesn't hold. */
+:root[data-theme="grey"] {
+	--background: #1a1a1a;
+	--foreground: #f3f3f3;
+	--card: #292929;
+	--border: #3f3f3f;
+	--tertiary: #0f0f0f;
+	--primary: #f0f0f0;
+	--muted-foreground: #b8b8b8;
+	--radius: 0.75rem;
+	--soft-foreground: #d8d8d8;
+	--faint-foreground: #b8b8b8;
+	--working: #74b6ff;
+	--attention: #ffc25c;
+	--success: #5fdca4;
+	--danger: #ff9daf;
+	--link: #f3f3f3;
+	--primary-ink: #f3f3f3;
+	--glow: 0%;
+	/* The raven's own violet (his panel, his notices): the working blue here. */
+	--color-violet-200: #cfe5ff;
+	--color-violet-300: #a9d2ff;
+	--color-violet-400: #74b6ff;
+	--color-violet-500: #3a80de;
+}
+/* A white link needs its line to be told from text. */
+[data-theme="grey"] :is(a, button).text-link {
+	text-decoration-line: underline;
+	text-underline-offset: 2px;
+}
+
 /* tw-animate-css's enter/exit always animate `filter: blur(…)`, even at 0, and a
    blur keeps the whole animation off the compositor - every popover, hover card,
    menu and dialog entrance repainted per frame on the main thread. Same keyframes
@@ -253,7 +287,8 @@
 /* A soft halo in a colour - glow-primary, glow-success … Pills and the
    status dots wear one; neutrals don't, a glow on grey says nothing. */
 @utility glow-* {
-	box-shadow: 0 0 5px color-mix(in oklab, --value(--color-*) 32%, transparent);
+	box-shadow: 0 0 5px
+		color-mix(in oklab, --value(--color-*) var(--glow, 32%), transparent);
 }
 
 @layer base {

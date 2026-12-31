@@ -10,7 +10,7 @@
 export const PILL = {
 	/** Odin's own doing - Night Agent, auto-started, automations, merged. */
 	brand:
-		"bg-gradient-to-r from-primary/30 to-working/15 text-primary-ink glow-primary",
+		"bg-gradient-to-r from-primary/30 to-working/15 text-primary-ink glow-primary grey:from-working/30 grey:text-working-ink",
 	/** In flight - a running agent, a live session. */
 	working:
 		"bg-gradient-to-r from-working/30 to-primary/15 text-working-ink glow-working",
@@ -35,16 +35,17 @@ export const PILL = {
  * for - glossy violet with a halo, and everything else is secondary, so violet
  * means "the next click" wherever you are. Done keeps its green: it's the one
  * action that is also a status. `selected` is the on-state of any tab, nav
- * item or toggle.
+ * item or toggle. Odin Grey (`grey:`) keeps colour for states: its primary is
+ * white, everything else grey, Done too.
  */
 export const BUTTON = {
 	primary:
-		"bg-gradient-to-b from-primary-ink to-primary text-primary-foreground shadow-[0_2px_12px_-3px_color-mix(in_oklab,var(--primary)_70%,transparent)] hover:brightness-110",
+		"bg-gradient-to-b from-primary-ink to-primary text-primary-foreground shadow-[0_2px_12px_-3px_color-mix(in_oklab,var(--primary)_70%,transparent)] hover:brightness-110 grey:shadow-none",
 	secondary:
-		"bg-secondary text-soft-foreground ring-1 ring-inset ring-border shadow-[inset_0_1px_0_rgb(255_255_255/0.04)] hover:bg-accent hover:text-foreground",
-	done: "bg-gradient-to-r from-success/25 to-success/10 text-success-ink ring-1 ring-inset ring-success/25 hover:from-success/35 hover:to-success/15",
+		"bg-secondary text-soft-foreground ring-1 ring-inset ring-border shadow-[inset_0_1px_0_rgb(255_255_255/0.04)] hover:bg-accent hover:text-foreground grey:ring-[#747474] grey:shadow-none grey:hover:bg-[#565656]",
+	done: "bg-gradient-to-r from-success/25 to-success/10 text-success-ink ring-1 ring-inset ring-success/25 hover:from-success/35 hover:to-success/15 grey:bg-none grey:bg-secondary grey:text-foreground grey:ring-[#747474] grey:hover:bg-[#565656]",
 	remind:
 		"bg-gradient-to-r from-attention/25 to-attention/10 text-attention-ink ring-1 ring-inset ring-attention/25 hover:from-attention/35 hover:to-attention/15",
 	selected:
-		"bg-gradient-to-r from-primary/20 to-primary/8 text-primary-ink ring-1 ring-inset ring-primary/30",
+		"bg-gradient-to-r from-primary/20 to-primary/8 text-primary-ink ring-1 ring-inset ring-primary/30 grey:bg-none grey:bg-secondary grey:text-foreground grey:ring-transparent",
 } as const;

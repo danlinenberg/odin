@@ -7,6 +7,9 @@
 		document.documentElement.classList.add(
 			themeType === "light" ? "light" : "dark",
 		);
+		// Nothing saved yet: a new install, which starts with DEFAULT_THEME_ID.
+		document.documentElement.dataset.theme =
+			localStorage.getItem("theme-id") ?? "grey";
 	} catch (_e) {
 		document.documentElement.classList.add("dark");
 	}

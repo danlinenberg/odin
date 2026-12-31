@@ -68,7 +68,7 @@ export function WeekView({
 				<div className="mr-auto">
 					<h2 className="text-[17px] font-semibold">Your next 7 days</h2>
 					<p className="mt-1 text-[12px] text-muted-foreground">
-						Odin starts the violet ones by itself. The others come back to you
+						Odin starts the coloured ones by itself. The others come back to you
 						on their day. Drag a task from the list to a day.
 					</p>
 				</div>
@@ -153,7 +153,7 @@ function Card({
 			className={cn(
 				"block rounded-lg border px-2 py-1.5",
 				who === "Odin"
-					? "border-primary/40 bg-primary/10"
+					? "border-primary/40 bg-primary/10 grey:border-working/50 grey:bg-working/10"
 					: "border-border bg-card",
 			)}
 		>
