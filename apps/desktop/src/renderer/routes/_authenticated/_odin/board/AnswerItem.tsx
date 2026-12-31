@@ -1,5 +1,6 @@
 import { toast } from "@odin/ui/sonner";
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
+import { SelectionContextMenu } from "renderer/components/MarkdownRenderer/components/SelectionContextMenu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { openUrl, startSignIn } from "renderer/stores/in-app-browser";
 import { useTabsStore } from "renderer/stores/tabs/store";
@@ -39,6 +40,7 @@ export function Inline({ text }: { text: string }) {
 					<button
 						type="button"
 						title={url}
+						data-href={url}
 						onClick={() => openUrl(url)}
 						className="text-link hover:underline"
 					>
@@ -119,6 +121,7 @@ export function AnswerItem({
 	const send = useSendToSession();
 	const [sent, setSent] = useState(false);
 	const [answer, setAnswer] = useState("");
+	const textRef = useRef<HTMLParagraphElement>(null);
 	const { text, options } = itemOptions(item);
 	const signIn = signInUrl(item);
 	const asks = isAnswerItem(item) || options.length > 0;
@@ -157,20 +160,26 @@ export function AnswerItem({
 	});
 	return (
 		<li className="flex flex-col gap-1.5 rounded-lg border border-attention/35 bg-attention/[0.07] px-3 py-2">
-			<p className="flex items-baseline gap-2 select-text cursor-text leading-snug">
-				<span className="font-semibold text-attention-ink">{number}.</span>
-				<span
-					className="min-w-0 break-words"
-					// Its link opens the sign-in too: your own browser's is no use to the session.
-					onClickCapture={(event) => {
-						if (!signIn || !(event.target as Element).closest("button")) return;
-						event.stopPropagation();
-						openSignIn();
-					}}
+			<SelectionContextMenu selectAllContainerRef={textRef}>
+				<p
+					ref={textRef}
+					className="flex items-baseline gap-2 select-text cursor-text leading-snug"
 				>
-					<Inline text={text} />
-				</span>
-			</p>
+					<span className="font-semibold text-attention-ink">{number}.</span>
+					<span
+						className="min-w-0 break-words"
+						// Its link opens the sign-in too: your own browser's is no use to the session.
+						onClickCapture={(event) => {
+							if (!signIn || !(event.target as Element).closest("button"))
+								return;
+							event.stopPropagation();
+							openSignIn();
+						}}
+					>
+						<Inline text={text} />
+					</span>
+				</p>
+			</SelectionContextMenu>
 			{sent ? (
 				<p className="pl-5 text-[12px] text-muted-foreground">Sent.</p>
 			) : (

@@ -55,6 +55,12 @@ test("a link in the item opens by its short name", () => {
 	]);
 });
 
+test("a link in the item gives its address to the right-click menu", () => {
+	expect(render("Check https://console.example.com/usage")).toContain(
+		'data-href="https://console.example.com/usage"',
+	);
+});
+
 test("a PR link in the item shows the PR's state and checks", () => {
 	const seed = (number: number, status: object) => {
 		const url = `https://github.com/acme/web/pull/${number}`;
