@@ -217,7 +217,7 @@ function Facts({ row, context }: { row: SimpleRow; context: TaskContext }) {
 				{row.item && <SourceFacts item={row.item} />}
 			</dl>
 			{row.pane ? (
-				<TaskBrief key={row.pane.id} pane={row.pane} source={row.url} />
+				<TaskBrief key={row.pane.id} pane={row.pane} />
 			) : (
 				<AboutTask context={context} />
 			)}
