@@ -235,6 +235,7 @@ export function SimpleShell({
 					)
 				)}
 				<div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />
+				<Raven />
 				<Btn
 					className="h-[22px] rounded-[6px] px-2 text-[11px] max-sm:hidden"
 					aria-label="Search all"
@@ -244,7 +245,6 @@ export function SimpleShell({
 					<LuSearch className="size-3" aria-hidden />
 					<span className="max-md:hidden">{searchKeys}</span>
 				</Btn>
-				<Raven />
 				<MoreMenu
 					onWeek={() => {
 						setOpen({ week: true });
