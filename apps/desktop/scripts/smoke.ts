@@ -668,6 +668,10 @@ await step(
 		await click("button", "Go to the empty list");
 		// Not "Nothing to do": a teammate's question may already be in the list.
 		await waitForText("show here too");
+		await click("button", "Connect Gmail");
+		await waitForText("Create an app password");
+		if ((await page<string>("location.hash")).startsWith("#/settings"))
+			throw new Error("connecting an app left the tasks for Settings");
 		await menu("Full Odin");
 		await rail("Dev Board");
 		await waitForText("next in line");
