@@ -857,27 +857,37 @@ function TaskRow({
 				draggable={draggable}
 				onDragStart={(e) => e.dataTransfer.setData(TASK_DRAG, row.key)}
 				className={cn(
-					"group relative flex items-start gap-3 px-3 transition-colors [content-visibility:auto]",
+					"group relative flex items-start gap-3 pr-3 pl-2 transition-colors [content-visibility:auto]",
 					isChild
-						? "pl-10 [contain-intrinsic-size:auto_34px]"
+						? "[contain-intrinsic-size:auto_34px]"
 						: "[contain-intrinsic-size:auto_60px]",
 					selected ? "bg-accent" : "hover:bg-accent/50",
 				)}
 			>
-				{/* The checkbox shows under the picture (beside a child's dot), so who
-				    the task is from stays in view. A click on either ticks the row. */}
+				{/* The checkbox keeps its own column at the left edge, so nothing moves
+				    when it shows. A click on it or on the picture ticks the row. */}
 				<label
 					htmlFor={pickId}
 					className={cn(
-						"relative flex shrink-0 cursor-pointer items-center justify-center",
-						isChild ? "mt-2 size-4" : "mt-2.5 size-7",
+						"flex shrink-0 cursor-pointer items-center gap-1.5",
+						isChild ? "mt-2 h-4" : "mt-2.5 h-7",
 					)}
 				>
+					<Checkbox
+						id={pickId}
+						aria-label={`Pick ${title}`}
+						checked={ticked}
+						onCheckedChange={onTick}
+						className={cn(
+							"opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
+							anyTicked && "opacity-100",
+						)}
+					/>
 					{isChild ? (
 						<span
 							aria-hidden
 							className={cn(
-								"block size-2 rounded-full",
+								"mr-1 ml-8 block size-2 rounded-full",
 								STATUS_DOT[row.status],
 							)}
 						/>
@@ -892,17 +902,6 @@ function TaskRow({
 							<Icon aria-hidden className="size-3.5" />
 						</span>
 					)}
-					<Checkbox
-						id={pickId}
-						aria-label={`Pick ${title}`}
-						checked={ticked}
-						onCheckedChange={onTick}
-						className={cn(
-							"absolute opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
-							isChild ? "right-full mr-1" : "top-full left-1.5 mt-0.5",
-							anyTicked && "opacity-100",
-						)}
-					/>
 				</label>
 				<button
 					type="button"
