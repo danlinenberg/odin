@@ -27,6 +27,7 @@ import {
 import { unreadPings, useReplyWatch } from "../components/ReplyWatch";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useOdinProfile } from "../hooks/useOdinProfile";
+import { useMyTasks } from "../hooks/useOdinTasks";
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { HoverBrief } from "./SessionBrief";
@@ -70,13 +71,15 @@ export function useResumeReminder() {
 }
 
 /**
- * Go to the session behind a dated reminder: a board card opens its drawer, a
- * feed row opens the session working it - or starts one, the way All's Start
- * session does. A row that has left its feed goes to All.
+ * Go to what a dated reminder is about: a board card opens its drawer, a row
+ * opens the session working it. With no session, a feed row starts one, the
+ * way All's Start session does, and a task of your own opens in Tasks: Open
+ * must not start work on it. A row that has left its feed goes to Tasks too.
  * Snoozed sessions resume instead - see useResumeReminder.
  */
 export function useOpenReminder() {
 	const { reactions, jira, pulls, notion, emails } = useOdinFeeds();
+	const { todos } = useMyTasks();
 	const navigate = useNavigate();
 	const { start, livePaneFor } = useStartAllItem();
 	return (key: string) => {
@@ -85,7 +88,7 @@ export function useOpenReminder() {
 			return void navigate({ to: "/board" });
 		}
 		const item = allItems({
-			tasks: [],
+			tasks: todos,
 			slack: reactions.data?.rows ?? [],
 			jira: jira.data?.issues ?? [],
 			pulls: pulls.data?.pulls ?? [],
@@ -93,13 +96,13 @@ export function useOpenReminder() {
 			// Junk too: All hides calendar mail, but one you dated is one you want.
 			emails: (emails.data?.emails ?? []).map((e) => ({ ...e, junk: false })),
 		}).find((row) => row.key === key);
-		if (item) {
-			const paneId = livePaneFor(item);
-			if (!paneId) return void start(item);
+		const paneId = item ? livePaneFor(item) : null;
+		if (paneId) {
 			usePendingFocus.getState().focus(paneId);
 			return void navigate({ to: "/board" });
 		}
-		navigate({ to: "/all" });
+		if (item && item.source !== "Tasks") return void start(item);
+		navigate({ to: "/all", search: { open: key } });
 	};
 }
 
