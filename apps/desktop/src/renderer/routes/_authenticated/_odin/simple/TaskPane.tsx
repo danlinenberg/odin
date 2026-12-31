@@ -14,6 +14,7 @@ import { useTeammate } from "../components/PersonChip";
 import { DueChip } from "../components/Reminders";
 import { Face } from "../components/TeammateFaces";
 import { sessionIdOf, sessionIdsOn, useShowOnScreen } from "../hooks/on-screen";
+import { useDone } from "../hooks/useDone";
 import { priorityOf, useOdinTasks } from "../hooks/useOdinTasks";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { type SimpleStatus, STATUS_LABEL, sourceRating } from "./simple-rows";
@@ -106,11 +107,17 @@ export function TaskPane({
 						)}
 					</div>
 					<div className="flex flex-wrap items-center gap-2">
-						<WhenMenu row={row} actions={actions} />
-						<Btn look="done" onClick={() => actions.done([row])}>
-							<LuCheck className="size-3" aria-hidden />
-							Mark as done
-						</Btn>
+						{row.closed ? (
+							<Closed row={row} />
+						) : (
+							<>
+								<WhenMenu row={row} actions={actions} />
+								<Btn look="done" onClick={() => actions.done([row])}>
+									<LuCheck className="size-3" aria-hidden />
+									Mark as done
+								</Btn>
+							</>
+						)}
 						<TaskHelpers
 							row={row}
 							actions={actions}
@@ -133,6 +140,22 @@ export function TaskPane({
 	);
 }
 
+/** A finished task you looked up. One its own app closed has nothing to put back. */
+function Closed({ row: { key, item } }: { row: SimpleRow }) {
+	const { recent, undo } = useDone();
+	return (
+		<>
+			<span className="flex items-center gap-1.5 text-[12px] font-semibold text-success-ink">
+				<LuCheck className="size-3" aria-hidden />
+				Done
+			</span>
+			{item && recent.some((row) => row.key === key) && (
+				<Btn onClick={() => undo(item)}>Put back</Btn>
+			)}
+		</>
+	);
+}
+
 const TITLE = "min-w-60 flex-1 text-[20px] leading-tight font-semibold";
 
 const DOT: Record<SimpleStatus, string> = {
@@ -152,9 +175,12 @@ function Facts({ row }: { row: SimpleRow }) {
 				<dd className="flex items-center gap-1.5 font-medium">
 					<span
 						aria-hidden
-						className={cn("size-2 rounded-full", DOT[row.status])}
+						className={cn(
+							"size-2 rounded-full",
+							DOT[row.closed ? "review" : row.status],
+						)}
 					/>
-					{STATUS_LABEL[row.status]}
+					{row.closed ? "Done" : STATUS_LABEL[row.status]}
 				</dd>
 				{row.item && <Details item={row.item} />}
 				{row.at > 0 && <Fact name="Updated">{formatRelativeTime(row.at)}</Fact>}

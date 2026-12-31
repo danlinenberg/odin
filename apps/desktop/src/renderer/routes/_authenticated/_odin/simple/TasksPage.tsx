@@ -15,6 +15,7 @@ import {
 } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
+import { usePersistedDraft } from "renderer/stores/chat-drafts";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useNextInLinePrompt } from "renderer/stores/next-in-line-prompt";
 import { useSimpleMode } from "renderer/stores/simple-mode";
@@ -38,6 +39,7 @@ import {
 import { useTeammate } from "../components/PersonChip";
 import { PILL } from "../components/pill";
 import { dueLabel, dueTone } from "../components/Reminders";
+import { useAttachments } from "../components/TaskBox";
 import { Face, TeammateFaces } from "../components/TeammateFaces";
 import { DROPPED_BY_HAND, useReview } from "../hooks/useBacklogReview";
 import { useDone } from "../hooks/useDone";
@@ -53,7 +55,7 @@ import { verdictOf } from "./TaskTimeline";
 import { Btn, Empty, Segments } from "./ui";
 import { type NewWhen, useCreateTask } from "./use-create-task";
 import { canMerge, canRunTonight, type RowActions } from "./use-row-actions";
-import type { SimpleRow } from "./use-simple-rows";
+import type { Asked, SimpleRow } from "./use-simple-rows";
 import { TASK_DRAG, WeekView } from "./WeekView";
 import { WhenMenu } from "./WhenMenu";
 
@@ -80,7 +82,13 @@ const MAX_CLOSED = 100;
 
 /** A task, a conversation between agents, or the next seven days (`from`: the task it was opened on, if any). */
 export type OpenTask =
-	| { key: string }
+	| {
+			key: string;
+			/** Opened by name: turn the list to it. */
+			reveal?: boolean;
+			/** Opened by name, and not in the list as it is. */
+			asked?: Asked;
+	  }
 	| { talk: string }
 	| { week: true; from?: string }
 	| null;
@@ -92,26 +100,36 @@ export const focusNewTask = () => document.getElementById(NEW_TASK_ID)?.click();
 
 export function TasksPage({
 	rows,
+	found,
 	tasks,
 	actions,
 	open,
 	onOpen,
 }: {
 	rows: SimpleRow[];
+	/** The task `open` asked for, when the list has no such row. */
+	found: SimpleRow | null;
 	tasks: TaskRows;
 	actions: RowActions;
 	open: OpenTask;
 	onOpen: (open: OpenTask) => void;
 }) {
 	const [find, setFind] = useState("");
-	const [source, setSource] = useState("");
-	const [project, setProject] = useState("");
+	const [pickedSource, setSource] = useState("");
+	const [pickedProject, setProject] = useState("");
 	const [view, setView] = useState<View>("today");
 	// Counts the times New task was pressed, 0 while its box is closed.
 	const [adding, setAdding] = useState(0);
 	const [folded, setFolded] = useState<Record<string, boolean>>({});
 	const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
 	const projects = useMetaOptions("project");
+	// A filter whose button is gone (its last task was finished, another
+	// profile) would leave the list empty with no way to clear it.
+	const sources = [...new Set(rows.map((row) => row.source))].sort();
+	const source = sources.includes(pickedSource) ? pickedSource : "";
+	const project = projects.some(({ id }) => id === pickedProject)
+		? pickedProject
+		: "";
 	const projectOf = useTaskMeta((s) => s.projects);
 	const { recent, undo } = useDone();
 	// Not useReviewRows().allDropped, which counts every task done since a sweep.
@@ -203,7 +221,8 @@ export function TasksPage({
 	const fold = (id: string) => setFolded({ ...folded, [id]: !folded[id] });
 	const finished = !onlyClosable && isOn("done") ? closed.filter(matches) : [];
 	const selected =
-		open && "key" in open ? rows.find((row) => row.key === open.key) : null;
+		found ??
+		(open && "key" in open ? rows.find((row) => row.key === open.key) : null);
 	// The first task is open from the start, and the next one after you close it.
 	const first = groups.find((group) => !isFolded(group.id))?.rows[0]?.key;
 	const openKey = open && "key" in open ? open.key : null;
@@ -217,6 +236,28 @@ export function TasksPage({
 		const closed = openKey !== null && openKey === wasOpen.current;
 		if ((!open || closed) && first && isWide()) onOpen({ key: first });
 	}, [selected, open, openKey, first, onOpen]);
+	// Opened from Search all or a notice: the list goes to it too.
+	const list = useRef<HTMLDivElement>(null);
+	const revealed = open && "key" in open && open.reveal ? open : null;
+	const revealedGroup = groupsOf(
+		rows.filter((row) => row.key === revealed?.key),
+	)[0]?.id;
+	useEffect(() => {
+		if (!revealed || !revealedGroup) return;
+		setFind("");
+		setSource("");
+		setProject("");
+		setClosable(false);
+		setView(viewOf(revealedGroup));
+		setFolded((all) => ({ ...all, [revealedGroup]: false }));
+		// Once: the row can change groups later without taking the list along.
+		onOpen({ key: revealed.key });
+		setTimeout(() =>
+			list.current
+				?.querySelector("li [aria-current]")
+				?.scrollIntoView({ block: "nearest" }),
+		);
+	}, [revealed, revealedGroup, onOpen]);
 	const openTalk =
 		open && "talk" in open ? talks.find((c) => c.id === open.talk) : null;
 	const isWeek = !!open && "week" in open;
@@ -242,7 +283,6 @@ export function TasksPage({
 		act(tickedRows);
 		setTicked(new Set());
 	};
-	const sources = [...new Set(rows.map((row) => row.source))].sort();
 	const hasRules = useDropRules((s) => s.rules.length > 0);
 	const sync = (
 		<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
@@ -374,7 +414,10 @@ export function TasksPage({
 						</fieldset>
 					)}
 					{/* relative: keeps the rows' hidden checkboxes from stretching the page. */}
-					<div className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+					<div
+						ref={list}
+						className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-4"
+					>
 						{looksDone.length > 0 && isOn("today") && (
 							<div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-2 text-[12px]">
 								<span className="min-w-32 flex-1">
@@ -483,7 +526,7 @@ export function TasksPage({
 											<TaskRow
 												key={row.key}
 												row={row}
-												selected={row === selected}
+												selected={row.key === selected?.key}
 												offered={offered.includes(row)}
 												draggable={isWeek && row.status !== "progress"}
 												ticked={ticked.has(row.key)}
@@ -597,7 +640,8 @@ export function TasksPage({
 				>
 					{selected ? (
 						<TaskPane
-							key={selected.key}
+							// Each session on a task has a page of its own.
+							key={`${selected.key} ${found?.pane?.id ?? ""}`}
 							row={selected}
 							tasks={tasks}
 							actions={actions}
@@ -933,25 +977,38 @@ function NewTask({
 	useEffect(() => box.current?.focus(), [asked]);
 	const createTask = useCreateTask(tasks, actions);
 	const nightStart = useNextInLinePrompt((s) => s.offHours.start);
-	const [text, setText] = useState("");
+	const [value, setValue, markSent] = usePersistedDraft("simple-new-task");
 	const [when, setWhen] = useState<NewWhen>("now");
 	const [starting, setStarting] = useState(false);
 	const create = async () => {
-		if (!text.trim() || starting) return;
+		if (!value.trim() || starting) return;
 		setStarting(true);
 		try {
-			const key = await createTask(text, when);
-			if (key) onAdded(key, when);
+			const key = await createTask(value, when);
+			if (!key) return;
+			markSent();
+			onAdded(key, when);
 		} finally {
 			setStarting(false);
 		}
 	};
+	const { text, change, submit, attach, saving, chips } = useAttachments({
+		value,
+		onChange: setValue,
+		onSubmit: create,
+	});
+	const isEmpty = !value.trim() && !saving;
 	return (
 		<form
 			onSubmit={(e) => {
 				e.preventDefault();
-				void create();
+				submit();
 			}}
+			onDragOver={(e) => {
+				if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+			}}
+			onDrop={(e) => attach(e.dataTransfer.files, e)}
+			onPaste={(e) => attach(e.clipboardData.files, e)}
 			className="mx-4 mb-2 flex shrink-0 flex-col gap-2 rounded-lg border border-border bg-card p-2.5 focus-within:border-primary/60"
 		>
 			<textarea
@@ -961,16 +1018,17 @@ function NewTask({
 				aria-label="New task"
 				placeholder="What should Odin do?"
 				value={text}
-				onChange={(e) => setText(e.target.value)}
+				onChange={(e) => change(e.target.value)}
 				onKeyDown={(e) => {
 					if (e.key === "Escape") onClose();
 					if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
 						return;
 					e.preventDefault();
-					void create();
+					submit();
 				}}
 				className="max-h-[30vh] w-full resize-none bg-transparent text-[13px] leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground"
 			/>
+			{chips}
 			<div className="flex flex-wrap items-center gap-2">
 				<Segments
 					label="When"
@@ -984,7 +1042,7 @@ function NewTask({
 				<Btn className="ml-auto" onClick={onClose}>
 					Cancel
 				</Btn>
-				<Btn look="primary" type="submit" disabled={!text.trim() || starting}>
+				<Btn look="primary" type="submit" disabled={isEmpty || starting}>
 					{starting ? "Starting..." : NEW_WHEN[when].button}
 				</Btn>
 			</div>

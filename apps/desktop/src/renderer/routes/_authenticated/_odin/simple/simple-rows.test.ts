@@ -5,6 +5,7 @@ import {
 	needsYouCount,
 	type Placed,
 	placeOf,
+	rowWith,
 	type SimpleStatus,
 	sourceRating,
 	statusOf,
@@ -132,4 +133,14 @@ it("the backlog is every task nobody started, whichever list it is on", () => {
 	);
 	expect(group?.rows.map((r) => r.key)).toEqual(["today", "tonight", "later"]);
 	expect(backlogOf(groupsOf([row("paused", { pane: {} })]))).toEqual([]);
+});
+
+describe("rowWith", () => {
+	it("finds a task by the copy of it that another row took in", () => {
+		const ticket = { key: "jira:A-1", item: { also: [{ key: "slack:1" }] } };
+		const rows = [{ key: "session:p1" }, ticket];
+		expect(rowWith(rows, "slack:1")).toBe(ticket);
+		expect(rowWith(rows, "jira:A-1")).toBe(ticket);
+		expect(rowWith(rows, "slack:2")).toBeUndefined();
+	});
 });

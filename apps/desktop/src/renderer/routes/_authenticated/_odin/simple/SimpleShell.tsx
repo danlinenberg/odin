@@ -9,6 +9,7 @@ import { useZoomFactor } from "renderer/hooks/useZoomFactor";
 import { parseBinding, useBinding, useHotkey } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useTabsStore } from "renderer/stores/tabs/store";
+import { profileOf } from "shared/odin-profile";
 import { bandOf } from "../all/all-items";
 import { mostUrgent, useJudgeHandsOff } from "../all/hands-off";
 import { useTaskRows } from "../all/TaskTable";
@@ -27,10 +28,13 @@ import { UpdateBanner } from "../components/UpdateBanner";
 import { crowPane, useCrow, useCrowDialog } from "../hooks/useCrow";
 import { FirstRunRunner, useFirstRun } from "../hooks/useFirstRun";
 import { useOdinProfile } from "../hooks/useOdinProfile";
-import { usePendingFocus } from "../hooks/usePendingFocus";
+import {
+	PENDING_FOCUS_TTL_MS,
+	usePendingFocus,
+} from "../hooks/usePendingFocus";
 import { NewProjectDialog } from "../projects/NewProjectDialog";
 import { MoreMenu, SCHEDULE, simplePageAt } from "./MoreMenu";
-import { needsYouCount } from "./simple-rows";
+import { needsYouCount, rowWith } from "./simple-rows";
 import { focusNewTask, isWide, type OpenTask, TasksPage } from "./TasksPage";
 import { Btn, Segments } from "./ui";
 import { useAnswersResume } from "./use-resume";
@@ -54,6 +58,11 @@ export function SimpleShell({
 	const page = simplePageAt(pathname);
 	const isPage = !!page;
 	const showTasks = () => navigate({ to: "/all" });
+	// The Tasks button: also out of the week, which takes a task's place.
+	const goToTasks = () => {
+		if (open && "week" in open) setOpen(open.from ? { key: open.from } : null);
+		void showTasks();
+	};
 	const {
 		activeId,
 		profiles,
@@ -68,7 +77,10 @@ export function SimpleShell({
 
 	const { stage, isWelcome } = useFirstRun();
 	const tasks = useTaskRows();
-	const rows = useSimpleRows(tasks);
+	const { rows, found } = useSimpleRows(
+		tasks,
+		open && "key" in open ? (open.asked ?? null) : null,
+	);
 	const actions = useRowActions(tasks, (from) => setOpen({ week: true, from }));
 	const needsYou = needsYouCount(rows);
 	useAnswersResume(tasks.sessionAlive);
@@ -83,23 +95,49 @@ export function SimpleShell({
 
 	// "Open this session", from a notification or a toast.
 	const wanted = usePendingFocus((s) => s.paneId);
+	const wantedAt = usePendingFocus((s) => s.at);
 	const wantedKey = rows.find((row) => row.pane?.id === wanted)?.key;
+	// A session of another profile waits for the switch to that profile.
+	const isHere = useTabsStore((s) => {
+		const pane = wanted ? s.panes[wanted] : undefined;
+		return !!pane && profileOf(pane.odinProfile) === activeId;
+	});
 	useEffect(() => {
-		if (!wantedKey) return;
-		setOpen({ key: wantedKey });
+		if (!wanted) return;
+		const isStale = Date.now() - wantedAt > PENDING_FOCUS_TTL_MS;
+		if (!isStale && !isHere) return;
 		usePendingFocus.getState().clear();
+		if (isStale) return;
+		setOpen(
+			wantedKey
+				? { key: wantedKey, reveal: true }
+				: { key: `session:${wanted}`, asked: { paneId: wanted } },
+		);
 		if (isPage) void navigate({ to: "/all" });
-	}, [wantedKey, isPage, navigate]);
+	}, [wanted, wantedAt, wantedKey, isHere, isPage, navigate]);
 
 	// A task picked in Search all, which opens it the way full Odin does.
-	const found = isPage ? undefined : (search as { open?: string }).open;
-	const isListed = rows.some((row) => row.key === found);
+	const picked = isPage ? undefined : (search as { open?: string }).open;
+	const pickedKey = picked && rowWith(rows, picked)?.key;
 	useEffect(() => {
-		if (!found) return;
-		if (isListed) setOpen({ key: found });
-		else toast.info("That task is closed. Look under Done.");
+		if (!picked) return;
+		setOpen(
+			pickedKey
+				? { key: pickedKey, reveal: true }
+				: { key: picked, asked: { key: picked } },
+		);
 		void navigate({ to: "/all", search: {}, replace: true });
-	}, [found, isListed, navigate]);
+	}, [picked, pickedKey, navigate]);
+	// Its app no longer lists it. Said late: right after a start the lists load.
+	const isMissing = !!open && "key" in open && !!open.asked?.key && !found;
+	useEffect(() => {
+		if (!isMissing) return;
+		const timer = setTimeout(() => {
+			setOpen(null);
+			toast.info("That task is not in Odin any more.");
+		}, 3_000);
+		return () => clearTimeout(timer);
+	}, [isMissing]);
 	const [isSearching, setIsSearching] = useState(false);
 	const searchKeys = useHotkey("ODIN_SEARCH_ALL", () =>
 		setIsSearching(true),
@@ -165,7 +203,7 @@ export function SimpleShell({
 					<Segments
 						label="Page"
 						value={page ? null : "tasks"}
-						onChange={() => void showTasks()}
+						onChange={goToTasks}
 						options={[
 							{
 								id: "tasks",
@@ -236,6 +274,7 @@ export function SimpleShell({
 						<div className="min-h-0 flex-1">
 							<TasksPage
 								rows={rows}
+								found={found}
 								tasks={tasks}
 								actions={actions}
 								open={open}

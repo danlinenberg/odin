@@ -6,7 +6,8 @@ import {
 	useNextInLinePrompt,
 } from "renderer/stores/next-in-line-prompt";
 import { type SimpleWhen, useSimpleMode } from "renderer/stores/simple-mode";
-import type { AllItem } from "../all/all-items";
+import { useTabsStore } from "renderer/stores/tabs/store";
+import { type AllItem, paneMatchRule } from "../all/all-items";
 import { mergeTicked } from "../all/manual-merges";
 import type { TaskRows } from "../all/TaskTable";
 import { dayAfter, useTaskMeta } from "../all/task-meta";
@@ -14,8 +15,11 @@ import { useNightAgentIntro } from "../board/NightAgentIntro";
 import { useDropMany } from "../components/DropHint";
 import { dayOf, useReminders } from "../components/Reminders";
 import { guardTasksDone } from "../hooks/done-guard";
+import { sessionIdOf } from "../hooks/on-screen";
 import { endSession } from "../hooks/useDone";
+import { useResumeSession } from "../hooks/useResumeSession";
 import { usePing } from "./use-ping";
+import { sessionCwd } from "./use-resume";
 import type { SimpleRow } from "./use-simple-rows";
 
 /** Whether Odin can start this task by itself tonight. */
@@ -33,6 +37,18 @@ export const WAIT_DAYS = [
 export const canMerge = (rows: SimpleRow[]): boolean =>
 	rows.length > 1 && rows.every((row) => row.item && !row.pane);
 
+/** The sessions that end with a task: the one it shows, and older ones started on it. */
+const sessionsOn = ({ item, pane }: SimpleRow): Set<string> => {
+	const started = Object.values(useTabsStore.getState().panes).filter(
+		(each) =>
+			item &&
+			!each.completed &&
+			// By id only: another task can have the same title.
+			["paneIds", "pageId"].includes(paneMatchRule(each, item) ?? ""),
+	);
+	return new Set([...(pane ? [pane] : []), ...started].map(({ id }) => id));
+};
+
 /** Done, Not needed, When and Run tonight, for one task or every ticked one. */
 export function useRowActions(
 	tasks: TaskRows,
@@ -41,6 +57,22 @@ export function useRowActions(
 	const dropMany = useDropMany("Not needed");
 	const night = useNightAgentIntro();
 	const { pingDialog, pingWhen, stopPing } = usePing();
+	const { resume } = useResumeSession();
+
+	/** A session with no task is not listed under Done: this is the way back. */
+	const sayEnded = ({ pane, title }: SimpleRow) => {
+		const sessionId = pane && sessionIdOf(pane);
+		const cwd = pane && sessionCwd(pane);
+		toast.success(`Done - ${title.slice(0, 60)}`, {
+			action:
+				sessionId && cwd && !pane.odinRemote
+					? {
+							label: "Undo",
+							onClick: () => void resume({ sessionId, cwd, title }),
+						}
+					: undefined,
+		});
+	};
 
 	const finish = (rows: SimpleRow[], isNotNeeded: boolean) => {
 		const items = rows.flatMap((row): AllItem[] =>
@@ -53,7 +85,8 @@ export function useRowActions(
 			} else for (const item of items) tasks.finish(item);
 			for (const row of rows) {
 				tasks.dequeue(row.key);
-				if (row.pane) endSession(row.pane.id);
+				if (!row.item) sayEnded(row);
+				for (const id of sessionsOn(row)) endSession(id);
 				if (row.tonight) toggleNightPick(row.key);
 				useSimpleMode.getState().setWhen(row.key, null);
 			}
