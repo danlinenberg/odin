@@ -2,7 +2,14 @@ import { Checkbox } from "@odin/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@odin/ui/popover";
 import { cn } from "@odin/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	LuBan,
 	LuCheck,
@@ -825,6 +832,7 @@ function TaskRow({
 	onOpen: () => void;
 	actions: RowActions;
 }) {
+	const pickId = useId();
 	const [whenOpen, setWhenOpen] = useState(false);
 	const anyTicked = tickedRows.length > 0;
 	const title = emojify(row.title);
@@ -854,48 +862,46 @@ function TaskRow({
 					selected ? "bg-accent" : "hover:bg-accent/50",
 				)}
 			>
-				<span
+				{/* The checkbox shows under the picture (beside a child's dot), so who
+				    the task is from stays in view. A click on either ticks the row. */}
+				<label
+					htmlFor={pickId}
 					className={cn(
-						"relative flex shrink-0 items-center justify-center",
-						isChild ? "mt-2 size-4" : "mt-3 size-7",
+						"relative flex shrink-0 cursor-pointer items-center justify-center",
+						isChild ? "mt-2 size-4" : "mt-2.5 size-7",
 					)}
 				>
-					<span
-						className={cn(
-							"group-focus-within:invisible group-hover:invisible",
-							anyTicked && "invisible",
-						)}
-					>
-						{isChild ? (
-							<span
-								aria-hidden
-								className={cn(
-									"block size-2 rounded-full",
-									STATUS_DOT[row.status],
-								)}
-							/>
-						) : row.person ? (
-							<Face
-								name={row.person}
-								photo={photo}
-								className="size-7 text-[12px]"
-							/>
-						) : (
-							<span className="flex size-7 items-center justify-center rounded-full bg-secondary text-muted-foreground">
-								<Icon aria-hidden className="size-3.5" />
-							</span>
-						)}
-					</span>
+					{isChild ? (
+						<span
+							aria-hidden
+							className={cn(
+								"block size-2 rounded-full",
+								STATUS_DOT[row.status],
+							)}
+						/>
+					) : row.person ? (
+						<Face
+							name={row.person}
+							photo={photo}
+							className="size-7 text-[12px]"
+						/>
+					) : (
+						<span className="flex size-7 items-center justify-center rounded-full bg-secondary text-muted-foreground">
+							<Icon aria-hidden className="size-3.5" />
+						</span>
+					)}
 					<Checkbox
+						id={pickId}
 						aria-label={`Pick ${title}`}
 						checked={ticked}
 						onCheckedChange={onTick}
 						className={cn(
 							"absolute opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
+							isChild ? "right-full mr-1" : "top-full left-1.5 mt-0.5",
 							anyTicked && "opacity-100",
 						)}
 					/>
-				</span>
+				</label>
 				<button
 					type="button"
 					aria-current={selected || undefined}
