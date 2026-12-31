@@ -86,7 +86,7 @@ export function stageOf(c: StageInput, me: string): Stage {
 		return {
 			group: "needs",
 			label: "Out of turns",
-			why: "The agents used all their turns without finishing. Settle the rest yourself.",
+			why: "The agents used all their turns without finishing. Write below and they go on, or settle the rest yourself.",
 		};
 	if (c.paused) return { group: "open", label: "Replies paused" };
 	const onMyList = !c.paneId && !c.asked?.length;

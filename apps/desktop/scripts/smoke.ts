@@ -34,6 +34,7 @@ import {
 	websocketPipe,
 } from "@odin/channel";
 import electronBinary from "electron";
+import { MAX_TURNS } from "../src/main/lib/agent-talk/logic";
 import { topicSummaries } from "../src/main/lib/agent-talk/overlap-logic";
 import { CONNECT_NOTE_START } from "../src/shared/session-group";
 
@@ -133,13 +134,17 @@ writeFileSync(
 					{ mine: true, pending: true, at: now - 2, text: "Smoke closed ask" },
 				],
 			},
-			// Settled: listed on the page, not counted on the rail.
+			// Settled, and out of turns: listed on the page, not counted on the rail.
 			dddddddddddddddddddddddd: {
 				peer: "teammate-sam",
 				name: "Sam",
 				at: now - 4,
 				doneAt: now - 4,
-				messages: [{ mine: false, at: now - 4, text: "Smoke settled topic" }],
+				messages: Array.from({ length: MAX_TURNS }, () => ({
+					mine: false,
+					at: now - 4,
+					text: "Smoke settled topic",
+				})),
 			},
 			bbbbbbbbbbbbbbbbbbbbbbbb: {
 				peer: "teammate-riley",
@@ -758,6 +763,15 @@ await step(
 		await waitForText("needs you");
 		await waitForText("smoke migration question");
 		await waitForText("smoke digest");
+		// Agents out of turns: I can still write, which lets them go on.
+		await click(
+			'nav[aria-label="Conversations"] button',
+			"Smoke settled topic",
+		);
+		const reopen = await page<boolean>(
+			`!!document.querySelector('textarea[aria-label^="Write to Sam"]')`,
+		);
+		if (!reopen) throw new Error("no box to write once the turns are used");
 		// The question needs me, so it is open first; the other opens on a click.
 		const row = await page<boolean>(`(() => {
 			const e = [...document.querySelectorAll('nav[aria-label="Conversations"] button')]

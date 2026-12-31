@@ -29,6 +29,7 @@ import {
 	maySettle,
 	notRelated,
 	notSentNote,
+	outOfTurns,
 	pickPerson,
 	prLinks,
 	questionNote,
@@ -42,7 +43,6 @@ import {
 	tellNote,
 	tellsDecisions,
 	toldToTell,
-	turnLimit,
 	turnRefusal,
 	unanswered,
 	withdrawable,
@@ -356,10 +356,7 @@ async function answeredFromOverview(
 	const last = unseen.at(-1);
 	if (!last || last.at <= (c.overview?.at ?? 0)) return false;
 	const me = displayName(myName());
-	const found =
-		c.messages.length < turnLimit(c)
-			? await askOverview(c).catch(() => null)
-			: null;
+	const found = outOfTurns(c) ? null : await askOverview(c).catch(() => null);
 	c.overview = { at: last.at };
 	// Paused while Claude was writing: nothing more goes out.
 	if (c.paused) return false;
@@ -700,7 +697,7 @@ async function tellNotSent(
 	paneId: string,
 	why: string,
 ) {
-	if (c.paused || c.messages.length >= turnLimit(c)) return;
+	if (c.paused || outOfTurns(c)) return;
 	const text = notSentNote(myName(), await paneTitle(paneId), why);
 	if (c.messages.at(-1)?.text === text) return;
 	notice(c, text);
@@ -774,7 +771,8 @@ export function askMyself(key: string, about: string): string {
 
 /** My own words to everyone's agent, my session's too. What can't land now goes with the tick. */
 function say(id: string, c: Conversation, text: string) {
-	const why = turnRefusal(c, text);
+	// No messages: my own turn starts the agents' count again, so it may go when they are out of turns.
+	const why = turnRefusal({ ...c, messages: [] }, text);
 	if (why) throw new Error(why);
 	conversations()[id] = c;
 	c.messages.push({
@@ -933,7 +931,7 @@ export async function askAgainWhenGone(id: string): Promise<void> {
 	if (c.paused || c.question === "declined") return;
 	const last = c.messages.findLast((t) => !t.odin);
 	if (c.doneAt && last && c.doneAt >= last.at) return;
-	if (c.messages.length >= turnLimit(c) || !(await sessionGone(c))) return;
+	if (outOfTurns(c) || !(await sessionGone(c))) return;
 	await askOthers(id);
 }
 
@@ -1151,7 +1149,7 @@ export async function allConversations() {
 					? c.messages.findLast((t) => t.mine && t.session)?.session?.title
 					: await paneTitle(c.paneId),
 			sessionGone: await sessionGone(c),
-			outOfTurns: c.messages.length >= turnLimit(c),
+			outOfTurns: outOfTurns(c),
 			withdrawable: withdrawable(c),
 			doneAt: c.doneAt,
 			doneWhy: c.doneWhy,
@@ -1176,10 +1174,7 @@ export const conversationOf = (paneId: string, peer: string) =>
 export function hostedConversation(paneId: string): string | undefined {
 	return Object.entries(conversations()).find(
 		([, c]) =>
-			c.paneId === paneId &&
-			!c.paused &&
-			c.messages[0]?.mine &&
-			c.messages.length < turnLimit(c),
+			c.paneId === paneId && !c.paused && c.messages[0]?.mine && !outOfTurns(c),
 	)?.[0];
 }
 

@@ -8,7 +8,7 @@
 import { splitEnd } from "renderer/routes/_authenticated/_odin/board/action-items";
 import { CONNECT_NOTE_START } from "shared/session-group";
 
-/** Turns both agents together may take in one conversation. */
+/** Turns both agents together may take before a person writes in the conversation. */
 export const MAX_TURNS = 20;
 
 /** A teammate as the team link names them. */
@@ -242,6 +242,14 @@ export async function sendTurns<T extends OutgoingTurn>(
 export const turnLimit = (conversation: { members?: unknown[] }) =>
 	MAX_TURNS + 10 * (conversation.members?.length ?? 0);
 
+/** The agents used all their turns. Counted from the last turn a person wrote: the limit stops agents nobody watches. */
+export const outOfTurns = (c: {
+	members?: unknown[];
+	messages: { user?: boolean }[];
+}): boolean =>
+	c.messages.length - 1 - c.messages.findLastIndex((t) => t.user) >=
+	turnLimit(c);
+
 /**
  * An ask of mine nobody answered: no turn of theirs, and no note from their
  * Odin that they let it in or said no. Closing it takes it back from them.
@@ -347,7 +355,11 @@ export function conversationWith(
 
 /** Why this turn may not go, or null when it may. */
 export function turnRefusal(
-	conversation: { paused?: boolean; messages: unknown[]; members?: unknown[] },
+	conversation: {
+		paused?: boolean;
+		messages: { user?: boolean }[];
+		members?: unknown[];
+	},
 	text: string,
 ): string | null {
 	if (!text.trim()) return "Need text.";
@@ -355,8 +367,8 @@ export function turnRefusal(
 		return "Not sent: it looks like it holds a key, token or password. Take it out and try again.";
 	if (conversation.paused)
 		return "Paused: the user or the other person paused this conversation in Odin. Tell the user, and wait for them.";
-	if (conversation.messages.length >= turnLimit(conversation))
-		return `This conversation has had its ${turnLimit(conversation)} turns. Tell the user what was settled and what is left.`;
+	if (outOfTurns(conversation))
+		return `This conversation has had its ${turnLimit(conversation)} turns. Tell the user what was settled and what is left, and that a message they write in it on the Agent to agent page gives the agents ${turnLimit(conversation)} more.`;
 	return null;
 }
 
@@ -575,6 +587,7 @@ export const tellsDecisions = (
 		messages: {
 			mine: boolean;
 			odin?: boolean;
+			user?: boolean;
 			text: string;
 			session?: { id: string };
 		}[];
@@ -582,7 +595,7 @@ export const tellsDecisions = (
 	paneId: string,
 ): boolean =>
 	!c.paused &&
-	c.messages.length < turnLimit(c) &&
+	!outOfTurns(c) &&
 	!endsDone(c.messages.findLast((t) => !t.odin)?.text ?? "") &&
 	(!!c.inSession || c.messages.some((t) => !t.mine && !t.odin)) &&
 	(c.paneId === paneId ||
