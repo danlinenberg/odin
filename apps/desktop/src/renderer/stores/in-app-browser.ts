@@ -14,7 +14,8 @@ import { persist } from "zustand/middleware";
  * the browser's "Open in browser" button); the sites whose links skip it
  * (Settings → Appearance); and the panel's width as a share of
  * the window, once you've dragged its edge (null = the default width); and
- * whether Slack shows its own sidebars (off: just the conversation).
+ * whether Slack shows its own sidebars (off: just the conversation); and the
+ * sign-in a session waits for, while the browser is open for it.
  */
 interface InAppBrowserState {
 	url: string | null;
@@ -22,7 +23,18 @@ interface InAppBrowserState {
 	browserSites: LinkSiteId[];
 	widthFraction: number | null;
 	slackSidebar: boolean;
+	signIn: SignIn | null;
 }
+
+interface SignIn {
+	url: string;
+	/** The page went to another site: the one that signs you in. */
+	away: boolean;
+	onDone: () => void;
+}
+
+/** Bumps on every open, so a slow Slack check can't replace a newer link. */
+let opens = 0;
 
 export const useInAppBrowser = create<InAppBrowserState>()(
 	persist(
@@ -32,6 +44,7 @@ export const useInAppBrowser = create<InAppBrowserState>()(
 			browserSites: [],
 			widthFraction: null,
 			slackSidebar: false,
+			signIn: null,
 		}),
 		{
 			name: "odin-in-app-browser",
@@ -49,6 +62,41 @@ export const useInAppBrowser = create<InAppBrowserState>()(
 		},
 	),
 );
+
+/**
+ * Opens the page a session needs you signed in to, in Odin's browser whatever
+ * the links setting says: that is the one the session's own page shares its
+ * sign-ins with. `onDone` runs once you are in; closing the panel calls it off.
+ */
+export function startSignIn(url: string, onDone: () => void): void {
+	opens++;
+	useInAppBrowser.setState({
+		url: slackWebClientUrl(url),
+		signIn: { url, away: false, onDone },
+	});
+}
+
+/** You are signed in: the panel closes and the session hears it. */
+export function finishSignIn(): void {
+	const { signIn } = useInAppBrowser.getState();
+	if (!signIn) return;
+	useInAppBrowser.setState({ url: null, signIn: null });
+	signIn.onDone();
+}
+
+/**
+ * The panel went to `page` during a sign-in. True when it is back on the site
+ * you needed after a trip to the one that signs you in (Google, an SSO). A
+ * site with a login page of its own never leaves, so it has the button.
+ */
+export function backFromSignIn(page: string): boolean {
+	const { signIn } = useInAppBrowser.getState();
+	if (!signIn || !URL.canParse(page)) return false;
+	const away = new URL(page).hostname !== new URL(signIn.url).hostname;
+	if (away && !signIn.away)
+		useInAppBrowser.setState({ signIn: { ...signIn, away } });
+	return !away && signIn.away;
+}
 
 /**
  * Slack's `/archives/` link is a "Launching Slack" page that hands off to the
@@ -131,9 +179,6 @@ export function addressToUrl(text: string): string | null {
  * you chose your own browser, for all links or that site's. Any other link, and anything that isn't a web
  * page (mailto:, a file), goes to the system.
  */
-/** Bumps on every open, so a slow Slack check can't replace a newer link. */
-let opens = 0;
-
 export function openUrl(url: string): void {
 	if (url.startsWith("file:///")) {
 		openFile(url);
@@ -143,12 +188,12 @@ export function openUrl(url: string): void {
 	const site = linkSite(url);
 	const { external, browserSites } = useInAppBrowser.getState();
 	if (!external && isClaudeArtifact(url)) {
-		useInAppBrowser.setState({ url });
+		useInAppBrowser.setState({ url, signIn: null });
 		return;
 	}
 	if (site && !external && !browserSites.includes(site)) {
 		if (site !== "slack") {
-			useInAppBrowser.setState({ url });
+			useInAppBrowser.setState({ url, signIn: null });
 			return;
 		}
 		// Not signed in to Slack in here: your own browser is, and it hands
@@ -158,7 +203,11 @@ export function openUrl(url: string): void {
 			.catch(() => true)
 			.then((signedIn) => {
 				if (open !== opens) return;
-				if (signedIn) useInAppBrowser.setState({ url: slackWebClientUrl(url) });
+				if (signedIn)
+					useInAppBrowser.setState({
+						url: slackWebClientUrl(url),
+						signIn: null,
+					});
 				else openExternally(url);
 			});
 		return;

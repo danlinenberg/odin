@@ -38,6 +38,15 @@ test("each kind of item gets the buttons that answer it", () => {
 	expect(buttons("Sign in to the admin page (you only)")).toEqual(["Send"]);
 });
 
+test("a sign-in in Odin's browser gets a Sign in button, marked (you only) or not", () => {
+	for (const end of ["", " (you only)"])
+		expect(
+			buttons(
+				`Sign in to Acme in Odin's browser: https://acme.example.com/admin${end}`,
+			).slice(1),
+		).toEqual(["Sign in", "Send"]);
+});
+
 test("a link in the item opens by its short name", () => {
 	expect(buttons("Merge https://github.com/acme/web/pull/2.")).toEqual([
 		"web #2",

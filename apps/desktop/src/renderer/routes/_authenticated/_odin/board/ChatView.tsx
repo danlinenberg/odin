@@ -87,7 +87,7 @@ import {
 	showHostScreen,
 	useHostView,
 } from "renderer/stores/host-view";
-import { openUrl } from "renderer/stores/in-app-browser";
+import { openUrl, startSignIn } from "renderer/stores/in-app-browser";
 import {
 	copyReplyLink,
 	paneOfSession,
@@ -191,7 +191,9 @@ import {
 	localRunMessage,
 	noActionItems,
 	portTarget,
+	SIGNED_IN_REPLY,
 	settledItem,
+	signInUrl,
 	splitActionItems,
 	viewTarget,
 	withoutButtonBlocks,
@@ -3053,6 +3055,13 @@ function ActionItemRow({
 		setSent(true);
 		onDo(text, number, approve, reply);
 	};
+	const signIn = signInUrl(item);
+	// A sign-in takes minutes: it answers through the row as it is by then.
+	const latestSend = useRef(send);
+	latestSend.current = send;
+	const openSignIn = () => {
+		if (signIn) startSignIn(signIn, () => latestSend.current(SIGNED_IN_REPLY));
+	};
 	const moveHere = useContext(MoveHere);
 	const move = !!moveHere && isMoveHereItem(item);
 	// An item that hands you `!` commands ("Run this to start the replays") is done by running them: asking
@@ -3093,29 +3102,32 @@ function ActionItemRow({
 						{settled === "MERGED" ? "Merged" : "Closed"}
 					</span>
 				)
-			) : isYouOnly(item) && !once ? (
+			) : isYouOnly(item) && !once && !signIn ? (
 				buttonColumn && <span className="@max-md:hidden" />
 			) : (
 				<button
 					type="button"
 					title={
-						once
-							? "Let Odin do this one item itself, as a one-time exception to the rule that stopped it"
-							: move
-								? "Copy this conversation and its code from the remote host and continue it on this computer"
-								: approve
-									? "Tell Odin you approve and to go ahead"
-									: asks && answer.trim()
-										? "Send your answer to Odin"
-										: done
-											? "Tell Odin this is done"
-											: runs
-												? "Run this item's command in the session"
-												: "Ask Odin to do this for you"
+						signIn
+							? "Open the site in Odin's browser to sign in; the session goes on by itself after"
+							: once
+								? "Let Odin do this one item itself, as a one-time exception to the rule that stopped it"
+								: move
+									? "Copy this conversation and its code from the remote host and continue it on this computer"
+									: approve
+										? "Tell Odin you approve and to go ahead"
+										: asks && answer.trim()
+											? "Send your answer to Odin"
+											: done
+												? "Tell Odin this is done"
+												: runs
+													? "Run this item's command in the session"
+													: "Ask Odin to do this for you"
 					}
 					disabled={sent}
 					onClick={() => {
-						if (move) {
+						if (signIn) openSignIn();
+						else if (move) {
 							setSent(true);
 							moveHere?.();
 						} else if (once) send(ALLOW_ONCE_REPLY);
@@ -3137,15 +3149,17 @@ function ActionItemRow({
 							: runs
 								? "Started"
 								: "Sent"
-						: once
-							? "Allow once"
-							: move
-								? "Move"
-								: approve
-									? "Approve"
-									: done
-										? "Done"
-										: "Do it"}
+						: signIn
+							? "Sign in"
+							: once
+								? "Allow once"
+								: move
+									? "Move"
+									: approve
+										? "Approve"
+										: done
+											? "Done"
+											: "Do it"}
 				</button>
 			)}
 			<span className="pt-px text-right text-[13px] tabular-nums text-muted-foreground">
@@ -3154,6 +3168,14 @@ function ActionItemRow({
 			<div className="min-w-0 [overflow-wrap:anywhere]">
 				<ItemDetail detail={detail}>
 					<div
+						// Its link opens the sign-in too: your own browser's is no use to the session.
+						onClickCapture={(event) => {
+							if (!signIn || !(event.target as Element).closest("a,button"))
+								return;
+							event.preventDefault();
+							event.stopPropagation();
+							openSignIn();
+						}}
 						className={cn(
 							detail && "cursor-help",
 							settled && "text-muted-foreground line-through",
@@ -3327,7 +3349,7 @@ export function ActionItems({
 	);
 	const settled = (item: string) => settledItem(item, prStates ?? undefined);
 	const buttonColumn = !items.every(
-		({ item }) => isYouOnly(item) && !isAllowOnceItem(item),
+		({ item }) => isYouOnly(item) && !isAllowOnceItem(item) && !signInUrl(item),
 	);
 	const homes = commands.map((command) =>
 		commandItem(
