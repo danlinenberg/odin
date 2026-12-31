@@ -77,7 +77,7 @@ function SimpleModeSection() {
 			<SettingRow
 				label="Simple mode"
 				htmlFor="simple-mode"
-				description="One screen, built around your tasks. Autopilot, Night Agent, Review, Remote and Agent to agent are on each task instead of on their own pages. Press Full Odin at the top to get every screen back. Each profile has its own setting, and a new one starts with this on."
+				description="One screen, built around your tasks. Autopilot, Night Agent, Review, Remote and Agent to agent are on each task instead of on their own pages. Menu > Full Odin brings every screen back, and Simple mode at its top right switches again. Each profile has its own setting, and a new one starts with this on."
 			>
 				<Switch id="simple-mode" checked={on} onCheckedChange={setOn} />
 			</SettingRow>

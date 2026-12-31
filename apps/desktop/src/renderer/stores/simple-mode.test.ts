@@ -12,7 +12,7 @@ describe("simple mode", () => {
 		const isOn = () => useSimpleMode.getState().on;
 		enter("used", false);
 		expect(isOn()).toBe(false);
-		// Never in Simple mode, so nothing is kept and no way back is offered.
+		// Never in Simple mode, so nothing is kept.
 		expect("used" in useSimpleMode.getState().profiles).toBe(false);
 		enter("new", true);
 		expect(isOn()).toBe(true);

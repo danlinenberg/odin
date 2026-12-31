@@ -317,8 +317,6 @@ function OdinShell() {
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
 	const { isWelcome } = useFirstRun();
-	// The way back, only in a profile that has been in Simple mode.
-	const hasLeftSimple = useSimpleMode((s) => s.profiles[s.profile] === false);
 	const setSimple = useSimpleMode((s) => s.setOn);
 	const zoomFactor = useZoomFactor();
 	const { data: platform } = electronTrpc.window.getPlatform.useQuery();
@@ -718,21 +716,20 @@ function OdinShell() {
 				</div>
 				<ZoomStable enabled={isMac}>
 					<div className="flex items-center gap-1.5">
-						{hasLeftSimple && (
-							<button
-								type="button"
-								onClick={() => {
-									setSimple(true);
-									void navigate({ to: "/all" });
-								}}
-								className={cn(
-									"rounded-[6px] px-2 py-[3px] text-[11px] font-semibold",
-									BUTTON.secondary,
-								)}
-							>
-								Simple mode
-							</button>
-						)}
+						<button
+							type="button"
+							title="One screen, built around your tasks. Menu > Full Odin brings you back"
+							onClick={() => {
+								setSimple(true);
+								void navigate({ to: "/all" });
+							}}
+							className={cn(
+								"shrink-0 whitespace-nowrap rounded-[6px] px-2 py-[3px] text-[11px] font-semibold",
+								BUTTON.secondary,
+							)}
+						>
+							Simple mode
+						</button>
 						<ClaudeCommandPicker />
 						<StatusPill
 							usage={usage}
