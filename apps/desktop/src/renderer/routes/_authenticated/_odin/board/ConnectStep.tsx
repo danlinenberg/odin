@@ -1,5 +1,5 @@
 import { cn } from "@odin/ui/utils";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { FaAws, FaGithub, FaSlack } from "react-icons/fa";
 import { LuUsers } from "react-icons/lu";
 import { ConnectProvider } from "renderer/components/ConnectProvider/ConnectProvider";
@@ -25,21 +25,10 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 	const hostStep = electronTrpc.remoteHost.awsHostStep.useQuery(undefined, {
 		refetchInterval: 2_000,
 	});
-	const rule = electronTrpc.remoteHost.cloudOnly.useQuery(undefined, {
-		refetchInterval: 2_000,
-	});
 	const aws = useAwsConnect();
 	const host = remote.data?.host;
-	const needsGithub = !host && !!aws.state?.needsGithub;
 	const connectsAtOnce =
 		!!host || (!!aws.state && (!aws.state.isFirst || !!aws.state.startUrl));
-	const [isRemoteNext, setRemoteNext] = useState(false);
-	useEffect(() => {
-		if (!isRemoteNext || needsGithub) return;
-		setRemoteNext(false);
-		if (connectsAtOnce) aws.connect.mutate(null);
-		else setOpenRow("remote");
-	}, [isRemoteNext, needsGithub, connectsAtOnce, aws.connect.mutate]);
 	const [isRemoteDetailed, setRemoteDetailed] = useState(false);
 	const asksAddress = !host && !isRemoteDetailed && !!aws.state?.isFirst;
 	const team = electronTrpc.agentTalk.settings.useQuery(undefined, {
@@ -100,11 +89,7 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 			id: "remote",
 			name: "Remote computer (AWS)",
 			icon: <FaAws className="size-5" />,
-			why: needsGithub
-				? isRemoteNext
-					? "Connect GitHub above. Then AWS opens by itself."
-					: "Sessions there work on your code, so Connect starts with GitHub."
-				: "Sessions run there from the start, and go on with this computer closed.",
+			why: "Sessions run there from the start, and go on with this computer closed.",
 			status: {
 				loading: remote.isLoading,
 				configured: !!host?.on,
@@ -112,14 +97,7 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 				error: null,
 				halfway: aws.status ?? undefined,
 			},
-			connectNow: needsGithub
-				? () => {
-						setRemoteNext(true);
-						setOpenRow("github");
-					}
-				: connectsAtOnce
-					? () => aws.connect.mutate(null)
-					: undefined,
+			connectNow: connectsAtOnce ? () => aws.connect.mutate(null) : undefined,
 			isBusy: !!aws.status,
 			// The address form shows its own.
 			error: asksAddress && openRow === "remote" ? null : aws.error,
@@ -160,14 +138,6 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 	];
 	// The login alone counts too: a check that cannot reach GitHub locks nobody out.
 	const hasGithub = github.configured || aws.state?.needsGithub === false;
-
-	const missing = !hasGithub
-		? "Connect GitHub to continue. Odin starts no session before that."
-		: !rule.data || rule.data === "unknown"
-			? "Reading your GitHub teams..."
-			: rule.data === "yes" && !host?.on
-				? "Connect the remote computer to continue. Your team's sessions run there."
-				: null;
 
 	return (
 		<>
@@ -220,7 +190,6 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 									aria-label={`${isOpen ? "Close" : status.configured ? "Change" : "Connect"} ${name}`}
 									disabled={row.isBusy && !isOpen}
 									onClick={() => {
-										setRemoteNext(false);
 										if (connectNow && !isOpen && !status.configured)
 											connectNow();
 										else setOpenRow(isOpen ? null : id);
@@ -249,7 +218,7 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 			<div className="flex items-center gap-3">
 				<button
 					type="button"
-					disabled={!!missing}
+					disabled={!hasGithub}
 					onClick={onDone}
 					className={cn(
 						"h-9 rounded-[9px] px-4 text-[13px] font-semibold disabled:opacity-50",
@@ -258,8 +227,10 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 				>
 					Continue
 				</button>
-				{missing && (
-					<span className="text-[12px] text-muted-foreground">{missing}</span>
+				{!hasGithub && (
+					<span className="text-[12px] text-muted-foreground">
+						Connect GitHub to continue. Odin starts no session before that.
+					</span>
 				)}
 			</div>
 		</>

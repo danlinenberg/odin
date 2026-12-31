@@ -1121,9 +1121,7 @@ async function awsProfileForHosts(
 async function connectAws(startUrl: string | null): Promise<void> {
 	if (awsConnect.step || hostStep)
 		throw new Error("A computer is already on its way.");
-	const { githubLogin, remoteHost: found } = readOdinConfig();
-	if (!found && !githubLogin)
-		throw new Error("Connect GitHub first: sessions there work on your code.");
+	const { remoteHost: found } = readOdinConfig();
 	awsConnect = { step: "finding", error: null };
 	const odinProfile = activeProfileId();
 	try {

@@ -381,14 +381,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.shoot("connect");
 		await pc.press("Connect Slack");
 		await pc.press("Close Slack");
-		// The remote computer is for people with code: its Connect starts with
-		// GitHub, and goes on to AWS once GitHub is connected.
 		await pc.press("Connect Remote computer (AWS)");
-		await pc.sees("Then AWS opens by itself");
-		await pc.sees("Device login needs a GitHub OAuth app");
-		await pc.seesNot("Your company's AWS address");
-		await pc.shoot("connect-github-first");
-		connectGithub(pc.home);
 		await pc.sees("Your company's AWS address", 40_000);
 		// Coming back from the browser searches AWS again: the sign-in stays.
 		const kept = await pc.page<boolean>(`(async () => {
@@ -422,12 +415,15 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 				cloudOnlyKnown: { key: "acme/product", answer: "yes" },
 			}),
 		);
+		pc.touch("login-ok");
 		await pc.boot();
-		await pc.sees("Connect GitHub to continue", 60_000);
-		connectGithub(pc.home);
-		await pc.sees("Connect the remote computer to continue");
-		await pc.seesNot(WELCOME);
-		await pc.shoot("connect");
+		await pc.passConnect();
+		await pc.sees(WELCOME);
+		await pc.write(TASK);
+		await pc.click("Start");
+		await pc.sees("sessions run on the remote computer only");
+		await pc.shoot("no-remote");
+		if (pc.findSession(TASK)) throw new Error("the task ran on this computer");
 	},
 	"recent conversation": async (pc) => {
 		const id = crypto.randomUUID();
