@@ -12,6 +12,7 @@ import {
 	inputBoxEmpty,
 	inputBoxRows,
 	limitWaitOnScreen,
+	missedQuestion,
 	missedStart,
 	odinActivity,
 	odinScreenStatus,
@@ -176,6 +177,19 @@ describe("odinScreenStatus", () => {
 // straight to the pane, so every session that had been sitting at its prompt
 // for 20s was stamped Done - including the ones whose last message asked Dan a
 // question. Done filled up and Needs you emptied out.
+describe("missedQuestion", () => {
+	it("marks a working session Needs you once two reads show the question", () => {
+		expect(missedQuestion("permission", "working", true, 60_000)).toBe(true);
+		expect(missedQuestion("permission", "working", false, 60_000)).toBe(false);
+	});
+
+	it("leaves a live turn, and a card that already says so, alone", () => {
+		expect(missedQuestion("permission", "working", true, 2_000)).toBe(false);
+		expect(missedQuestion("working", "working", true, 60_000)).toBe(false);
+		expect(missedQuestion("permission", "review", true, 60_000)).toBe(false);
+	});
+});
+
 // A turn the phone started on the remote host while the Mac slept: its Start
 // hook never reached the Mac, so the open chat view drew a working Claude idle.
 describe("missedStart", () => {

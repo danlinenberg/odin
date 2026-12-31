@@ -259,6 +259,21 @@ export function missedStart(
 	);
 }
 
+/** Claude asks on screen while its card says Working: a question before its first turn sends no hook. */
+export function missedQuestion(
+	read: PaneStatus | undefined,
+	current: PaneStatus | undefined,
+	seenBefore: boolean,
+	hookQuietMs: number,
+): boolean {
+	return (
+		read === "permission" &&
+		current === "working" &&
+		seenBefore &&
+		hookQuietMs >= MISSED_START_MS
+	);
+}
+
 /**
  * Is Claude still the thing running in this PTY?
  *

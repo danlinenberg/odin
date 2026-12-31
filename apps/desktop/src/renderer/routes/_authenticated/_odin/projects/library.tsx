@@ -24,6 +24,7 @@ import { FeedSearch } from "../components/FeedChrome";
 import { BUTTON } from "../components/pill";
 import { useDone } from "../hooks/useDone";
 import { useOdinWorkspace } from "../hooks/useOdinWorkspace";
+import { usePendingFocus } from "../hooks/usePendingFocus";
 import { useResumeSession } from "../hooks/useResumeSession";
 import { artifactId, findLibraryItems, isJunk } from "./library-search";
 import { readLaterLink } from "./read-later";
@@ -297,6 +298,7 @@ function RefreshArtifacts() {
 	const { data: account } = electronTrpc.terminal.accountArtifacts.useQuery();
 	const { ensureWorkspace } = useOdinWorkspace();
 	const { launch, isLaunching } = useLaunchTaskSession();
+	const navigate = useNavigate();
 	if (!account) return null;
 	const refresh = async () => {
 		const ensured = await ensureWorkspace();
@@ -308,7 +310,15 @@ function RefreshArtifacts() {
 			now: true,
 		});
 		if (!result.ok) return void toast.error(result.error);
-		toast.success("Started on the board - Library fills in when it finishes");
+		toast.success("Odin is listing them - Library fills in when it finishes", {
+			action: {
+				label: "Open",
+				onClick: () => {
+					usePendingFocus.getState().focus(result.paneId);
+					void navigate({ to: "/board" });
+				},
+			},
+		});
 	};
 	return (
 		<button

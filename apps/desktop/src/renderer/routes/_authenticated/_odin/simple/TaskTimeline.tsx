@@ -291,8 +291,13 @@ function nowOf(
 	const asked = latest?.at
 		? new Date(latest.at).getTime()
 		: Number(pane.id.split("-")[1]);
+	const hasAskedSince =
+		pane.status === "permission" && (pane.odinStatusAt ?? 0) > asked;
 	const starting =
-		!latest?.odin && asked > stoppedAt && Date.now() - asked < STARTING_MS;
+		!latest?.odin &&
+		!hasAskedSince &&
+		asked > stoppedAt &&
+		Date.now() - asked < STARTING_MS;
 	if (row.status === "progress" || starting) return "working";
 	const { asks } = asksOf(latest?.odin ?? "");
 	if (pane.status === "permission" && row.alive && !asks.length)

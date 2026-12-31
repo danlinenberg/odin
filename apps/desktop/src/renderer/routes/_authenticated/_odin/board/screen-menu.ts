@@ -169,6 +169,9 @@ export function parseScreenDialog(screen: string): string | null {
 	return text || null;
 }
 
+export const asksOnScreen = (screen: string): boolean =>
+	!!parseScreenMenu(screen) || !!parseScreenDialog(screen);
+
 /** /mcp's sign-in step: the server, and the URL it asks you to open. */
 export type ScreenAuth = {
 	title: string;

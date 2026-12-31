@@ -337,7 +337,7 @@ async function quit(code: number): Promise<never> {
 setTimeout(() => {
 	console.error("FAIL smoke timed out\n", appLog.slice(-4000));
 	void quit(1);
-}, 360_000).unref();
+}, 480_000).unref();
 
 // --- CDP ---------------------------------------------------------------------
 type Target = { type: string; url: string; webSocketDebuggerUrl?: string };
@@ -3005,10 +3005,12 @@ await step(
 		await waitForText("duplicate? same ask as");
 		await click("button", "Merge - one new session carries both");
 		for (const end = Date.now() + 60_000; ; await sleep(500)) {
-			const run = fakeClaudeRuns().find((r) =>
-				r.args.includes("These 2 sessions are merged into this one"),
+			const isMerged = fakeClaudeRuns().some(
+				({ args }) =>
+					args.includes("These 2 sessions are merged into this one") &&
+					pair.every((typed) => args.includes(typed)),
 			);
-			if (run && pair.every((typed) => run.args.includes(typed))) break;
+			if (isMerged) break;
 			if (Date.now() > end)
 				throw new Error("no claude got both sessions' asks");
 			await passLaunchGate();

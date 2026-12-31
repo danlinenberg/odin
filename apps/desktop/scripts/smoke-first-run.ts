@@ -30,7 +30,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Claude Code's stand-in. Signed in once $HOME/login-ok exists; `auth login`
  * waits for that file. A session writes the folder it runs in and its argv to
  * $HOME/ran-<pid>, then stays alive. With $HOME/transcript it files that as its
- * conversation and stops; `-p` answers with $HOME/brief.
+ * conversation and stops; `-p` answers with $HOME/brief. With $HOME/asks-first
+ * it asks a question of its own first, as the real one does before it writes a
+ * transcript.
  */
 const CLAUDE = `#!/bin/sh
 if [ "$1 $2" = "auth status" ]; then
@@ -53,7 +55,11 @@ for a; do
 	fi
 	prev=$a
 done
-echo "fake claude is working"
+if [ -e "$HOME/asks-first" ]; then
+	printf ' Allow external CLAUDE.md file imports?\\n\\n ❯ No, disable external imports\\n   Yes, allow external imports\\n\\n Enter to confirm · Esc to cancel\\n'
+else
+	echo "fake claude is working"
+fi
 i=0; while [ $i -lt 600 ]; do sleep 1; i=$((i+1)); done
 `;
 /** What Apple's stub does on a Mac without the Command Line Tools. */
@@ -163,7 +169,7 @@ class Computer {
 		);
 		writeFileSync(join(this.home, "brief"), `${brief}\n`);
 	}
-	touch(file: "login-ok" | "no-git") {
+	touch(file: "login-ok" | "no-git" | "asks-first") {
 		writeFileSync(join(this.home, file), "");
 	}
 
@@ -461,6 +467,30 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.shoot("explained");
 		await pc.click("Sum it up");
 		await pc.seesNot("What I suggest:");
+	},
+	"Claude asks first": async (pc) => {
+		pc.touch("login-ok");
+		pc.touch("asks-first");
+		await pc.boot();
+		await pc.sees(WELCOME, 60_000);
+		await pc.write(TASK);
+		await pc.click("Start");
+		await pc.session(TASK);
+		// The question is on the task itself, and stays there to be answered.
+		await pc.sees("Now: needs you", 45_000);
+		await pc.sees("Yes, allow external imports");
+		await pc.seesNot("Not on disk yet");
+		await pc.shoot("question");
+		const gone = await pc.page<number>(`(async () => {
+			let gone = 0;
+			for (let i = 0; i < 80; i++) {
+				await new Promise((r) => setTimeout(r, 100));
+				if (!document.body.innerText.includes("Yes, allow external imports")) gone++;
+			}
+			return gone;
+		})()`);
+		if (gone)
+			throw new Error(`the question left the screen ${gone} times in 8s`);
 	},
 	"closed midway": async (pc) => {
 		pc.addRepo();
