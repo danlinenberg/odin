@@ -1665,7 +1665,11 @@ await step(
 		await pasteImage("Note for Odin");
 		// The list of teammates shows each one's face, which a native list can't.
 		await click("button", "Ask a teammate's agent");
-		await mouseClick('[aria-label="Whose agent"]');
+		// By key: a mouse left over the toasts would keep them up for later steps.
+		await page(
+			`document.querySelector('[aria-label="Whose agent"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`,
+		);
+		await sleep(400);
 		const mate = await page<string>(
 			`__find('[role="option"]:has(.rounded-full)', "SSam's agent")?.innerText ?? ""`,
 		);
