@@ -182,6 +182,7 @@ describe("writeBrief", () => {
 				last: "l",
 				urgency: "needs-you",
 				replyAt: "2026-10-14T10:00:00.000Z",
+				explain: null,
 				raw: null,
 			},
 		);
@@ -591,8 +592,32 @@ describe("parseBrief", () => {
 			tags: [],
 			last: null,
 			urgency: null,
+			explain: null,
 			raw: null,
 		});
+	});
+
+	test("reads the explanation whole, and none of its lines as a field", () => {
+		const brief = parseBrief(
+			[
+				"GOAL: Answer Alex.",
+				"STATUS:",
+				"URGENCY: needs-you",
+				"EXPLAIN:",
+				"Alex needs two things from you.",
+				"",
+				"**1. The client ID**",
+				"- It isn't a password.",
+				"",
+				"Status: not a field",
+			].join("\n"),
+		);
+		expect(brief.goal).toBe("Answer Alex.");
+		expect(brief.status).toBeNull();
+		expect(brief.urgency).toBe("needs-you");
+		expect(brief.explain).toBe(
+			"Alex needs two things from you.\n\n**1. The client ID**\n- It isn't a password.\n\nStatus: not a field",
+		);
 	});
 
 	test("reads the latest reply's TL;DR and how urgent it is", () => {
