@@ -24,6 +24,7 @@ const team: Team = {
 		person("U5", "Will Stone", "wstone"),
 		person("U6", "Acme Support", "support"),
 	],
+	bots: [person("B1", "Helper", "helper")],
 };
 const named = (text: string) => personInText(team, text)?.id ?? null;
 
@@ -64,6 +65,14 @@ test("a row's person is matched by whole name only", async () => {
 			)
 		)?.name,
 	).toBe("Riley Jones");
+});
+
+test("a bot has its picture on a task it sent, and is not found in a text", async () => {
+	expect(await taskPerson({ person: "Helper", texts: [] }, team, "p")).toEqual({
+		name: "Helper",
+		photo: "https://example.com/B1.png",
+	});
+	expect(named("ask Helper about it")).toBeNull();
 });
 
 test("my own photo is the one in Slack", async () => {

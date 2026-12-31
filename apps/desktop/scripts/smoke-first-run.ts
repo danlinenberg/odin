@@ -30,7 +30,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Claude Code's stand-in. Signed in once $HOME/login-ok exists; `auth login`
  * waits for that file. A session writes the folder it runs in and its argv to
  * $HOME/ran-<pid>, then stays alive. With $HOME/asks-first it asks a question
- * of its own first, as the real one does before it writes a transcript.
+ * of its own first, as the real one does before it writes a transcript. With
+ * $HOME/transcript it files that as its conversation and stops; `-p` answers
+ * with $HOME/brief.
  */
 const CLAUDE = `#!/bin/sh
 if [ "$1 $2" = "auth status" ]; then
@@ -42,9 +44,17 @@ if [ "$1 $2" = "auth login" ]; then
 	i=0; while [ $i -lt 120 ]; do [ -e "$HOME/login-ok" ] && exit 0; sleep 1; i=$((i+1)); done
 	exit 1
 fi
-[ "$1" = -p ] && exit 0
+[ "$1" = -p ] && { cat "$HOME/brief" 2>/dev/null; exit 0; }
 { pwd; printf '%s\\n' "$@"; } > "$HOME/.ran-$$"
 mv "$HOME/.ran-$$" "$HOME/ran-$$"
+for a; do
+	if [ "$prev" = --session-id ] && [ -e "$HOME/transcript" ]; then
+		mkdir -p "$HOME/.claude/projects/smoke"
+		cp "$HOME/transcript" "$HOME/.claude/projects/smoke/$a.jsonl"
+		curl -s "http://127.0.0.1:$ODIN_PORT/hook/complete?paneId=$ODIN_PANE_ID&eventType=Stop" >/dev/null
+	fi
+	prev=$a
+done
 if [ -e "$HOME/asks-first" ]; then
 	printf ' Allow external CLAUDE.md file imports?\\n\\n ❯ No, disable external imports\\n   Yes, allow external imports\\n\\n Enter to confirm · Esc to cancel\\n'
 else
@@ -143,6 +153,21 @@ class Computer {
 			join(dir, `${id}.jsonl`),
 			`${said("user", firstMessage)}\n${said("assistant", "On it.")}\n`,
 		);
+	}
+	/** What a session was asked and says, and the brief written about it. */
+	answerWith(asked: string, says: string, brief: string) {
+		const said = (type: string, content: unknown) =>
+			JSON.stringify({
+				type,
+				promptSource: "typed",
+				timestamp: new Date().toISOString(),
+				message: { role: type, content },
+			});
+		writeFileSync(
+			join(this.home, "transcript"),
+			`${said("user", asked)}\n${said("assistant", [{ type: "text", text: says }])}\n`,
+		);
+		writeFileSync(join(this.home, "brief"), `${brief}\n`);
 	}
 	touch(file: "login-ok" | "no-git" | "asks-first") {
 		writeFileSync(join(this.home, file), "");
@@ -514,6 +539,49 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		})()`);
 		if (gone)
 			throw new Error(`the question left the screen ${gone} times in 8s`);
+	},
+	"sum it up": async (pc) => {
+		pc.addRepo();
+		pc.touch("login-ok");
+		pc.answerWith(
+			TASK,
+			"Two things are open.\n\nACTION ITEMS\n1. Choose who pastes the address [Each person | Nobody]",
+			[
+				"TITLE: Open questions",
+				"GOAL: List what is open.",
+				"STATUS: Waiting on you.",
+				"NEXT: Choose who pastes the address.",
+				"URGENCY: needs-you",
+				"EXPLAIN:",
+				"Alex is building a new first screen and needs two things from you.",
+				"",
+				"**1. The client ID, so Alex can test**",
+				"- Odin uses it to tell the site which app is asking.",
+				"- It isn't a password, so it's fine to share.",
+				"",
+				"**2. The sign-in address, built into the app**",
+				"- With it, people would only click Connect.",
+				"",
+				"**The problem:** anyone can download the app, so the address would be in every copy.",
+				"",
+				"**What I suggest:** say yes to the ID and no to the address. The cost is one paste per person.",
+			].join("\n"),
+		);
+		await pc.boot();
+		await pc.passConnect();
+		await pc.sees(WELCOME);
+		await pc.write(TASK);
+		await pc.click("Start");
+		await pc.session(TASK);
+		await pc.sees("Now: needs you", 40_000);
+		await pc.sees("Sum it up");
+		await pc.seesNot("What I suggest:");
+		await pc.click("Sum it up");
+		await pc.sees("What I suggest: say yes to the ID");
+		await pc.seesNot("**");
+		await pc.shoot("explained");
+		await pc.click("Sum it up");
+		await pc.seesNot("What I suggest:");
 	},
 	"closed midway": async (pc) => {
 		pc.addRepo();
