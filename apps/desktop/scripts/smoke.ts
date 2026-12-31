@@ -162,7 +162,8 @@ writeFileSync(
 					{
 						mine: false,
 						at: now - 2,
-						text: "Smoke answer from Riley's session",
+						text: `Smoke answer from Riley's session\n\n${"It ran on staging first. ".repeat(12)}\n\nSmoke last line`,
+						summary: { said: "Smoke summary.", asks: "Smoke ask back?" },
 						session: { id: "pane-r1", title: "Smoke refund job" },
 					},
 				],
@@ -715,7 +716,13 @@ await step(
 			return !!e;
 		})()`);
 		if (!row) throw new Error("no row for Riley's conversation");
-		await waitForText("smoke answer from riley's session");
+		// A long turn is one line until I open it.
+		await waitForText("smoke ask back?");
+		await waitForText("smoke last line", false);
+		await click("button", "Show full message");
+		await waitForText("smoke last line");
+		await click("button", "Hide full message");
+		await waitForText("smoke last line", false);
 		await waitForText("smoke refund job");
 		await waitForText("connect with this session");
 		const box = await page<boolean>(

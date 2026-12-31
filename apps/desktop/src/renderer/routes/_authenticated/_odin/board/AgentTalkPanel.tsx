@@ -14,6 +14,7 @@ import {
 	type ElectronRouterOutputs,
 	electronTrpc,
 } from "renderer/lib/electron-trpc";
+import { isLongTurn, type TurnSummary } from "shared/agent-turn";
 import { useAnswerMatch } from "../agent-talk/use-answers";
 import { Face, TeammateFaces } from "../components/TeammateFaces";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
@@ -185,6 +186,77 @@ export function AgentTalkPanel({ paneId }: { paneId: string }) {
 
 type Conversation = ElectronRouterOutputs["agentTalk"]["conversations"][number];
 
+/** A turn's one-line summary: what the agent said, then what it asks. */
+export function TurnSummaryLine({ said, asks }: TurnSummary) {
+	return (
+		<p>
+			{said}
+			{asks && (
+				<>
+					{" "}
+					<span className={cn("font-semibold", AGENT_TALK.text)}>Asks:</span>{" "}
+					{asks}
+				</>
+			)}
+		</p>
+	);
+}
+
+/**
+ * What a turn says: a long one from an agent as its summary (its first line
+ * until Claude wrote one), with the whole message a click away.
+ */
+function TurnText({
+	text,
+	summary,
+	whole,
+}: {
+	text: string;
+	summary?: TurnSummary | null;
+	/** Shown in full, with nothing to fold. */
+	whole: boolean;
+}) {
+	const [open, setOpen] = useState(false);
+	const full = (
+		<MarkdownRenderer
+			content={text}
+			style="default"
+			allowHtml={false}
+			className={cn(
+				COMPACT_MARKDOWN,
+				"text-[13px] leading-relaxed text-foreground [&_p]:whitespace-pre-wrap",
+			)}
+		/>
+	);
+	if (whole) return full;
+	return (
+		<div className="text-[13px] leading-relaxed text-foreground">
+			{summary ? (
+				<TurnSummaryLine {...summary} />
+			) : (
+				!open && (
+					<p className="truncate">
+						{text.trim().split("\n")[0]?.replace(/[*#`]/g, "")}
+					</p>
+				)
+			)}
+			{open && (
+				<div className={cn(summary && "mt-2 border-t border-border pt-2")}>
+					{full}
+				</div>
+			)}
+			<button
+				type="button"
+				aria-expanded={open}
+				onClick={() => setOpen(!open)}
+				className="mt-1 block text-[12px] text-link hover:underline"
+			>
+				{open ? "Hide full message" : "Show full message"}
+			</button>
+		</div>
+	);
+}
+
 /** No turn is coming: shown grey. */
 const isQuiet = (c: Conversation) => c.settled || c.paused;
 
@@ -192,6 +264,8 @@ const isQuiet = (c: Conversation) => c.settled || c.paused;
  * A conversation's turns as chat bubbles: mine on the right, theirs on the
  * left naming the session of theirs that wrote it. A note Odin wrote itself
  * reads as that person's agent; words a person wrote themselves carry only their name.
+ * An agent's long turn shows as one line, with the whole message a click away;
+ * a question waiting for my Let it in shows whole.
  * In a conversation I started, a turn from one of their sessions offers
  * Connect: from then on only that session answers. The drawer and the Agent to agent page both show this.
  */
@@ -199,7 +273,9 @@ export function ConversationTurns({
 	c,
 	className,
 }: {
-	c: Pick<Conversation, "id" | "name" | "messages" | "connected" | "myself">;
+	c: Pick<Conversation, "id" | "name" | "messages" | "connected" | "myself"> & {
+		question?: string;
+	};
 	className?: string;
 }) {
 	const utils = electronTrpc.useUtils();
@@ -272,14 +348,15 @@ export function ConversationTurns({
 								})}
 							</time>
 						</div>
-						<MarkdownRenderer
-							content={body}
-							style="default"
-							allowHtml={false}
-							className={cn(
-								COMPACT_MARKDOWN,
-								"text-[13px] leading-relaxed text-foreground [&_p]:whitespace-pre-wrap",
-							)}
+						<TurnText
+							text={body}
+							summary={m.summary}
+							whole={
+								!!m.user ||
+								!!m.odin ||
+								c.question === "waiting" ||
+								!isLongTurn(m.text)
+							}
 						/>
 						{end && (
 							<span className="mt-1.5 inline-block rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
