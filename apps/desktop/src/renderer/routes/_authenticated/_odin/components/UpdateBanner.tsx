@@ -32,7 +32,7 @@ export function UpdateBanner() {
 	return (
 		// Solid violet, not a tint: it has to win against every page under it.
 		<div className="flex shrink-0 items-center gap-3 bg-gradient-to-r from-primary-ink to-primary px-4 py-2 text-primary-foreground shadow-[0_2px_16px_-2px_color-mix(in_oklab,var(--primary)_70%,transparent)]">
-			<span className="size-2 shrink-0 animate-pulse rounded-full bg-white" />
+			<span className="size-2 shrink-0 animate-pulse rounded-full bg-white grey:bg-primary-foreground" />
 			<span className="text-sm font-bold">
 				Odin {update?.version} is available
 			</span>
@@ -59,7 +59,7 @@ export function UpdateBanner() {
 				type="button"
 				disabled={busy}
 				onClick={() => install.mutate()}
-				className="rounded-[7px] bg-white px-3 py-1 text-xs font-bold text-primary shadow-sm hover:brightness-95 disabled:opacity-60"
+				className="rounded-[7px] bg-white px-3 py-1 text-xs font-bold text-primary shadow-sm grey:bg-primary-foreground hover:brightness-95 disabled:opacity-60"
 			>
 				{busy ? "Updating…" : "Update and restart"}
 			</button>
