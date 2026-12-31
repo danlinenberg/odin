@@ -982,11 +982,168 @@ export async function slackInlineAfter(id: string): Promise<{
 	}
 }
 
+interface ConversationMessage {
+	ts?: string;
+	thread_ts?: string;
+	user?: string;
+	username?: string;
+	text?: string;
+	attachments?: SlackAttachment[];
+	files?: SlackFile[];
+	reactions?: { name?: string; users?: string[] }[];
+}
+
 /**
- * The conversation around a queued message, as plain lines a model can read:
- * the thread it sits in, and in a DM or group DM whatever was said inline
- * after it - most DM answers never touch a thread. "ME" is me; the queued
- * message is marked.
+ * The messages around a queued one, oldest first: the thread it sits in, and
+ * in a DM or group DM whatever was said inline after it - most DM answers never
+ * touch a thread. A long one keeps its first message and its newest 15.
+ *
+ * `before` also reads the few messages above one that is in no thread, where
+ * "can you look at this?" gets its "this".
+ */
+async function readConversation(
+	id: string,
+	token: string,
+	{ before = false } = {},
+): Promise<{
+	shown: ConversationMessage[];
+	/** How many are left out, by this cap or by Slack's own. */
+	skipped: number;
+	me: string;
+	/** The other person, in a DM. */
+	dmWith: string | undefined;
+} | null> {
+	const [channel, ts] = id.split(":");
+	if (!channel || !ts) return null;
+	type Messages = SlackResponse & { messages?: ConversationMessage[] };
+	const me = await getIdentity(token);
+	const queued = await slackRead<
+		SlackResponse & { message?: ConversationMessage }
+	>("reactions.get", { channel, timestamp: ts, full: "true" }, token).catch(
+		// Refused in a group DM, whose messages the calls below still read.
+		() => null,
+	);
+	const parent = threadParentTs(queued?.message ?? {}) ?? ts;
+	const thread = await slackApi<Messages>(
+		"conversations.replies",
+		{ channel, ts: parent, limit: "200" },
+		token,
+	);
+	const info = await slackRead<
+		SlackResponse & {
+			channel?: { is_im?: boolean; is_mpim?: boolean; user?: string };
+		}
+	>("conversations.info", { channel }, token);
+	const inline =
+		info.channel?.is_im || info.channel?.is_mpim
+			? untilNextQueued(
+					(
+						await slackApi<Messages>(
+							"conversations.history",
+							{ channel, oldest: ts, inclusive: "true", limit: "30" },
+							token,
+						)
+					).messages ?? [],
+					ts,
+					me.userId,
+					new Set([queueReaction(), launchReaction()]),
+				)
+			: [];
+	// Good to have, so a refusal is not waited out.
+	const above =
+		before && parent === ts && (thread.messages ?? []).length <= 1
+			? await slackApi<Messages>(
+					"conversations.history",
+					{ channel, latest: ts, limit: "5" },
+					token,
+					{ retry: false },
+				).then(
+					(res) => res.messages ?? [],
+					() => [],
+				)
+			: [];
+	const byTs = new Map<string, ConversationMessage>();
+	for (const message of [...above, ...(thread.messages ?? []), ...inline])
+		if (message.ts) byTs.set(message.ts, message);
+	// Slack hands an app outside its Marketplace the thread's first 15
+	// messages and no more. The newest reply is what decides it, so when
+	// it's past the cut, ask for it alone - reactions.get isn't held back.
+	const head = (thread.messages ?? [])[0] as
+		| (ConversationMessage & { latest_reply?: string; reply_count?: number })
+		| undefined;
+	if (head?.latest_reply && !byTs.has(head.latest_reply)) {
+		const newest = await slackRead<
+			SlackResponse & { message?: ConversationMessage }
+		>(
+			"reactions.get",
+			{ channel, timestamp: head.latest_reply, full: "true" },
+			token,
+		);
+		if (newest.message?.ts) byTs.set(newest.message.ts, newest.message);
+	}
+	const all = [...byTs.values()].sort((a, b) => Number(a.ts) - Number(b.ts));
+	const shown = all.length > 16 ? [all[0], ...all.slice(-15)] : all;
+	const inThread = (thread.messages ?? []).length;
+	const cut = (head?.reply_count ?? 0) + 1 - Math.max(inThread, 1);
+	return {
+		shown,
+		// The newest reply was read on its own when Slack cut the thread.
+		skipped: all.length - shown.length + Math.max(0, cut - 1),
+		me: me.userId,
+		dmWith: info.channel?.is_im ? info.channel.user : undefined,
+	};
+}
+
+/**
+ * That conversation for a person to read on the task, or null when Slack won't
+ * say: no `*:history` scope, or a rate limit that outlasted the retries.
+ */
+async function slackMessagesAround(id: string): Promise<{
+	skipped: number;
+	messages: {
+		ts: string;
+		who: string;
+		/** I wrote it. */
+		me: boolean;
+		/** The message the task was made from. */
+		queued: boolean;
+		text: string;
+		files: string[];
+	}[];
+} | null> {
+	const token = slackToken();
+	if (!token) return null;
+	try {
+		const read = await readConversation(id, token, { before: true });
+		if (!read) return null;
+		const messages = await Promise.all(
+			read.shown.map(async (message) => ({
+				ts: message.ts ?? "",
+				who:
+					(await lookupUserName(message.user ?? null, token)) ??
+					message.username ??
+					"Someone",
+				me: message.user === read.me,
+				queued: message.ts === id.split(":")[1],
+				// A file is listed by name, so its bare link says nothing more.
+				text: (
+					await resolveMentions(
+						messageBody({ ...message, files: undefined }),
+						token,
+					)
+				).slice(0, 4000),
+				files: (message.files ?? []).map((file) => file.name ?? "File"),
+			})),
+		);
+		return { skipped: read.skipped, messages };
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * The conversation around a queued message, as plain lines a model can read
+ * (see readConversation). "ME" is me; the queued message is marked.
  *
  * Needs the `*:history` scopes. Without them, or when Slack won't say, null -
  * and the sweep keeps its rule verdict.
@@ -997,83 +1154,23 @@ export async function slackConversation(
 ): Promise<string | null> {
 	const token = slackToken();
 	if (!token) return null;
-	const [channel, ts] = id.split(":");
-	if (!channel || !ts) return null;
-	type Message = {
-		ts?: string;
-		thread_ts?: string;
-		user?: string;
-		username?: string;
-		text?: string;
-		files?: { name?: string; url_private?: string }[];
-		reactions?: { name?: string; users?: string[] }[];
-	};
 	try {
-		const me = await getIdentity(token);
-		const queued = await slackRead<SlackResponse & { message?: Message }>(
-			"reactions.get",
-			{ channel, timestamp: ts, full: "true" },
-			token,
-		);
-		const parent = threadParentTs(queued.message ?? {}) ?? ts;
-		const thread = await slackApi<SlackResponse & { messages?: Message[] }>(
-			"conversations.replies",
-			{ channel, ts: parent, limit: "200" },
-			token,
-		);
-		const info = await slackRead<
-			SlackResponse & {
-				channel?: { is_im?: boolean; is_mpim?: boolean; user?: string };
-			}
-		>("conversations.info", { channel }, token);
-		const inline =
-			info.channel?.is_im || info.channel?.is_mpim
-				? untilNextQueued(
-						(
-							await slackApi<SlackResponse & { messages?: Message[] }>(
-								"conversations.history",
-								{ channel, oldest: ts, inclusive: "true", limit: "30" },
-								token,
-							)
-						).messages ?? [],
-						ts,
-						me.userId,
-						new Set([queueReaction(), launchReaction()]),
-					)
-				: [];
-		const byTs = new Map<string, Message>();
-		for (const message of [...(thread.messages ?? []), ...inline])
-			if (message.ts) byTs.set(message.ts, message);
-		// Slack hands an app outside its Marketplace the thread's first 15
-		// messages and no more. The newest reply is what decides it, so when
-		// it's past the cut, ask for it alone - reactions.get isn't held back.
-		const head = (thread.messages ?? [])[0] as
-			| (Message & { latest_reply?: string })
-			| undefined;
-		if (head?.latest_reply && !byTs.has(head.latest_reply)) {
-			const newest = await slackRead<SlackResponse & { message?: Message }>(
-				"reactions.get",
-				{ channel, timestamp: head.latest_reply, full: "true" },
-				token,
-			);
-			if (newest.message?.ts) byTs.set(newest.message.ts, newest.message);
-		}
-		const all = [...byTs.values()].sort((a, b) => Number(a.ts) - Number(b.ts));
-		const shown = all.length > 16 ? [all[0], ...all.slice(-15)] : all;
+		const read = await readConversation(id, token);
+		if (!read) return null;
+		const { shown, skipped, me, dmWith } = read;
 		const lines: string[] = [];
 		// My lines that teach the voice guide: not the ones written to a bot.
 		const voiceLines: string[] = [];
-		const dmWith = info.channel?.is_im ? info.channel.user : undefined;
 		for (const message of shown) {
 			const who =
-				message.user === me.userId
+				message.user === me
 					? "ME"
 					: ((await lookupUserName(message.user ?? null, token)) ??
 						message.username ??
 						"someone");
 			const text = await resolveMentions(message.text ?? "", token);
 			const said = text.replace(/\s+/g, " ").slice(0, chars);
-			const mark = message.ts === ts ? " [QUEUED]" : "";
+			const mark = message.ts === id.split(":")[1] ? " [QUEUED]" : "";
 			lines.push(`${who}${mark}: ${said}`);
 			if (
 				who === "ME" &&
@@ -1091,8 +1188,7 @@ export async function slackConversation(
 						`  [file ${file.name ?? ""}] curl -sfG "http://127.0.0.1:$ODIN_PORT/file" --data-urlencode "url=${file.url_private}" -o <path>`,
 					);
 		}
-		if (all.length > shown.length)
-			lines.splice(1, 0, `(… ${all.length - shown.length} earlier messages)`);
+		if (skipped > 0) lines.splice(1, 0, `(… ${skipped} earlier messages)`);
 		const text = lines.join("\n");
 		// My own lines in it teach drafts how I write - see voice-profile.
 		void import("main/lib/voice-profile").then(({ noteMyMessages }) =>
@@ -1603,6 +1699,11 @@ export const createSlackRouter = () => {
 				return {};
 			}
 		}),
+
+		/** The conversation around a queued message, for its task to show. */
+		conversation: publicProcedure
+			.input(z.object({ id: z.string() }))
+			.query(({ input }) => slackMessagesAround(input.id)),
 
 		/** Each text with Slack's raw markup as names: `<@U123>` is "@Name". */
 		readable: publicProcedure

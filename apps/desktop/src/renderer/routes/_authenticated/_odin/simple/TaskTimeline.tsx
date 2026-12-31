@@ -28,6 +28,7 @@ import { useBacklogReview } from "../hooks/useBacklogReview";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { SessionChat, useStop } from "./SessionChat";
+import { Conversation, type TaskContext } from "./TaskContext";
 import { QuickAsks } from "./TaskHelpers";
 import { asksOf, gist, myWords, stepsOf, type TimelineStep } from "./timeline";
 import { Btn, FIELD } from "./ui";
@@ -46,11 +47,13 @@ const STARTING_MS = 60_000;
  */
 export function TaskTimeline({
 	row,
+	context,
 	tasks,
 	actions,
 	onStart,
 }: {
 	row: SimpleRow;
+	context: TaskContext;
 	tasks: TaskRows;
 	actions: RowActions;
 	/** Whether it started. */
@@ -169,7 +172,7 @@ export function TaskTimeline({
 					<SessionChat pane={pane} alive={row.alive} />
 				) : (
 					<ol ref={line} className="px-4">
-						<Origin row={row} />
+						<Origin row={row} context={context} />
 						{pane && <Past steps={steps.slice(0, -1)} />}
 						<AgentTalks row={row} />
 						{row.doneHint && <LooksDone row={row} actions={actions} />}
@@ -324,11 +327,13 @@ const Quote = ({ children }: { children: ReactNode }) => (
 );
 
 /** What started the task, in the words it was sent in. */
-function Origin({ row }: { row: SimpleRow }) {
+function Origin({ row, context }: { row: SimpleRow; context: TaskContext }) {
 	const { item } = row;
 	const who = item?.mention?.author ?? row.person;
 	const photo = useTeammate(who)?.photo;
 	const text = (item?.mention?.text ?? item?.body ?? "").trim();
+	// A comment put it here: the ticket it is on says what it is about.
+	const under = item?.mention ? item.body?.trim() : null;
 	return (
 		<Step
 			marker={
@@ -355,6 +360,17 @@ function Origin({ row }: { row: SimpleRow }) {
 					{text && <Linked text={text.slice(0, 6000)} />}
 				</Quote>
 			)}
+			{under && (
+				<>
+					<h4 className="mt-3 text-[12px] text-muted-foreground">
+						Description
+					</h4>
+					<Quote>
+						<Linked text={under.slice(0, 6000)} />
+					</Quote>
+				</>
+			)}
+			<Conversation key={row.key} context={context} url={row.url} />
 		</Step>
 	);
 }
