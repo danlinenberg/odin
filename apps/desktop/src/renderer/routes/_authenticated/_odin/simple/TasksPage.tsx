@@ -1,7 +1,6 @@
 import { Checkbox } from "@odin/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@odin/ui/popover";
 import { cn } from "@odin/ui/utils";
-import { useNavigate } from "@tanstack/react-router";
 import {
 	Fragment,
 	type ReactNode,
@@ -57,6 +56,7 @@ import { useDone } from "../hooks/useDone";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { useMyTasks, useOdinTasks } from "../hooks/useOdinTasks";
+import { ConnectApps } from "./ConnectApps";
 import { Repeats } from "./Repeats";
 import { RowMenu } from "./RowMenu";
 import {
@@ -98,7 +98,7 @@ const MAX_OFFERED = 5;
 /** The most finished tasks one list draws. Search reaches the rest. */
 const MAX_CLOSED = 100;
 
-/** A task, a conversation between agents, or the next seven days (`from`: the task it was opened on, if any). */
+/** A task, a conversation between agents, the next seven days (`from`: the task it was opened on, if any), or signing in to an app. */
 export type OpenTask =
 	| {
 			key: string;
@@ -109,6 +109,7 @@ export type OpenTask =
 	  }
 	| { talk: string }
 	| { week: true; from?: string }
+	| { connect: true }
 	| null;
 
 const NEW_TASK_ID = "simple-new-task";
@@ -166,7 +167,6 @@ export function TasksPage({
 	const myNotes = useTaskMeta((s) => s.notes);
 
 	const { activeId } = useOdinProfile();
-	const navigate = useNavigate();
 	const allTasks = useOdinTasks((s) => s.tasks);
 	const closed = useMemo(() => {
 		// For your own tasks finished before Done kept the profile.
@@ -735,24 +735,13 @@ export function TasksPage({
 							</Btn>
 							<ConversationPane key={openTalk.id} c={openTalk} />
 						</div>
+					) : rows.length > 0 && !(open && "connect" in open) ? (
+						<Empty>Pick a task to see it here.</Empty>
 					) : (
-						<Empty>
-							{rows.length > 0 ? (
-								"Pick a task to see it here."
-							) : (
-								<>
-									Tasks from Slack, GitHub, Jira and others show here too.
-									<Btn
-										className="mx-auto mt-3 flex"
-										onClick={() =>
-											void navigate({ to: "/settings/connections" })
-										}
-									>
-										Connect apps
-									</Btn>
-								</>
-							)}
-						</Empty>
+						<ConnectApps
+							onPick={() => onOpen({ connect: true })}
+							onDone={rows.length > 0 ? () => onOpen(null) : undefined}
+						/>
 					)}
 				</main>
 			</div>
