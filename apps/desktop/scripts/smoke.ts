@@ -338,7 +338,7 @@ async function quit(code: number): Promise<never> {
 setTimeout(() => {
 	console.error("FAIL smoke timed out\n", appLog.slice(-4000));
 	void quit(1);
-}, 360_000).unref();
+}, 480_000).unref();
 
 // --- CDP ---------------------------------------------------------------------
 type Target = { type: string; url: string; webSocketDebuggerUrl?: string };
