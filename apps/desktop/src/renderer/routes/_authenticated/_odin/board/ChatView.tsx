@@ -122,7 +122,7 @@ import {
 } from "shared/odin-screen-status";
 import { CROW_TAG } from "shared/odin-tags";
 import { quietCheckReader } from "shared/ping-check";
-import { groupNotifyMode } from "shared/session-group";
+import { groupNotifyMode, readSessionMessage } from "shared/session-group";
 import { typedText } from "shared/typed-text";
 import { isInterruptMarker, withoutWrapping } from "shared/user-text";
 import {
@@ -1901,22 +1901,30 @@ function UserBubble(props: Parameters<typeof YourBubble>[0]) {
 	const connecting = agentConnectMessage(props.text);
 	if (connecting && !props.lost)
 		return <AgentTalkBubble said={connecting} at={props.at} />;
+	const told = readSessionMessage(props.text);
+	if (told && !props.lost)
+		return (
+			<AgentTalkBubble session={told.title} said={told.said} at={props.at} />
+		);
 	return <YourBubble {...props} />;
 }
 
 /**
- * A teammate's agent's turn, or without a name Odin's own note about
- * connecting with one: on the left, in its own color and named, so it never
- * reads as something you typed. Odin's reply command and rules for
- * Claude stay out of it.
+ * A teammate's agent's turn, another of your sessions' message (`session`), or
+ * with neither Odin's own note about connecting with one: on the left, in its
+ * own color and named, so it never reads as something you typed. Odin's reply
+ * command and rules for Claude stay out of it.
  */
 function AgentTalkBubble({
 	name,
+	session,
 	conversation,
 	said,
 	at,
 }: {
 	name?: string;
+	/** The title of the session of yours that sent it. */
+	session?: string;
 	conversation?: string;
 	said: string;
 	at?: number;
@@ -1948,7 +1956,11 @@ function AgentTalkBubble({
 			>
 				<AgentTalkIcon className="size-3.5 shrink-0" />
 				{name && <TeammateFaces name={name} />}
-				{name ? `${name}'s agent` : "Agent to agent"}
+				{name
+					? `${name}'s agent`
+					: session
+						? `From your session "${session}"`
+						: "Agent to agent"}
 			</div>
 			{summary && <TurnSummaryLine {...summary} />}
 			{(!summary || open) && (

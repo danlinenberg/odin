@@ -10,6 +10,7 @@ import {
 	retriedAdd,
 	startedTwin,
 	tellParent,
+	tellSession,
 } from "./useCrow";
 
 test("crowCli: the raven runs on the picked model, Opus by default", () => {
@@ -148,4 +149,76 @@ test("tellParent: a child's message goes to its group's parent, now", () => {
 		"board isn't open",
 	);
 	expect(sent).toHaveLength(1);
+});
+
+test("tellSession: a message goes to the one session it names, on this profile", () => {
+	const pane = (id: string, odinTaskTitle?: string, more = {}) => ({
+		id,
+		name: id,
+		odinTaskTitle,
+		...more,
+	});
+	const panes = Object.fromEntries(
+		[
+			pane("me", "Export report"),
+			pane("bill", "Billing"),
+			pane("bill2", "Billing retries"),
+			pane("idle", "Docs", { odinParked: true }),
+			pane("wait", "Release", { odinQueued: { reason: "2 are running" } }),
+			pane("away", "Garden", { odinProfile: "private" }),
+			pane("done", "Old import", { completed: true }),
+			pane("shell"),
+		].map((each) => [each.id, each]),
+	) as unknown as Record<string, Pane>;
+	const sent: string[][] = [];
+	const tell = (to: string, from = "me", text = " which env? ") =>
+		tellSession({ from, to, text }, panes, DEFAULT_PROFILE_ID, (...args) => {
+			sent.push(args);
+			return true;
+		});
+	expect(tell("bill2")).toContain('Sent to the session "Billing retries"');
+	// The whole title wins over one that only contains it.
+	expect(tell("billing")).toContain('Sent to the session "Billing"');
+	expect(tell("retries")).toContain('Sent to the session "Billing retries"');
+	expect(sent).toEqual([
+		["me", "bill2", "which env?"],
+		["me", "bill", "which env?"],
+		["me", "bill2", "which env?"],
+	]);
+	const several = tell("bil");
+	expect(several).toContain("2 other sessions match");
+	expect(several).toContain("bill2 Billing retries");
+	expect(several).not.toContain("Docs");
+	for (const nobody of ["nope", "Export report", "Garden", "Old import"])
+		expect(tell(nobody)).toContain("no other sessions match");
+	expect(tell("Docs")).toContain("parked in Idle");
+	expect(tell("Release")).toContain("2 are running");
+	expect(tell("bill", "away")).toContain("not on the board");
+	expect(tell("bill", "gone")).toStartWith("Need from");
+	expect(tell("")).toStartWith("Need to");
+	expect(tell("bill", "me", " ")).toStartWith("Need text");
+	expect(sent).toHaveLength(3);
+});
+
+test("tellSession: two sessions answering each other stop by themselves", () => {
+	const panes = {
+		a: { id: "a", name: "a", odinTaskTitle: "Ping" },
+		b: { id: "b", name: "b", odinTaskTitle: "Pong" },
+	} as unknown as Record<string, Pane>;
+	let turns = 0;
+	let answer = "";
+	for (let from = "a"; turns < 100; from = from === "a" ? "b" : "a") {
+		const to = from === "a" ? "b" : "a";
+		const send = () => true;
+		answer = tellSession(
+			{ from, to, text: "ok" },
+			panes,
+			DEFAULT_PROFILE_ID,
+			send,
+		);
+		if (!answer.startsWith("Sent")) break;
+		turns++;
+	}
+	expect(turns).toBe(20);
+	expect(answer).toContain("Don't retry");
 });

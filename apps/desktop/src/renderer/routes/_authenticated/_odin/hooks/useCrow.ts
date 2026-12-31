@@ -18,7 +18,7 @@ import {
 import { type CrowChat, useCrowChats } from "renderer/stores/crow-chats";
 import { useDismissedActions } from "renderer/stores/dismissed-actions";
 import { useDoneStore } from "renderer/stores/done";
-import { sendToParent } from "renderer/stores/group-updates";
+import { sendToSession } from "renderer/stores/group-updates";
 import { showHostScreen } from "renderer/stores/host-view";
 import {
 	inOffHours,
@@ -79,6 +79,7 @@ import { startedOnHost } from "./host-started";
 import { launchUnstarted } from "./launch-unstarted";
 import { onScreen, onScreenNote } from "./on-screen";
 import { phoneSourceRow, phoneSourceTasks } from "./phone-tasks";
+import { useAwayMessages } from "./session-messages";
 import { endSession, useDone } from "./useDone";
 import { useOdinFeeds } from "./useOdinFeeds";
 import { useOdinProfile } from "./useOdinProfile";
@@ -582,6 +583,8 @@ export function useCrow() {
 		return true;
 	};
 
+	useAwayMessages();
+
 	// The crow's `/odin` calls. Read off a ref at call time, so the
 	// subscription isn't torn down on every store change.
 	const { todos, add, setPane } = useMyTasks();
@@ -965,7 +968,7 @@ function endSessionAndRow(pane: Pane, deps: CrowDeps) {
 export function tellParent(
 	args: Record<string, string | undefined>,
 	panes: Record<string, Pane>,
-	send = sendToParent,
+	send = sendToSession,
 ): string {
 	const from = args.from ?? "";
 	const text = args.text?.trim();
@@ -975,12 +978,80 @@ export function tellParent(
 	const parent = parentId ? panes[parentId] : undefined;
 	if (!parentId || !parent)
 		return "This session has no parent: it is in no session group, its group has no parent, or it is the parent.";
-	const title = parent.userTitle ?? parent.odinTaskTitle ?? parent.name;
-	if (parent.odinParked)
-		return `Not sent: the parent "${title}" is parked in Idle by the user.`;
-	if (!send(from, parentId, text))
+	return sendMessage(from, parent, text, "the parent", send);
+}
+
+/** The most messages one session sends another in an hour: two that answer each other end there. */
+const MAX_TELLS = 10;
+const tellTimes = new Map<string, number[]>();
+
+function sendMessage(
+	from: string,
+	to: Pane,
+	text: string,
+	who: string,
+	send: typeof sendToSession,
+): string {
+	const title = to.userTitle ?? to.odinTaskTitle ?? to.name;
+	if (to.odinParked)
+		return `Not sent: ${who} "${title}" is parked in Idle by the user.`;
+	const pair = `${from}>${to.id}`;
+	const now = Date.now();
+	const recent = (tellTimes.get(pair) ?? []).filter(
+		(at) => now - at < 60 * 60_000,
+	);
+	if (recent.length >= MAX_TELLS)
+		return `Not sent: this session sent ${who} "${title}" ${MAX_TELLS} messages in the last hour, the most Odin allows. Don't retry: tell the user where it stands.`;
+	if (!send(from, to.id, text))
 		return "Not sent: Odin's board isn't open to type it.";
-	return `Sent to the parent "${title}". Odin types it in when its prompt is free, or resumes it with it if it is closed.`;
+	tellTimes.set(pair, [...recent, now]);
+	return `Sent to ${who} "${title}". Odin types it in when its prompt is free, or resumes it with it if it is closed. One that is asking the user something for over a minute doesn't get it. An answer comes to you as a message: don't wait or poll for it.`;
+}
+
+/**
+ * A session's message to another of the user's own sessions, named by its
+ * pane id or by (part of) a title only it has. Both are in the profile on
+ * screen: the board that types it knows no other.
+ */
+export function tellSession(
+	args: Record<string, string | undefined>,
+	panes: Record<string, Pane>,
+	activeId: string,
+	send = sendToSession,
+): string {
+	const from = args.from ?? "";
+	const text = args.text?.trim();
+	const to = args.to?.trim().toLowerCase();
+	if (!panes[from]) return "Need from=$ODIN_PANE_ID: the session sending it.";
+	if (!to) return "Need to: the paneId or title of the session it is for.";
+	if (!text) return "Need text: the message.";
+	const sessions = Object.values(panes).filter(
+		(pane) =>
+			pane.odinTaskTitle &&
+			!pane.completed &&
+			profileOf(pane.odinProfile) === activeId,
+	);
+	if (!sessions.some((pane) => pane.id === from))
+		return "Not sent: this session is not on the board of the profile Odin shows now.";
+	const others = sessions.filter((pane) => pane.id !== from);
+	const titled = (test: (title: string) => boolean) =>
+		others.filter((pane) =>
+			[pane.odinTaskTitle, pane.userTitle].some(
+				(title) => title && test(title.toLowerCase()),
+			),
+		);
+	const found =
+		[
+			others.filter((pane) => pane.id.toLowerCase() === to),
+			titled((title) => title === to),
+			titled((title) => title.includes(to)),
+		].find((matches) => matches.length) ?? [];
+	const [target] = found;
+	if (!target || found.length > 1)
+		return `Not sent: ${found.length || "no"} other sessions match "${args.to}". Send it again with to=<paneId> of the right one:\n${(found.length ? found : others).map((pane) => `${pane.id} ${pane.userTitle ?? pane.odinTaskTitle}`).join("\n")}`;
+	if (target.odinQueued)
+		return `Not sent: "${target.odinTaskTitle}" is queued and has not started yet (${target.odinQueued.reason}).`;
+	return sendMessage(from, target, text, "the session", send);
 }
 
 /** One `/odin` call, answered as the text the crow reads back. */
@@ -1047,6 +1118,7 @@ function runOdinAction(
 	if (action === "history")
 		return sessionHistory(args, deps.utils, deps.activeId);
 	if (action === "tell-parent") return tellParent(args, panes);
+	if (action === "tell") return tellSession(args, panes, deps.activeId);
 	if (action === "add") {
 		if (!args.text?.trim()) return "Need text.";
 		const place = parseQueuePlace(args.up_next);
@@ -1537,5 +1609,5 @@ function runOdinAction(
 		endSessionAndRow(pane, deps);
 		return `Reminding you ${args.day}${args.at ? ` ${args.at}` : ""} - ${title}.`;
 	}
-	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, schedule, schedules, star, sessions, history, tell-parent, night, done, remind, resume, settings, setting, state, set, run (call a store function, e.g. store=tasks fn=remove), drop, open, api or call.`;
+	return `Unknown action "${action}" - use guide, tasks, items, projects, project, start, add, schedule, schedules, star, sessions, history, tell-parent, tell, night, done, remind, resume, settings, setting, state, set, run (call a store function, e.g. store=tasks fn=remove), drop, open, api or call.`;
 }
