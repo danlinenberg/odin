@@ -9,6 +9,7 @@ import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { usePersistedDraft } from "renderer/stores/chat-drafts";
 import { useDangerMode } from "renderer/stores/danger-mode";
 import { useSimpleMode } from "renderer/stores/simple-mode";
+import { useTabsStore } from "renderer/stores/tabs/store";
 import { fileTarget } from "shared/file-paths";
 import type { Pane } from "shared/tabs-types";
 import { useAgentInbox } from "../agent-talk/use-agent-inbox";
@@ -18,7 +19,7 @@ import type { TaskRows } from "../all/TaskTable";
 import { useTaskMeta } from "../all/task-meta";
 import { AGENT_TALK, ConversationTurns } from "../board/AgentTalkPanel";
 import { AnswerItem, useSendToSession } from "../board/AnswerItem";
-import { openChatFile, userText } from "../board/ChatView";
+import { LiveTurn, openChatFile, userText } from "../board/ChatView";
 import { useTeammate } from "../components/PersonChip";
 import { useAttachments } from "../components/TaskBox";
 import { Face } from "../components/TeammateFaces";
@@ -180,6 +181,7 @@ export function TaskTimeline({
 									actions={actions}
 									now={now}
 									pane={pane}
+									transcriptPath={transcript?.path ?? null}
 									latest={latest}
 									canStop={row.alive && row.status === "progress"}
 									onStopped={() => setStoppedAt(Date.now())}
@@ -590,6 +592,7 @@ function Now({
 	actions,
 	now,
 	pane,
+	transcriptPath,
 	latest,
 	canStop,
 	onStopped,
@@ -598,6 +601,7 @@ function Now({
 	actions: RowActions;
 	now: NowState;
 	pane: Pane;
+	transcriptPath: string | null;
 	latest: TimelineStep | undefined;
 	canStop: boolean;
 	onStopped: () => void;
@@ -606,6 +610,9 @@ function Now({
 	const stop = useStop();
 	const send = useSendToSession();
 	const [stopping, setStopping] = useState(false);
+	const workspaceId = useTabsStore(
+		(s) => s.tabs.find((tab) => tab.id === pane.tabId)?.workspaceId,
+	);
 	const [tone, label] = NOW[now];
 	const { body, asks } = asksOf(latest?.odin ?? "");
 	if (now === "asking")
@@ -634,6 +641,14 @@ function Now({
 					<p className="text-[13px] text-muted-foreground">
 						No answer from Odin yet. Write to it to go on.
 					</p>
+				)}
+				{now === "working" && workspaceId && (
+					<LiveTurn
+						key={pane.id}
+						paneId={pane.id}
+						path={transcriptPath}
+						workspaceId={workspaceId}
+					/>
 				)}
 				{/* A remote host's own limit is never overruled. */}
 				{now === "queued" && !pane.odinQueued?.remote && (
