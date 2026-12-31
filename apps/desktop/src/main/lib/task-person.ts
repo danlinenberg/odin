@@ -217,6 +217,27 @@ function personOfLink(
 	return value;
 }
 
+/** My own photo: the one in Slack, else in Jira; null with neither. */
+export async function myPhoto(team: Team): Promise<string | null> {
+	const slack = team.people.find((p) => p.id === team.me)?.photo;
+	if (slack) return slack;
+	try {
+		const ctx = await jiraRequestContext();
+		if (!ctx) return null;
+		const res = await fetch(`${ctx.base}/rest/api/3/myself`, {
+			headers: {
+				Authorization: ctx.authorization,
+				Accept: "application/json",
+			},
+		});
+		if (!res.ok) return null;
+		const me = (await res.json()) as { avatarUrls?: Record<string, string> };
+		return me.avatarUrls?.["48x48"] ?? null;
+	} catch {
+		return null;
+	}
+}
+
 export async function taskPerson(
 	task: { person: string | null; texts: string[] },
 	team: Team,

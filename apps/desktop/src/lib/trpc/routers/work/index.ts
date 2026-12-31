@@ -38,7 +38,7 @@ import { type FoundEmail, searchGmail } from "main/lib/gmail-imap";
 import { isGmailAuthFailure, plainText } from "main/lib/gmail-service";
 import { hasJiraOAuth, jiraRequestContext } from "main/lib/jira-token";
 import { clickupFetch } from "main/lib/read-link";
-import { taskPerson } from "main/lib/task-person";
+import { myPhoto, taskPerson } from "main/lib/task-person";
 import { z } from "zod";
 
 export {
@@ -1078,6 +1078,9 @@ export const createWorkRouter = () => {
 			.query(async ({ input }) =>
 				taskPerson(input, await slackTeam(), activeProfileId()),
 			),
+
+		/** My own photo, for what I said in a task's Timeline. */
+		myPhoto: publicProcedure.query(async () => myPhoto(await slackTeam())),
 
 		/**
 		 * Open PRs I authored + PRs waiting on my review + issues and PRs where

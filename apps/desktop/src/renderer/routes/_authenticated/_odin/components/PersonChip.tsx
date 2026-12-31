@@ -37,6 +37,15 @@ export function useTeammate(person: string | null, texts: string[] = []) {
 	return data ?? null;
 }
 
+/** My own photo, from Slack, else Jira. Undefined when neither has one. */
+export function useMyPhoto(): string | undefined {
+	const { data } = electronTrpc.work.myPhoto.useQuery(undefined, {
+		staleTime: FRESH_MS,
+		refetchInterval: FRESH_MS,
+	});
+	return data ?? undefined;
+}
+
 /**
  * A person's photo from Slack, else `photo`, else a dot in their colour: the
  * mark before their name.

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+	myPhoto,
 	personInText,
 	personNamed,
 	type Team,
@@ -63,4 +64,8 @@ test("a row's person is matched by whole name only", async () => {
 			)
 		)?.name,
 	).toBe("Riley Jones");
+});
+
+test("my own photo is the one in Slack", async () => {
+	expect(await myPhoto(team)).toBe("https://example.com/U1.png");
 });
