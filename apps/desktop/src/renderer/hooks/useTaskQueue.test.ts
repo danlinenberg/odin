@@ -13,6 +13,7 @@ import {
 	MAC_START_GAP_MS,
 	macPaceBlocker,
 	markStarted,
+	moveQueuedToMac,
 	QUEUE_POLL,
 	startQueuedPane,
 } from "./useTaskQueue";
@@ -20,6 +21,26 @@ import {
 const odin = "/Users/me/odin";
 const pane = (id: string, extra: Partial<Pane> = {}) =>
 	({ id, tabId: "t", type: "terminal", name: id, ...extra }) as Pane;
+
+test("a cloud-only team's task waiting for the host never starts here", async () => {
+	const waiting = pane("w", {
+		odinQueued: {
+			reason: "full",
+			remote: { prompt: "Fix it" },
+		} as Pane["odinQueued"],
+	});
+	useTabsStore.setState({
+		tabs: [{ id: "t", workspaceId: "ws" }] as never,
+		panes: { w: waiting },
+	});
+	for (const rule of ["yes", "unknown"]) {
+		const client = { remoteHost: { cloudOnly: { query: async () => rule } } };
+		await expect(moveQueuedToMac(client as never, waiting)).rejects.toThrow(
+			"remote computer",
+		);
+	}
+	useTabsStore.setState({ tabs: [], panes: {} });
+});
 
 describe("livePanes", () => {
 	test("a card left 'working' by a restart no longer holds the queue", () => {
