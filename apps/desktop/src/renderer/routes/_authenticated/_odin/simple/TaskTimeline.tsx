@@ -736,45 +736,26 @@ function Now({
 	);
 }
 
-/** Odin's reply, a long one folded. */
+/** Odin's reply, always whole. */
 function Words({ text, paneId }: { text: string; paneId: string }) {
-	const [open, setOpen] = useState(false);
-	const long = text.length > 900 || text.split("\n").length > 14;
 	return (
-		<div>
-			<div
-				onClickCapture={(event) => {
-					const link = (event.target as HTMLElement).closest("a");
-					const file = fileTarget(link?.getAttribute("href"));
-					if (!file) return;
-					event.preventDefault();
-					void openChatFile(paneId, file);
-				}}
-				className={cn(
-					"cursor-text select-text overflow-hidden",
-					long &&
-						!open &&
-						"max-h-[260px] [mask-image:linear-gradient(black_80%,transparent)]",
-				)}
-			>
-				<MarkdownRenderer
-					content={text}
-					style="default"
-					allowHtml={false}
-					linkPaths
-					className={cn(COMPACT_MARKDOWN, "text-[13px] leading-relaxed")}
-				/>
-			</div>
-			{long && (
-				<button
-					type="button"
-					aria-expanded={open}
-					onClick={() => setOpen(!open)}
-					className={cn(TEXT_BUTTON, "mt-1")}
-				>
-					{open ? "Show less" : "Show all of it"}
-				</button>
-			)}
+		<div
+			onClickCapture={(event) => {
+				const link = (event.target as HTMLElement).closest("a");
+				const file = fileTarget(link?.getAttribute("href"));
+				if (!file) return;
+				event.preventDefault();
+				void openChatFile(paneId, file);
+			}}
+			className="cursor-text select-text overflow-hidden"
+		>
+			<MarkdownRenderer
+				content={text}
+				style="default"
+				allowHtml={false}
+				linkPaths
+				className={cn(COMPACT_MARKDOWN, "text-[13px] leading-relaxed")}
+			/>
 		</div>
 	);
 }
