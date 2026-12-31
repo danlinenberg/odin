@@ -40,6 +40,7 @@ import {
 	prBlockers,
 	prLabel,
 	projectSlug,
+	prPollMs,
 	prRepo,
 	prsDropped,
 	pullRequests,
@@ -1364,4 +1365,13 @@ describe("briefPullRequests", () => {
 			]),
 		).toEqual([theirs]);
 	});
+});
+
+it("the brief keeps asking while a PR of yours is open or has no answer", () => {
+	const url = "https://github.com/acme/web/pull/1";
+	expect(prPollMs(undefined)).toBe(60_000);
+	expect(prPollMs({ [url]: null })).toBe(60_000);
+	expect(prPollMs({ [url]: { state: "OPEN" } })).toBe(60_000);
+	expect(prPollMs({ [url]: { state: "OPEN", mine: false } })).toBe(false);
+	expect(prPollMs({ [url]: { state: "MERGED" } })).toBe(false);
 });

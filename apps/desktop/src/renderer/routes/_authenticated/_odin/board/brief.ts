@@ -1023,6 +1023,20 @@ export function claimOpened<T extends PrStates | undefined>(
 }
 
 /**
+ * How long until the brief asks GitHub again: a minute while one of your PRs is
+ * open, or while one has no answer yet. A failed first look (offline, a used-up
+ * quota) otherwise ended the polling, and its links stayed without a status.
+ */
+export function prPollMs(states: PrStates | undefined): number | false {
+	const pending =
+		!states ||
+		Object.values(states).some(
+			(pr) => !pr || (pr.state === "OPEN" && pr.mine !== false),
+		);
+	return pending && 60_000;
+}
+
+/**
  * The checks still running on your open PRs in these states, by name. A
  * session that stopped with CI in flight isn't finished or waiting on you -
  * it's waiting on CI - so its card stays in Working until this is empty. A
