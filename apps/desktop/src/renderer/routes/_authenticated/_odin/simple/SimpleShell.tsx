@@ -194,7 +194,7 @@ export function SimpleShell({
 	return (
 		<div
 			data-simple-mode
-			className="flex h-full w-full flex-col bg-background grey:bg-none bg-[radial-gradient(1200px_420px_at_18%_-160px,color-mix(in_oklab,var(--primary)_13%,transparent),transparent_70%)] text-foreground"
+			className="flex h-full w-full flex-col bg-background bg-[radial-gradient(1200px_420px_at_18%_-160px,color-mix(in_oklab,var(--page-light)_13%,transparent),transparent_70%)] text-foreground"
 		>
 			{renderRunners({ id: activeId, isLoading: isProfileLoading })}
 			<TopBar>
@@ -317,7 +317,7 @@ function TopBar({ children }: { children: ReactNode }) {
 				className="h-full shrink-0 [-webkit-app-region:drag]"
 				style={{ width: isMac ? `${84 / zoomFactor}px` : "16px" }}
 			/>
-			<span className="bg-gradient-to-r from-primary-ink to-primary bg-clip-text text-xs font-bold text-transparent">
+			<span className="bg-gradient-to-r from-primary-ink to-primary grey:to-working bg-clip-text text-xs font-bold text-transparent">
 				Odin
 			</span>
 			{children}

@@ -85,6 +85,8 @@
 	/* Links: cyan, so a link is never mistaken for a violet label or a blue
 	   working status. */
 	--link: #4dd0e1;
+	/* The faint light over the top-left of every page. */
+	--page-light: var(--primary);
 	/* Each hue's "ink": the hue lifted toward white, for text sitting on its
 	   own tint - the light label on a pill, the top of a glossy button. */
 	--primary-ink: color-mix(in oklab, var(--primary) 52%, white);
@@ -171,7 +173,7 @@
 	--danger: #ff9daf;
 	--link: #f3f3f3;
 	--primary-ink: #f3f3f3;
-	--glow: 0%;
+	--page-light: var(--working);
 	/* The raven's own violet (his panel, his notices): the working blue here. */
 	--color-violet-200: #cfe5ff;
 	--color-violet-300: #a9d2ff;
@@ -287,8 +289,7 @@
 /* A soft halo in a colour - glow-primary, glow-success … Pills and the
    status dots wear one; neutrals don't, a glow on grey says nothing. */
 @utility glow-* {
-	box-shadow: 0 0 5px
-		color-mix(in oklab, --value(--color-*) var(--glow, 32%), transparent);
+	box-shadow: 0 0 5px color-mix(in oklab, --value(--color-*) 32%, transparent);
 }
 
 @layer base {
