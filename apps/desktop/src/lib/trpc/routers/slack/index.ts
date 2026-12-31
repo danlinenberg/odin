@@ -155,17 +155,23 @@ interface SlackMember {
 	profile?: { display_name?: string; real_name?: string; image_72?: string };
 }
 
+interface Workspace {
+	people: SlackPerson[];
+	bots: SlackPerson[];
+}
+
 /** `users.list`, page by page. Kept an hour: people join a team rarely. */
 let peopleCache: {
 	at: number;
 	token: string;
-	value: Promise<SlackPerson[]>;
+	value: Promise<Workspace>;
 } | null = null;
-function workspacePeople(token: string): Promise<SlackPerson[]> {
+function workspaceMembers(token: string): Promise<Workspace> {
 	if (peopleCache?.token === token && Date.now() - peopleCache.at < 60 * 60_000)
 		return peopleCache.value;
 	const value = (async () => {
 		const people: SlackPerson[] = [];
+		const bots: SlackPerson[] = [];
 		let cursor = "";
 		do {
 			const res = await slackApi<
@@ -175,15 +181,15 @@ function workspacePeople(token: string): Promise<SlackPerson[]> {
 				}
 			>("users.list", { limit: "200", ...(cursor ? { cursor } : {}) }, token);
 			for (const m of res.members ?? []) {
-				if (m.deleted || m.is_bot || m.is_app_user || m.id === "USLACKBOT")
-					continue;
+				if (m.deleted) continue;
+				const bot = m.is_bot || m.is_app_user || m.id === "USLACKBOT";
 				const name =
 					m.real_name ||
 					m.profile?.real_name ||
 					m.profile?.display_name ||
 					m.name;
 				if (m.id && name)
-					people.push({
+					(bot ? bots : people).push({
 						id: m.id,
 						name,
 						names: [name, m.profile?.display_name, m.name].filter(
@@ -194,7 +200,7 @@ function workspacePeople(token: string): Promise<SlackPerson[]> {
 			}
 			cursor = res.response_metadata?.next_cursor ?? "";
 		} while (cursor);
-		return people;
+		return { people, bots };
 	})();
 	peopleCache = { at: Date.now(), token, value };
 	value.catch(() => {
@@ -206,7 +212,7 @@ function workspacePeople(token: string): Promise<SlackPerson[]> {
 /** Everyone in the workspace but bots; nobody with Slack not connected. */
 export async function slackPeople(): Promise<SlackPerson[]> {
 	const token = slackToken();
-	return token ? workspacePeople(token) : [];
+	return token ? (await workspaceMembers(token)).people : [];
 }
 
 /**
@@ -242,22 +248,23 @@ export async function slackLinkUser(url: string): Promise<string | null> {
 let teamFailed: { at: number; token: string } | null = null;
 export async function slackTeam(): Promise<{
 	people: SlackPerson[];
+	bots: SlackPerson[];
 	me: string | null;
 	workspace: string;
 }> {
 	const token = slackToken();
-	const none = { people: [], me: null, workspace: "" };
+	const none = { people: [], bots: [], me: null, workspace: "" };
 	if (
 		!token ||
 		(teamFailed?.token === token && Date.now() - teamFailed.at < 5 * 60_000)
 	)
 		return none;
 	try {
-		const [people, identity] = await Promise.all([
-			workspacePeople(token),
+		const [members, identity] = await Promise.all([
+			workspaceMembers(token),
 			getIdentity(token),
 		]);
-		return { people, me: identity.userId, workspace: identity.team };
+		return { ...members, me: identity.userId, workspace: identity.team };
 	} catch {
 		teamFailed = { at: Date.now(), token };
 		return none;
