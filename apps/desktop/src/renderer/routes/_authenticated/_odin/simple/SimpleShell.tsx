@@ -309,7 +309,7 @@ function TopBar({ children }: { children: ReactNode }) {
 	const isMac = platform === undefined || platform === "darwin";
 	return (
 		<header
-			className="flex shrink-0 items-center gap-3 border-b border-border bg-tertiary/70 pr-3"
+			className="flex shrink-0 items-center gap-3 border-b border-border bg-tertiary/70 grey:bg-tertiary pr-3"
 			style={{ height: isMac ? `${36 / zoomFactor}px` : "30px" }}
 		>
 			<div

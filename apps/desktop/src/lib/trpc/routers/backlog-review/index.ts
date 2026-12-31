@@ -361,6 +361,20 @@ export const createBacklogReviewRouter = () => {
 				return judgeHandsOff(input.items);
 			}),
 
+		/** What a task nobody started is about, asks of you and stands at. */
+		about: publicProcedure
+			.input(
+				z.object({
+					title: z.string(),
+					source: z.string(),
+					text: z.string().max(12_000),
+				}),
+			)
+			.query(async ({ input }) => {
+				const { writeAbout } = await import("main/lib/task-about");
+				return writeAbout(input);
+			}),
+
 		/**
 		 * A project page's Suggested, by meaning: the keys of the open tasks a
 		 * small model says are part of the project's work, surest first.

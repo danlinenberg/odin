@@ -45,12 +45,12 @@ import {
 	LuMic,
 	LuMonitor,
 	LuPencil,
+	LuPlane,
 	LuSmartphone,
 	LuSquareTerminal,
 	LuTrash2,
 	LuWrench,
 	LuX,
-	LuZap,
 } from "react-icons/lu";
 import {
 	MarkdownRenderer,
@@ -7009,7 +7009,7 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 								: "text-muted-foreground hover:bg-secondary hover:text-foreground",
 						)}
 					>
-						<LuZap className="size-3.5" />
+						<LuPlane className="size-3.5" />
 						Autopilot
 					</button>
 				</TooltipTrigger>
@@ -7751,7 +7751,7 @@ function DangerStatus({
 	if (!text) return null;
 	return (
 		<div className="flex items-center gap-2 border-t border-destructive/40 bg-destructive/15 px-5 py-1.5 text-[12px] text-destructive">
-			<LuZap className="size-3.5 shrink-0" />
+			<LuPlane className="size-3.5 shrink-0" />
 			<span
 				className="min-w-0 flex-1 truncate select-text cursor-text"
 				title={text}

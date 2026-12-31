@@ -14,6 +14,7 @@ import {
 	itemOptions,
 } from "./action-items";
 import { linkKind, linkLabel } from "./brief";
+import { inLine } from "./host-delivery";
 import { isMoving } from "./moving-home";
 import { PrLinkChips } from "./PrChips";
 import { phoneReply } from "./phone-resume";
@@ -68,25 +69,27 @@ export function Inline({ text }: { text: string }) {
 /**
  * Sends a line to a session from outside its chat: an ended one resumes with it, a
  * running remote one gets it once Claude is back, a running one has it typed in.
- * The files it names are copied to a remote session's host first.
+ * The files it names are copied to a remote session's host first. One at a time
+ * a session: a second line typed before the first one's Enter joins it.
  */
 export function useSendToSession() {
 	const write = electronTrpc.terminal.write.useMutation();
 	const toHost = electronTrpc.remoteHost.filesToHost.useMutation();
-	return async (paneId: string, message: string) => {
-		const host = useTabsStore.getState().panes[paneId]?.odinRemote;
-		// One on its way to this computer reads the files here.
-		const { text } =
-			host && !isMoving(paneId)
-				? await toHost.mutateAsync({ text: message, paths: [], host })
-				: { text: message };
-		if (phoneReply(paneId, text) === "live") {
-			// Loaded on use: the chat view's module sets up stores this has no need
-			// of, and the brief is imported far more widely.
-			const { typeIntoClaude } = await import("./ChatView");
-			await typeIntoClaude(write.mutateAsync, paneId, text);
-		}
-	};
+	return (paneId: string, message: string) =>
+		inLine(paneId, async () => {
+			const host = useTabsStore.getState().panes[paneId]?.odinRemote;
+			// One on its way to this computer reads the files here.
+			const { text } =
+				host && !isMoving(paneId)
+					? await toHost.mutateAsync({ text: message, paths: [], host })
+					: { text: message };
+			if (phoneReply(paneId, text) === "live") {
+				// Loaded on use: the chat view's module sets up stores this has no need
+				// of, and the brief is imported far more widely.
+				const { typeIntoClaude } = await import("./ChatView");
+				await typeIntoClaude(write.mutateAsync, paneId, text);
+			}
+		});
 }
 
 /**

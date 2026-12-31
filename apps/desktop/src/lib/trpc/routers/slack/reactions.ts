@@ -54,6 +54,7 @@ export interface SlackAttachment {
 }
 
 export interface SlackFile {
+	name?: string;
 	url_private?: string;
 	mimetype?: string;
 }

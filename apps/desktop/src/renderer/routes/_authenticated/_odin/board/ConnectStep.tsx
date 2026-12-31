@@ -29,6 +29,7 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 	const host = remote.data?.host;
 	const needsGithub = !host && !!aws.state?.needsGithub;
 	const [isRemoteDetailed, setRemoteDetailed] = useState(false);
+	const asksAddress = !host && !isRemoteDetailed && !!aws.state?.isFirst;
 	const turnOn = electronTrpc.remoteHost.setOn.useMutation({
 		onSettled: aws.onConnected,
 	});
@@ -110,24 +111,27 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 					? () => aws.connect.mutate(null)
 					: undefined,
 			isBusy: !!aws.status || turnOn.isPending,
-			error: turnOn.error?.message ?? aws.state?.error,
-			panel:
-				host || isRemoteDetailed || !aws.state?.isFirst ? (
-					<RemoteHostSection />
-				) : (
-					<>
-						<div className="rounded-xl border border-border bg-card/60">
-							<FirstAwsSignIn />
-						</div>
-						<button
-							type="button"
-							onClick={() => setRemoteDetailed(true)}
-							className="mt-2 text-[12px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
-						>
-							Pick the computer yourself, or use one over SSH
-						</button>
-					</>
-				),
+			// The address form shows its own.
+			error:
+				asksAddress && openRow === "remote"
+					? null
+					: (turnOn.error?.message ?? aws.error),
+			panel: !asksAddress ? (
+				<RemoteHostSection />
+			) : (
+				<>
+					<div className="rounded-xl border border-border bg-card/60">
+						<FirstAwsSignIn />
+					</div>
+					<button
+						type="button"
+						onClick={() => setRemoteDetailed(true)}
+						className="mt-2 text-[12px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+					>
+						Pick the computer yourself, or use one over SSH
+					</button>
+				</>
+			),
 		},
 		{
 			id: "team",

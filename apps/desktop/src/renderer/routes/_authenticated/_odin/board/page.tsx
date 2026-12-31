@@ -64,6 +64,7 @@ import {
 	LuNetwork,
 	LuPause,
 	LuPencil,
+	LuPlane,
 	LuPlay,
 	LuPlus,
 	LuRadioTower,
@@ -1168,9 +1169,10 @@ function GsdPill({ paneId }: { paneId: string }) {
 	return (
 		<span
 			title="Autopilot is on: Odin makes the calls itself and runs this session's commands without asking"
-			className="font-medium text-destructive"
+			className="inline-flex items-center gap-1 font-medium text-destructive"
 		>
-			⚡ Autopilot
+			<LuPlane className="size-3" aria-hidden />
+			Autopilot
 		</span>
 	);
 }

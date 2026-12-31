@@ -1,8 +1,9 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { LuCheck, LuShip, LuSquare, LuUser } from "react-icons/lu";
+import { LuCheck, LuPlane, LuSquare, LuUser } from "react-icons/lu";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
+import { SendToSession } from "renderer/components/MarkdownRenderer/components/CodeBlock/CodeBlock";
 import { startQueuedPane } from "renderer/hooks/useTaskQueue";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
@@ -28,6 +29,7 @@ import { useBacklogReview } from "../hooks/useBacklogReview";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { SessionChat, useStop } from "./SessionChat";
+import { Conversation, type TaskContext } from "./TaskContext";
 import { QuickAsks } from "./TaskHelpers";
 import { asksOf, gist, myWords, stepsOf, type TimelineStep } from "./timeline";
 import { Btn, FIELD } from "./ui";
@@ -46,11 +48,13 @@ const STARTING_MS = 60_000;
  */
 export function TaskTimeline({
 	row,
+	context,
 	tasks,
 	actions,
 	onStart,
 }: {
 	row: SimpleRow;
+	context: TaskContext;
 	tasks: TaskRows;
 	actions: RowActions;
 	/** Whether it started. */
@@ -60,7 +64,9 @@ export function TaskTimeline({
 	const [whole, setWhole] = useState(false);
 	const [note, setNote, markNoteSent] = usePersistedDraft(`note:${row.key}`);
 	const start = async (words: string, onAutopilot: boolean) => {
-		if (await onStart(words, onAutopilot)) markNoteSent();
+		const started = await onStart(words, onAutopilot);
+		if (started) markNoteSent();
+		return started;
 	};
 	const [stoppedAt, setStoppedAt] = useState(0);
 	const sessionId =
@@ -119,7 +125,7 @@ export function TaskTimeline({
 				className={cn(
 					whole
 						? "flex min-h-0 flex-1 flex-col"
-						: "rounded-xl border border-border bg-card/60 pb-4",
+						: "rounded-xl border border-border bg-card/60 grey:bg-card pb-4",
 				)}
 			>
 				<header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -163,7 +169,7 @@ export function TaskTimeline({
 									: void start(note.trim(), true)
 							}
 						>
-							<LuShip className="size-3.5" aria-hidden />
+							<LuPlane className="size-3.5" aria-hidden />
 							{autopilot ? "Autopilot is on" : "Start Autopilot"}
 						</Btn>
 					)}
@@ -172,7 +178,7 @@ export function TaskTimeline({
 					<SessionChat pane={pane} alive={row.alive} />
 				) : (
 					<ol ref={line} className="px-4">
-						<Origin row={row} />
+						<Origin row={row} context={context} />
 						{pane && <Past steps={steps.slice(0, -1)} />}
 						<AgentTalks row={row} />
 						{row.doneHint && <LooksDone row={row} actions={actions} />}
@@ -199,10 +205,7 @@ export function TaskTimeline({
 								quiet={suggestAutopilot}
 								actions={actions}
 								onAsk={(text) =>
-									void start(
-										[note.trim(), text].filter(Boolean).join("\n\n"),
-										false,
-									)
+									start([note.trim(), text].filter(Boolean).join("\n\n"), false)
 								}
 							/>
 						)}
@@ -338,11 +341,13 @@ const Quote = ({ children }: { children: ReactNode }) => (
 );
 
 /** What started the task, in the words it was sent in. */
-function Origin({ row }: { row: SimpleRow }) {
+function Origin({ row, context }: { row: SimpleRow; context: TaskContext }) {
 	const { item } = row;
 	const who = item?.mention?.author ?? row.person;
 	const photo = useTeammate(who)?.photo;
 	const text = (item?.mention?.text ?? item?.body ?? "").trim();
+	// A comment put it here: the ticket it is on says what it is about.
+	const under = item?.mention ? item.body?.trim() : null;
 	return (
 		<Step
 			marker={
@@ -369,6 +374,17 @@ function Origin({ row }: { row: SimpleRow }) {
 					{text && <Linked text={text.slice(0, 6000)} />}
 				</Quote>
 			)}
+			{under && (
+				<>
+					<h4 className="mt-3 text-[12px] text-muted-foreground">
+						Description
+					</h4>
+					<Quote>
+						<Linked text={under.slice(0, 6000)} />
+					</Quote>
+				</>
+			)}
+			<Conversation key={row.key} context={context} url={row.url} />
 		</Step>
 	);
 }
@@ -535,7 +551,7 @@ function NotStarted({
 	/** Start Autopilot is the button to press. */
 	quiet: boolean;
 	actions: RowActions;
-	onAsk: (text: string) => void;
+	onAsk: (text: string) => Promise<boolean>;
 }) {
 	const judged = verdict?.line ? verdict : null;
 	return (
@@ -625,6 +641,15 @@ function Now({
 	const utils = electronTrpc.useUtils();
 	const stop = useStop();
 	const send = useSendToSession();
+	/** Whether it was sent. */
+	const tell = (text: string) =>
+		send(pane.id, text).then(
+			() => true,
+			(error) => {
+				toast.error(error instanceof Error ? error.message : String(error));
+				return false;
+			},
+		);
 	const [stopping, setStopping] = useState(false);
 	const workspaceId = useTabsStore(
 		(s) => s.tabs.find((tab) => tab.id === pane.tabId)?.workspaceId,
@@ -652,7 +677,12 @@ function Now({
 								: "Reading the task and what belongs to it."}
 					</p>
 				) : latest?.odin ? (
-					body && <Words text={body} paneId={pane.id} />
+					body && (
+						// A draft's Regenerate and "In <language>" write to the session.
+						<SendToSession.Provider value={tell}>
+							<Words text={body} paneId={pane.id} />
+						</SendToSession.Provider>
+					)
 				) : (
 					<p className="text-[13px] text-muted-foreground">
 						No answer from Odin yet. Write to it to go on.
@@ -730,13 +760,7 @@ function Now({
 						key={`asks:${pane.id}`}
 						row={row}
 						actions={actions}
-						onAsk={(text) =>
-							void send(pane.id, text).catch((error) =>
-								toast.error(
-									error instanceof Error ? error.message : String(error),
-								),
-							)
-						}
+						onAsk={tell}
 					/>
 				)}
 			</NowBox>
@@ -744,45 +768,26 @@ function Now({
 	);
 }
 
-/** Odin's reply, a long one folded. */
+/** Odin's reply, always whole. */
 function Words({ text, paneId }: { text: string; paneId: string }) {
-	const [open, setOpen] = useState(false);
-	const long = text.length > 900 || text.split("\n").length > 14;
 	return (
-		<div>
-			<div
-				onClickCapture={(event) => {
-					const link = (event.target as HTMLElement).closest("a");
-					const file = fileTarget(link?.getAttribute("href"));
-					if (!file) return;
-					event.preventDefault();
-					void openChatFile(paneId, file);
-				}}
-				className={cn(
-					"cursor-text select-text overflow-hidden",
-					long &&
-						!open &&
-						"max-h-[260px] [mask-image:linear-gradient(black_80%,transparent)]",
-				)}
-			>
-				<MarkdownRenderer
-					content={text}
-					style="default"
-					allowHtml={false}
-					linkPaths
-					className={cn(COMPACT_MARKDOWN, "text-[13px] leading-relaxed")}
-				/>
-			</div>
-			{long && (
-				<button
-					type="button"
-					aria-expanded={open}
-					onClick={() => setOpen(!open)}
-					className={cn(TEXT_BUTTON, "mt-1")}
-				>
-					{open ? "Show less" : "Show all of it"}
-				</button>
-			)}
+		<div
+			onClickCapture={(event) => {
+				const link = (event.target as HTMLElement).closest("a");
+				const file = fileTarget(link?.getAttribute("href"));
+				if (!file) return;
+				event.preventDefault();
+				void openChatFile(paneId, file);
+			}}
+			className="cursor-text select-text overflow-hidden"
+		>
+			<MarkdownRenderer
+				content={text}
+				style="default"
+				allowHtml={false}
+				linkPaths
+				className={cn(COMPACT_MARKDOWN, "text-[13px] leading-relaxed")}
+			/>
 		</div>
 	);
 }

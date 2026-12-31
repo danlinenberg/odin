@@ -6,7 +6,7 @@ import { useAwsConnect } from "./useAwsConnect";
 
 /** AWS on a computer with no AWS config: the access portal's address, and Odin does the rest. */
 export function FirstAwsSignIn() {
-	const { state, connect, status } = useAwsConnect();
+	const { state, connect, status, error } = useAwsConnect();
 	const [typedUrl, setStartUrl] = useState<string>();
 	const startUrl = typedUrl ?? state?.startUrl ?? "";
 
@@ -18,6 +18,11 @@ export function FirstAwsSignIn() {
 				<>
 					The AWS access portal: the page where you pick an AWS account. Odin
 					finds the account, the role and the computer by itself.
+					{error && (
+						<span className="mt-1 block cursor-text select-text text-destructive">
+							{error}
+						</span>
+					)}
 				</>
 			}
 		>

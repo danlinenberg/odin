@@ -21,5 +21,6 @@ export function useAwsConnect() {
 					: state?.step === "host"
 						? "Setting up your computer. This can take some minutes"
 						: null;
-	return { state, connect, status, onConnected };
+	const error = state?.error ?? connect.error?.message;
+	return { state, connect, status, error, onConnected };
 }
