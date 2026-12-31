@@ -1,4 +1,5 @@
 import type { OdinSource } from "renderer/hooks/useLaunchTaskSession";
+import { talkTaskWith } from "shared/agent-talk-task";
 import type { FeedPath } from "../components/feed-counts";
 import { isBot } from "../components/is-bot";
 import { buildIssuePrompt, buildReviewPrompt } from "../feed-prompts";
@@ -428,7 +429,7 @@ export function allItems(
 				to: "/my-tasks",
 				title: task.title,
 				url: null,
-				person: null,
+				person: talkTaskWith(task.notes),
 				status: null,
 				context: null,
 				priority: PRIORITY_LABELS[priorityOf(task)],
