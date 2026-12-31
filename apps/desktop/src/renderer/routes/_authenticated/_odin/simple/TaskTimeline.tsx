@@ -66,7 +66,7 @@ export function TaskTimeline({
 	const sessionId =
 		usePaneMeta((s) => (pane ? s.sessionIdByPane[pane.id] : undefined)) ??
 		pane?.claudeSessionId;
-	const { data: transcript, isLoading } =
+	const { data: transcript, isFetched } =
 		electronTrpc.terminal.readClaudeTranscript.useQuery(
 			{ sessionId: sessionId ?? "" },
 			{
@@ -80,6 +80,9 @@ export function TaskTimeline({
 						: 10_000,
 			},
 		);
+	// Not isLoading: while there is no transcript yet every read fails, and each
+	// retry would take the box below off screen.
+	const isRead = !sessionId || isFetched;
 	const steps = stepsOf(transcript?.messages ?? [], userText);
 	const autopilot = useDangerMode((s) => !!pane && !!s.on[pane.id]);
 	const toggleAutopilot = useDangerMode((s) => s.toggle);
@@ -102,7 +105,7 @@ export function TaskTimeline({
 	useEffect(() => {
 		const boxes = line.current?.querySelectorAll("[data-now]");
 		boxes?.[boxes.length - 1]?.scrollIntoView({ block: "nearest" });
-	}, [row.key, now, latest?.id, isLoading, whole]);
+	}, [row.key, now, latest?.id, isRead, whole]);
 
 	return (
 		<section
@@ -175,7 +178,7 @@ export function TaskTimeline({
 						{row.doneHint && <LooksDone row={row} actions={actions} />}
 						{pane && now ? (
 							// Its last words say which step it is at.
-							!isLoading && (
+							isRead && (
 								<Now
 									row={row}
 									actions={actions}
@@ -236,8 +239,13 @@ function nowOf(
 	const asked = latest?.at
 		? new Date(latest.at).getTime()
 		: Number(pane.id.split("-")[1]);
+	const hasAskedSince =
+		pane.status === "permission" && (pane.odinStatusAt ?? 0) > asked;
 	const starting =
-		!latest?.odin && asked > stoppedAt && Date.now() - asked < STARTING_MS;
+		!latest?.odin &&
+		!hasAskedSince &&
+		asked > stoppedAt &&
+		Date.now() - asked < STARTING_MS;
 	if (row.status === "progress" || starting) return "working";
 	const { asks } = asksOf(latest?.odin ?? "");
 	if (pane.status === "permission" && row.alive && !asks.length)

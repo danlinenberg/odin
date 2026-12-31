@@ -59,6 +59,7 @@ import {
 import { crowPane, useCrow, useCrowDialog } from "./hooks/useCrow";
 import { FirstRunRunner, useFirstRun } from "./hooks/useFirstRun";
 import { useHostRulesSync } from "./hooks/useHostRulesSync";
+import { useMissedQuestions } from "./hooks/useMissedQuestions";
 import { useNightAgentRunner } from "./hooks/useNightAgentRunner";
 import { useOdinFeeds } from "./hooks/useOdinFeeds";
 import { useOdinProfile } from "./hooks/useOdinProfile";
@@ -285,6 +286,7 @@ const ShellRunners = memo(function ShellRunners({
 	// a schedule that only runs while you're looking at it isn't one.
 	useAutomationRunner();
 	useNightAgentRunner();
+	useMissedQuestions();
 	useAwayTasksSync();
 	// Host sessions get the rules from main, so main needs the current ones.
 	useHostRulesSync();

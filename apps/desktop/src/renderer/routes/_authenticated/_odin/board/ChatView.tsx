@@ -6125,6 +6125,7 @@ export function ChatView({
 							</div>
 						) : (
 							missing &&
+							!waitingOnMenu &&
 							items.length === 0 && (
 								<div className="select-text cursor-text text-[12px] text-muted-foreground">
 									{missing}
