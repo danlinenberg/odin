@@ -444,7 +444,7 @@ const JIRA_CHIP: Record<string, string> = {
 const JIRA_DROPPED = /^(rejected|won'?t (do|fix)|declined|cancell?ed)$/i;
 
 /** A Jira ticket's status in its own words - "closed", "in review". */
-function JiraChip({
+export function JiraChip({
 	status,
 }: {
 	status: { status: string; statusCategory: string } | undefined;
@@ -596,7 +596,7 @@ const shortPr = (url: string) =>
  * conflicts with its base also gets Fix merge conflicts, which asks the
  * session to resolve them - resumed first when Claude has exited.
  */
-function PrMenu({
+export function PrMenu({
 	url,
 	paneId,
 	status,
