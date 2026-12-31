@@ -134,9 +134,12 @@ export function Welcome() {
 			: // The box is for notes only once that offer is picked, so never by default.
 				(offers.find(({ id }) => (picked ? id === picked : id !== "notes")) ??
 				own);
-	const needsGit = blockers.includes("git-missing") && offer.needsGit;
+	const runsHere = !host || !!offer.onlyHere;
+	const needsGit =
+		runsHere && blockers.includes("git-missing") && offer.needsGit;
 	const isSignedOut =
-		blockers.includes("signed-out") || blockers.includes("sign-in-failed");
+		runsHere &&
+		(blockers.includes("signed-out") || blockers.includes("sign-in-failed"));
 	const canStart = offer.id !== "own" || !!parseTask(draft).title;
 	const go = async () => {
 		if (!canStart || !(await task.keep(offer, draft, computer.odinFolder)))

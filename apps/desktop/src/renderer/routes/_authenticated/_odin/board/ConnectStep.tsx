@@ -5,6 +5,7 @@ import { LuUsers } from "react-icons/lu";
 import { ConnectProvider } from "renderer/components/ConnectProvider/ConnectProvider";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { StatusDot } from "../../settings/components/SettingsPage";
+import { ClaudeHostSignIn } from "../../settings/remote/components/ClaudeHostSignIn";
 import { FirstAwsSignIn } from "../../settings/remote/components/FirstAwsSignIn";
 import { RemoteHostSection } from "../../settings/remote/components/RemoteHostSection";
 import { useAwsConnect } from "../../settings/remote/components/useAwsConnect";
@@ -25,6 +26,7 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 	const hostStep = electronTrpc.remoteHost.awsHostStep.useQuery(undefined, {
 		refetchInterval: 2_000,
 	});
+	const rule = electronTrpc.remoteHost.cloudOnly.useQuery();
 	const aws = useAwsConnect();
 	const host = remote.data?.host;
 	const connectsAtOnce =
@@ -54,6 +56,7 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 			onConnected={() => {
 				setOpenRow((open) => (open === provider ? null : open));
 				void accounts.refetch();
+				void rule.refetch();
 			}}
 		/>
 	);
@@ -138,6 +141,9 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 	];
 	// The login alone counts too: a check that cannot reach GitHub locks nobody out.
 	const hasGithub = github.configured || aws.state?.needsGithub === false;
+	const showsRemoteSettings = openRow === "remote" && !asksAddress;
+	const asksForClaude =
+		aws.state?.step === "approve-claude" && !showsRemoteSettings;
 
 	return (
 		<>
@@ -204,6 +210,11 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 									{isOpen ? "Close" : status.configured ? "Change" : "Connect"}
 								</button>
 							</div>
+							{id === "remote" && asksForClaude && (
+								<div className="mt-3">
+									<ClaudeHostSignIn />
+								</div>
+							)}
 							{isOpen && <div className="mt-3">{panel}</div>}
 						</section>
 					);
@@ -211,8 +222,9 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 			</div>
 			{hostStep.data && (
 				<output className="block text-[12px] text-muted-foreground">
-					Odin is setting up the remote computer. This can take some minutes. A
-					task you start before it ends runs on this computer.
+					Odin is setting up the remote computer. This can take some minutes.
+					{rule.data === "no" &&
+						" A task you start before it ends runs on this computer."}
 				</output>
 			)}
 			<div className="flex items-center gap-3">

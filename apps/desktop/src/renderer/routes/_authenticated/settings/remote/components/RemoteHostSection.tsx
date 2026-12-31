@@ -22,7 +22,6 @@ import {
 	LuCircleCheck,
 	LuCircleMinus,
 	LuCircleX,
-	LuCopy,
 	LuLoaderCircle,
 	LuTriangleAlert,
 } from "react-icons/lu";
@@ -37,7 +36,9 @@ import {
 	hostPolicyArnProblem,
 } from "shared/host-setup";
 import { SettingRow, SettingsSection } from "../../components/SettingsPage";
+import { ClaudeHostSignIn } from "./ClaudeHostSignIn";
 import { FirstAwsSignIn } from "./FirstAwsSignIn";
+import { useAwsConnect } from "./useAwsConnect";
 
 const DEFAULT_REGION = "us-east-1";
 // The connectors whose tokens expire: the host gets a sign-in of its own.
@@ -435,28 +436,12 @@ export function RemoteHostSection() {
 		(setOn.isPending && setOn.variables === true && !current?.hasClaudeToken) ||
 		(use.isPending && !current?.hasClaudeToken);
 	// The first session on a host that is off signs in to Claude from outside this page.
+	const awsConnect = useAwsConnect();
 	const awaitingClaude =
 		signingIn ||
 		addSsh.isPending ||
+		awsConnect.state?.step === "approve-claude" ||
 		(!!current?.host && !current.hasClaudeToken);
-	// The link, for a tab that never came up, and a box for the code Claude's
-	// sign-in page may show (on Windows it always does).
-	const claudeSignIn = electronTrpc.remoteHost.claudeSignIn.useQuery(
-		undefined,
-		{ refetchInterval: awaitingClaude ? 1000 : false },
-	);
-	const signInPrompt = awaitingClaude ? claudeSignIn.data : null;
-	const [claudeCode, setClaudeCode] = useState("");
-	const sendClaudeCode = electronTrpc.remoteHost.submitClaudeCode.useMutation({
-		onSuccess: () => {
-			setClaudeCode("");
-			void claudeSignIn.refetch();
-		},
-		onError,
-	});
-	useEffect(() => {
-		if (!awaitingClaude) sendClaudeCode.reset();
-	}, [awaitingClaude, sendClaudeCode.reset]);
 
 	const { data: saved } = electronTrpc.remoteHost.awsSettings.useQuery();
 	const { data: profiles = [], isSuccess: isProfilesRead } =
@@ -640,71 +625,7 @@ export function RemoteHostSection() {
 					onChanged={refresh}
 				/>
 			))}
-			{signInPrompt && (
-				<SettingRow
-					label="Sign in to Claude for the host"
-					stacked
-					description={
-						<span className="select-text cursor-text">
-							Odin opened Claude's sign-in page in your browser. Approve there.
-							If the page shows a code, paste it here.
-							<span className="mt-2 flex items-start gap-2">
-								<span className="min-w-0 break-all font-mono text-xs">
-									{signInPrompt.url}
-								</span>
-								<Button
-									size="sm"
-									variant="outline"
-									className="shrink-0"
-									onClick={() =>
-										navigator.clipboard
-											.writeText(signInPrompt.url)
-											.then(() => toast.success("Link copied."))
-									}
-								>
-									<LuCopy className="size-3.5" />
-									Copy
-								</Button>
-							</span>
-						</span>
-					}
-				>
-					{sendClaudeCode.isSuccess && !signInPrompt.awaitingCode ? (
-						<span className="flex items-center gap-2 text-sm text-muted-foreground">
-							<LuLoaderCircle className="size-3.5 animate-spin" />
-							Checking the code...
-						</span>
-					) : (
-						<form
-							className="flex gap-2"
-							onSubmit={(event) => {
-								event.preventDefault();
-								if (claudeCode.trim())
-									sendClaudeCode.mutate({ code: claudeCode });
-							}}
-						>
-							<Input
-								value={claudeCode}
-								onChange={(event) => setClaudeCode(event.target.value)}
-								placeholder="Paste the code from the Claude page"
-								aria-label="Paste the code from the Claude page"
-								className="font-mono"
-							/>
-							<Button
-								type="submit"
-								size="sm"
-								disabled={
-									!claudeCode.trim() ||
-									!signInPrompt.awaitingCode ||
-									sendClaudeCode.isPending
-								}
-							>
-								Submit
-							</Button>
-						</form>
-					)}
-				</SettingRow>
-			)}
+			{awaitingClaude && <ClaudeHostSignIn />}
 			{current?.host && (
 				<SettingRow
 					label={

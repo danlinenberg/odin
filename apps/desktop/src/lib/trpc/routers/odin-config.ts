@@ -839,7 +839,7 @@ export function resolveSlackOAuthApp(): SlackOAuthApp | null {
 	return { clientId, clientSecret, redirectUrl };
 }
 
-/** The AWS access portal this Odin came with, or this machine's own; null asks for it. */
+/** The cloud-only GitHub teams this Odin came with, or this machine's own. */
 export function resolveCloudOnlyTeams(): string | null {
 	return (
 		appValue(["ODIN_CLOUD_ONLY_TEAMS"], readOdinConfig().cloudOnlyTeams) ||
@@ -848,6 +848,7 @@ export function resolveCloudOnlyTeams(): string | null {
 	);
 }
 
+/** The AWS access portal this Odin came with, or this machine's own; null asks for it. */
 export function resolveAwsStartUrl(): string | null {
 	return (
 		appValue(["ODIN_AWS_START_URL"], readOdinConfig().awsStartUrl) ||

@@ -7,8 +7,9 @@ const github =
 		if (path.startsWith("user/memberships"))
 			return new Response("{}", { status: org });
 		if (typeof teams === "number") return new Response("{}", { status: teams });
+		const page = Number(new URLSearchParams(path.split("?")[1]).get("page"));
 		return Response.json(
-			teams.map((team) => {
+			teams.slice((page - 1) * 100, page * 100).map((team) => {
 				const [login, slug] = team.split("/");
 				return { slug, organization: { login } };
 			}),
@@ -17,6 +18,13 @@ const github =
 
 test.each<[string, string, string[] | number, number, string]>([
 	["in the team", "acme/product", ["Acme/product"], 200, "yes"],
+	[
+		"in the team, after 100 others",
+		"acme/product",
+		[...Array.from({ length: 100 }, (_, n) => `acme/t${n}`), "acme/product"],
+		200,
+		"yes",
+	],
 	["in another team", "acme/product", ["acme/core"], 200, "no"],
 	["outside the organization", "acme/product", [], 404, "no"],
 	["left out by name", "acme/product, -alex", ["acme/product"], 200, "no"],

@@ -1071,6 +1071,14 @@ let awsConnect: { step: AwsConnectStep | null; error: string | null } = {
 	error: null,
 };
 
+/** "" is the profile AWS falls back to, so that one's name decides. */
+const profilesToTry = (known: string[]): string[] =>
+	prodOnly(
+		["", ...known].filter((name) => !runsCredentialProgram(name)),
+		(name) =>
+			name || process.env.AWS_PROFILE || fallbackAwsProfile(known) || "",
+	);
+
 /** The profile to run hosts with: from a first sign-in, or one that is here. */
 async function awsProfileForHosts(
 	startUrl: string | null,
@@ -1078,12 +1086,7 @@ async function awsProfileForHosts(
 ): Promise<string> {
 	const picked = readOdinConfig().awsInstances?.profile;
 	const known = listAwsProfiles();
-	const profiles = picked
-		? [picked]
-		: prodOnly(
-				["", ...known].filter((name) => !runsCredentialProgram(name)),
-				(name) => name,
-			);
+	const profiles = picked ? [picked] : profilesToTry(known);
 	const [usable] = await profilesWithHosts(profiles, region);
 	if (usable !== undefined) return usable;
 
@@ -1103,7 +1106,11 @@ async function awsProfileForHosts(
 	}
 	if (!known.length)
 		throw new Error("Paste your company's AWS access portal address first.");
-	await awsSsoLogin(picked ?? fallbackAwsProfile() ?? null).done;
+	if (!profiles.length)
+		throw new Error(
+			"The AWS profiles on this computer are for tests or development. To use one, pick it in Settings > Remote.",
+		);
+	await awsSsoLogin(profiles.find(Boolean) ?? null).done;
 	awsConnect.step = "finding";
 	const [signedIn] = await profilesWithHosts(profiles, region);
 	if (signedIn === undefined)
@@ -1207,9 +1214,7 @@ async function autoConnectHost(): Promise<void> {
 	if (!githubLogin || !known.length || hostStep || awsConnect.step) return;
 	const profileId = activeProfileId();
 	const user = hostUser();
-	const profiles = picked?.profile
-		? [picked.profile]
-		: prodOnly(["", ...known], (name) => name);
+	const profiles = picked?.profile ? [picked.profile] : profilesToTry(known);
 	const found = await findReadyHost(
 		profiles.filter((profile) => !runsCredentialProgram(profile)),
 		picked?.region ?? DEFAULT_AWS_REGION,
@@ -1310,7 +1315,10 @@ function syncAutoCluster(): Promise<void> {
 			readOdinConfig().clusterHosts ?? [],
 		);
 		for (const id of leave) await removeClusterMember(id);
-		for (const instance of join) {
+		// Beside a test host you picked yourself, others for tests are welcome.
+		const isTestHost = !prodOnly([host.name ?? ""], (name) => name).length;
+		const joining = isTestHost ? join : prodOnly(join, ({ name }) => name);
+		for (const instance of joining) {
 			const tools = await setUpHost(
 				hostFrom({ ...target, instanceId: instance.id, user: hostUser() }),
 				readOdinConfig().awsInstances?.hostPackages,
@@ -1583,11 +1591,6 @@ export const createRemoteHostRouter = () =>
 				}
 			return health;
 		}),
-		/**
-		 * Sign in to AWS: the SSO sign-in, done once approved in the browser.
-		 * The connection check signs in the host's profile; the host picker,
-		 * before there is a host, the profile picked there.
-		 */
 		/** Connect, in one click (connectAws); the address only when Odin has none. */
 		awsConnect: publicProcedure
 			.input(
@@ -1617,6 +1620,11 @@ export const createRemoteHostRouter = () =>
 				isFirst: !listAwsProfiles().length && !process.env.AWS_ACCESS_KEY_ID,
 			};
 		}),
+		/**
+		 * Sign in to AWS: the SSO sign-in, done once approved in the browser.
+		 * The connection check signs in the host's profile; the host picker,
+		 * before there is a host, the profile picked there.
+		 */
 		signInAws: publicProcedure
 			.input(z.object({ profile: z.string().optional() }).optional())
 			.mutation(async ({ input }) => {

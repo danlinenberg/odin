@@ -72,13 +72,13 @@ const PLUGIN_BUILDS: Record<
 
 const run = promisify(execFile);
 
-/** An AWS client's region and credentials: the user's own profile, SSO included, or the default chain. */
 export interface AwsKeys {
 	accessKeyId: string;
 	secretAccessKey: string;
 	sessionToken?: string;
 }
 
+/** An AWS client's region and credentials: the user's own profile, SSO included, or the default chain. */
 export function awsClientConfig(target: {
 	profile?: string | null;
 	region?: string | null;

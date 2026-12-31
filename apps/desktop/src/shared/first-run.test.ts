@@ -34,6 +34,7 @@ function facts(given: Given | null, read = given !== null): FirstRunFacts {
 		tasks = 0,
 		customClaude = false,
 		firstStopped = false,
+		isHostOn = false,
 		...computer
 	} = given ?? {};
 	return {
@@ -42,6 +43,7 @@ function facts(given: Given | null, read = given !== null): FirstRunFacts {
 		tasks,
 		customClaude,
 		firstStopped,
+		isHostOn,
 	};
 }
 const code = {
@@ -223,6 +225,22 @@ const COMPUTERS: [
 		{ first: codeTask },
 		"waiting",
 		["git-missing"],
+		[],
+	],
+	[
+		"runs on the remote computer, so nothing here blocks it",
+		{ git: "missing", isHostOn: true },
+		{ first: codeTask },
+		"start",
+		[],
+		[],
+	],
+	[
+		"only on this computer, though the remote one is on",
+		{ git: "missing", isHostOn: true },
+		{ first: { ...codeTask, onlyHere: true } },
+		"waiting",
+		["signed-out", "git-missing"],
 		[],
 	],
 	[

@@ -63,6 +63,10 @@ export function useFirstRun() {
 		},
 	);
 	const computer = facts.data ?? null;
+	const remote = electronTrpc.remoteHost.get.useQuery(undefined, {
+		enabled: !seen?.started,
+	});
+	const isHostOn = !!remote.data?.host?.on;
 
 	const firstPane = useTabsStore((s) =>
 		first?.paneId ? s.panes[first.paneId] : undefined,
@@ -94,11 +98,11 @@ export function useFirstRun() {
 	const result = useMemo(
 		() =>
 			plan(
-				{ computer, sessions, tasks, customClaude, firstStopped },
+				{ computer, sessions, tasks, customClaude, firstStopped, isHostOn },
 				seen,
 				Date.now(),
 			),
-		[computer, sessions, tasks, customClaude, firstStopped, seen],
+		[computer, sessions, tasks, customClaude, firstStopped, isHostOn, seen],
 	);
 	const stage = !isLoading ? result.stage : anyStarted ? "board" : "checking";
 

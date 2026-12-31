@@ -8,6 +8,7 @@ import { githubAccountTokens } from "./github-token";
 
 const FRESH_MS = 10 * 60_000;
 const RETRY_MS = 15_000;
+const PAGE = 100;
 
 /** "acme/product, -alex": the teams, and the people in them it leaves out. */
 export function parseRule(rule: string) {
@@ -41,16 +42,22 @@ export async function inCloudOnlyTeam(
 	if (!teams.length || except.includes(account.login?.toLowerCase() ?? ""))
 		return "no";
 	try {
-		const res = await ask("user/teams?per_page=100", account.token);
-		if (!res.ok) return "unknown";
-		const mine = (await res.json()) as {
-			slug: string;
-			organization: { login: string };
-		}[];
-		const names = mine.map((team) =>
-			`${team.organization.login}/${team.slug}`.toLowerCase(),
-		);
-		if (teams.some((team) => names.includes(team))) return "yes";
+		for (let page = 1, isLast = false; !isLast; page++) {
+			const res = await ask(
+				`user/teams?per_page=${PAGE}&page=${page}`,
+				account.token,
+			);
+			if (!res.ok) return "unknown";
+			const mine = (await res.json()) as {
+				slug: string;
+				organization: { login: string };
+			}[];
+			const names = mine.map((team) =>
+				`${team.organization.login}/${team.slug}`.toLowerCase(),
+			);
+			if (teams.some((team) => names.includes(team))) return "yes";
+			isLast = mine.length < PAGE;
+		}
 		// GitHub leaves out, without a word, the teams of an organization that
 		// blocks this app or wants its own sign-in first. Asked about the
 		// organization itself, it answers 403 then, and 404 to someone outside it.

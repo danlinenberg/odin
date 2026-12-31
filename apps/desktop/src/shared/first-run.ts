@@ -48,6 +48,8 @@ export interface FirstRunFacts {
 	customClaude: boolean;
 	/** The first task's session ended before it gave an answer. */
 	firstStopped: boolean;
+	/** New sessions run on the remote computer. */
+	isHostOn: boolean;
 }
 
 /** The first task, kept while something it needs is missing. */
@@ -215,6 +217,10 @@ export function plan(
 	// Nothing kept for this profile, yet it has an account (or that check gave
 	// no answer): it was in use before, and its board stays as it was.
 	if (!seen && computer.connections !== 0) return show("board");
+
+	// The remote computer has its own Claude sign-in and Git.
+	if (seen?.first && facts.isHostOn && !seen.first.onlyHere)
+		return show("start");
 
 	const signedOut = computer.claude === "signed-out" && !facts.customClaude;
 	const blockers: Blocker[] = [];
