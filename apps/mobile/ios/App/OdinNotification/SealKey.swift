@@ -6,8 +6,8 @@ import Security
 /// relay and Apple carry it unread (packages/odin-channel/src/seal.ts). The
 /// app makes it once and sends it to Odin over the encrypted channel
 /// (OdinWidgetPlugin.swift); the notification extension opens the text with
-/// it. In the Keychain under the App Group both share, on this device only,
-/// readable after the first unlock. In both targets.
+/// it. In a Keychain group only the two share, on this device only, readable
+/// after the first unlock. In both targets.
 enum SealKey {
     /// What a notification says once opened: pushText in main/lib/phone/push-send.ts.
     struct Text: Decodable {
@@ -15,9 +15,10 @@ enum SealKey {
         let body: String
     }
 
-    /// group.$(ODIN_BUNDLE_ID), from each target's Info.plist.
+    /// A Keychain group, not the App Group: automatic signing with an App Store
+    /// Connect key can't put a new extension in an App Group.
     private static var query: [String: Any]? {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "OdinAppGroup") as? String else {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "OdinKeychainGroup") as? String else {
             return nil
         }
         return [

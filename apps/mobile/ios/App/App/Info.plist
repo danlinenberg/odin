@@ -48,6 +48,8 @@
 	<string>Odin turns what you say into a reply.</string>
 	<key>OdinAppGroup</key>
 	<string>group.$(ODIN_BUNDLE_ID)</string>
+	<key>OdinKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(ODIN_BUNDLE_ID).notification</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Odin turns what you say into a reply, using Apple's speech recognition.</string>
 	<key>UIApplicationSceneManifest</key>

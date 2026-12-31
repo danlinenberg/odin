@@ -8,5 +8,10 @@
 	<array>
 		<string>group.$(ODIN_BUNDLE_ID)</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(ODIN_BUNDLE_ID)</string>
+		<string>$(AppIdentifierPrefix)$(ODIN_BUNDLE_ID).notification</string>
+	</array>
 </dict>
 </plist>

@@ -36,14 +36,14 @@ export const PILL = {
  * means "the next click" wherever you are. Done keeps its green: it's the one
  * action that is also a status. `selected` is the on-state of any tab, nav
  * item or toggle. Odin Grey (`grey:`) keeps colour for states: its primary is
- * white, everything else grey, Done too.
+ * white, Done stays green, everything else grey.
  */
 export const BUTTON = {
 	primary:
 		"bg-gradient-to-b from-primary-ink to-primary text-primary-foreground shadow-[0_2px_12px_-3px_color-mix(in_oklab,var(--primary)_70%,transparent)] hover:brightness-110 grey:shadow-none",
 	secondary:
 		"bg-secondary text-soft-foreground ring-1 ring-inset ring-border shadow-[inset_0_1px_0_rgb(255_255_255/0.04)] hover:bg-accent hover:text-foreground grey:ring-[#747474] grey:shadow-none grey:hover:bg-[#565656]",
-	done: "bg-gradient-to-r from-success/25 to-success/10 text-success-ink ring-1 ring-inset ring-success/25 hover:from-success/35 hover:to-success/15 grey:bg-none grey:bg-secondary grey:text-foreground grey:ring-[#747474] grey:hover:bg-[#565656]",
+	done: "bg-gradient-to-r from-success/25 to-success/10 text-success-ink ring-1 ring-inset ring-success/25 hover:from-success/35 hover:to-success/15",
 	remind:
 		"bg-gradient-to-r from-attention/25 to-attention/10 text-attention-ink ring-1 ring-inset ring-attention/25 hover:from-attention/35 hover:to-attention/15",
 	selected:

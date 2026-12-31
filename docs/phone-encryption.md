@@ -246,8 +246,8 @@ reach one, since a host dials the relay outbound on 443.
   widget's pushes. No user holds one.
 - **Phone**: the iOS Keychain, through a small native plugin in `apps/mobile`,
   stored "this device only": protected by iOS data protection and never copied
-  into a backup. The notification key is beside it, under the App Group, so the
-  notification extension can read it.
+  into a backup. The notification key is beside it, in a Keychain group of its
+  own that only the app and the notification extension can read.
 
 ## Testing
 
