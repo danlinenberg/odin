@@ -275,6 +275,18 @@ export async function MainWindow() {
 		});
 	}
 
+	// A <webview> page's full screen is Odin's document's too. On macOS Electron
+	// tells that document it ended while the window still animates out, which
+	// Chromium counts as full screen, and never again: it stays full screen
+	// around the webview and nothing else in Odin takes a click.
+	window.on("leave-full-screen", () => {
+		window.webContents
+			.executeJavaScript(
+				"document.fullscreenElement && document.exitFullscreen()",
+			)
+			.catch(() => {});
+	});
+
 	// Persist window bounds on move/resize so state survives app.exit(0)
 	// (which skips the close handler - e.g. electron-vite SIGTERM during dev).
 	// Gated by `initialized` so the initial maximize() doesn't immediately

@@ -577,6 +577,16 @@ export function InAppBrowser() {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs on url only
 	useEffect(() => () => closeFind(false), [url]);
 
+	// Left on under a closed panel, a page's full screen keeps every click from
+	// the rest of Odin. The page leaves it, not Odin's document: on macOS that
+	// one can only leave once the window has (see "leave-full-screen" in main.ts).
+	useEffect(() => {
+		if (url) return;
+		(document.fullscreenElement as WebviewTag | null)
+			?.executeJavaScript("document.exitFullscreen()")
+			.catch(() => {});
+	}, [url]);
+
 	useEffect(() => {
 		if (!url) return;
 		const site = siteOf(url);

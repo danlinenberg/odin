@@ -275,6 +275,9 @@ for (const profile of [".zprofile", ".bash_profile"])
 const app = spawn(
 	electronBinary as unknown as string,
 	[
+		// The main process, for the full-screen flow: a key sent over CDP skips
+		// Electron's own key handling, one sent from there doesn't.
+		"--inspect=0",
 		APP_DIR,
 		// 0 = any free port: agents run smoke in parallel worktrees.
 		"--remote-debugging-port=0",
@@ -323,7 +326,7 @@ async function quit(code: number): Promise<never> {
 setTimeout(() => {
 	console.error("FAIL smoke timed out\n", appLog.slice(-4000));
 	void quit(1);
-}, 300_000).unref();
+}, 360_000).unref();
 
 // --- CDP ---------------------------------------------------------------------
 type Target = { type: string; url: string; webSocketDebuggerUrl?: string };
@@ -2681,6 +2684,126 @@ await step(
 			await passLaunchGate();
 		}
 		await waitForText("duplicate? same ask as", false);
+	},
+);
+
+await step(
+	"Odin takes clicks after a page in its browser was full screen",
+	async () => {
+		const server = Bun.serve({
+			port: 0,
+			hostname: "127.0.0.1",
+			fetch: () =>
+				new Response("<title>Full screen page</title><p>demo</p>", {
+					headers: { "content-type": "text/html" },
+				}),
+		});
+		const inspector = appLog.match(/ws:\/\/127\.0\.0\.1:\d+\/[\w-]+/)?.[0];
+		if (!inspector) throw new Error("no main process inspector");
+		const main = new WebSocket(inspector);
+		await new Promise((r) => {
+			main.onopen = r;
+		});
+		/** Evaluates in the main process, with the page's `guest` and Odin's `win`. */
+		const inMain = <T>(expression: string) =>
+			new Promise<T>((resolve, reject) => {
+				setTimeout(() => reject(new Error("Odin hangs")), 10_000);
+				main.onmessage = (e) => {
+					const { result } = JSON.parse(String(e.data));
+					if (result.exceptionDetails)
+						reject(new Error(result.exceptionDetails.exception?.description));
+					else resolve(result.result.value);
+				};
+				main.send(
+					JSON.stringify({
+						id: 1,
+						method: "Runtime.evaluate",
+						params: {
+							expression: `(async () => {
+								const { BrowserWindow, webContents } = require("electron");
+								const [win] = BrowserWindow.getAllWindows();
+								const guest = webContents.getAllWebContents().find((c) => c.getURL().includes(":${server.port}"));
+								return ${expression};
+							})()`,
+							includeCommandLineAPI: true,
+							awaitPromise: true,
+							returnByValue: true,
+						},
+					}),
+				);
+			});
+		const inGuest = (code: string) =>
+			inMain<boolean>(
+				`guest?.executeJavaScript(${JSON.stringify(code)}, true) ?? false`,
+			);
+		const until = async (what: string, check: () => Promise<boolean>) => {
+			for (const end = Date.now() + 10_000; !(await check()); await sleep(200))
+				if (Date.now() > end) throw new Error(what);
+		};
+		const press = (type: string) =>
+			inMain(`guest.sendInputEvent({ type: "${type}", keyCode: "Escape" })`);
+		const closePanel = () => click("button", "Close browser");
+		const ways: Record<string, () => Promise<unknown>> = {
+			"its own button": () => inGuest("document.exitFullscreen(), true"),
+			"closing the panel": closePanel,
+			Esc: async () => {
+				await press("keyDown");
+				// Let go while macOS still animates the window out.
+				await sleep(100);
+				await press("keyUp");
+			},
+		};
+		try {
+			await rail("Library");
+			await waitForText("+ Add link");
+			await click("button", "+ Add link");
+			await fill('input[aria-label="Link"]', "https://github.com/acme/app");
+			await fill('input[aria-label="Name"]', "Full screen demo");
+			await click('form button[type="submit"]', "Add");
+			await waitForText("Full screen demo");
+			for (const [way, leave] of Object.entries(ways)) {
+				// Its label starts with its kind, "Link".
+				await page(
+					`[...document.querySelectorAll("button")].find((e) => e.textContent.includes("Full screen demo"))?.click()`,
+				);
+				await sleep(400);
+				await fill("[data-address]", `localhost:${server.port}`);
+				await sleep(200);
+				await page(
+					`document.querySelector("[data-address]").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`,
+				);
+				await until("the page never loaded", () =>
+					inGuest("document.title === 'Full screen page'"),
+				);
+				await inGuest(
+					"document.documentElement.requestFullscreen().then(() => true)",
+				);
+				await until("the window never went full screen", () =>
+					inMain("win.isFullScreen()"),
+				);
+				// macOS: let the way in finish.
+				await sleep(1500);
+				await leave();
+				await until(
+					`${way}: the window is still full screen`,
+					async () => !(await inMain("win.isFullScreen()")),
+				);
+				await until(`${way}: Odin's page is still full screen`, () =>
+					page("!document.fullscreenElement"),
+				);
+				if (way !== "closing the panel") await closePanel();
+				await until(`${way}: Odin takes no clicks`, () =>
+					page(`(() => {
+						const button = __find("button", "Library");
+						const { x, y, width, height } = button.getBoundingClientRect();
+						return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+					})()`),
+				);
+			}
+		} finally {
+			main.close();
+			server.stop(true);
+		}
 	},
 );
 
