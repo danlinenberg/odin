@@ -17,6 +17,8 @@ export interface TaskPerson {
 /** My Slack workspace, as the names in a task are read against it. */
 export interface Team {
 	people: SlackPerson[];
+	/** Apart from the people: a bot is a face only where it is who a task is from. */
+	bots: SlackPerson[];
 	/** My Slack user id. */
 	me: string | null;
 	/** The workspace's name: a shared account's first name is often a word of it. */
@@ -243,7 +245,11 @@ export async function taskPerson(
 	team: Team,
 	profileId: string,
 ): Promise<TaskPerson | null> {
-	if (task.person) return face(personNamed(team.people, task.person));
+	if (task.person)
+		return face(
+			personNamed(team.people, task.person) ??
+				personNamed(team.bots, task.person),
+		);
 	for (const text of task.texts) {
 		const named = face(personInText(team, text));
 		if (named) return named;

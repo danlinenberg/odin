@@ -3,6 +3,7 @@ import {
 	agentTalkMessage,
 	itemOptions,
 } from "renderer/routes/_authenticated/_odin/board/action-items";
+import { talkTaskWith } from "shared/agent-talk-task";
 import { isForbiddenItem } from "shared/gsd-policy";
 import {
 	cleanNames,
@@ -378,6 +379,13 @@ test("a test they ask for goes to my user, in an item Autopilot neither runs nor
 	expect(
 		isForbiddenItem("Run the build and report the error - my rules forbid it"),
 	).toBe(true);
+});
+
+test("a task a teammate's agent started says whose agent it is", () => {
+	const [, ...notes] = talkTask("abc", "Riley O'Neil", "Try it").split("\n");
+	expect(talkTaskWith(notes.join("\n"))).toBe("Riley O'Neil");
+	expect(talkTaskWith("Ask Riley's agent about it")).toBeNull();
+	expect(talkTaskWith(null)).toBeNull();
 });
 
 test("a turn that ends with DONE expects no replies", () => {

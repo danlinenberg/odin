@@ -27,6 +27,7 @@ import { usePersistedDraft } from "renderer/stores/chat-drafts";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useNextInLinePrompt } from "renderer/stores/next-in-line-prompt";
 import { useSimpleMode } from "renderer/stores/simple-mode";
+import { talkTaskWith } from "shared/agent-talk-task";
 import { profileOf } from "shared/odin-profile";
 import { ConversationPane } from "../agent-talk/ConversationPane";
 import { topicOf } from "../agent-talk/stage";
@@ -37,7 +38,7 @@ import { useHandsOff } from "../all/hands-off";
 import { useMetaOptions } from "../all/MetaOptionSelect";
 import { SOURCE_ICON, type TaskRows } from "../all/TaskTable";
 import { useTaskMeta } from "../all/task-meta";
-import { AGENT_TALK } from "../board/AgentTalkPanel";
+import { AGENT_TALK, AgentTalkIcon } from "../board/AgentTalkPanel";
 import {
 	FeedSearch,
 	FeedSelect,
@@ -842,6 +843,7 @@ function TaskRow({
 	const subline =
 		row.doneHint ?? (row.line || NEXT[row.status] || sourceName(row.source));
 	const photo = useTeammate(row.person)?.photo;
+	const talkWith = talkTaskWith(row.item?.body);
 	const Icon = (row.item && SOURCE_ICON[row.item.to]) || LuClipboardCheck;
 	return (
 		<RowMenu
@@ -857,27 +859,37 @@ function TaskRow({
 				draggable={draggable}
 				onDragStart={(e) => e.dataTransfer.setData(TASK_DRAG, row.key)}
 				className={cn(
-					"group relative flex items-start gap-3 px-3 transition-colors [content-visibility:auto]",
+					"group relative flex items-start gap-3 pr-3 pl-2 transition-colors [content-visibility:auto]",
 					isChild
-						? "pl-10 [contain-intrinsic-size:auto_34px]"
+						? "[contain-intrinsic-size:auto_34px]"
 						: "[contain-intrinsic-size:auto_60px]",
 					selected ? "bg-accent" : "hover:bg-accent/50",
 				)}
 			>
-				{/* The checkbox shows under the picture (beside a child's dot), so who
-				    the task is from stays in view. A click on either ticks the row. */}
+				{/* The checkbox keeps its own column at the left edge, so nothing moves
+				    when it shows. A click on it or on the picture ticks the row. */}
 				<label
 					htmlFor={pickId}
 					className={cn(
-						"relative flex shrink-0 cursor-pointer items-center justify-center",
-						isChild ? "mt-2 size-4" : "mt-2.5 size-7",
+						"flex shrink-0 cursor-pointer items-center gap-1.5",
+						isChild ? "mt-2 h-4" : "mt-2.5 h-7",
 					)}
 				>
+					<Checkbox
+						id={pickId}
+						aria-label={`Pick ${title}`}
+						checked={ticked}
+						onCheckedChange={onTick}
+						className={cn(
+							"opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
+							anyTicked && "opacity-100",
+						)}
+					/>
 					{isChild ? (
 						<span
 							aria-hidden
 							className={cn(
-								"block size-2 rounded-full",
+								"mr-1 ml-8 block size-2 rounded-full",
 								STATUS_DOT[row.status],
 							)}
 						/>
@@ -892,17 +904,6 @@ function TaskRow({
 							<Icon aria-hidden className="size-3.5" />
 						</span>
 					)}
-					<Checkbox
-						id={pickId}
-						aria-label={`Pick ${title}`}
-						checked={ticked}
-						onCheckedChange={onTick}
-						className={cn(
-							"absolute opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
-							isChild ? "right-full mr-1" : "top-full left-1.5 mt-0.5",
-							anyTicked && "opacity-100",
-						)}
-					/>
 				</label>
 				<button
 					type="button"
@@ -949,6 +950,19 @@ function TaskRow({
 							{row.pane?.odinRemote && (
 								<RemoteMark host={row.pane.odinRemote} />
 							)}
+							{talkWith && (
+								<span
+									title={`Agent to agent: a conversation with ${talkWith}'s agent`}
+									className={cn(
+										CHIP,
+										AGENT_TALK.badge,
+										"flex items-center gap-1",
+									)}
+								>
+									<AgentTalkIcon aria-hidden className="size-3" />
+									A2A
+								</span>
+							)}
 							{row.high && <span className={cn(CHIP, PILL.danger)}>High</span>}
 							{offered && (
 								<span className={cn(CHIP, PILL.brand)}>Odin can do it</span>
@@ -957,7 +971,8 @@ function TaskRow({
 								<span className={cn(CHIP, PILL.brand)}>Done?</span>
 							) : (
 								row.person &&
-								row.item && <Icon aria-hidden className="size-3 shrink-0" />
+								row.item &&
+								!talkWith && <Icon aria-hidden className="size-3 shrink-0" />
 							)}
 							<span dir="auto" className="truncate">
 								{subline}
