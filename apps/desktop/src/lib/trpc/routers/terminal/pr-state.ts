@@ -57,6 +57,9 @@ export interface PullRequestStatus {
 	baseSha?: string | null;
 	/** The PR's branch: a session that pushed to it is working on the PR. */
 	headRef?: string | null;
+	/** When it was opened and, once it is, merged (ISO): the chat link's hover. */
+	createdAt?: string | null;
+	mergedAt?: string | null;
 }
 
 /** Injectable so the retry below is testable without a GitHub account. */
@@ -203,6 +206,8 @@ interface PrJson {
 	headRefOid?: string;
 	baseRefOid?: string;
 	headRefName?: string;
+	createdAt?: string;
+	mergedAt?: string | null;
 }
 
 function status(stdout: string): PullRequestStatus | null {
@@ -238,6 +243,8 @@ function statusOf(pr: PrJson): PullRequestStatus | null {
 		failedAt: null,
 		baseSha: pr.baseRefOid || null,
 		headRef: pr.headRefName || null,
+		createdAt: pr.createdAt || null,
+		mergedAt: pr.mergedAt || null,
 	};
 	for (const entry of latestRuns(pr.statusCheckRollup ?? [])) {
 		const name = entry.name ?? entry.context ?? "check";
@@ -466,6 +473,7 @@ function loggedInAccounts(exec: GhExec): Promise<Set<string>> {
 interface RestPull {
 	state?: string;
 	merged?: boolean;
+	created_at?: string;
 	merged_at?: string | null;
 	draft?: boolean;
 	title?: string;
@@ -533,6 +541,8 @@ async function restPullRequest(
 		headRefOid: pull.head?.sha,
 		baseRefOid: pull.base?.sha,
 		headRefName: pull.head?.ref,
+		createdAt: pull.created_at,
+		mergedAt: pull.merged_at,
 	});
 }
 

@@ -7,11 +7,11 @@
 
 /** The `gh pr view --json` fields a PR's status is made of. */
 export const PR_STATE_FIELDS =
-	"state,isDraft,reviewDecision,latestReviews,statusCheckRollup,mergeable,mergeStateStatus,baseRefName,author,title,body,headRefOid,baseRefOid,headRefName";
+	"state,isDraft,reviewDecision,latestReviews,statusCheckRollup,mergeable,mergeStateStatus,baseRefName,author,title,body,headRefOid,baseRefOid,headRefName,createdAt,mergedAt";
 
 const PR_STATE_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
 	repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-		state isDraft reviewDecision mergeable mergeStateStatus baseRefName title body headRefOid baseRefOid headRefName
+		state isDraft reviewDecision mergeable mergeStateStatus baseRefName title body headRefOid baseRefOid headRefName createdAt mergedAt
 		author { __typename login }
 		latestReviews(first: 100) { nodes { state author { login } } }
 		commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) {
