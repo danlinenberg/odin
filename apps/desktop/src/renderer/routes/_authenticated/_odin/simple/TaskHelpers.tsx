@@ -21,6 +21,8 @@ import { useSimpleMode } from "renderer/stores/simple-mode";
 import { useTalkWithTeammate } from "../board/AgentTalkPanel";
 import { useReplyWatch, watchConditions } from "../components/ReplyWatch";
 import { useCheckOne } from "../hooks/useBacklogReview";
+import { usePaneMeta } from "../hooks/usePaneMeta";
+import { SumUp } from "./SumUp";
 import { Btn, FIELD } from "./ui";
 import { useOpenInFull } from "./use-open-in-full";
 import type { RowActions } from "./use-row-actions";
@@ -132,40 +134,56 @@ function More({ row, actions, onHost: picked, onOnHost }: HelperProps) {
 
 const DRAFT =
 	"Draft my reply to this in my voice. Only show it here, don't send it.";
-const SUM_UP =
-	"Sum up this task in a few short lines: what was asked, what is done and what is still open. Change nothing.";
 
 /** The asks people make most, one click each, under the box you write in. */
 export function QuickAsks({
 	row,
 	actions,
 	disabled,
+	sum,
 	onAsk,
 }: {
 	row: SimpleRow;
 	actions: RowActions;
 	disabled?: boolean;
+	/** What a task nobody started asks. A started one has its brief. */
+	sum?: string;
 	onAsk: (text: string) => void;
 }) {
+	const [isSummed, setIsSummed] = useState(false);
+	const { pane } = row;
+	const sessionId =
+		usePaneMeta((s) => (pane ? s.sessionIdByPane[pane.id] : undefined)) ??
+		pane?.claudeSessionId;
+	const canSum = !!sessionId || !!sum;
 	return (
-		<fieldset
-			aria-label="One click"
-			disabled={disabled}
-			className="flex flex-wrap gap-2"
-		>
-			{row.url && row.person && (
-				<Btn onClick={() => onAsk(DRAFT)}>
-					<LuPenLine className="size-3" aria-hidden />
-					Draft my reply
-				</Btn>
-			)}
-			<Btn onClick={() => onAsk(SUM_UP)}>
-				<LuText className="size-3" aria-hidden />
-				Sum it up
-			</Btn>
-			<AskTeammate row={row} />
-			{row.pane && <Ping row={row} actions={actions} />}
-		</fieldset>
+		<>
+			<fieldset
+				aria-label="One click"
+				disabled={disabled}
+				className="flex flex-wrap gap-2"
+			>
+				{row.url && row.person && (
+					<Btn onClick={() => onAsk(DRAFT)}>
+						<LuPenLine className="size-3" aria-hidden />
+						Draft my reply
+					</Btn>
+				)}
+				{canSum && (
+					<Btn
+						look={isSummed ? "selected" : "secondary"}
+						aria-expanded={isSummed}
+						onClick={() => setIsSummed(!isSummed)}
+					>
+						<LuText className="size-3" aria-hidden />
+						Sum it up
+					</Btn>
+				)}
+				<AskTeammate row={row} />
+				{row.pane && <Ping row={row} actions={actions} />}
+			</fieldset>
+			{canSum && isSummed && <SumUp sessionId={sessionId} sum={sum} />}
+		</>
 	);
 }
 
