@@ -26,6 +26,8 @@ export interface CiRed {
 	gaveUp?: boolean;
 	/** Not woken: every failed check fails on the base branch too. */
 	onBase?: boolean;
+	/** Not woken: when the newest failure it was judged on finished (ISO). */
+	skippedAt?: string | null;
 }
 
 export type CiRedByPr = Record<string, CiRed>;
@@ -47,6 +49,7 @@ export interface CiWake {
 	failed: string[];
 	/** Which red run in a row this is, from 1. */
 	run: number;
+	failedAt?: string | null;
 	base?: string;
 	/** Same red run as before, woken again because the base branch moved. */
 	baseMoved?: boolean;
@@ -89,7 +92,11 @@ export function ciWakePlan(
 			continue;
 		}
 		if (!pr.failed?.length) continue;
-		if (seen?.sha === pr.headSha) {
+		// A skipped run says nothing about a check that fails later on the same
+		// commit, like tests that start once a draft is ready.
+		const newFailure =
+			!!seen?.skippedAt && (pr.failedAt ?? "") > seen.skippedAt;
+		if (seen?.sha === pr.headSha && !newFailure) {
 			next[url] = seen;
 			const baseMoved =
 				(seen.wakes > 0 || !!seen.onBase) &&
@@ -103,6 +110,7 @@ export function ciWakePlan(
 					sha: pr.headSha,
 					failed: pr.failed,
 					run: seen.wakes + 1,
+					failedAt: pr.failedAt,
 					base: pr.baseSha ?? undefined,
 					baseMoved: true,
 				});
@@ -126,6 +134,7 @@ export function ciWakePlan(
 			sha: pr.headSha,
 			failed: pr.failed,
 			run: wakesSoFar + 1,
+			failedAt: pr.failedAt,
 			base: pr.baseSha ?? undefined,
 		});
 	}
@@ -161,14 +170,30 @@ export function skippedOnBase(
 			base: wake.base,
 			at: now,
 			onBase: true,
+			skippedAt: wake.failedAt,
 		},
+	};
+}
+
+/**
+ * A red run not sent because all it needs is a person's approval. Nothing is
+ * broken, so it ends the streak like a green run, and a base that moves
+ * doesn't bring it back.
+ */
+export function skippedForApproval(
+	records: CiRedByPr,
+	wake: CiWake,
+): CiRedByPr {
+	return {
+		...records,
+		[wake.url]: { sha: wake.sha, wakes: 0, skippedAt: wake.failedAt },
 	};
 }
 
 /** The message that wakes the session. */
 export function ciWakeMessage(wake: CiWake, checks: FailedCheck[]): string {
 	const pr = wake.url.match(/\/pull\/(\d+)/)?.[1] ?? "?";
-	const named = checks.length
+	const named: FailedCheck[] = checks.length
 		? checks
 		: wake.failed.map((name) => ({ name, link: null, log: null }));
 	const parts = [
@@ -179,9 +204,11 @@ export function ciWakeMessage(wake: CiWake, checks: FailedCheck[]): string {
 			: []),
 		`CI failed on PR #${pr} (${wake.url}): ${named.map((c) => c.name).join(", ")}.`,
 		...named.map((check) =>
-			check.log
-				? `${check.name} (${check.link}):\n\`\`\`\n${check.log}\n\`\`\``
-				: `${check.name}: no log to show${check.link ? `, see ${check.link}` : ""}.`,
+			check.needsApproval
+				? `${check.name}: only needs a person's approval. Nothing to fix there, leave it.`
+				: check.log
+					? `${check.name} (${check.link}):\n\`\`\`\n${check.log}\n\`\`\``
+					: `${check.name}: no log to show${check.link ? `, see ${check.link}` : ""}.`,
 		),
 		`Find the cause, fix it, push to the same branch, and watch CI again. This is red run ${wake.run} of ${CI_RETRIES} in a row that Odin sends you; after that it hands the PR back to the user.`,
 		"First check whether the base branch fails the same check. If it does, this PR didn't break it: don't patch around it here. Look for a fix already on the base branch or an open PR for it, and update this branch once that fix is merged. If there is none, say so in one line.",

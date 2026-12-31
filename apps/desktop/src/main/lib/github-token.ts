@@ -35,8 +35,14 @@ const run = promisify(execFile);
 
 export const GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token";
 export const GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
-/** What the device flow asks for: repos, and the orgs they belong to. */
-export const GITHUB_DEVICE_SCOPE = "repo read:org";
+/** GitHub refuses a push that touches `.github/workflows` without `workflow`. */
+export const GITHUB_DEVICE_SCOPE = "repo read:org workflow";
+
+/** Reads GitHub's `x-oauth-scopes` header; a token that lists none (a GitHub App's) is no evidence. */
+export function lacksWorkflowScope(scopesHeader: string | null): boolean {
+	if (!scopesHeader) return false;
+	return !scopesHeader.split(",").some((scope) => scope.trim() === "workflow");
+}
 
 /** Refresh this far before expiry, so a call in flight doesn't age out. */
 const REFRESH_MARGIN_MS = 60_000;

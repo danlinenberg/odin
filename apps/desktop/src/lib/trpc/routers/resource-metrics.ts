@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { collectResourceMetrics } from "main/lib/resource-metrics";
+import { type ClaudeSpend, claudeSpend } from "shared/claude-spend";
 import { z } from "zod";
 import { publicProcedure, router } from "..";
 import {
@@ -25,13 +26,14 @@ export interface ClaudeUsageWindow {
 }
 
 /**
- * The same numbers Claude Code's /usage shows: the rolling 5-hour window and
- * the week. Read with the Claude Code login from the macOS keychain; null when
+ * The same numbers Claude Code's /usage shows: the rolling 5-hour window, the
+ * week, and the usage credits spent this month. Read with the Claude Code login from the macOS keychain; null when
  * there is no login or the endpoint is down - the pill just isn't drawn.
  */
 async function claudeUsage(): Promise<{
 	fiveHour: ClaudeUsageWindow | null;
 	week: ClaudeUsageWindow | null;
+	month: ClaudeSpend | null;
 } | null> {
 	try {
 		const { stdout } = await run("security", [
@@ -60,6 +62,7 @@ async function claudeUsage(): Promise<{
 		return {
 			fiveHour: toWindow(body.five_hour),
 			week: toWindow(body.seven_day),
+			month: claudeSpend(body.extra_usage, new Date()),
 		};
 	} catch {
 		return null;

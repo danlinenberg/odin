@@ -24,8 +24,20 @@ describe("hostGithubAccounts", () => {
 				remoteHost: host,
 			}),
 		).toEqual([
-			{ login: "dan-work", onHost: true, main: true, hostSignIn: false },
-			{ login: "danlinenberg", onHost: false, main: false, hostSignIn: false },
+			{
+				login: "dan-work",
+				onHost: true,
+				main: true,
+				hostSignIn: false,
+				needsScopes: false,
+			},
+			{
+				login: "danlinenberg",
+				onHost: false,
+				main: false,
+				hostSignIn: false,
+				needsScopes: false,
+			},
 		]);
 	});
 
@@ -37,8 +49,20 @@ describe("hostGithubAccounts", () => {
 				remoteHost: { ...host, githubOnHost: ["danlinenberg"] },
 			}),
 		).toEqual([
-			{ login: "dan-work", onHost: false, main: true, hostSignIn: false },
-			{ login: "danlinenberg", onHost: true, main: false, hostSignIn: false },
+			{
+				login: "dan-work",
+				onHost: false,
+				main: true,
+				hostSignIn: false,
+				needsScopes: false,
+			},
+			{
+				login: "danlinenberg",
+				onHost: true,
+				main: false,
+				hostSignIn: false,
+				needsScopes: false,
+			},
 		]);
 		expect(
 			hostGithubAccounts({
@@ -46,7 +70,13 @@ describe("hostGithubAccounts", () => {
 				remoteHost: { ...host, githubOnHost: [] },
 			}),
 		).toEqual([
-			{ login: "dan-work", onHost: false, main: true, hostSignIn: false },
+			{
+				login: "dan-work",
+				onHost: false,
+				main: true,
+				hostSignIn: false,
+				needsScopes: false,
+			},
 		]);
 	});
 
@@ -62,9 +92,33 @@ describe("hostGithubAccounts", () => {
 				},
 			}),
 		).toEqual([
-			{ login: "dan-work", onHost: true, main: true, hostSignIn: true },
-			{ login: "danlinenberg", onHost: true, main: false, hostSignIn: false },
+			{
+				login: "dan-work",
+				onHost: true,
+				main: true,
+				hostSignIn: true,
+				needsScopes: true,
+			},
+			{
+				login: "danlinenberg",
+				onHost: true,
+				main: false,
+				hostSignIn: false,
+				needsScopes: false,
+			},
 		]);
+	});
+
+	test("a host sign-in made with the workflow scope needs nothing more", () => {
+		const [account] = hostGithubAccounts({
+			githubLogin: "dan-work",
+			remoteHost: {
+				...host,
+				githubHostSignIns: ["dan-work"],
+				githubHostWorkflowSignIns: ["Dan-Work"],
+			},
+		});
+		expect(account).toMatchObject({ hostSignIn: true, needsScopes: false });
 	});
 
 	test("logins compare without case, and a main connection without a login is not listed", () => {
@@ -75,12 +129,24 @@ describe("hostGithubAccounts", () => {
 				remoteHost: { ...host, githubOnHost: ["dan-work"] },
 			}),
 		).toEqual([
-			{ login: "Dan-Work", onHost: true, main: true, hostSignIn: false },
+			{
+				login: "Dan-Work",
+				onHost: true,
+				main: true,
+				hostSignIn: false,
+				needsScopes: false,
+			},
 		]);
 		expect(
 			hostGithubAccounts({ githubAccounts: [personal], remoteHost: host }),
 		).toEqual([
-			{ login: "danlinenberg", onHost: false, main: false, hostSignIn: false },
+			{
+				login: "danlinenberg",
+				onHost: false,
+				main: false,
+				hostSignIn: false,
+				needsScopes: false,
+			},
 		]);
 	});
 });

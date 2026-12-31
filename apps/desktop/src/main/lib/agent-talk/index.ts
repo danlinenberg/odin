@@ -20,6 +20,7 @@ import {
 	conversationWith,
 	decisionNote,
 	deliveredNote,
+	isSettled,
 	landedNote,
 	localRefusal,
 	mayAnswer,
@@ -620,7 +621,7 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 	}
 	// Autopilot: nobody is watching, so the adversarial reviewer decides
 	// whether the turn goes out. No verdict is no turn.
-	const { inGsdMode } = await import("main/lib/gsd-guard");
+	const { inGsdMode, ownMessagesIn } = await import("main/lib/gsd-guard");
 	if (inGsdMode(paneId)) {
 		const { judgeGsdTalk } = await import("main/lib/gsd-judge");
 		const name = peerName(c.peer);
@@ -637,6 +638,10 @@ export async function talk(args: Record<string, unknown>): Promise<string> {
 				text: t.text,
 			})),
 			await pickedToTell(paneId, c),
+			{
+				name: displayName(myName()),
+				said: await ownMessagesIn(paneId).catch(() => []),
+			},
 		).catch(() => "the reviewer could not check it");
 		if (held) {
 			// The asker hears it was held, never what it said or why the reviewer held it.
@@ -1182,6 +1187,7 @@ function shown(id: string, c: Conversation) {
 		group: people(c).length > 1,
 		myself: asksMyself(c),
 		paused: !!c.paused,
+		settled: isSettled(c),
 		connected: c.connected,
 		quietSince: c.paused ? null : quietSince(c.messages, Date.now()),
 		digest: c.digest,
@@ -1222,16 +1228,22 @@ export const decisionNotes = (paneId: string): string =>
 /** The board cards' Agent to agent pill: each session in a conversation, with who it talks to. */
 export function talkingPanes(): Record<
 	string,
-	{ name: string; paused: boolean }
+	{ name: string; quiet?: "paused" | "settled" }
 > {
-	const out: Record<string, { name: string; paused: boolean }> = {};
+	const out: ReturnType<typeof talkingPanes> = {};
 	for (const c of Object.values(conversations())) {
 		const name = people(c).join(", ");
+		const quiet = isSettled(c) ? "settled" : c.paused ? "paused" : undefined;
 		for (const paneId of c.paneId ? [c.paneId] : (c.asked ?? [])) {
 			const prev = out[paneId];
 			out[paneId] = prev
-				? { name: `${prev.name}, ${name}`, paused: prev.paused && !!c.paused }
-				: { name, paused: !!c.paused };
+				? {
+						name: `${prev.name}, ${name}`,
+						// Settled only when all are; one still going keeps the colour.
+						quiet:
+							prev.quiet === quiet ? quiet : prev.quiet && quiet && "paused",
+					}
+				: { name, quiet };
 		}
 	}
 	return out;

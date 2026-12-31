@@ -356,6 +356,7 @@ import {
 	conflictWoke,
 	gaveUpPanes,
 	isMergeColumn,
+	skippedForApproval,
 	skippedOnBase,
 	useCiWake,
 	wakesColumn,
@@ -1197,7 +1198,7 @@ function useAgentTalk(paneId: string) {
 function AgentTalkMark({ paneId }: { paneId: string }) {
 	const talk = useAgentTalk(paneId);
 	if (!talk) return null;
-	const label = `Agent to agent: talking with ${talk.name}'s agent${talk.paused ? " (paused)" : ""}`;
+	const label = `Agent to agent: talking with ${talk.name}'s agent${talk.quiet ? ` (${talk.quiet})` : ""}`;
 	return (
 		<Tooltip delayDuration={150}>
 			<TooltipTrigger asChild>
@@ -1207,7 +1208,7 @@ function AgentTalkMark({ paneId }: { paneId: string }) {
 						aria-label={label}
 						className={cn(
 							"size-3.5",
-							talk.paused ? "text-muted-foreground" : AGENT_TALK.text,
+							talk.quiet ? "text-muted-foreground" : AGENT_TALK.text,
 						)}
 					/>
 				</span>
@@ -1236,10 +1237,10 @@ function AgentTalkPill({
 	return (
 		<span className="inline-flex min-w-0 items-center">
 			<span
-				title={`Talking with ${talk.name}'s agent${talk.paused ? " (paused)" : ""} - open the session to read it`}
+				title={`Talking with ${talk.name}'s agent${talk.quiet ? ` (${talk.quiet})` : ""} - open the session to read it`}
 				className={cn(
 					"inline-flex min-w-0 items-center gap-1 rounded-[5px] px-[7px] text-[11px] font-medium",
-					talk.paused ? PILL.neutral : AGENT_TALK.badge,
+					talk.quiet ? PILL.neutral : AGENT_TALK.badge,
 				)}
 			>
 				<AgentTalkIcon className="size-3 shrink-0" aria-hidden />
@@ -7077,9 +7078,22 @@ function DevBoardPage() {
 							.query({ url: ciWake.url })
 							.catch(() => [])
 					: [];
+				// A merge gate waiting for a reviewer: no push turns it green.
+				if (ciWake && checks.length && checks.every((c) => c.needsApproval)) {
+					console.warn(
+						`[board] CI red on ${ciWake.url} only needs an approval, not waking ${paneId}`,
+					);
+					const state = useCiWake.getState();
+					set(paneId, skippedForApproval(state.byPane[paneId] ?? {}, ciWake));
+					continue;
+				}
 				// The base fails them too: waking only gets "not this PR" back, and
 				// the card back in Needs you. Looked at again when the base moves.
-				if (ciWake && checks.length && checks.every((c) => c.onBase)) {
+				if (
+					ciWake &&
+					checks.length &&
+					checks.every((c) => c.onBase || c.needsApproval)
+				) {
 					console.warn(
 						`[board] CI red on ${ciWake.url} fails on the base too, not waking ${paneId}`,
 					);

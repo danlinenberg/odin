@@ -67,6 +67,7 @@ export interface ClusterHost {
  */
 const MAIN_HOST_ONLY = [
 	"githubHostSignIns",
+	"githubHostWorkflowSignIns",
 	"jiraHostSignIn",
 	"notionHostSignIn",
 	"mcpHostSignIns",

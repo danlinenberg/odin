@@ -62,7 +62,8 @@ const SCOPE_BLURB: Record<Provider, string> = {
 	slack:
 		"Opens Slack in your browser. Read-only: your reactions and the messages behind them.",
 	jira: "Opens Atlassian in your browser. Read-only access to issues and users.",
-	github: "Opens github.com and asks for a code - scopes: repo, read:org.",
+	github:
+		"Opens github.com and asks for a code - scopes: repo, read:org, workflow.",
 	notion: "Opens Notion in your browser, where you choose what it can see.",
 	gmail: "An app password - read-only access to your unread mail.",
 	clickup:
