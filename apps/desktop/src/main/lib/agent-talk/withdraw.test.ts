@@ -47,6 +47,7 @@ writeFileSync(
 type Handler = (key: string, body: Record<string, unknown>) => Promise<unknown>;
 const handlers = new Map<string, Handler>();
 const asked: string[] = [];
+const prompts: string[] = [];
 const sent: Record<string, unknown>[] = [];
 const typed: [string, string][] = [];
 let matched: string | undefined;
@@ -79,8 +80,9 @@ mock.module("./overlap", () => ({
 	...realOverlap,
 	matchedPane: () => matched,
 	relatedPanes: async () => related,
-	askSonnet: async () => {
+	askSonnet: async (prompt: string) => {
 		asked.push("claude");
+		prompts.push(prompt);
 		return claude;
 	},
 }));
@@ -91,6 +93,13 @@ mock.module("main/lib/app-state", () => ({
 mock.module("./deliver", () => ({
 	deliver: async (pane: string, text: string) => {
 		typed.push([pane, text]);
+	},
+}));
+const searched: string[] = [];
+mock.module("./past-sessions", () => ({
+	pastSessions: async (question: string) => {
+		searched.push(question);
+		return [{ title: "Env move", at: 0, text: "[assistant] It runs on api" }];
 	},
 }));
 // A copy of its own: another test file may have loaded it before these mocks.
@@ -319,4 +328,15 @@ test("Odin settles what is over, and what was left for me once it is done", asyn
 	}
 	expect(asked).toEqual(["claude"]);
 	expect((await of(left))?.doneWhy).toBe("The session was marked finished.");
+});
+
+test("my past sessions are searched only once I let the question in, and the answer reads them", async () => {
+	const id = "7".repeat(24);
+	related = [];
+	await call("/talk", "alex", { conversation: id, text: "Which env has it?" });
+	await settle();
+	expect(searched).toEqual([]);
+	await talk.answerQuestion(id, true);
+	expect(searched).toEqual(["Which env has it?"]);
+	expect(prompts.at(-1)).toContain("[assistant] It runs on api");
 });
