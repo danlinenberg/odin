@@ -73,13 +73,21 @@ const PLUGIN_BUILDS: Record<
 const run = promisify(execFile);
 
 /** An AWS client's region and credentials: the user's own profile, SSO included, or the default chain. */
+export interface AwsKeys {
+	accessKeyId: string;
+	secretAccessKey: string;
+	sessionToken?: string;
+}
+
 export function awsClientConfig(target: {
 	profile?: string | null;
 	region?: string | null;
+	credentials?: AwsKeys;
 }) {
 	// No profile picked and no [default] in the AWS config: the config's
 	// first profile, which also lends its region when none was given.
 	const profile = awsProfileFor(target.profile);
+	const keys = target.credentials;
 	return {
 		// AWS's dual-stack names answer over IPv6 and IPv4 alike, so a network
 		// whose IPv4 path drops connections (a phone hotspot) still reaches AWS.
@@ -89,13 +97,15 @@ export function awsClientConfig(target: {
 		// ignoreCache: the SDK keeps ~/.aws/config in memory for the life of
 		// the process, so a profile changed after Odin started kept failing
 		// on its old settings until Odin was restarted.
-		credentials: withCliCacheFallback(
-			fromNodeProviderChain({
-				...(profile && { profile }),
-				ignoreCache: true,
-			}),
-			profile ?? process.env.AWS_PROFILE ?? "default",
-		),
+		credentials: keys
+			? async () => keys
+			: withCliCacheFallback(
+					fromNodeProviderChain({
+						...(profile && { profile }),
+						ignoreCache: true,
+					}),
+					profile ?? process.env.AWS_PROFILE ?? "default",
+				),
 	};
 }
 

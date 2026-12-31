@@ -50,6 +50,7 @@ import {
 import { AwsHost } from "main/lib/remote-host/aws-host";
 import {
 	bringUpHost,
+	canUseHostsNow,
 	findReadyHost,
 	launchHost,
 	listAwsProfiles,
@@ -213,6 +214,7 @@ import { AUTO_START_SOURCES, newAutoStartRows } from "shared/auto-start";
 import { AWAY_DAYS } from "shared/away-tasks";
 import {
 	awsSignInNeeded,
+	bestHost,
 	hostNameProblem,
 	hostPackagesProblem,
 	hostPolicyArnProblem,
@@ -233,6 +235,7 @@ import {
 	type OdinConfig,
 	readOdinConfig,
 	readProfileConfig,
+	resolveAwsStartUrl,
 	resolveGithubClientId,
 	updateOdinConfig,
 } from "../odin-config";
@@ -245,7 +248,9 @@ import {
 } from "../terminal/aws-sso";
 import {
 	firstAwsSignIn,
+	prodFirst,
 	rolesToPick,
+	roleThat,
 	saveAwsRole,
 } from "../terminal/aws-sso-setup";
 import { getProcessEnvWithShellEnv } from "../workspaces/utils/shell-env";
@@ -946,6 +951,175 @@ export async function syncHostTeams(): Promise<void> {
 	);
 }
 
+/** The host new sessions run on. `restored`: picked before, so its connectors and setup are as they were. */
+function makeMainHost(input: {
+	profile?: string;
+	region?: string;
+	on: boolean;
+	instanceId: string;
+	name: string;
+	user: string;
+	reposRoot: string;
+}): { restored: boolean } {
+	const { remoteHost: previous, pastRemoteHosts = [] } = readOdinConfig();
+	const kept = pastRemoteHosts.filter(
+		(host) =>
+			host.instanceId !== input.instanceId &&
+			host.instanceId !== previous?.instanceId,
+	);
+	// `user` from the picker is the instance's login; sessions run as this user's own.
+	// A host picked before gets back the settings it had there.
+	const { host, restored } = pickedHost(
+		{ ...input, user: hostUser(), adminUser: input.user },
+		[previous, ...pastRemoteHosts],
+	);
+	// A machine over SSH stays one of the hosts; another instance is left behind.
+	const sshStays =
+		previous instanceof SshHost && previous.instanceId !== input.instanceId
+			? [sshEntry(previous)]
+			: [];
+	const { clusterHosts = [] } = readOdinConfig();
+	updateOdinConfig({
+		remoteHost: host,
+		// The new main host is no longer one of its own cluster.
+		clusterHosts: [
+			...clusterHosts.filter((extra) => extra.instanceId !== input.instanceId),
+			...sshStays,
+		],
+		// The host left behind keeps its sessions, so they can still find it.
+		pastRemoteHosts:
+			previous && previous.instanceId !== input.instanceId && !sshStays.length
+				? [previous, ...kept].slice(0, 5)
+				: kept,
+	});
+	if (input.on) void refreshHostTokens();
+	// The new host's cluster: its other Odin = host instances.
+	void syncAutoCluster();
+	return { restored };
+}
+
+/** What Connect AWS is on; the host's own steps are in hostStep. */
+export type AwsConnectStep =
+	| "approve-aws"
+	| "finding"
+	| "host"
+	| "approve-claude";
+let awsConnect: { step: AwsConnectStep | null; error: string | null } = {
+	step: null,
+	error: null,
+};
+
+/** The profile to run hosts with: from a first sign-in, or one that is here. Null leaves the role to pick. */
+async function awsProfileForHosts(
+	startUrl: string | null,
+	region: string,
+): Promise<string | null> {
+	const picked = readOdinConfig().awsInstances?.profile;
+	const known = listAwsProfiles();
+	const profiles = picked
+		? [picked]
+		: prodFirst(
+				["", ...known].filter((name) => !runsCredentialProgram(name)),
+				(name) => name,
+			);
+	const [usable] = await profilesWithHosts(profiles, region);
+	if (usable !== undefined) return usable;
+
+	awsConnect.step = "approve-aws";
+	if (startUrl) {
+		await firstAwsSignIn(startUrl, (url) => {
+			shell.openExternal(url).catch(() => {});
+		});
+		awsConnect.step = "finding";
+		const role = await roleThat((credentials) =>
+			canUseHostsNow({ region, credentials }),
+		);
+		return role && saveAwsRole(role);
+	}
+	if (!known.length)
+		throw new Error("Paste your company's AWS access portal address first.");
+	await awsSsoLogin(picked ?? fallbackAwsProfile() ?? null).done;
+	awsConnect.step = "finding";
+	const [signedIn] = await profilesWithHosts(profiles, region);
+	if (signedIn === undefined)
+		throw new Error(
+			`You are signed in to AWS, but no profile here can run sessions on an Odin computer in ${region}. Ask whoever manages AWS for access.`,
+		);
+	return signedIn;
+}
+
+/**
+ * Connect, in one click: signs in to AWS, finds the role that can run
+ * sessions on a host, sets that host up, signs Claude in for it and turns it
+ * on. Runs here, so it goes on when its screen is left.
+ */
+async function connectAws(startUrl: string | null): Promise<void> {
+	if (awsConnect.step || hostStep)
+		throw new Error("A computer is already on its way.");
+	awsConnect = { step: "finding", error: null };
+	const odinProfile = activeProfileId();
+	try {
+		const settings = readOdinConfig().awsInstances;
+		const region = settings?.region ?? DEFAULT_AWS_REGION;
+		const profile = await awsProfileForHosts(startUrl, region);
+		if (profile === null) return;
+		const target = { ...(profile && { profile }), region };
+		const instance = bestHost((await listInstances(target, [])).instances);
+		if (!instance) throw new Error(`No Odin computer in ${region}.`);
+		if (hostStep) throw new Error("A computer is already on its way.");
+		awsConnect.step = "host";
+		hostStep = { step: "checking", id: instance.id, action: "use" };
+		const { tools } = await bringUpHost(
+			target,
+			instance.id,
+			hostUser(),
+			{
+				hostPolicyArn: settings?.hostPolicyArn,
+				hostPackages: settings?.hostPackages,
+			},
+			{
+				onStep: (step) => {
+					hostStep = { step, id: instance.id, action: "use" };
+				},
+			},
+		).finally(() => {
+			hostStep = null;
+		});
+		if (!tools.claude)
+			throw new Error(`Setup could not install Claude on ${instance.name}.`);
+		awsConnect.step = "approve-claude";
+		await ensureClaudeToken();
+		// This takes minutes: a profile switched to meanwhile is not this one's.
+		if (activeProfileId() !== odinProfile) return;
+		const { restored } = makeMainHost({
+			...target,
+			on: true,
+			instanceId: instance.id,
+			name: instance.name,
+			user: "ubuntu",
+			reposRoot: "~/repos",
+		});
+		const host = readOdinConfig().remoteHost;
+		updateOdinConfig({
+			awsInstances: { ...settings, ...target },
+			...(host &&
+				!restored && {
+					remoteHost: {
+						...host,
+						connectors: [...HOST_CONNECTORS],
+						claudeSetup: [...CLAUDE_SETUP_PARTS],
+					},
+				}),
+		});
+		void refreshHostTokens();
+	} catch (error) {
+		awsConnect.error = error instanceof Error ? error.message : String(error);
+		throw error;
+	} finally {
+		awsConnect.step = null;
+	}
+}
+
 /**
  * With no host yet, connects to one by itself when an AWS profile here can
  * already use it, with the switch off: new sessions stay on this computer
@@ -956,7 +1130,7 @@ export async function syncHostTeams(): Promise<void> {
 async function autoConnectHost(): Promise<void> {
 	const { githubLogin, awsInstances: picked } = readOdinConfig();
 	const known = listAwsProfiles();
-	if (!githubLogin || !known.length || hostStep) return;
+	if (!githubLogin || !known.length || hostStep || awsConnect.step) return;
 	const profileId = activeProfileId();
 	const user = hostUser();
 	const profiles = picked?.profile ? [picked.profile] : ["", ...known];
@@ -1338,30 +1512,34 @@ export const createRemoteHostRouter = () =>
 		 * The connection check signs in the host's profile; the host picker,
 		 * before there is a host, the profile picked there.
 		 */
-		/** The first sign-in with no AWS config here: every account and role it gives. */
-		awsFirstSignIn: publicProcedure
+		/** Connect, in one click (connectAws); the address only when Odin has none. */
+		awsConnect: publicProcedure
 			.input(
-				z.object({
-					startUrl: z
-						.string()
-						.trim()
-						.regex(/^https:\/\/[^\s/]+\S*$/, {
-							message: "The address starts with https://",
-						}),
-					region: z
-						.string()
-						.trim()
-						.regex(/^[a-z]{2}(-[a-z]+)+-\d$/, {
-							message: "Not an AWS region: us-east-1, eu-west-1...",
-						}),
-				}),
+				z
+					.object({
+						startUrl: z
+							.string()
+							.trim()
+							.regex(/^https:\/\/[^\s/]+\S*$/, {
+								message: "The address starts with https://",
+							}),
+					})
+					.nullable(),
 			)
 			.mutation(({ input }) =>
-				firstAwsSignIn(input, (url) => {
-					shell.openExternal(url).catch(() => {});
-				}),
+				connectAws(input?.startUrl ?? resolveAwsStartUrl()),
 			),
-		awsRolesToPick: publicProcedure.query(() => rolesToPick()),
+		awsConnectState: publicProcedure.query(() => {
+			return {
+				...awsConnect,
+				host: hostStep?.step ?? null,
+				startUrl: resolveAwsStartUrl(),
+				/** AWS was never used on this computer. */
+				isFirst: !listAwsProfiles().length && !process.env.AWS_ACCESS_KEY_ID,
+				/** Roles of a sign-in none of which can use a host: one is picked by hand. */
+				roles: awsConnect.step ? [] : rolesToPick(),
+			};
+		}),
 		awsSaveRole: publicProcedure
 			.input(z.object({ accountId: z.string(), roleName: z.string() }))
 			.mutation(({ input }) => saveAwsRole(input)),
@@ -1504,47 +1682,7 @@ export const createRemoteHostRouter = () =>
 			)
 			.mutation(async ({ input }) => {
 				if (input.on) await ensureClaudeToken();
-				const { remoteHost: previous, pastRemoteHosts = [] } = readOdinConfig();
-				const kept = pastRemoteHosts.filter(
-					(host) =>
-						host.instanceId !== input.instanceId &&
-						host.instanceId !== previous?.instanceId,
-				);
-				// `user` from the picker is the instance's login; sessions run as this user's own.
-				// A host picked before gets back the settings it had there.
-				const { host, restored } = pickedHost(
-					{ ...input, user: hostUser(), adminUser: input.user },
-					[previous, ...pastRemoteHosts],
-				);
-				// A machine over SSH stays one of the hosts; another instance is left behind.
-				const sshStays =
-					previous instanceof SshHost &&
-					previous.instanceId !== input.instanceId
-						? [sshEntry(previous)]
-						: [];
-				const { clusterHosts = [] } = readOdinConfig();
-				updateOdinConfig({
-					remoteHost: host,
-					// The new main host is no longer one of its own cluster.
-					clusterHosts: [
-						...clusterHosts.filter(
-							(extra) => extra.instanceId !== input.instanceId,
-						),
-						...sshStays,
-					],
-					// The host left behind keeps its sessions, so they can still find it.
-					pastRemoteHosts:
-						previous &&
-						previous.instanceId !== input.instanceId &&
-						!sshStays.length
-							? [previous, ...kept].slice(0, 5)
-							: kept,
-				});
-				if (input.on) void refreshHostTokens();
-				// The new host's cluster: its other Odin = host instances.
-				void syncAutoCluster();
-				/** Picked before: Settings leaves its connectors and setup as they were. */
-				return { restored };
+				return makeMainHost(input);
 			}),
 		/**
 		 * Adds a machine reached over SSH: looked at and set up (setUpSshHost),

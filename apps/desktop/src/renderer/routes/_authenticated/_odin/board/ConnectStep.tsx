@@ -5,7 +5,9 @@ import { LuUsers } from "react-icons/lu";
 import { ConnectProvider } from "renderer/components/ConnectProvider/ConnectProvider";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { StatusDot } from "../../settings/components/SettingsPage";
+import { FirstAwsSignIn } from "../../settings/remote/components/FirstAwsSignIn";
 import { RemoteHostSection } from "../../settings/remote/components/RemoteHostSection";
+import { useAwsConnect } from "../../settings/remote/components/useAwsConnect";
 import { TeamRows } from "../agent-talk/AgentTalkSettings";
 import { BUTTON } from "../components/pill";
 
@@ -23,12 +25,11 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 	const hostStep = electronTrpc.remoteHost.awsHostStep.useQuery(undefined, {
 		refetchInterval: 2_000,
 	});
-	const { data: aws } = electronTrpc.remoteHost.awsSettings.useQuery();
-	const computers = electronTrpc.remoteHost.awsInstances.useQuery(
-		{ profile: aws?.profile, region: aws?.region ?? "us-east-1", tags: [] },
-		{ enabled: !!aws && !remote.data?.host, retry: false },
-	);
-	const isAwsSignedIn = !!computers.data && !computers.error;
+	const aws = useAwsConnect();
+	const [isRemoteDetailed, setRemoteDetailed] = useState(false);
+	const turnOn = electronTrpc.remoteHost.setOn.useMutation({
+		onSettled: aws.onConnected,
+	});
 	const team = electronTrpc.agentTalk.settings.useQuery(undefined, {
 		refetchInterval: 30_000,
 	});
@@ -63,6 +64,10 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 		why: string;
 		status: Parameters<typeof StatusDot>[0];
 		panel: ReactNode;
+		/** Connects with this click alone; without it, the row opens. */
+		connectNow?: () => void;
+		isBusy?: boolean;
+		error?: string | null;
 	}[] = [
 		{
 			id: "slack",
@@ -87,18 +92,41 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 			why: "Sessions run there from the start, and go on with this computer closed.",
 			status: {
 				loading: remote.isLoading,
-				configured: !!host,
-				identity: host?.on
-					? `New sessions run on ${hostName}`
-					: `${hostName} is ready. Turn on "Run new sessions on the host"`,
+				configured: !!host?.on,
+				identity: `New sessions run on ${hostName}`,
 				error: null,
-				halfway: isAwsSignedIn
-					? computers.data?.instances.length
-						? "Signed in to AWS. Now connect a computer"
-						: "Signed in to AWS. No computer for Odin there yet"
-					: undefined,
+				halfway: turnOn.isPending
+					? "Approve Claude in your browser"
+					: (aws.status ?? undefined),
 			},
-			panel: <RemoteHostSection />,
+			connectNow: host
+				? () => turnOn.mutate(true)
+				: aws.state &&
+						(!aws.state.isFirst || aws.state.startUrl) &&
+						!aws.state.roles.length
+					? () => aws.connect.mutate(null)
+					: undefined,
+			isBusy: !!aws.status || turnOn.isPending,
+			error: turnOn.error?.message ?? aws.state?.error,
+			panel:
+				host ||
+				isRemoteDetailed ||
+				!(aws.state?.isFirst || aws.state?.roles.length) ? (
+					<RemoteHostSection />
+				) : (
+					<>
+						<div className="rounded-xl border border-border bg-card/60">
+							<FirstAwsSignIn />
+						</div>
+						<button
+							type="button"
+							onClick={() => setRemoteDetailed(true)}
+							className="mt-2 text-[12px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+						>
+							Pick the computer yourself, or use one over SSH
+						</button>
+					</>
+				),
 		},
 		{
 			id: "team",
@@ -131,7 +159,8 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 				</p>
 			</div>
 			<div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/60">
-				{rows.map(({ id, name, icon, why, status, panel }) => {
+				{rows.map((row) => {
+					const { id, name, icon, why, status, panel, connectNow, error } = row;
 					const isOpen = openRow === id;
 					return (
 						<section key={id} aria-label={name} className="px-4 py-3.5">
@@ -148,15 +177,32 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 										<p className="mt-0.5 text-[12px] text-muted-foreground">
 											{why}
 										</p>
+										{error && !isOpen && (
+											<p className="mt-1 cursor-text select-text text-[12px] text-destructive">
+												{error}{" "}
+												<button
+													type="button"
+													onClick={() => setOpenRow(id)}
+													className="underline underline-offset-2"
+												>
+													More options
+												</button>
+											</p>
+										)}
 									</div>
 								</div>
 								<button
 									type="button"
 									aria-expanded={isOpen}
 									aria-label={`${isOpen ? "Close" : status.configured ? "Change" : "Connect"} ${name}`}
-									onClick={() => setOpenRow(isOpen ? null : id)}
+									disabled={row.isBusy && !isOpen}
+									onClick={() => {
+										if (connectNow && !isOpen && !status.configured)
+											connectNow();
+										else setOpenRow(isOpen ? null : id);
+									}}
 									className={cn(
-										"h-8 shrink-0 rounded-[8px] px-3 text-[12px] font-semibold",
+										"h-8 shrink-0 rounded-[8px] px-3 text-[12px] font-semibold disabled:opacity-50",
 										status.configured || isOpen
 											? BUTTON.secondary
 											: BUTTON.primary,

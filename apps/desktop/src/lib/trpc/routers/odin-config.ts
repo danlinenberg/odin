@@ -324,6 +324,8 @@ export interface OdinFileConfig {
 	slackClientId?: string;
 	slackClientSecret?: string;
 	slackRedirectUrl?: string;
+	/** The company's AWS access portal, so connecting AWS asks for no address. */
+	awsStartUrl?: string;
 
 	/**
 	 * Notion OAuth connection. Unlike Slack, Notion hands back a refresh token
@@ -426,6 +428,7 @@ const SHARED_KEYS = [
 	"slackClientId",
 	"slackClientSecret",
 	"slackRedirectUrl",
+	"awsStartUrl",
 	"jiraClientId",
 	"jiraClientSecret",
 	"jiraRedirectUrl",
@@ -829,6 +832,15 @@ export function resolveSlackOAuthApp(): SlackOAuthApp | null {
 		baked.redirectUrl;
 	if (!clientId || !clientSecret || !redirectUrl) return null;
 	return { clientId, clientSecret, redirectUrl };
+}
+
+/** The AWS access portal this Odin came with, or this machine's own; null asks for it. */
+export function resolveAwsStartUrl(): string | null {
+	return (
+		appValue(["ODIN_AWS_START_URL"], readOdinConfig().awsStartUrl) ||
+		process.env.ODIN_AWS_START_URL_BAKED ||
+		null
+	);
 }
 
 export interface NotionOAuthApp {

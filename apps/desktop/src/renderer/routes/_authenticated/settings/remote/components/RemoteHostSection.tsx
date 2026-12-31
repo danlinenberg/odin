@@ -32,6 +32,7 @@ import {
 } from "renderer/lib/electron-trpc";
 import {
 	awsSignInNeeded,
+	bestHost,
 	hostPackagesProblem,
 	hostPolicyArnProblem,
 } from "shared/host-setup";
@@ -619,13 +620,8 @@ export function RemoteHostSection() {
 			instance.name.toLowerCase().includes(needle) ||
 			instance.id.toLowerCase().includes(needle),
 	);
-	// Connect picks the host itself: one that is running and SSM can reach,
-	// else one that is running, else any. Every other one joins its cluster.
-	const rank = (instance: { state: string; ssmOnline: boolean }) =>
-		(instance.state === "running" ? 2 : 0) + (instance.ssmOnline ? 1 : 0);
-	const best = [...(instances.data?.instances ?? [])].sort(
-		(a, b) => rank(b) - rank(a),
-	)[0];
+	// Connect picks the host itself; every other one joins its cluster.
+	const best = bestHost(instances.data?.instances ?? []);
 
 	// Held open while a connect is running, failed or waits for a password.
 	const sshOpen =
@@ -949,13 +945,7 @@ export function RemoteHostSection() {
 			{offersAws && (
 				<>
 					{hasNoAwsYet ? (
-						<FirstAwsSignIn
-							onSaved={() => {
-								void utils.remoteHost.awsProfiles.invalidate();
-								void utils.remoteHost.awsFallbackProfile.invalidate();
-								void instances.refetch();
-							}}
-						/>
+						<FirstAwsSignIn />
 					) : error && awsSignInNeeded(error.message) ? (
 						<SettingRow
 							label="Sign in to AWS"

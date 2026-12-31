@@ -376,7 +376,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.press("Connect Slack");
 		await pc.press("Close Slack");
 		await pc.press("Connect Remote computer (AWS)");
-		await pc.sees("AWS access portal address", 40_000);
+		await pc.sees("Your company's AWS address", 40_000);
 		// Coming back from the browser searches AWS again: the sign-in stays.
 		const kept = await pc.page<boolean>(`(async () => {
 			const box = document.querySelector('input[aria-label="AWS access portal address"]');

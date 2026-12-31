@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ssoConfig } from "./aws-sso";
-import { addProfile, freeName, listRoles } from "./aws-sso-setup";
+import {
+	addProfile,
+	freeName,
+	listRoles,
+	portalRegion,
+	prodFirst,
+	roleThat,
+} from "./aws-sso-setup";
 
 const SSO = {
 	startUrl: "https://acme.awsapps.com/start",
@@ -70,4 +77,58 @@ test("listRoles reads every page of accounts, and each one's roles", async () =>
 		{ accountId: "2", accountName: "2", roleName: "R2" },
 	]);
 	expect(asked).toHaveLength(4);
+});
+
+test("prodFirst puts production first and leaves the rest in order", () => {
+	const names = ["acme-dev", "non-prod", "acme-prod", "preprod", "Production"];
+	expect(prodFirst(names, (name) => name)).toEqual([
+		"acme-prod",
+		"Production",
+		"acme-dev",
+		"non-prod",
+		"preprod",
+	]);
+});
+
+test("roleThat takes the first role that can, production first, and skips one AWS refuses", async () => {
+	const role = (accountName: string, roleName: string) => ({
+		accountId: accountName,
+		accountName,
+		roleName,
+	});
+	const from = {
+		sso: SSO,
+		token: "t",
+		roles: [
+			role("dev", "Developer"),
+			role("prod", "Refused"),
+			role("prod", "ReadOnly"),
+			role("prod", "Developer"),
+		],
+	};
+	globalThis.fetch = (async (input: URL) => {
+		const url = new URL(input);
+		expect(url.pathname).toBe("/federation/credentials");
+		const name = url.searchParams.get("role_name");
+		if (name === "Refused") return new Response("", { status: 403 });
+		return Response.json({
+			roleCredentials: { accessKeyId: name, secretAccessKey: "s" },
+		});
+	}) as unknown as typeof fetch;
+	const can = async (keys: { accessKeyId: string }) =>
+		keys.accessKeyId === "Developer";
+	expect(await roleThat(can, from)).toEqual(role("prod", "Developer"));
+	expect(await roleThat(async () => false, from)).toBeNull();
+	expect(await roleThat(can, null)).toBeNull();
+});
+
+test("portalRegion reads the region off the portal's page, and says when it is none", async () => {
+	const answer = (page: string) => {
+		globalThis.fetch = (async () =>
+			new Response(page)) as unknown as typeof fetch;
+	};
+	answer("connect-src https://portal.sso.eu-west-1.amazonaws.com 'self'");
+	expect(await portalRegion(SSO.startUrl)).toBe("eu-west-1");
+	answer("<html>Not found</html>");
+	await expect(portalRegion(SSO.startUrl)).rejects.toThrow("Check the address");
 });

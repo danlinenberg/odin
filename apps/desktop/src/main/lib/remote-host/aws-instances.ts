@@ -40,7 +40,7 @@ import {
 	ghInstallScript,
 	nodeInstallScript,
 } from "./session";
-import { awsClientConfig } from "./ssm";
+import { type AwsKeys, awsClientConfig } from "./ssm";
 
 /**
  * Settings > Remote host > the instances: every EC2 instance in the account
@@ -52,6 +52,8 @@ import { awsClientConfig } from "./ssm";
 export interface AwsTarget {
 	profile?: string;
 	region?: string;
+	/** A role's own keys, for one that is no profile here yet. */
+	credentials?: AwsKeys;
 }
 
 export interface TagPair {
@@ -279,6 +281,13 @@ export async function canUseHosts(target: AwsTarget): Promise<boolean> {
 
 const PROFILE_CHECK_MS = 15_000;
 
+/** canUseHosts, where a role that fails or takes too long can't. */
+export const canUseHostsNow = (target: AwsTarget): Promise<boolean> =>
+	Promise.race([
+		canUseHosts(target).catch(() => false),
+		delay(PROFILE_CHECK_MS).then(() => false),
+	]);
+
 /**
  * The profiles that can use the hosts in the region; "" is AWS's own default.
  * One that is signed out, fails or takes too long is left out.
@@ -289,12 +298,7 @@ export async function profilesWithHosts(
 ): Promise<string[]> {
 	const usable = await Promise.all(
 		profiles.map((profile) =>
-			Promise.race([
-				canUseHosts({ profile: profile || undefined, region }).catch(
-					() => false,
-				),
-				delay(PROFILE_CHECK_MS).then(() => false),
-			]),
+			canUseHostsNow({ profile: profile || undefined, region }),
 		),
 	);
 	return profiles.filter((_, at) => usable[at]);

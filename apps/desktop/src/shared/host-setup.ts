@@ -56,3 +56,12 @@ export const awsSignInNeeded = (err: unknown): boolean =>
 	/SSO session|token (has expired|is expired)|ExpiredToken|could not load credentials/i.test(
 		String(err),
 	);
+
+/** The host Connect picks: one that is up, else one that is running, else any. */
+export function bestHost<T extends { state: string; ssmOnline: boolean }>(
+	instances: T[],
+): T | undefined {
+	const rank = ({ state, ssmOnline }: T) =>
+		(state === "running" ? 2 : 0) + (ssmOnline ? 1 : 0);
+	return [...instances].sort((a, b) => rank(b) - rank(a))[0];
+}

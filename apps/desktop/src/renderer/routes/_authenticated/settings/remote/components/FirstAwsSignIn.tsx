@@ -3,43 +3,39 @@ import { Input } from "@odin/ui/input";
 import { useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { SettingRow } from "../../components/SettingsPage";
+import { useAwsConnect } from "./useAwsConnect";
 
-/** AWS on a computer with no AWS config: the access portal, then an account and role in it. */
-export function FirstAwsSignIn({ onSaved }: { onSaved: () => void }) {
-	const [startUrl, setStartUrl] = useState("");
-	const [region, setRegion] = useState("us-east-1");
+/** AWS on a computer with no AWS config: the access portal's address, and Odin does the rest. */
+export function FirstAwsSignIn() {
+	const { state, connect, status, onConnected } = useAwsConnect();
+	const [typedUrl, setStartUrl] = useState<string>();
+	const startUrl = typedUrl ?? state?.startUrl ?? "";
 	const save = electronTrpc.remoteHost.awsSaveRole.useMutation({
-		onSuccess: onSaved,
+		onSuccess: onConnected,
 	});
-	const signIn = electronTrpc.remoteHost.awsFirstSignIn.useMutation({
-		onSuccess: (roles) => {
-			if (roles.length === 1 && roles[0]) save.mutate(roles[0]);
-		},
-	});
-	// Also the roles of a sign-in approved while this was closed.
-	const waiting = electronTrpc.remoteHost.awsRolesToPick.useQuery(undefined, {
-		refetchInterval: 2_000,
-	});
-	const roles = signIn.data ?? waiting.data ?? [];
-	const error = signIn.error ?? save.error;
+	const error = save.error?.message ?? state?.error;
+	const problem = error && (
+		<span className="mt-1 block cursor-text select-text text-destructive">
+			{error}
+		</span>
+	);
 
-	if (roles.length > 0)
+	if (state?.roles.length)
 		return (
 			<SettingRow
 				label="Pick the AWS account and role"
 				stacked
 				description={
-					error ? (
-						<span className="cursor-text select-text text-destructive">
-							{error.message}
-						</span>
-					) : (
-						"The one whose computers your sessions may run on."
-					)
+					<>
+						You are signed in, but none of these can run sessions on an Odin
+						computer yet. Ask whoever manages AWS for access, or pick one to set
+						up a computer with.
+						{problem}
+					</>
 				}
 			>
 				<div className="flex max-h-64 flex-col gap-1.5 overflow-y-auto">
-					{roles.map((role) => (
+					{state.roles.map((role) => (
 						<Button
 							key={`${role.accountId}-${role.roleName}`}
 							size="sm"
@@ -56,17 +52,13 @@ export function FirstAwsSignIn({ onSaved }: { onSaved: () => void }) {
 		);
 	return (
 		<SettingRow
-			label="Sign in to AWS"
+			label="Your company's AWS address"
 			stacked
 			description={
 				<>
-					Paste your company's AWS access portal address (the page where you
-					pick an AWS account). Odin opens it in your browser to approve.
-					{error && (
-						<span className="mt-1 block cursor-text select-text text-destructive">
-							{error.message}
-						</span>
-					)}
+					The AWS access portal: the page where you pick an AWS account. Odin
+					finds the account, the role and the computer by itself.
+					{problem}
 				</>
 			}
 		>
@@ -74,7 +66,7 @@ export function FirstAwsSignIn({ onSaved }: { onSaved: () => void }) {
 				className="flex flex-wrap gap-2"
 				onSubmit={(event) => {
 					event.preventDefault();
-					signIn.mutate({ startUrl: startUrl.trim(), region: region.trim() });
+					connect.mutate({ startUrl: startUrl.trim() });
 				}}
 			>
 				<Input
@@ -84,19 +76,8 @@ export function FirstAwsSignIn({ onSaved }: { onSaved: () => void }) {
 					aria-label="AWS access portal address"
 					className="w-72"
 				/>
-				<Input
-					value={region}
-					onChange={(event) => setRegion(event.target.value)}
-					aria-label="Region of the access portal"
-					title="Region of the access portal"
-					className="w-32"
-				/>
-				<Button
-					type="submit"
-					size="sm"
-					disabled={!startUrl.trim() || signIn.isPending || save.isPending}
-				>
-					{signIn.isPending ? "Approve in your browser..." : "Sign in to AWS"}
+				<Button type="submit" size="sm" disabled={!startUrl.trim() || !!status}>
+					{status ?? "Connect"}
 				</Button>
 			</form>
 		</SettingRow>

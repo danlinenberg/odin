@@ -654,7 +654,9 @@ await step(
 	async () => {
 		// The first starts themselves are in smoke-first-run.ts.
 		await waitForText("Connect Odin to your work", true, 60_000);
-		await click("button", "Skip for now");
+		// It has a teammate already, so the step is not empty.
+		await waitForText("Continue");
+		await click("button", "Continue");
 		await waitForText("What should Odin do first?");
 		if (!(await isSimple())) throw new Error("a new install is in full Odin");
 		await click("button", "Go to the empty list");

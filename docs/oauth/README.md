@@ -95,6 +95,11 @@ all three values are set, that row asks for them and saves them to
 `~/.config/odin.json`, so a fresh clone run in dev on another machine needs only
 a paste (Slack, Notion and Jira alike).
 
+`awsStartUrl` (`ODIN_AWS_START_URL`) is your company's AWS access portal, for
+example `https://acme.awsapps.com/start`. It is not a secret. With it, connecting
+AWS is one click: Odin asks for no address, and finds the account, the role and
+the host by itself.
+
 ## Two ways to supply the credentials
 
 **Per machine** - `~/.config/odin.json`, as above. Right for one person, but it

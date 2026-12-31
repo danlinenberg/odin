@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	awsSignInNeeded,
+	bestHost,
 	hostPackagesProblem,
 	hostPolicyArnProblem,
 	packageNames,
@@ -80,4 +81,14 @@ test("awsSignInNeeded spots the SSO errors a new sign-in fixes", () => {
 	).toBe(true);
 	expect(awsSignInNeeded(new Error("ExpiredToken: token expired"))).toBe(true);
 	expect(awsSignInNeeded("AccessDenied: not authorized")).toBe(false);
+});
+
+test("bestHost takes one that is up, else one that is running, else any", () => {
+	const stopped = { state: "stopped", ssmOnline: false };
+	const running = { state: "running", ssmOnline: false };
+	const up = { state: "running", ssmOnline: true };
+	expect(bestHost([stopped, running, up, { ...up }])).toBe(up);
+	expect(bestHost([stopped, running])).toBe(running);
+	expect(bestHost([stopped])).toBe(stopped);
+	expect(bestHost([])).toBeUndefined();
 });
