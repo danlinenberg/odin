@@ -165,9 +165,9 @@ export function TaskBrief({
 	);
 }
 
-const HEADING = "mb-0.5 text-muted-foreground";
+export const HEADING = "mb-0.5 text-muted-foreground";
 
-const Part = ({ name, text }: { name: string; text: string }) => (
+export const Part = ({ name, text }: { name: string; text: string }) => (
 	<div>
 		<h4 className={HEADING}>{name}</h4>
 		<p dir="auto" className="break-words">

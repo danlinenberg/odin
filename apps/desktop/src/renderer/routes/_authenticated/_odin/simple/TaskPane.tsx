@@ -20,6 +20,12 @@ import { usePendingFocus } from "../hooks/usePendingFocus";
 import { type SimpleStatus, STATUS_LABEL, sourceRating } from "./simple-rows";
 import { startTask } from "./start-task";
 import { TaskBrief } from "./TaskBrief";
+import {
+	AboutTask,
+	SourceFacts,
+	type TaskContext,
+	useTaskContext,
+} from "./TaskContext";
 import { TaskHelpers } from "./TaskHelpers";
 import { TaskTimeline } from "./TaskTimeline";
 import { Btn, FIELD } from "./ui";
@@ -56,6 +62,7 @@ export function TaskPane({
 	const rename = useTitleOverrides((s) => s.rename);
 	const title = emojify(row.title);
 	const [onHost, setOnHost] = useState<boolean>();
+	const context = useTaskContext(row);
 
 	// Odin keeps a session on screen where it is while you type in it.
 	const paneId = pane?.id ?? null;
@@ -143,9 +150,10 @@ export function TaskPane({
 						/>
 					</div>
 				</header>
-				<Facts row={row} />
+				<Facts row={row} context={context} />
 				<TaskTimeline
 					row={row}
+					context={context}
 					tasks={tasks}
 					actions={actions}
 					onStart={(note, autopilot) =>
@@ -183,7 +191,7 @@ export const STATUS_DOT: Record<SimpleStatus, string> = {
 };
 
 /** The task in one line, or a panel when there is room: where it stands, what you can set on it, and who it is with. */
-function Facts({ row }: { row: SimpleRow }) {
+function Facts({ row, context }: { row: SimpleRow; context: TaskContext }) {
 	const photo = useTeammate(row.person)?.photo;
 	return (
 		<div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1.5 border-b border-border px-6 pb-4 text-[12px] @min-[1060px]:col-start-2 @min-[1060px]:row-start-2 @min-[1060px]:my-4 @min-[1060px]:mr-6 @min-[1060px]:flex-col @min-[1060px]:flex-nowrap @min-[1060px]:items-stretch @min-[1060px]:gap-y-3 @min-[1060px]:self-start @min-[1060px]:rounded-xl @min-[1060px]:border @min-[1060px]:bg-card/60 grey:@min-[1060px]:bg-card @min-[1060px]:p-4 @min-[1060px]:max-h-[calc(100%-2rem)] @min-[1060px]:overflow-y-auto">
@@ -207,9 +215,12 @@ function Facts({ row }: { row: SimpleRow }) {
 						{row.person}
 					</Fact>
 				)}
+				{row.item && <SourceFacts item={row.item} />}
 			</dl>
-			{row.pane && (
+			{row.pane ? (
 				<TaskBrief key={row.pane.id} pane={row.pane} source={row.url} />
+			) : (
+				<AboutTask context={context} />
 			)}
 		</div>
 	);
