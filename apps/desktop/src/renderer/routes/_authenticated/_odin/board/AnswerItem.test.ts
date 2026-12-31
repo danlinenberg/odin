@@ -8,10 +8,9 @@ import { AnswerItem } from "./AnswerItem";
 const queryClient = new QueryClient();
 const client = electronTrpc.createClient({ links: [] });
 
-/** The labels of an item's buttons, in order. */
-const buttons = (item: string) => {
+const render = (item: string) => {
 	const row = createElement(AnswerItem, { paneId: "p1", item, number: 1 });
-	const html = renderToStaticMarkup(
+	return renderToStaticMarkup(
 		createElement(
 			electronTrpc.Provider,
 			{ client, queryClient } as React.ComponentProps<
@@ -20,8 +19,13 @@ const buttons = (item: string) => {
 			createElement(QueryClientProvider, { client: queryClient }, row),
 		),
 	);
-	return [...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]);
 };
+
+/** The labels of an item's buttons, in order. */
+const buttons = (item: string) =>
+	[...render(item).matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map(
+		(m) => m[1],
+	);
 
 test("each kind of item gets the buttons that answer it", () => {
 	expect(buttons("Pick the format [CSV | A page]")).toEqual([
@@ -40,4 +44,28 @@ test("a link in the item opens by its short name", () => {
 		"Do it",
 		"Send",
 	]);
+});
+
+test("a PR link in the item shows the PR's state and checks", () => {
+	const seed = (number: number, status: object) => {
+		const url = `https://github.com/acme/web/pull/${number}`;
+		queryClient.setQueryData(
+			[
+				["terminal", "pullRequestStates"],
+				{ input: { urls: [url] }, type: "query" },
+			],
+			{ [url]: { pending: [], failed: [], passed: 0, ...status } },
+		);
+		return url;
+	};
+	const open = render(`Review ${seed(3, { state: "OPEN", passed: 7 })}`);
+	expect(open).toContain(">open<");
+	expect(open).toContain(">✓ 7<");
+	expect(
+		render(`Merge [the fix](${seed(4, { state: "OPEN", approved: true })})`),
+	).toContain(">approved<");
+	expect(render(`Merge ${seed(5, { state: "MERGED" })}`)).toContain(">merged<");
+	expect(
+		render(`Finish ${seed(6, { state: "OPEN", isDraft: true })}`),
+	).toContain(">draft<");
 });

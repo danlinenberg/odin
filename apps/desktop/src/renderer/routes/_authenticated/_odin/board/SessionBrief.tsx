@@ -77,6 +77,7 @@ import {
 	parseLinks,
 	postedMessage,
 	prLabel,
+	prPollMs,
 	prRepo,
 	pullRequests,
 	sessionBrief,
@@ -84,6 +85,7 @@ import {
 	sourceLink,
 } from "./brief";
 import type { CatchUpSuggestion } from "./catch-up";
+import { ChecksChip, Chip, StateChip } from "./PrChips";
 
 /**
  * Session brief - the drawer's side panel. Answers "what did I walk into?".
@@ -397,64 +399,6 @@ function AgentTalkSection({ paneId }: { paneId: string }) {
 	);
 }
 
-/** GitHub's own colours, so merged/open/closed read without a legend. */
-const STATE_CHIP: Record<string, { label: string; className: string }> = {
-	MERGED: { label: "merged", className: PILL.brand },
-	OPEN: { label: "open", className: PILL.success },
-	DRAFT: { label: "draft", className: "bg-secondary text-muted-foreground" },
-	CLOSED: { label: "closed", className: PILL.danger },
-};
-
-function Chip({
-	label,
-	className,
-	title,
-}: {
-	label: string;
-	className: string;
-	title?: string;
-}) {
-	return (
-		<span
-			title={title}
-			className={`inline-block max-w-[130px] shrink-0 truncate rounded-[4px] px-[5px] align-bottom text-[10px] font-medium ${className}`}
-		>
-			{label}
-		</span>
-	);
-}
-
-function StateChip({
-	status,
-}: {
-	status:
-		| {
-				state: string | null;
-				isDraft?: boolean;
-				conflicting?: boolean;
-				base?: string | null;
-		  }
-		| null
-		| undefined;
-}) {
-	// An open PR that can't merge says so on its own row: right-click fixes it.
-	if (status?.state === "OPEN" && status.conflicting)
-		return (
-			<Chip
-				title={`Conflicts with ${status.base ?? "its base"} - right-click to have the session fix them`}
-				label="conflicts"
-				className={PILL.danger}
-			/>
-		);
-	// No chip while the lookup is in flight, or when gh couldn't answer.
-	// isDraft is optional: a main process older than the renderer won't send it.
-	const state =
-		status?.isDraft && status.state === "OPEN" ? "DRAFT" : status?.state;
-	const chip = state ? STATE_CHIP[state] : undefined;
-	if (!chip) return null;
-	return <Chip label={chip.label} className={chip.className} />;
-}
-
 /**
  * A pull request as the brief shows it: "#12 Its title", then its state and
  * its checks as chips. Today's session lines show the same line. The rest of
@@ -516,59 +460,6 @@ function JiraChip({
 			}
 		/>
 	);
-}
-
-/**
- * CI in one word, so "did Bugbot finish?" stops being a trip to the browser.
- * While something is running it names the check rather than counting them -
- * one pending check is the whole answer, and it's usually the bot.
- */
-function ChecksChip({
-	status,
-}: {
-	status: {
-		state: string | null;
-		pending: string[];
-		awaiting?: string[];
-		failed: string[];
-		passed: number;
-	} | null;
-}) {
-	// CI only matters while the PR can still change - merged/closed is final.
-	if (!status || status.state !== "OPEN") return null;
-	const { pending, awaiting = [], failed, passed } = status;
-	if (pending.length > 0) {
-		return (
-			<Chip
-				title={pending.join("\n")}
-				label={
-					pending.length === 1 ? `${pending[0]}…` : `${pending.length} running…`
-				}
-				className={PILL.attention}
-			/>
-		);
-	}
-	if (failed.length > 0) {
-		return (
-			<Chip
-				title={failed.join("\n")}
-				label={failed.length === 1 ? `✗ ${failed[0]}` : `✗ ${failed.length}`}
-				className={PILL.danger}
-			/>
-		);
-	}
-	if (awaiting.length > 0) {
-		return (
-			<Chip
-				title={awaiting.join("\n")}
-				label="awaiting apply"
-				className={PILL.attention}
-			/>
-		);
-	}
-	// Nothing ran (no CI on this repo) is not the same as everything passed.
-	if (passed === 0) return null;
-	return <Chip label={`✓ ${passed}`} className={PILL.success} />;
 }
 
 /**
@@ -1108,10 +999,7 @@ export function SessionBrief({
 			// off for its many cards; the brief is one panel.
 			refetchOnWindowFocus: "always",
 			refetchInterval: (query) =>
-				Object.values(
-					claimOpened(linkSource ?? [], query.state.data ?? {}),
-				).some((status) => status?.state === "OPEN" && status.mine !== false) &&
-				60_000,
+				prPollMs(claimOpened(linkSource ?? [], query.state.data)),
 			select: (states) => claimOpened(linkSource ?? [], states),
 		},
 	);

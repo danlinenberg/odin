@@ -1,5 +1,5 @@
 import { toast } from "@odin/ui/sonner";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { openUrl } from "renderer/stores/in-app-browser";
 import {
@@ -11,7 +11,8 @@ import {
 	isYouOnly,
 	itemOptions,
 } from "./action-items";
-import { linkLabel } from "./brief";
+import { linkKind, linkLabel } from "./brief";
+import { PrLinkChips } from "./PrChips";
 import { phoneReply } from "./phone-resume";
 
 /** The model writes markdown: show `code` and **bold** as such, not as raw
@@ -27,16 +28,18 @@ export function Inline({ text }: { text: string }) {
 		const url = md?.[2] ?? (/^https?:\/\//.test(part) ? part : null);
 		if (url)
 			return (
-				<button
-					// biome-ignore lint/suspicious/noArrayIndexKey: parts never reorder
-					key={i}
-					type="button"
-					title={url}
-					onClick={() => openUrl(url)}
-					className="text-link hover:underline"
-				>
-					{md?.[1] ?? linkLabel(url)}
-				</button>
+				// biome-ignore lint/suspicious/noArrayIndexKey: parts never reorder
+				<Fragment key={i}>
+					<button
+						type="button"
+						title={url}
+						onClick={() => openUrl(url)}
+						className="text-link hover:underline"
+					>
+						{md?.[1] ?? linkLabel(url)}
+					</button>
+					{linkKind(url) === "pr" && <PrLinkChips url={url} />}
+				</Fragment>
 			);
 		if (part.startsWith("`") && part.length > 2)
 			return (
