@@ -220,6 +220,12 @@ writeFileSync(
 	}),
 );
 
+// Messages in two languages, so a draft offers the one it is not in.
+writeFileSync(
+	join(home, ".odin", "voice.json"),
+	JSON.stringify({ samples: ["merged", "checking", "סגור", "סבבה"] }),
+);
+
 // Phone access off, and a relay on a dead local port: the phone step must
 // not dial Odin's real relay from CI.
 writeFileSync(
@@ -2018,6 +2024,63 @@ await step(
 		);
 		await waitForText(command, false, 30_000);
 		await waitForText("deleting my old build");
+	},
+);
+
+await step(
+	"Simple mode: a draft offers the other language I write in, and asks the session for it",
+	async () => {
+		const sessionId = fakeClaudeRuns()
+			.find((r) => r.pid === sessionPid)
+			?.args.match(/--(?:session-id|resume)\n(\S+)/)?.[1];
+		const [port, paneId] = readFileSync(
+			join(home, `pane-${sessionPid}`),
+			"utf8",
+		)
+			.trim()
+			.split(" ");
+		appendFileSync(
+			join(home, ".claude", "projects", "smoke", `${sessionId}.jsonl`),
+			`${JSON.stringify({
+				type: "assistant",
+				timestamp: new Date().toISOString(),
+				message: {
+					role: "assistant",
+					stop_reason: "end_turn",
+					content: [
+						{
+							type: "text",
+							text: "Here is the reply:\n\n```text\n- Smoke draft approved, you can merge\n```",
+						},
+					],
+				},
+			})}\n`,
+		);
+		await fetch(
+			`http://127.0.0.1:${port}/hook/complete?${new URLSearchParams({ paneId: paneId ?? "", eventType: "Stop" })}`,
+		);
+		await click("button", "Simple mode");
+		await searchFor(SESSION);
+		await waitForText("smoke draft approved", true, 30_000);
+		await sleep(1000);
+		if (SHOTS) {
+			const { data } = await send("Page.captureScreenshot");
+			await Bun.write(
+				join(SHOTS, "simple-draft-language.png"),
+				Buffer.from(data as string, "base64"),
+			);
+		}
+		await click("button", "In Hebrew");
+		for (
+			const end = Date.now() + 15_000;
+			!terminalTails().includes("Redraft this in Hebrew");
+			await sleep(300)
+		)
+			if (Date.now() > end)
+				throw new Error("the session never got the redraft");
+		await menu("Full Odin");
+		await rail("Dev Board");
+		await waitForText("next in line");
 	},
 );
 

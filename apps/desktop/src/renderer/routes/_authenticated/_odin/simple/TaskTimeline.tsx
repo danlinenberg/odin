@@ -3,6 +3,7 @@ import { cn } from "@odin/ui/utils";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { LuCheck, LuPlane, LuSquare, LuUser } from "react-icons/lu";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
+import { SendToSession } from "renderer/components/MarkdownRenderer/components/CodeBlock/CodeBlock";
 import { startQueuedPane } from "renderer/hooks/useTaskQueue";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
@@ -616,6 +617,15 @@ function Now({
 	const utils = electronTrpc.useUtils();
 	const stop = useStop();
 	const send = useSendToSession();
+	/** Whether it was sent. */
+	const tell = (text: string) =>
+		send(pane.id, text).then(
+			() => true,
+			(error) => {
+				toast.error(error instanceof Error ? error.message : String(error));
+				return false;
+			},
+		);
 	const [stopping, setStopping] = useState(false);
 	const workspaceId = useTabsStore(
 		(s) => s.tabs.find((tab) => tab.id === pane.tabId)?.workspaceId,
@@ -643,7 +653,12 @@ function Now({
 								: "Reading the task and what belongs to it."}
 					</p>
 				) : latest?.odin ? (
-					body && <Words text={body} paneId={pane.id} />
+					body && (
+						// A draft's Regenerate and "In <language>" write to the session.
+						<SendToSession.Provider value={tell}>
+							<Words text={body} paneId={pane.id} />
+						</SendToSession.Provider>
+					)
 				) : (
 					<p className="text-[13px] text-muted-foreground">
 						No answer from Odin yet. Write to it to go on.
@@ -721,17 +736,7 @@ function Now({
 						key={`asks:${pane.id}`}
 						row={row}
 						actions={actions}
-						onAsk={(text) =>
-							send(pane.id, text).then(
-								() => true,
-								(error) => {
-									toast.error(
-										error instanceof Error ? error.message : String(error),
-									);
-									return false;
-								},
-							)
-						}
+						onAsk={tell}
 					/>
 				)}
 			</NowBox>
