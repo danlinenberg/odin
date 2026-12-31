@@ -3,7 +3,7 @@ import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { lastAgentHookAt } from "renderer/stores/tabs/useAgentHookListener";
 import { missedQuestion, odinScreenStatus } from "shared/odin-screen-status";
-import { parseScreenMenu } from "../board/screen-menu";
+import { asksOnScreen } from "../board/screen-menu";
 
 const READ_MS = 5_000;
 
@@ -18,7 +18,7 @@ export function useMissedQuestions() {
 				.catch(() => "");
 			const { panes, setPaneStatus } = useTabsStore.getState();
 			const pane = panes[paneId];
-			const status = parseScreenMenu(screen)
+			const status = asksOnScreen(screen)
 				? odinScreenStatus(screen)
 				: undefined;
 			if (
