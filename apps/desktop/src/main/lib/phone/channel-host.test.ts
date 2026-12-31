@@ -100,3 +100,25 @@ test("a second process under the same id takes over and the first stops, instead
 		second();
 	}
 });
+
+test("a new connection the relay refuses leaves the open one in place", async () => {
+	// The relay's cap on sockets per address: one, so each redial is refused.
+	const full = startRelay({ port: 0, hostname: "127.0.0.1", perIp: 1 });
+	const id = "bbcdefghijklmnopqrstuv";
+	const states: string[] = [];
+	const stop = dialRelay(
+		`ws://127.0.0.1:${full.port}`,
+		id,
+		() => {},
+		(state) => states.push(state),
+		50,
+	);
+	try {
+		await until(() => states.includes("connected"));
+		await Bun.sleep(500);
+		expect(states).toEqual(["connecting", "connected"]);
+	} finally {
+		stop();
+		void full.stop(true);
+	}
+});

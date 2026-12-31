@@ -84,23 +84,13 @@ export function awayClusterLinks(store: Store): string[] {
 	);
 }
 
-/** A host refused this phone: its link is forgotten; the Mac sends it again once it's back. */
-export function forgetAwayLink(store: Store): void {
-	const refused = awayLink(store);
-	if (store.getItem(HOST_PAIRING_KEY) === refused)
-		store.removeItem(HOST_PAIRING_KEY);
-	const known = knownProfiles(store);
-	store.setItem(
-		PROFILES_KEY,
-		JSON.stringify({
-			...known,
-			profiles: known.profiles.map((profile) =>
-				profile.hostLink === refused ? { ...profile, hostLink: null } : profile,
-			),
-		}),
-	);
+/**
+ * A host refused this phone: the Mac's own profile is shown again. The link
+ * stays: with it forgotten, the phone had no host left to ask until the Mac
+ * was back, and the Mac's next answer replaces a link that went stale.
+ */
+export const dropAwayPick = (store: Store): void =>
 	store.removeItem(AWAY_PROFILE_KEY);
-}
 
 /** Reset pairing: nothing of the Mac's profiles stays on the phone. */
 export function forgetProfiles(store: Store): void {

@@ -188,3 +188,28 @@ test.skipIf(!hasProc)(
 		expect(starts()).toBe(before + 1);
 	},
 );
+
+test.skipIf(!hasProc)(
+	"a server of the same user in another home is left alone",
+	async () => {
+		// This test's own home beside the user's real one: a run of these tests
+		// on a remote host stopped the phone server that answers there.
+		const other = mkdtempSync(join(tmpdir(), "odin-phone-host-other-"));
+		const bun = join(other, "bun");
+		writeFileSync(bun, "#!/bin/sh\nsleep 30\n");
+		chmodSync(bun, 0o755);
+		const theirs = Bun.spawn([
+			bun,
+			join(other, ".odin", "phone-host", "phone-host.js"),
+			"serve",
+		]);
+		try {
+			await Bun.sleep(300);
+			expect(run(phoneHostScript(config), "// v4").status).toBe(0);
+			await Bun.sleep(300);
+			expect(alive(theirs.pid)).toBe(true);
+		} finally {
+			theirs.kill();
+		}
+	},
+);

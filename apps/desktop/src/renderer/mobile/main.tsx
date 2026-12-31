@@ -61,7 +61,7 @@ import {
 	awayLink,
 	awayLinkOf,
 	awayProfileId,
-	forgetAwayLink,
+	dropAwayPick,
 	forgetProfiles,
 	HOST_PAIRING_KEY,
 	knownProfiles,
@@ -188,8 +188,8 @@ function resetPairing() {
 	location.reload();
 }
 
-/** The remote host refused this phone: forget its link; the Mac sends it again once it's back. */
-const forgetHostPairing = () => forgetAwayLink(localStorage);
+/** The remote host refused this phone: back to the Mac's own profile, if another was picked. */
+const hostRefused = () => dropAwayPick(localStorage);
 
 const hostFetches = new Map<string, OdinFetch>();
 /** One remote host's channel, by its link; null for a link that doesn't parse. */
@@ -272,12 +272,7 @@ const isPaneOnHost = (paneId: string) => !!hostOfPane(paneId);
  * sessions while the Mac is away), the demo's samples, or fake-odin in dev.
  */
 const odinFetch: OdinFetch = pairing
-	? routedFetch(
-			channelFetch(pairing),
-			awayHost,
-			forgetHostPairing,
-			isPaneOnHost,
-		)
+	? routedFetch(channelFetch(pairing), awayHost, hostRefused, isPaneOnHost)
 	: hostPairing
 		? hostOnlyFetch(channelFetch(hostPairing))
 		: demo

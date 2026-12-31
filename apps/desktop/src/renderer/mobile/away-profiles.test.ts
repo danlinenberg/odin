@@ -4,7 +4,7 @@ import {
 	awayLink,
 	awayLinkOf,
 	awayProfileId,
-	forgetAwayLink,
+	dropAwayPick,
 	HOST_PAIRING_KEY,
 	pickAwayProfile,
 	rememberProfiles,
@@ -57,13 +57,13 @@ test("a Mac that sent no link per profile: its own profile keeps the one link", 
 	expect(awayLinkOf(s, "personal")).toBeNull();
 });
 
-test("a host that refused the phone: its link goes, the other profiles' stay", () => {
+test("a host that refused the phone: back to the Mac's profile, and every link stays", () => {
 	const s = store();
 	s.setItem(HOST_PAIRING_KEY, "odin://pair?k=work");
 	rememberProfiles(s, mac);
 	pickAwayProfile(s, "personal");
-	forgetAwayLink(s);
-	expect(awayLinkOf(s, "personal")).toBeNull();
+	dropAwayPick(s);
+	expect(awayLinkOf(s, "personal")).toBe("odin://pair?k=personal");
 	expect(awayProfileId(s)).toBe("work");
 	expect(awayLink(s)).toBe("odin://pair?k=work");
 });

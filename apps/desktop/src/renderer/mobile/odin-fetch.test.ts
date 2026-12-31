@@ -44,14 +44,14 @@ test("a Mac out of reach: the host answers what it can, and is asked first for a
 	expect(await (await fetch("/upload?ext=png")).text()).toBe("host");
 });
 
-test("no host paired: what the Mac's failure says stands", async () => {
+test("no host paired: the error says the Mac is out of reach", async () => {
 	const fetch = routedFetch(
 		async () => {
 			throw new Unreachable("asleep");
 		},
 		() => null,
 	);
-	expect(fetch("/trpc/night")).rejects.toThrow("asleep");
+	expect(fetch("/trpc/night")).rejects.toThrow("Can't reach your Mac");
 });
 
 test("paired with the host only: the host is asked what it answers, the rest says it needs the Mac", async () => {
@@ -75,21 +75,21 @@ test("a Mac that got the request and was slow to answer is not retried on the ho
 	expect(calls).toEqual(["mac /trpc/reply"]);
 });
 
-test("a host that refuses the phone forgets its link, and never reads as the Mac unpairing it", async () => {
-	let forgot = 0;
+test("a host that refuses the phone is told on, and never reads as the Mac unpairing it", async () => {
+	let refused = 0;
 	const fetch = routedFetch(
 		async () => {
 			throw new Unreachable("asleep");
 		},
 		() => async () => new Response(null, { status: 401 }),
 		() => {
-			forgot++;
+			refused++;
 		},
 	);
 	const error = await fetch("/trpc/board").catch((e) => e);
 	expect(error).toBeInstanceOf(Unreachable);
 	expect(error.message).toContain("Your Mac is away");
-	expect(forgot).toBe(1);
+	expect(refused).toBe(1);
 });
 
 /** A Mac whose channel opens after `opensIn` ms, or never (null), or refuses. */
@@ -330,4 +330,94 @@ test("a cluster: a session whose host the board named goes straight there, with 
 	expect(await (await fetch(session("p1"))).text()).toBe("main");
 	expect(await (await fetch(session("p2"))).text()).toBe("two");
 	expect(calls).toEqual(["main /trpc/session", "two /trpc/session"]);
+});
+
+test("a cluster: with the main host down, the board comes from one that answers", async () => {
+	const superjson = (await import("superjson")).default;
+	const { clusterFetch } = await import("./odin-fetch");
+	const down = async () => {
+		throw new Unreachable("The connection closed");
+	};
+	const refuses = async () => new Response(null, { status: 401 });
+	const two = async (input: RequestInfo | URL) => {
+		const board = {
+			result: {
+				data: superjson.serialize({
+					sessions: [{ paneId: "p2" }],
+					elsewhere: [{ paneId: "p1", remote: "one" }],
+					via: { host: "two" },
+				}),
+			},
+		};
+		return new Response(
+			JSON.stringify(
+				String(input).includes("batch=1") ? [{ result: {} }, board] : board,
+			),
+		);
+	};
+	for (const main of [down, refuses]) {
+		const fetch = clusterFetch(main, [down, two]);
+		const answer = await (await fetch("/trpc/profiles,board?batch=1")).json();
+		const board = superjson.deserialize<{
+			sessions: { paneId: string }[];
+			elsewhere: { paneId: string }[];
+			via: { host: string };
+		}>(answer[1].result.data);
+		expect(board.sessions.map((s) => s.paneId)).toEqual(["p2"]);
+		expect(board.elsewhere.map((s) => s.paneId)).toEqual(["p1"]);
+		expect(board.via.host).toBe("two");
+		// A change is the main host's alone: never made on another by surprise.
+		const add = await fetch("/trpc/add", { method: "POST", body: "{}" }).catch(
+			(e) => e,
+		);
+		expect(add instanceof Unreachable || add.status === 401).toBe(true);
+	}
+	expect(clusterFetch(down, [down])("/trpc/board")).rejects.toThrow(
+		"The connection closed",
+	);
+});
+
+test("a read whose connection closed under it is asked again, of the host when the Mac is gone; a reply is not", async () => {
+	const { Closed } = await import("./odin-fetch");
+	for (const macBack of [true, false]) {
+		const calls: string[] = [];
+		let closed = false;
+		const mac = Object.assign(
+			async (input: RequestInfo | URL) => {
+				calls.push(`mac ${String(input)}`);
+				if (closed) return ok("mac");
+				closed = true;
+				throw new Closed("The connection closed");
+			},
+			{
+				reach: async () => {
+					if (closed && !macBack) throw new Error("asleep");
+				},
+			},
+		);
+		const fetch = routedFetch(mac, () => async () => ok("host"));
+		expect(await (await fetch("/trpc/board")).text()).toBe(
+			macBack ? "mac" : "host",
+		);
+		closed = false;
+		calls.length = 0;
+		if (!macBack) continue;
+		expect(
+			fetch("/trpc/reply", { method: "POST", body: "{}" }),
+		).rejects.toThrow("The connection closed");
+		await Bun.sleep(0);
+		expect(calls).toEqual(["mac /trpc/reply"]);
+	}
+});
+
+test("nobody to ask: the error says who is away, not how the socket ended", async () => {
+	const gone = async () => {
+		throw new Unreachable("The connection closed");
+	};
+	expect(routedFetch(gone, () => null)("/trpc/board")).rejects.toThrow(
+		"Can't reach your Mac",
+	);
+	expect(routedFetch(gone, () => gone)("/trpc/board")).rejects.toThrow(
+		"the remote host isn't answering",
+	);
 });
