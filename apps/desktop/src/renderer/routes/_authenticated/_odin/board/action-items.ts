@@ -56,6 +56,25 @@ export function isMoveHereItem(item: string): boolean {
 	);
 }
 
+/**
+ * The page of an item asking you to sign in to a site in Odin's browser ("Sign
+ * in to Acme in Odin's browser: <link>"), else null. It gets a Sign in button.
+ */
+export function signInUrl(item: string): string | null {
+	if (
+		!/^\W*sign\s+in\b/i.test(item) ||
+		!/\bOdin['\u2019]s\s+(?:in-app\s+)?browser\b/i.test(item)
+	)
+		return null;
+	return (
+		item.match(/https?:\/\/[^\s<>()[\]`]*[^\s<>()[\]`.,;:!?'"*]/)?.[0] ?? null
+	);
+}
+
+/** What the session hears once you are signed in. */
+export const SIGNED_IN_REPLY =
+	"I signed in. Your page in Odin's browser has the sign-in too: open it again and go on.";
+
 /** The numbered or bulleted lines of an ACTION ITEMS block; [] for "none". */
 export const actionItemList = actionItemLines;
 
@@ -141,10 +160,10 @@ export function itemReply(item: string, answer: string): string | undefined {
 	return !isApprovalItem(item) && isDoneItem(item) ? "Done" : undefined;
 }
 
-/** Claude marks what it can't do "(you only)"; handing it back is a dead-end turn. */
+/** Claude marks what it can't do "(you only)", and only you can sign in; handing it back is a dead-end turn. */
 export function isYouOnly(item: string): boolean {
 	return (
-		/\(you only\)\W*$/i.test(item) &&
+		(/\(you only\)\W*$/i.test(item) || !!signInUrl(item)) &&
 		!isApprovalItem(item) &&
 		!isAnswerItem(item) &&
 		itemOptions(item).options.length === 0
