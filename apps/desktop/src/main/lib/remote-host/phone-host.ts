@@ -91,11 +91,11 @@ export function phoneHostScript(config: {
 		`printf %s ${sh(Buffer.from(JSON.stringify(config.board)).toString("base64"))} | base64 -d > ${DIR}/board.json.new && mv -f ${DIR}/board.json.new ${DIR}/board.json${config.starsTaken ? ` && rm -f ${DIR}/stars.jsonl.taken` : ""}`,
 		`printf %s ${sh(Buffer.from(JSON.stringify(phones)).toString("base64"))} | base64 -d > ${DIR}/laptop-devices.json.new && mv -f ${DIR}/laptop-devices.json.new ${DIR}/laptop-devices.json`,
 		bootUnitScript,
-		// Every server of this user, not only the pid file's: two pushes that
+		// Every server of this home, not only the pid file's: two pushes that
 		// overlap can each start one, and the two then take the relay from each
 		// other every second or two for as long as they live.
 		`pids=; pid=$(cat ${DIR}/server.pid 2>/dev/null); [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && pids=$pid`,
-		`for p in $(pgrep -u "$(id -u)" -x bun 2>/dev/null); do [ "$p" = "$pid" ] || ! tr '\\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -q 'phone-host\\.js serve' || pids="$pids $p"; done`,
+		`for p in $(pgrep -u "$(id -u)" -x bun 2>/dev/null); do [ "$p" = "$pid" ] || ! tr '\\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -qF "$HOME/.odin/phone-host/phone-host.js serve" || pids="$pids $p"; done`,
 		'if [ -n "$pids" ]; then [ -z "$changed" ] && [ "$pids" = "$pid" ] && exit 0; kill $pids; sleep 1; fi',
 		`setsid nohup ${PHONE_HOST_BUN} ${SCRIPT} serve > ${DIR}/log 2>&1 < /dev/null &`,
 		"true",

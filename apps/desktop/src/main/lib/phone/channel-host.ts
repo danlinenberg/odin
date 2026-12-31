@@ -65,7 +65,8 @@ const REPLACED = 4000;
  * Keeps a control connection open to the relay under `id` and hands each
  * phone it announces to `onPhone`. Backs off and dials again after a close,
  * and opens a new connection every `redialMs`: the relay keeps the newest,
- * and the old one stays until the new one is up. Returns the stop.
+ * and the old one stays until the new one is up, also when the new one fails
+ * (the relay full for a moment): the phone still reaches this. Returns the stop.
  */
 export function dialRelay(
 	url: string,
@@ -85,7 +86,9 @@ export function dialRelay(
 		const old = redial ? control : null;
 		const socket = new WebSocket(`${url}/host/${id}`);
 		control = socket;
+		let isUp = false;
 		socket.addEventListener("open", () => {
+			isUp = true;
 			old?.close();
 			if (!redial) onState("connected");
 			delay = 1000;
@@ -107,6 +110,14 @@ export function dialRelay(
 		socket.addEventListener("close", (event) => {
 			// One a newer connection took over from: that one is the state now.
 			if (control !== socket) return;
+			if (!stopped && !isUp && old?.readyState === WebSocket.OPEN) {
+				control = old;
+				setTimeout(() => {
+					if (control?.readyState === WebSocket.OPEN) connect(true);
+				}, delay);
+				delay = Math.min(delay * 2, 60_000);
+				return;
+			}
 			old?.close();
 			onState("connecting");
 			if (stopped) return;

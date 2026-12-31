@@ -145,6 +145,9 @@ export class Unreachable extends TypeError {}
 /** The request went out on a socket that then said nothing at all: likely dead. */
 export class Silent extends TypeError {}
 
+/** The connection closed under a request: Odin may have got it, or not. */
+export class Closed extends TypeError {}
+
 /**
  * A channel's `fetch`, and `reach`: opens the channel without asking it
  * anything, so a caller learns whether Odin is there before it sends.
@@ -291,7 +294,10 @@ export function channelFetch(pairing: Pairing): ChannelFetch {
 		])
 			.catch((error) => {
 				setConnectStep(null);
-				throw error;
+				if (error instanceof TypeError) throw error;
+				throw new Closed(
+					error instanceof Error ? error.message : "The connection closed",
+				);
 			})
 			.finally(() => clearTimeout(timer));
 		heardAt = Date.now();
@@ -363,8 +369,10 @@ const MAC_GRACE_MS = 2_500;
  * sessions there, their conversations and a reply. Only a Mac that never got
  * the request falls back, so a reply is never typed in twice; a read the Mac
  * got and never answered is asked of the host too, as asking twice is safe.
- * A host that refuses the phone (401) is not the Mac unpairing it:
- * `onHostRefused` forgets the host's link, and the answer says the Mac is away.
+ * A read whose connection closed under it is asked once more, of whichever is
+ * there now. A host that refuses the phone (401) is not the Mac unpairing it:
+ * the answer says the Mac is away, and the link stays, as a host restarting
+ * mid-handshake looks the same as one that refuses. `onHostRefused` hears it.
  *
  * The wait for the Mac is short. Its channel gets MAC_GRACE_MS to open
  * (`reach`); past that the host answers, while the channel goes on opening
@@ -389,7 +397,11 @@ export function routedFetch(
 		input: RequestInfo | URL,
 		init?: RequestInit,
 	) => {
-		const answer = await to(input, init);
+		const answer = await to(input, init).catch((error) => {
+			throw away && error instanceof Unreachable
+				? new Unreachable(HOST_SILENT)
+				: error;
+		});
 		if (answer.status !== 401) return answer;
 		onHostRefused?.();
 		throw new Unreachable(
@@ -420,7 +432,11 @@ export function routedFetch(
 			});
 		return looking;
 	};
-	return async (input, init) => {
+	const ask = async (
+		input: RequestInfo | URL,
+		init?: RequestInit,
+		again = false,
+	): Promise<Response> => {
 		const url = new URL(
 			input instanceof Request ? input.url : input,
 			"http://odin",
@@ -459,21 +475,32 @@ export function routedFetch(
 			return await mac(input, init);
 		} catch (error) {
 			const read = (init?.method ?? "GET").toUpperCase() === "GET";
+			if (read && !again && error instanceof Closed)
+				return ask(input, init, true);
 			if (!(error instanceof Unreachable || (read && error instanceof Silent)))
 				throw error;
 			// With a host paired, "Couldn't connect" says too little: the Mac
 			// is away, and this is one of the things only it does.
-			if (!hostCan) throw to ? new Unreachable(NEEDS_MAC) : error;
+			if (!hostCan) throw new Unreachable(to ? NEEDS_MAC : MAC_GONE);
 			away = true;
 			lookAgainAt = Date.now() + AWAY_MS;
 			return viaHost(to, input, init);
 		}
 	};
+	return (input, init) => ask(input, init);
 }
 
 /** What the phone says for the Night Agent, search or Stop with the Mac away. */
 export const NEEDS_MAC =
 	"Your Mac is away, and only it can do this. Open Odin on your Mac.";
+
+/** With the Mac away and no remote host's link on this phone. */
+const MAC_GONE =
+	"Can't reach your Mac, and this phone has no remote host to ask instead. Open Odin on your Mac.";
+
+/** With the Mac away and no remote host answering either. */
+const HOST_SILENT =
+	"Your Mac is away, and the remote host isn't answering. Trying again.";
 
 /**
  * A phone paired with the remote host alone: what the host answers goes to
@@ -526,6 +553,8 @@ const LEARN_MS = 10_000;
  * host it runs on. The rest (the backlog, a new task) is the main host's. A
  * cluster host that doesn't answer has its sessions left in `elsewhere`, by
  * name, for the board to show as unavailable. `via` names the hosts that did.
+ * With the main host the one that doesn't answer, a read about no one session
+ * (the board above all) comes from the first other host that does.
  *
  * `hostOf(paneId)` is the host the last board named for a session, the Mac's
  * board included. Without it, a session these boards hadn't listed waited for
@@ -559,6 +588,22 @@ export function clusterFetch(
 			return [board];
 		});
 	};
+	/** A read's answer and the host it came from: the main one, else the first other to answer. */
+	const lead = async (input: RequestInfo | URL, init?: RequestInit) => {
+		const mine = await main(input, init).catch((error: unknown) => ({ error }));
+		if (mine instanceof Response && mine.status !== 401)
+			return { from: main, answer: mine };
+		const other = await Promise.any(
+			others.map(async (from) => {
+				const answer = await from(input, init);
+				if (!answer.ok) throw new Error(`answered ${answer.status}`);
+				return { from, answer };
+			}),
+		).catch(() => null);
+		if (other) return other;
+		if (mine instanceof Response) return { from: main, answer: mine };
+		throw mine.error;
+	};
 	return async (input, init) => {
 		const url = new URL(
 			input instanceof Request ? input.url : input,
@@ -566,8 +611,8 @@ export function clusterFetch(
 		);
 		const boardAt = (procedures(url.pathname) ?? []).indexOf("board");
 		if (boardAt >= 0) {
-			const [answer, extra] = await Promise.all([
-				main(input, init),
+			const [{ from, answer }, extra] = await Promise.all([
+				lead(input, init),
 				othersBoards(),
 			]);
 			if (!answer.ok || !extra.length) return answer;
@@ -575,16 +620,16 @@ export function clusterFetch(
 			const entry = Array.isArray(body) ? body[boardAt] : body;
 			if (entry?.result?.data) {
 				const board = superjson.deserialize<HostBoard>(entry.result.data);
-				for (const session of board.sessions) owner.set(session.paneId, main);
+				for (const session of board.sessions) owner.set(session.paneId, from);
 				const seen = new Set(board.sessions.map((session) => session.paneId));
 				board.sessions.push(
 					...extra
 						.flatMap((each) => each.sessions)
 						.filter((s) => !seen.has(s.paneId)),
 				);
-				const answered = [board, ...extra].flatMap(
-					(each) => each.via?.host ?? [],
-				);
+				const answered = [
+					...new Set([board, ...extra].flatMap((each) => each.via?.host ?? [])),
+				];
 				board.elsewhere = board.elsewhere?.filter(
 					(card) => !answered.includes(card.remote),
 				);
@@ -597,7 +642,10 @@ export function clusterFetch(
 			});
 		}
 		const paneId = await paneOf(url, init);
-		if (!paneId) return main(input, init);
+		if (!paneId)
+			return (init?.method ?? "GET").toUpperCase() === "GET"
+				? (await lead(input, init)).answer
+				: main(input, init);
 		let to = owner.get(paneId) ?? hostOf?.(paneId);
 		if (!to && Date.now() - learnedAt > LEARN_MS) {
 			await othersBoards();
