@@ -203,6 +203,107 @@ function AttachmentChip({
 }
 
 /**
+ * Photos, videos and docs pasted or dropped on a box a task is written in:
+ * its text without their paths, and their chips to show under it.
+ */
+export function useAttachments({
+	value,
+	onChange,
+	onSubmit,
+}: {
+	value: string;
+	onChange: (text: string) => void;
+	onSubmit: () => void;
+}) {
+	// What the textbox shows is the text alone; the paths ride along as chips.
+	const { text, paths } = splitAttachments(value);
+	// Every edit of the text puts the attachments back on the end of it.
+	const change = (next: string) => onChange(joinAttachments(next, paths));
+	// Attaching is async (a pasted screenshot is written to disk first), and
+	// you may have typed more by the time it lands - append to what's there then.
+	const latest = useRef(value);
+	latest.current = value;
+	// Screenshots still being saved, shown at once from their bytes. Saving a
+	// big one (read, sent to the main process, written) takes a visible while.
+	const [pending, setPending] = useState<{ file: File; url: string }[]>([]);
+	// Send pressed while one was saving: it goes once the paths are in.
+	const submitWhenSaved = useRef(false);
+	useEffect(() => {
+		if (pending.length > 0 || !submitWhenSaved.current) return;
+		submitWhenSaved.current = false;
+		onSubmit();
+	}, [pending.length, onSubmit]);
+	const submit = () => {
+		if (pending.length > 0) submitWhenSaved.current = true;
+		else onSubmit();
+	};
+	const attach = (list: FileList, event: React.SyntheticEvent) => {
+		const files = [...list].filter(isAttachable);
+		if (files.length === 0) return;
+		event.preventDefault();
+		// A file from Finder already has a path; only a pasted one waits.
+		const saving = files
+			.filter((file) => !window.webUtils.getPathForFile(file))
+			.map((file) => ({ file, url: URL.createObjectURL(file) }));
+		setPending((list) => [...list, ...saving]);
+		const done = () => {
+			setPending((list) => list.filter((item) => !saving.includes(item)));
+			for (const { url } of saving) URL.revokeObjectURL(url);
+		};
+		attachmentPaths(files)
+			.then((added) => {
+				const current = splitAttachments(latest.current);
+				onChange(joinAttachments(current.text, [...current.paths, ...added]));
+				done();
+			})
+			.catch(() => {
+				submitWhenSaved.current = false;
+				done();
+				toast.error("Couldn't attach that file");
+			});
+	};
+
+	const chips = (paths.length > 0 || pending.length > 0) && (
+		<div className="flex flex-wrap gap-1.5">
+			{paths.map((path) => (
+				<AttachmentChip
+					key={path}
+					path={path}
+					onRemove={() =>
+						onChange(
+							joinAttachments(
+								text,
+								paths.filter((other) => other !== path),
+							),
+						)
+					}
+				/>
+			))}
+			{pending.map(({ file, url }) => (
+				<span
+					key={url}
+					title={`Saving ${file.name || "pasted image"}`}
+					className="h-14 w-14 shrink-0 overflow-hidden rounded-[6px] border border-border bg-card opacity-60"
+				>
+					{file.type.startsWith("image/") && (
+						<img src={url} alt="" className="size-full object-cover" />
+					)}
+				</span>
+			))}
+		</div>
+	);
+	return {
+		text,
+		paths,
+		change,
+		submit,
+		attach,
+		saving: pending.length > 0,
+		chips,
+	};
+}
+
+/**
  * The box you write a task in - compose row, edit row and the hotkey's quick
  * capture all use this one, so priority works the same in all three.
  *
@@ -283,35 +384,18 @@ export function TaskBox({
 	hostName?: string;
 	onHostNameChange?: (name: string) => void;
 }) {
-	// What the textbox shows is the text alone; the paths ride along as chips.
-	const { text, paths } = splitAttachments(value);
+	const { text, change, submit, attach, saving, chips } = useAttachments({
+		value,
+		onChange,
+		onSubmit,
+	});
 	// From the whole string: a screenshot pasted with nothing typed is a task
 	// too - its path names it, and Start sends it to the agent on its own.
 	const title = parseTask(value).title;
-	// Every edit of the text puts the attachments back on the end of it.
-	const change = (next: string) => onChange(joinAttachments(next, paths));
-	// Attaching is async (a pasted screenshot is written to disk first), and
-	// you may have typed more by the time it lands - append to what's there then.
-	const latest = useRef(value);
-	latest.current = value;
-	// Screenshots still being saved, shown at once from their bytes. Saving a
-	// big one (read, sent to the main process, written) takes a visible while.
-	const [pending, setPending] = useState<{ file: File; url: string }[]>([]);
-	// Send pressed while one was saving: it goes once the paths are in.
-	const submitWhenSaved = useRef(false);
-	useEffect(() => {
-		if (pending.length > 0 || !submitWhenSaved.current) return;
-		submitWhenSaved.current = false;
-		onSubmit();
-	}, [pending.length, onSubmit]);
-	const submit = () => {
-		if (pending.length > 0) submitWhenSaved.current = true;
-		else onSubmit();
-	};
 	const [focused, setFocused] = useState(false);
 	const [advancedOpen, setAdvancedOpen] = useState(false);
 	const showFields = !advanced || advancedOpen;
-	const folded = !!compact && !focused && !value.trim() && pending.length === 0;
+	const folded = !!compact && !focused && !value.trim() && !saving;
 	// Typing "/" at the head of the title opens the skill menu, like the
 	// session composer's. Opened by an edit, not by the text: an edit box that
 	// already reads "/gdpr" mustn't open on a menu.
@@ -374,31 +458,6 @@ export function TaskBox({
 			submit();
 		}
 		if (event.key === "Escape") onCancel?.();
-	};
-	const attach = (list: FileList, event: React.SyntheticEvent) => {
-		const files = [...list].filter(isAttachable);
-		if (files.length === 0) return;
-		event.preventDefault();
-		// A file from Finder already has a path; only a pasted one waits.
-		const saving = files
-			.filter((file) => !window.webUtils.getPathForFile(file))
-			.map((file) => ({ file, url: URL.createObjectURL(file) }));
-		setPending((list) => [...list, ...saving]);
-		const done = () => {
-			setPending((list) => list.filter((item) => !saving.includes(item)));
-			for (const { url } of saving) URL.revokeObjectURL(url);
-		};
-		attachmentPaths(files)
-			.then((added) => {
-				const current = splitAttachments(latest.current);
-				onChange(joinAttachments(current.text, [...current.paths, ...added]));
-				done();
-			})
-			.catch(() => {
-				submitWhenSaved.current = false;
-				done();
-				toast.error("Couldn't attach that file");
-			});
 	};
 
 	return (
@@ -464,35 +523,7 @@ export function TaskBox({
 					onPick={pickSkill}
 				/>
 			)}
-			{(paths.length > 0 || pending.length > 0) && (
-				<div className="flex flex-wrap gap-1.5">
-					{paths.map((path) => (
-						<AttachmentChip
-							key={path}
-							path={path}
-							onRemove={() =>
-								onChange(
-									joinAttachments(
-										text,
-										paths.filter((other) => other !== path),
-									),
-								)
-							}
-						/>
-					))}
-					{pending.map(({ file, url }) => (
-						<span
-							key={url}
-							title={`Saving ${file.name || "pasted image"}`}
-							className="h-14 w-14 shrink-0 overflow-hidden rounded-[6px] border border-border bg-card opacity-60"
-						>
-							{file.type.startsWith("image/") && (
-								<img src={url} alt="" className="size-full object-cover" />
-							)}
-						</span>
-					))}
-				</div>
-			)}
+			{chips}
 			{/* The picker doesn't hold a value of its own: it rewrites the "!"s in
 			    the text, which is what the store reads either way. Typing "!" and
 			    picking Low are the same edit, so neither can go stale. Medium is
@@ -595,7 +626,7 @@ export function TaskBox({
 					{submitLabel && (
 						<button
 							type="button"
-							disabled={!title.trim() && pending.length === 0}
+							disabled={!title.trim() && !saving}
 							onClick={submit}
 							className={cn(ROW_PRIMARY_BUTTON, "ml-auto")}
 						>

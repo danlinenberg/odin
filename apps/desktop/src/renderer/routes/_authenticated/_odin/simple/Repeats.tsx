@@ -3,6 +3,7 @@ import { Switch } from "@odin/ui/switch";
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
 import { describeCron, nextRun } from "shared/cron";
+import { joinAttachments, useAttachments } from "../components/TaskBox";
 import { useMyTasks } from "../hooks/useOdinTasks";
 import { scheduleFromWords } from "./schedule-words";
 import { Btn, Empty, FIELD } from "./ui";
@@ -19,18 +20,31 @@ const at = (time: number | Date) =>
 /** Odin's automations, as the tasks that come back on their own. */
 export function Repeats() {
 	const { automations, add, remove, setPaused } = useMyTasks();
-	const [text, setText] = useState("");
+	const [value, setValue] = useState("");
+	const create = () => {
+		if (!said) return;
+		add(joinAttachments(said.job, paths), said.cron);
+		setValue("");
+		toast.success(`Odin will do this ${said.when}`);
+	};
+	const { text, paths, change, submit, attach, chips } = useAttachments({
+		value,
+		onChange: setValue,
+		onSubmit: create,
+	});
 	const said = scheduleFromWords(text);
 	return (
 		<div className="mt-2 flex flex-col gap-2 px-1">
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
-					if (!said) return;
-					add(said.job, said.cron);
-					setText("");
-					toast.success(`Odin will do this ${said.when}`);
+					submit();
 				}}
+				onDragOver={(e) => {
+					if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+				}}
+				onDrop={(e) => attach(e.dataTransfer.files, e)}
+				onPaste={(e) => attach(e.clipboardData.files, e)}
 				className="flex flex-col gap-2"
 			>
 				<div className="flex items-end gap-2">
@@ -40,7 +54,7 @@ export function Repeats() {
 						rows={1}
 						placeholder="Every weekday at 9, sum up the messages I missed"
 						value={text}
-						onChange={(e) => setText(e.target.value)}
+						onChange={(e) => change(e.target.value)}
 						onKeyDown={(e) => {
 							if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
 								return;
@@ -56,6 +70,7 @@ export function Repeats() {
 						Add
 					</Btn>
 				</div>
+				{chips}
 				{text.trim() && (
 					<p
 						aria-live="polite"

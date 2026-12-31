@@ -119,7 +119,11 @@ function More({ row, actions, onHost: picked, onOnHost }: HelperProps) {
 			<Tile
 				Icon={LuBan}
 				name="Not needed"
-				says="Off your list. You can put it back from Done"
+				says={
+					row.item
+						? "Off your list. You can put it back from Done"
+						: "Off your list, and its session ends"
+				}
 				end={<Btn onClick={() => actions.notNeeded([row])}>Not needed</Btn>}
 			/>
 		</section>

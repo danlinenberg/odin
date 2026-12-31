@@ -2,6 +2,8 @@ import { toast } from "@odin/ui/sonner";
 import { Fragment, useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { openUrl } from "renderer/stores/in-app-browser";
+import { useTabsStore } from "renderer/stores/tabs/store";
+import { useAttachments } from "../components/TaskBox";
 import {
 	ALLOW_ONCE_REPLY,
 	isAllowOnceItem,
@@ -12,6 +14,7 @@ import {
 	itemOptions,
 } from "./action-items";
 import { linkKind, linkLabel } from "./brief";
+import { isMoving } from "./moving-home";
 import { PrLinkChips } from "./PrChips";
 import { phoneReply } from "./phone-resume";
 
@@ -65,10 +68,18 @@ export function Inline({ text }: { text: string }) {
 /**
  * Sends a line to a session from outside its chat: an ended one resumes with it, a
  * running remote one gets it once Claude is back, a running one has it typed in.
+ * The files it names are copied to a remote session's host first.
  */
 export function useSendToSession() {
 	const write = electronTrpc.terminal.write.useMutation();
-	return async (paneId: string, text: string) => {
+	const toHost = electronTrpc.remoteHost.filesToHost.useMutation();
+	return async (paneId: string, message: string) => {
+		const host = useTabsStore.getState().panes[paneId]?.odinRemote;
+		// One on its way to this computer reads the files here.
+		const { text } =
+			host && !isMoving(paneId)
+				? await toHost.mutateAsync({ text: message, paths: [], host })
+				: { text: message };
 		if (phoneReply(paneId, text) === "live") {
 			// Loaded on use: the chat view's module sets up stores this has no need
 			// of, and the brief is imported far more widely.
@@ -122,6 +133,13 @@ export function AnswerItem({
 	};
 	const answerWith = (said: string) =>
 		reply(`Action item ${number} (${item}): ${said}`);
+	const box = useAttachments({
+		value: answer,
+		onChange: setAnswer,
+		onSubmit: () => {
+			if (answer.trim()) answerWith(answer.trim());
+		},
+	});
 	return (
 		<li className="flex flex-col gap-1.5 rounded-lg border border-attention/35 bg-attention/[0.07] px-3 py-2">
 			<p className="flex items-baseline gap-2 select-text cursor-text leading-snug">
@@ -184,23 +202,30 @@ export function AnswerItem({
 						className="flex min-w-[200px] flex-1 items-center gap-1.5"
 						onSubmit={(event) => {
 							event.preventDefault();
-							if (answer.trim()) answerWith(answer.trim());
+							box.submit();
 						}}
+						onDragOver={(event) => {
+							if (event.dataTransfer.types.includes("Files"))
+								event.preventDefault();
+						}}
+						onDrop={(event) => box.attach(event.dataTransfer.files, event)}
+						onPaste={(event) => box.attach(event.clipboardData.files, event)}
 					>
 						<input
-							value={answer}
-							onChange={(event) => setAnswer(event.target.value)}
+							value={box.text}
+							onChange={(event) => box.change(event.target.value)}
 							placeholder={bare ? "Your answer" : "Or type your own"}
 							className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-0.5 text-[13px]"
 						/>
 						<button
 							type="submit"
-							disabled={!answer.trim()}
+							disabled={!answer.trim() && !box.saving}
 							className={ITEM_BUTTON}
 						>
 							Send
 						</button>
 					</form>
+					{box.chips}
 				</div>
 			)}
 		</li>

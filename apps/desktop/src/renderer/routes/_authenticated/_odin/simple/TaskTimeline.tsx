@@ -6,6 +6,7 @@ import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { startQueuedPane } from "renderer/hooks/useTaskQueue";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
+import { usePersistedDraft } from "renderer/stores/chat-drafts";
 import { useDangerMode } from "renderer/stores/danger-mode";
 import { useSimpleMode } from "renderer/stores/simple-mode";
 import { fileTarget } from "shared/file-paths";
@@ -19,6 +20,7 @@ import { AGENT_TALK, ConversationTurns } from "../board/AgentTalkPanel";
 import { AnswerItem, useSendToSession } from "../board/AnswerItem";
 import { openChatFile, userText } from "../board/ChatView";
 import { useTeammate } from "../components/PersonChip";
+import { useAttachments } from "../components/TaskBox";
 import { Face } from "../components/TeammateFaces";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { useBacklogReview } from "../hooks/useBacklogReview";
@@ -50,11 +52,15 @@ export function TaskTimeline({
 	row: SimpleRow;
 	tasks: TaskRows;
 	actions: RowActions;
-	onStart: (note: string, autopilot: boolean) => Promise<void>;
+	/** Whether it started. */
+	onStart: (note: string, autopilot: boolean) => Promise<boolean>;
 }) {
 	const { pane } = row;
 	const [whole, setWhole] = useState(false);
-	const [note, setNote] = useState("");
+	const [note, setNote, markNoteSent] = usePersistedDraft(`note:${row.key}`);
+	const start = async (words: string, onAutopilot: boolean) => {
+		if (await onStart(words, onAutopilot)) markNoteSent();
+	};
 	const [stoppedAt, setStoppedAt] = useState(0);
 	const sessionId =
 		usePaneMeta((s) => (pane ? s.sessionIdByPane[pane.id] : undefined)) ??
@@ -78,6 +84,11 @@ export function TaskTimeline({
 	const toggleAutopilot = useDangerMode((s) => s.toggle);
 	const verdict = useVerdict(row);
 	const starting = !!row.item && tasks.launchingKey === row.item.launch.key;
+	const noteBox = useAttachments({
+		value: note,
+		onChange: setNote,
+		onSubmit: () => void start(note.trim(), false),
+	});
 	// Odin's own suggestion is the one bright button on a task nobody started.
 	const suggestAutopilot = !pane && !!verdict?.alone;
 
@@ -132,7 +143,7 @@ export function TaskTimeline({
 							}
 							className="px-3 py-1.5"
 							aria-pressed={autopilot}
-							disabled={starting}
+							disabled={starting || (!pane && noteBox.saving)}
 							title={
 								autopilot
 									? "Stop Autopilot: Odin asks you at every step again"
@@ -141,7 +152,7 @@ export function TaskTimeline({
 							onClick={() =>
 								pane
 									? toggleAutopilot(pane.id, !autopilot)
-									: void onStart(note.trim(), true)
+									: void start(note.trim(), true)
 							}
 						>
 							<LuShip className="size-3.5" aria-hidden />
@@ -174,14 +185,12 @@ export function TaskTimeline({
 							<NotStarted
 								row={row}
 								verdict={verdict}
-								note={note}
-								onNote={setNote}
+								noteBox={noteBox}
 								starting={starting}
 								quiet={suggestAutopilot}
-								onStart={() => void onStart(note.trim(), false)}
 								actions={actions}
 								onAsk={(text) =>
-									void onStart(
+									void start(
 										[note.trim(), text].filter(Boolean).join("\n\n"),
 										false,
 									)
@@ -493,22 +502,18 @@ function NowBox({
 function NotStarted({
 	row,
 	verdict,
-	note,
-	onNote,
+	noteBox,
 	starting,
 	quiet,
-	onStart,
 	actions,
 	onAsk,
 }: {
 	row: SimpleRow;
 	verdict: HandsOffNote | null;
-	note: string;
-	onNote: (note: string) => void;
+	noteBox: Attachments;
 	starting: boolean;
 	/** Start Autopilot is the button to press. */
 	quiet: boolean;
-	onStart: () => void;
 	actions: RowActions;
 	onAsk: (text: string) => void;
 }) {
@@ -532,9 +537,7 @@ function NotStarted({
 			<WriteBox
 				label="Note for Odin"
 				placeholder="Add anything Odin should know (optional)"
-				value={note}
-				onChange={onNote}
-				onSend={onStart}
+				box={noteBox}
 				disabled={starting}
 				quiet={quiet}
 				button={
@@ -548,7 +551,7 @@ function NotStarted({
 			<QuickAsks
 				row={row}
 				actions={actions}
-				disabled={starting}
+				disabled={starting || noteBox.saving}
 				onAsk={onAsk}
 			/>
 		</NowBox>
@@ -678,6 +681,7 @@ function Now({
 				)}
 				{now !== "queued" && (
 					<Reply
+						key={pane.id}
 						paneId={pane.id}
 						placeholder={
 							now === "working"
@@ -755,45 +759,52 @@ function Reply({
 	placeholder: string;
 }) {
 	const send = useSendToSession();
-	const [text, setText] = useState("");
+	// The same draft as the whole conversation's box, which can take its place.
+	const [text, setText, markSent] = usePersistedDraft(paneId);
 	const [sending, setSending] = useState(false);
+	const reply = () => {
+		if (!text.trim() || sending) return;
+		setSending(true);
+		// Emptied at once: what you type while it goes is your next message.
+		markSent();
+		setText("");
+		send(paneId, text.trim())
+			.catch((error) => {
+				setText((next) => [text, next].filter((t) => t.trim()).join("\n"));
+				toast.error(error instanceof Error ? error.message : String(error));
+			})
+			.finally(() => setSending(false));
+	};
+	const box = useAttachments({
+		value: text,
+		onChange: setText,
+		onSubmit: reply,
+	});
 	return (
 		<WriteBox
 			label="Message to Odin"
 			placeholder={placeholder}
-			value={text}
-			onChange={setText}
-			disabled={!text.trim() || sending}
+			box={box}
+			disabled={(!text.trim() && !box.saving) || sending}
 			button={sending ? "Sending..." : "Send"}
-			onSend={() => {
-				setSending(true);
-				send(paneId, text.trim())
-					.then(() => setText(""))
-					.catch((error) =>
-						toast.error(error instanceof Error ? error.message : String(error)),
-					)
-					.finally(() => setSending(false));
-			}}
 		/>
 	);
 }
+
+type Attachments = ReturnType<typeof useAttachments>;
 
 /** Where you write to Odin. Enter sends; Shift+Enter is a new line. */
 function WriteBox({
 	label,
 	placeholder,
-	value,
-	onChange,
-	onSend,
+	box,
 	button,
 	disabled,
 	quiet,
 }: {
 	label: string;
 	placeholder: string;
-	value: string;
-	onChange: (value: string) => void;
-	onSend: () => void;
+	box: Attachments;
 	button: string;
 	disabled: boolean;
 	/** Another button is the one to press. */
@@ -803,17 +814,23 @@ function WriteBox({
 		<form
 			onSubmit={(e) => {
 				e.preventDefault();
-				if (!disabled) onSend();
+				if (!disabled) box.submit();
 			}}
+			onDragOver={(e) => {
+				if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+			}}
+			onDrop={(e) => box.attach(e.dataTransfer.files, e)}
+			onPaste={(e) => box.attach(e.clipboardData.files, e)}
+			className="flex flex-col gap-2"
 		>
 			<div className="flex items-end gap-2">
 				<textarea
 					aria-label={label}
 					dir="auto"
 					rows={2}
-					value={value}
+					value={box.text}
 					placeholder={placeholder}
-					onChange={(e) => onChange(e.target.value)}
+					onChange={(e) => box.change(e.target.value)}
 					onKeyDown={(e) => {
 						if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
 							return;
@@ -834,6 +851,7 @@ function WriteBox({
 					{button}
 				</Btn>
 			</div>
+			{box.chips}
 		</form>
 	);
 }

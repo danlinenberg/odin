@@ -11,6 +11,7 @@ import {
 	livePanesOn,
 	plainText,
 	previewPastTitle,
+	rowOfPane,
 	urgencyOf,
 } from "../all/all-items";
 import { useManualMerges } from "../all/manual-merges";
@@ -20,7 +21,13 @@ import { useTaskMeta } from "../all/task-meta";
 import { effectiveDue, isDue, useReminders } from "../components/Reminders";
 import { useProjectItems } from "../projects/use-project-items";
 import { useReviewRows } from "../review/use-review-rows";
-import { type Placed, placeOf, sourceRating, statusOf } from "./simple-rows";
+import {
+	type Placed,
+	placeOf,
+	rowWith,
+	sourceRating,
+	statusOf,
+} from "./simple-rows";
 
 /** A task as Simple mode shows it: a row of Tasks, or a session with no row. */
 export interface SimpleRow extends Placed {
@@ -42,6 +49,14 @@ export interface SimpleRow extends Placed {
 	waitingUntil: string | null;
 	/** Why the backlog sweep thinks it is already dealt with. */
 	doneHint: string | null;
+	/** Finished already, and open because you picked it in Search all. */
+	closed?: boolean;
+}
+
+/** What to open by name: a task's key, a session on it, or both. */
+export interface Asked {
+	key?: string;
+	paneId?: string;
 }
 
 /** Open at its prompt with nothing asked: stopped, or put down. */
@@ -58,8 +73,17 @@ const lineOf = (row: Pick<SimpleRow, "pane" | "alive" | "status">) =>
 				? "Stopped. Write to Odin to go on"
 				: "";
 
-export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
-	const { open, sessions } = useProjectItems();
+/**
+ * The list's rows, and the one you asked for by name when the list leaves it
+ * out (your own PR, a finished task) or shows a newer session on it.
+ */
+export function useSimpleRows(
+	tasks: TaskRows,
+	asked: Asked | null,
+): { rows: SimpleRow[]; found: SimpleRow | null } {
+	const { open, every, sessions } = useProjectItems();
+	const askedKey = asked?.key;
+	const askedPane = asked?.paneId;
 	const { pending } = useReviewRows();
 	const picks = useSimpleMode((s) => s.picks);
 	const reminders = useReminders((s) => s.reminders);
@@ -156,50 +180,70 @@ export function useSimpleRows(tasks: TaskRows): SimpleRow[] {
 				}),
 			};
 		};
-		return [
-			...open
-				.filter((item) => !mergedAway(item))
-				.map((item): SimpleRow => {
-					const placed = place(
-						item.key,
-						livePanesOn(list, item)[0],
-						item.at,
-						item,
-					);
-					const title = cleanTitle(item.title);
-					return {
-						...placed,
-						item,
-						title,
-						source: item.source,
-						person: item.person,
-						url: item.url,
-						line:
-							lineOf(placed) ??
-							(placed.waitingOn
-								? `Waiting on ${placed.waitingOn}`
-								: previewPastTitle(title, plainText(item.body ?? "")) ||
-									[item.person, item.context].filter(Boolean).join(", ")),
-					};
-				}),
-			...sessions.map((pane): SimpleRow => {
-				const placed = place(
-					`session:${pane.id}`,
-					pane,
-					Number(pane.id.split("-")[1]) || 0,
-				);
-				return {
-					...placed,
-					title: pane.odinTaskTitle ?? pane.userTitle ?? pane.name,
-					source: "Tasks",
-					person: null,
-					url: null,
-					line: lineOf(placed) ?? "Paused. Write to Odin to go on",
-				};
-			}),
+		const taskRow = (
+			item: AllItem,
+			pane: Pane | undefined = livePanesOn(list, item)[0],
+		): SimpleRow => {
+			const placed = place(item.key, pane, item.at, item);
+			const title = cleanTitle(item.title);
+			return {
+				...placed,
+				item,
+				title,
+				source: item.source,
+				person: item.person,
+				url: item.url,
+				line:
+					lineOf(placed) ??
+					(placed.waitingOn
+						? `Waiting on ${placed.waitingOn}`
+						: previewPastTitle(title, plainText(item.body ?? "")) ||
+							[item.person, item.context].filter(Boolean).join(", ")),
+			};
+		};
+		const sessionRow = (pane: Pane): SimpleRow => {
+			const placed = place(
+				`session:${pane.id}`,
+				pane,
+				Number(pane.id.split("-")[1]) || 0,
+			);
+			return {
+				...placed,
+				title: pane.odinTaskTitle ?? pane.userTitle ?? pane.name,
+				source: "Tasks",
+				person: null,
+				url: null,
+				line: lineOf(placed) ?? "Paused. Write to Odin to go on",
+			};
+		};
+		const rows = [
+			...open.filter((item) => !mergedAway(item)).map((item) => taskRow(item)),
+			...sessions.map(sessionRow),
 		];
+		const findAsked = (): SimpleRow | null => {
+			const pane = askedPane ? panes[askedPane] : undefined;
+			if (pane) {
+				const listed = rows.find((row) => row.pane?.id === pane.id);
+				if (listed) return listed;
+				const item =
+					rowOfPane(
+						rows.flatMap((row) => row.item ?? []),
+						pane,
+					) ?? rowOfPane(every, pane);
+				return item ? taskRow(item, pane) : sessionRow(pane);
+			}
+			if (!askedKey) return null;
+			const listed = rowWith(rows, askedKey);
+			if (listed) return listed;
+			const item = every.find((row) => row.key === askedKey);
+			return item ? { ...taskRow(item), closed: item.done } : null;
+		};
+		return { rows, found: findAsked() };
 	}, [
 		open,
+		every,
+		askedKey,
+		askedPane,
 		sessions,
 		pending,
 		picks,

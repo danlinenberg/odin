@@ -472,6 +472,33 @@ async function fill(selector: string, value: string) {
 	})()`);
 	if (!found) throw new Error(`no field ${selector}`);
 }
+/** Pastes a screenshot in a text box: it is saved, shows under it, and a click removes it. */
+async function pasteImage(label: string) {
+	await page(`(async () => {
+		const canvas = Object.assign(document.createElement("canvas"), { width: 80, height: 80 });
+		canvas.getContext("2d").fillRect(0, 0, 40, 40);
+		const blob = await new Promise((done) => canvas.toBlob(done));
+		const clipboardData = new DataTransfer();
+		clipboardData.items.add(new File([blob], "image.png", { type: "image/png" }));
+		__find("textarea", ${JSON.stringify(label)}).dispatchEvent(
+			new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+		);
+	})()`);
+	await sleep(1000);
+	await click('form button:has(img[src^="odin-attachment:"])', "Remove");
+}
+/** Picks the first hit for `title` in Simple mode's Search all, and waits for its page. */
+async function searchFor(title: string) {
+	await click("button", "Search all");
+	await fill("[cmdk-input]", title);
+	await sleep(800);
+	await click("[cmdk-item]", title);
+	const open = `[document.querySelector("article h2")?.textContent, document.querySelector('article [aria-label="Task name"]')?.value].includes(${JSON.stringify(title)})`;
+	for (const end = Date.now() + 5_000; !(await page<boolean>(open)); ) {
+		if (Date.now() > end) throw new Error(`Search all did not open ${title}`);
+		await sleep(200);
+	}
+}
 /** The New Task shortcut, which writes a task down from any screen. */
 async function openQuickAdd() {
 	const keys =
@@ -1580,12 +1607,28 @@ await step(
 		await click("button", "New task");
 		if (!(await page<boolean>(`!!__find("textarea", "New task")`)))
 			throw new Error("no box for a new task");
+		await pasteImage("New task");
 		await click("button", "Cancel");
 		await click("button", "Later");
 		await waitForText("Nothing repeats yet");
+		await pasteImage("New repeating task");
 		await click("button", "Backlog");
 		await waitForText("today, tonight and later together");
 		await click("button", "Today");
+		await click("li button", "Smoke export fails on large files");
+		await pasteImage("Note for Odin");
+		// What you typed stays on its task while you look at another one, and
+		// Search all opens a task the list is not showing, finished ones too.
+		await fill('textarea[aria-label="Note for Odin"]', "Smoke kept note");
+		await click("button", "Backlog");
+		await searchFor(TASK);
+		await waitForText("Put back");
+		await searchFor("Smoke export fails on large files");
+		const note = await page<string>(
+			`__find("textarea", "Note for Odin")?.value ?? "no box"`,
+		);
+		if (note !== "Smoke kept note") throw new Error(`the note says "${note}"`);
+		await fill('textarea[aria-label="Note for Odin"]', "");
 		await menu("Schedule");
 		await waitForText("Your next 7 days");
 		await click("button", "Close");

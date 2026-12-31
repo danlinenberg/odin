@@ -167,6 +167,22 @@ export function backlogOf<R extends Placed & { pane?: unknown }>(
 			];
 }
 
+/**
+ * The row a task is on: its own, or the one that took it in because it is the
+ * same task from another app (a Slack thread about a ticket).
+ */
+export const rowWith = <
+	R extends {
+		key: string;
+		item?: { also?: readonly { key: string }[] };
+	},
+>(
+	rows: readonly R[],
+	key: string,
+): R | undefined =>
+	rows.find((row) => row.key === key) ??
+	rows.find((row) => row.item?.also?.some((copy) => copy.key === key));
+
 /** How many tasks wait on you today: the yellow count beside Tasks. */
 export const needsYouCount = (rows: readonly Placed[]): number =>
 	rows.filter((row) => waitsOnYou(row) && isToday(row)).length;
