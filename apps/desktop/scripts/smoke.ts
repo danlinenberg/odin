@@ -1611,6 +1611,7 @@ await step(
 	},
 );
 
+const SIMPLE_TASK = `Smoke simple start ${Date.now()}`;
 await step(
 	"Simple mode: on from Settings, off, and back from the top bar",
 	async () => {
@@ -1626,6 +1627,28 @@ await step(
 			throw new Error("no box for a new task");
 		await pasteImage("New task");
 		await click("button", "Cancel");
+		// Start answers at once: the session comes up behind the open task.
+		await click("button", "New task");
+		await fill('textarea[aria-label="New task"]', SIMPLE_TASK);
+		await click("button", "Start");
+		const after = await page<{ box: boolean; working: boolean }>(`(async () => {
+			await new Promise((done) => setTimeout(done, 100));
+			return {
+				box: !!__find("textarea", "New task"),
+				working: /in progress/i.test(document.querySelector("article")?.innerText ?? ""),
+			};
+		})()`);
+		if (after.box) throw new Error("the New task box waits for the launch");
+		if (!after.working)
+			throw new Error("the new task does not show as started");
+		for (const end = Date.now() + 60_000; ; await sleep(250)) {
+			if (fakeClaudeRuns().some((run) => run.args.includes(SIMPLE_TASK))) break;
+			// A busy machine holds the launch, which is a start too.
+			if (await page<boolean>(`__text().includes("now: waiting for room")`))
+				break;
+			if (Date.now() > end) throw new Error("the new task never started");
+		}
+		await click("article button", "Mark as done");
 		await click("button", "Later");
 		await waitForText("Nothing repeats yet");
 		await pasteImage("New repeating task");
