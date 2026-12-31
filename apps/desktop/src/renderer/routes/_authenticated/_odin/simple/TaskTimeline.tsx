@@ -38,7 +38,14 @@ import { SessionChat, useStop } from "./SessionChat";
 import { useStartingTasks } from "./start-task";
 import { Conversation, type TaskContext } from "./TaskContext";
 import { QuickAsks } from "./TaskHelpers";
-import { asksOf, gist, myWords, stepsOf, type TimelineStep } from "./timeline";
+import {
+	asksOf,
+	gist,
+	lastHeard,
+	myWords,
+	stepsOf,
+	type TimelineStep,
+} from "./timeline";
 import { Btn, FIELD } from "./ui";
 import type { RowActions } from "./use-row-actions";
 import { isWaiting, type SimpleRow } from "./use-simple-rows";
@@ -86,12 +93,10 @@ export function TaskTimeline({
 		{
 			enabled: !!sessionId,
 			retry: false,
-			// Its last words land in the transcript just after the status turns.
-			refetchInterval: ({ state }) =>
-				row.status === "progress" ||
-				state.data?.messages.at(-1)?.role !== "assistant"
-					? 2_500
-					: 10_000,
+			// While Odin is idle too: a message you send shows only once it is read
+			// here, and nothing else says that it arrived. A read with nothing new
+			// takes about a millisecond.
+			refetchInterval: 1_000,
 		},
 	);
 	const steps = stepsOf(transcript?.messages ?? [], userText);
@@ -231,10 +236,7 @@ export function TaskTimeline({
 									pane={pane}
 									transcriptPath={transcript?.path ?? null}
 									latest={latest}
-									heard={
-										transcript?.messages.filter((m) => m.role === "user")
-											.length ?? 0
-									}
+									heard={lastHeard(transcript?.messages ?? [])}
 									canStop={row.alive && row.status === "progress"}
 									onStopped={() => setStoppedAt(Date.now())}
 								/>
@@ -677,8 +679,8 @@ function Now({
 	pane: Pane;
 	transcriptPath: string | null;
 	latest: TimelineStep | undefined;
-	/** How many messages the session has taken. */
-	heard: number;
+	/** When the session last took a message. */
+	heard: string | null;
 	canStop: boolean;
 	onStopped: () => void;
 }) {
@@ -855,7 +857,7 @@ function Reply({
 	placeholder,
 }: {
 	paneId: string;
-	heard: number;
+	heard: string | null;
 	placeholder: string;
 }) {
 	const send = useSendToSession();
@@ -863,7 +865,7 @@ function Reply({
 	const [text, setText, markSent] = usePersistedDraft(paneId);
 	// What you sent, until the session has it: that takes seconds, or as long as
 	// its host is away.
-	const [sent, setSent] = useState<{ text: string; heard: number }>();
+	const [sent, setSent] = useState<{ text: string; heard: string | null }>();
 	const reply = () => {
 		if (!text.trim()) return;
 		setSent({ text: text.trim(), heard });

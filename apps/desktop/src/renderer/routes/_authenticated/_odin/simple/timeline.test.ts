@@ -5,7 +5,7 @@ import {
 	resumeWatchPrompt,
 	stopWatchPrompt,
 } from "../components/ReplyWatch";
-import { asksOf, gist, myWords, stepsOf } from "./timeline";
+import { asksOf, gist, lastHeard, myWords, stepsOf } from "./timeline";
 
 const say = (role: BriefMessage["role"], text: string): BriefMessage => ({
 	role,
@@ -85,4 +85,20 @@ test("a watch reads as what you asked and what happened", () => {
 		read,
 	);
 	expect(steps[0]?.odin).toBe("Checked.\nIt happened: web is live");
+});
+
+test("a message taken shows in a conversation at the read's 500-message cap", () => {
+	const at = (n: number) => new Date(n * 1000).toISOString();
+	const all = Array.from({ length: 502 }, (_, n) => ({
+		...say(n % 2 ? "assistant" : "user", `${n}`),
+		at: at(n),
+	}));
+	const before = all.slice(0, 500);
+	const after = all.slice(1, 501);
+	const count = (list: BriefMessage[]) =>
+		list.filter((message) => message.role === "user").length;
+	expect(count(after)).toBe(count(before));
+	expect(lastHeard(before)).toBe(at(498));
+	expect(lastHeard(after)).toBe(at(500));
+	expect(lastHeard([])).toBeNull();
 });

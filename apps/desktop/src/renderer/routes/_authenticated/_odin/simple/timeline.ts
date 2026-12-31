@@ -63,6 +63,13 @@ export function stepsOf(
 }
 
 /**
+ * When the session last took a message. Not how many it took: a transcript
+ * read keeps only the last 500 messages, so that count can stay the same.
+ */
+export const lastHeard = (messages: readonly BriefMessage[]): string | null =>
+	messages.findLast((message) => message.role === "user")?.at ?? null;
+
+/**
  * Your words: an answer to an action item without the item it repeats, and a
  * "Ping me when..." without the rules Odin adds for Claude (ReplyWatch.tsx).
  */
