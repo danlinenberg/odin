@@ -30,11 +30,16 @@ import { WhenMenu } from "./WhenMenu";
 /** One task: its name and facts, what Odin can do for it, and its timeline. */
 export function TaskPane({
 	row,
+	parent,
+	onParent,
 	tasks,
 	actions,
 	onBack,
 }: {
 	row: SimpleRow;
+	/** The task whose session started this one. */
+	parent?: SimpleRow;
+	onParent: (key: string) => void;
 	tasks: TaskRows;
 	actions: RowActions;
 	onBack: () => void;
@@ -64,6 +69,18 @@ export function TaskPane({
 			{/* With room to spare, its facts are a panel beside the timeline. */}
 			<div className="flex h-full flex-col @min-[1060px]:grid @min-[1060px]:grid-cols-[minmax(0,1200px)_300px] @min-[1060px]:grid-rows-[auto_minmax(0,1fr)]">
 				<header className="shrink-0 space-y-3 px-6 pt-5 pb-3 @min-[1060px]:col-span-2 @min-[1060px]:pb-1">
+					{parent && (
+						<button
+							type="button"
+							onClick={() => onParent(parent.key)}
+							className="mb-1 flex max-w-full gap-1 text-[12px] text-muted-foreground outline-none hover:text-foreground focus-visible:underline"
+						>
+							<span className="shrink-0">Part of</span>
+							<span dir="auto" className="truncate font-medium">
+								{emojify(parent.title)}
+							</span>
+						</button>
+					)}
 					<div className="flex flex-wrap items-start gap-3">
 						<Btn className="md:hidden" onClick={onBack}>
 							Back
@@ -158,7 +175,7 @@ function Closed({ row: { key, item } }: { row: SimpleRow }) {
 
 const TITLE = "min-w-60 flex-1 text-[20px] leading-tight font-semibold";
 
-const DOT: Record<SimpleStatus, string> = {
+export const STATUS_DOT: Record<SimpleStatus, string> = {
 	needs: "bg-attention",
 	review: "bg-success",
 	progress: "bg-working",
@@ -177,7 +194,7 @@ function Facts({ row }: { row: SimpleRow }) {
 						aria-hidden
 						className={cn(
 							"size-2 rounded-full",
-							DOT[row.closed ? "review" : row.status],
+							STATUS_DOT[row.closed ? "review" : row.status],
 						)}
 					/>
 					{row.closed ? "Done" : STATUS_LABEL[row.status]}
