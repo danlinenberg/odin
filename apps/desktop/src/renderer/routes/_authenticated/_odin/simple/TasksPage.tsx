@@ -3,6 +3,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@odin/ui/popover";
 import { cn } from "@odin/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
 import {
+	Fragment,
 	type ReactNode,
 	useEffect,
 	useId,
@@ -117,6 +118,7 @@ export const focusNewTask = () => document.getElementById(NEW_TASK_ID)?.click();
 export function TasksPage({
 	rows,
 	found,
+	rowOn,
 	tasks,
 	actions,
 	open,
@@ -125,6 +127,8 @@ export function TasksPage({
 	rows: SimpleRow[];
 	/** The task `open` asked for, when the list has no such row. */
 	found: SimpleRow | null;
+	/** The row of an open session, also when the list has no such row. */
+	rowOn: (paneId: string) => SimpleRow | null;
 	tasks: TaskRows;
 	actions: RowActions;
 	open: OpenTask;
@@ -296,7 +300,17 @@ export function TasksPage({
 						!onTasks.has(asks[c.id] ?? ""),
 				)
 			: [];
-	const tickedRows = rows.filter((row) => ticked.has(row.key));
+	// The task each is about: its session is open, but the list leaves it out.
+	// Two conversations of one session show it once, under the first.
+	const talkTasks = new Map<string, SimpleRow>();
+	for (const c of looseTalks) {
+		const row = c.paneId && !c.sessionGone ? rowOn(c.paneId) : null;
+		if (row && ![...talkTasks.values()].some(({ key }) => key === row.key))
+			talkTasks.set(c.id, row);
+	}
+	const tickedRows = [...rows, ...talkTasks.values()].filter((row) =>
+		ticked.has(row.key),
+	);
 	const onTicked = (act: (rows: SimpleRow[]) => void) => () => {
 		act(tickedRows);
 		setTicked(new Set());
@@ -304,6 +318,32 @@ export function TasksPage({
 	const hasRules = useDropRules((s) => s.rules.length > 0);
 	const sync = (
 		<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
+	);
+
+	const taskRow = (
+		row: SimpleRow,
+		isChild: boolean,
+		onOpenRow?: () => void,
+	) => (
+		<TaskRow
+			key={row.key}
+			row={row}
+			isChild={isChild}
+			selected={row.key === selected?.key}
+			offered={offered.includes(row)}
+			draggable={isWeek && row.status !== "progress"}
+			ticked={ticked.has(row.key)}
+			tasks={tasks}
+			tickedRows={tickedRows}
+			onTicked={onTicked}
+			onTick={() => {
+				const next = new Set(ticked);
+				if (!next.delete(row.key)) next.add(row.key);
+				setTicked(next);
+			}}
+			onOpen={onOpenRow ?? (() => onOpen({ key: row.key }))}
+			actions={actions}
+		/>
 	);
 
 	return (
@@ -494,38 +534,56 @@ export function TasksPage({
 									count={looseTalks.length}
 									tone="attention"
 								/>
-								<div className={cn(STACK, EDGE.attention)}>
-									{looseTalks.map((c) => (
-										<button
-											key={c.id}
-											type="button"
-											aria-current={c === openTalk || undefined}
-											onClick={() => onOpen({ talk: c.id })}
-											className={cn(
-												"block w-full px-3 py-2.5 text-left transition-colors",
-												c === openTalk ? "bg-accent" : "hover:bg-accent/50",
-											)}
-										>
-											<span
-												dir="auto"
-												className="block truncate text-[13px] font-semibold"
-											>
-												{topicOf(c)}
-											</span>
-											<span className="mt-1.5 flex items-center gap-2 text-[11px]">
-												<span className={cn(CHIP, PILL.attention)}>
-													{c.stage.label}
-												</span>
-												<TeammateFaces name={c.name} />
-												<span
-													className={cn("-ml-0.5 truncate", AGENT_TALK.text)}
-												>
-													{c.name}
-												</span>
-											</span>
-										</button>
-									))}
-								</div>
+								<ul className={cn(STACK, EDGE.attention)}>
+									{looseTalks.map((c) => {
+										const about = talkTasks.get(c.id);
+										return (
+											<Fragment key={c.id}>
+												<li>
+													<button
+														type="button"
+														aria-current={c === openTalk || undefined}
+														onClick={() => onOpen({ talk: c.id })}
+														className={cn(
+															"block w-full px-3 py-2.5 text-left transition-colors",
+															c === openTalk
+																? "bg-accent"
+																: "hover:bg-accent/50",
+														)}
+													>
+														<span
+															dir="auto"
+															className="block truncate text-[13px] font-semibold"
+														>
+															{topicOf(c)}
+														</span>
+														<span className="mt-1.5 flex items-center gap-2 text-[11px]">
+															<span className={cn(CHIP, PILL.attention)}>
+																{c.stage.label}
+															</span>
+															<TeammateFaces name={c.name} />
+															<span
+																className={cn(
+																	"-ml-0.5 truncate",
+																	AGENT_TALK.text,
+																)}
+															>
+																{c.name}
+															</span>
+														</span>
+													</button>
+												</li>
+												{about &&
+													taskRow(about, true, () =>
+														onOpen({
+															key: about.key,
+															asked: { paneId: c.paneId },
+														}),
+													)}
+											</Fragment>
+										);
+									})}
+								</ul>
 							</section>
 						)}
 						{groups.map((group) => (
@@ -540,27 +598,9 @@ export function TasksPage({
 								/>
 								{!isFolded(group.id) && (
 									<ul className={cn(STACK, EDGE[TONE[group.id] ?? "neutral"])}>
-										{group.rows.map((row) => (
-											<TaskRow
-												key={row.key}
-												row={row}
-												isChild={group.children.has(row.key)}
-												selected={row.key === selected?.key}
-												offered={offered.includes(row)}
-												draggable={isWeek && row.status !== "progress"}
-												ticked={ticked.has(row.key)}
-												tasks={tasks}
-												tickedRows={tickedRows}
-												onTicked={onTicked}
-												onTick={() => {
-													const next = new Set(ticked);
-													if (!next.delete(row.key)) next.add(row.key);
-													setTicked(next);
-												}}
-												onOpen={() => onOpen({ key: row.key })}
-												actions={actions}
-											/>
-										))}
+										{group.rows.map((row) =>
+											taskRow(row, group.children.has(row.key)),
+										)}
 									</ul>
 								)}
 							</section>

@@ -486,7 +486,7 @@ export function NextInLineStrip({ onOpen }: { onOpen: () => void }) {
 			type="button"
 			onClick={onOpen}
 			title="Open Next in line"
-			className="absolute inset-y-0 left-0 flex w-(--next-w) flex-col items-center gap-3 border-r border-border bg-card/40 pt-3.5 text-[12px] font-medium text-muted-foreground hover:text-foreground"
+			className="absolute inset-y-0 left-0 flex w-(--next-w) flex-col items-center gap-3 border-r border-border bg-card/40 grey:bg-background pt-3.5 text-[12px] font-medium text-muted-foreground hover:text-foreground"
 		>
 			<LuPanelLeftOpen className="size-3.5" aria-hidden />
 			<span className="[writing-mode:vertical-rl]">Next in line</span>
@@ -703,7 +703,7 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 		// with one edge, not a card like the board's columns.
 		<aside
 			aria-label="Next in line"
-			className="absolute inset-y-0 left-0 flex w-(--next-w) flex-col overflow-hidden border-r border-border bg-card/40"
+			className="absolute inset-y-0 left-0 flex w-(--next-w) flex-col overflow-hidden border-r border-border bg-card/40 grey:bg-background"
 		>
 			<div className="flex items-center gap-2 px-3 pb-2.5 pt-3">
 				<h2 className="truncate text-[15px] font-semibold">Next in line</h2>
@@ -736,7 +736,7 @@ export function NextInLine({ onFold }: { onFold: () => void }) {
 				</span>
 			</div>
 			<RankStatus startedAt={startedAt} error={error} count={waiting.length} />
-			<div className="mx-2 mb-2 flex shrink-0 rounded-lg bg-background/70 p-0.5">
+			<div className="mx-2 mb-2 flex shrink-0 rounded-lg bg-background/70 grey:bg-tertiary p-0.5">
 				{(["today", "tonight", "later"] as const).map((id) => (
 					<button
 						key={id}

@@ -405,7 +405,7 @@ function SessionsPage() {
 						onClick={() => setOpenRow(null)}
 					/>
 					{/* absolute: stays inside the content area, clear of the traffic lights */}
-					<div className="absolute right-0 top-0 z-50 flex h-full w-[min(900px,90vw)] flex-col border-l border-border bg-tertiary">
+					<div className="absolute right-0 top-0 z-50 flex h-full w-[min(900px,90vw)] flex-col border-l border-border bg-tertiary grey:bg-background">
 						<div className="border-b border-border px-4 py-3.5">
 							<div className="truncate text-sm font-semibold">
 								{openRow.title}
