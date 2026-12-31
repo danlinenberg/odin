@@ -158,17 +158,34 @@ async function signedIn(): Promise<boolean> {
 	return cookies.some((cookie) => cookie.value === "yes");
 }
 
+let signingIn: Promise<boolean> | null = null;
+
+/** Uploads that need the sign-in at the same time share one window. */
+function signIn(): Promise<boolean> {
+	signingIn ??= showSignIn().finally(() => {
+		signingIn = null;
+	});
+	return signingIn;
+}
+
 /**
  * Shows GitHub's sign-in page in a window of Odin's browser and waits until
  * the sign-in lands (5 minutes at most). True when signed in.
  */
-async function signIn(): Promise<boolean> {
+async function showSignIn(): Promise<boolean> {
 	const win = new BrowserWindow({
 		width: 520,
 		height: 720,
 		title: "Sign in to GitHub for Odin",
-		webPreferences: { partition: IN_APP_BROWSER_PARTITION },
+		webPreferences: {
+			partition: IN_APP_BROWSER_PARTITION,
+			// No passkeys, like the in-app browser: Electron can't show the Touch ID
+			// prompt, so a passkey step waits forever.
+			disableBlinkFeatures: "WebAuth",
+		},
 	});
+	// GitHub's own page title would hide who is asking.
+	win.on("page-title-updated", (event) => event.preventDefault());
 	void win.loadURL("https://github.com/login");
 	try {
 		for (const end = Date.now() + 5 * 60_000; Date.now() < end; ) {

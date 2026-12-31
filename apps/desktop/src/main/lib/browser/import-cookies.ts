@@ -85,9 +85,9 @@ function sitesOf(config: OdinFileConfig): LinkSiteId[] {
 }
 
 /**
- * The only sites whose cookies the in-app browser keeps: claude.ai and the
- * connections you are signed in to, in any profile. Gmail's sign-in is Google's, which covers every
- * Google app. Cookies sit in the in-app browser where any process running as
+ * The sites whose cookies the in-app browser keeps, with keptDomains' GitHub:
+ * claude.ai and the connections you are signed in to, in any profile. Gmail's
+ * sign-in is Google's, which covers every Google app. Cookies sit in the in-app browser where any process running as
  * you can read them - none for your bank, your mail or anything else.
  */
 export function cookieDomains(connected = connectedSites()): string[] {
@@ -109,6 +109,15 @@ export function cookieDomains(connected = connectedSites()): string[] {
  */
 export function importDomains(kept = cookieDomains()): string[] {
 	return kept.filter((domain) => domain !== "google.com");
+}
+
+/**
+ * What the clean-up keeps: also GitHub's sign-in, connected or not. PR
+ * screenshots upload through it (github-attach), and you sign in for them in
+ * Odin's own window.
+ */
+export function keptDomains(domains = cookieDomains()): string[] {
+	return [...domains, ...LINK_HOSTS.github];
 }
 
 export function isConnectionCookie(hostKey: string, domains: string[]) {
@@ -329,11 +338,11 @@ export async function importBrowserCookies({ ask = true } = {}): Promise<{
 }
 
 /**
- * Removes the in-app browser's cookies for every site that is not a
- * connection's - an import used to copy all of them.
+ * Removes the in-app browser's cookies for every site outside keptDomains -
+ * an import used to copy all of them.
  */
 export async function pruneOtherCookies(
-	domains = cookieDomains(),
+	domains = keptDomains(),
 ): Promise<number> {
 	const cookies = session.fromPartition(IN_APP_BROWSER_PARTITION).cookies;
 	let removed = 0;

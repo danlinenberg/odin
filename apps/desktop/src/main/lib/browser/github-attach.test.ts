@@ -1,10 +1,45 @@
 import { describe, expect, mock, test } from "bun:test";
 
-mock.module("electron", () => ({ BrowserWindow: class {}, session: {} }));
+let signedIn = false;
+const windows: {
+	options: Electron.BrowserWindowConstructorOptions;
+	listeners: Record<string, (event: { preventDefault: () => void }) => void>;
+}[] = [];
 
-const { attachmentLinks, attachScript, parseAttachRequest } = await import(
-	"./github-attach"
-);
+const electron = await import("electron");
+mock.module("electron", () => ({
+	...electron,
+	BrowserWindow: class {
+		listeners: (typeof windows)[number]["listeners"] = {};
+		webContents = {
+			executeJavaScript: async () => ({
+				markdown: "![a](https://github.com/user-attachments/assets/1a-2b)",
+			}),
+		};
+		constructor(options: Electron.BrowserWindowConstructorOptions) {
+			windows.push({ options, listeners: this.listeners });
+		}
+		on(name: string, listener: () => void) {
+			this.listeners[name] = listener;
+		}
+		async loadURL(url: string) {
+			if (url.endsWith("/login")) signedIn = true;
+		}
+		isDestroyed = () => false;
+		close() {}
+		destroy() {}
+	},
+	session: {
+		fromPartition: () => ({
+			cookies: {
+				get: async () => [{ value: signedIn ? "yes" : "no" }],
+			},
+		}),
+	},
+}));
+
+const { attachmentLinks, attachScript, attachToPr, parseAttachRequest } =
+	await import("./github-attach");
 
 const png = Buffer.from("png").toString("base64");
 
@@ -70,6 +105,26 @@ describe("parseAttachRequest", () => {
 			}),
 		).toEqual({ error: "big.png: over 10 MB" });
 	});
+});
+
+test("the sign-in window has no passkeys, which would hang it, keeps its own title, and serves every waiting upload", async () => {
+	const request = {
+		repo: "acme/app",
+		number: 1,
+		files: [{ name: "a.png", data: png }],
+	};
+	const uploads = [1, 2].map(() => attachToPr(request, ["image/png"]));
+	for (const links of await Promise.all(uploads)) expect(links).toHaveLength(1);
+	const signInWindows = windows.filter(({ options }) => options.show !== false);
+	expect(signInWindows).toHaveLength(1);
+	const [signInWindow] = signInWindows;
+	expect(signInWindow.options.title).toBe("Sign in to GitHub for Odin");
+	expect(signInWindow.options.webPreferences?.disableBlinkFeatures).toBe(
+		"WebAuth",
+	);
+	const preventDefault = mock(() => {});
+	signInWindow.listeners["page-title-updated"]({ preventDefault });
+	expect(preventDefault).toHaveBeenCalled();
 });
 
 describe("attachmentLinks", () => {
