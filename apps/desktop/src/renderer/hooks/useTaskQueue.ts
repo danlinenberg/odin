@@ -302,6 +302,7 @@ export async function moveQueuedToHost(
 }
 
 const CLOUD_ONLY_WAITS = {
+	"no-github": "Connect GitHub first, in Settings > Connections",
 	yes: "Your GitHub team's sessions run on the remote computer only. This one starts when there is room there",
 	unknown:
 		"Odin could not read your GitHub teams, so this one waits for room on the remote computer",
@@ -320,8 +321,7 @@ export async function moveQueuedToMac(
 	const tab = useTabsStore.getState().tabs.find((tab) => tab.id === pane.tabId);
 	if (!pane.odinQueued || !remote?.prompt || !tab) return false;
 	const rule = await client.remoteHost.cloudOnly.query();
-	if (rule === "yes" || rule === "unknown")
-		throw new Error(CLOUD_ONLY_WAITS[rule]);
+	if (rule !== "no") throw new Error(CLOUD_ONLY_WAITS[rule]);
 	const workspace = await client.workspaces.get.query({ id: tab.workspaceId });
 	if (!workspace?.worktreePath) return false;
 	const title = pane.odinTaskTitle ?? "task";

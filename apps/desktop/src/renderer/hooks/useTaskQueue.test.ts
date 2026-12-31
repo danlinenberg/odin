@@ -33,10 +33,14 @@ test("a cloud-only team's task waiting for the host never starts here", async ()
 		tabs: [{ id: "t", workspaceId: "ws" }] as never,
 		panes: { w: waiting },
 	});
-	for (const rule of ["yes", "unknown"]) {
+	for (const [rule, why] of [
+		["yes", "remote computer"],
+		["unknown", "remote computer"],
+		["no-github", "Connect GitHub first"],
+	]) {
 		const client = { remoteHost: { cloudOnly: { query: async () => rule } } };
 		await expect(moveQueuedToMac(client as never, waiting)).rejects.toThrow(
-			"remote computer",
+			why,
 		);
 	}
 	useTabsStore.setState({ tabs: [], panes: {} });

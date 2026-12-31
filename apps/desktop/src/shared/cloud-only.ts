@@ -8,17 +8,10 @@ export type CloudOnly = "yes" | "no" | "unknown" | "no-github";
 /** Why this session may not start, or null. */
 export function cloudOnlyBlocker(
 	rule: CloudOnly,
-	{
-		remote,
-		isResume,
-		isPastConnect,
-	}: { remote: boolean; isResume: boolean; isPastConnect: boolean },
+	{ remote, isResume }: { remote: boolean; isResume: boolean },
 ): string | null {
-	// A profile from before the connect step never had to connect GitHub.
 	if (rule === "no-github")
-		return isPastConnect
-			? "Connect GitHub first, in Settings > Connections"
-			: null;
+		return "Connect GitHub first, in Settings > Connections";
 	if (rule === "unknown")
 		return "Odin could not read your GitHub teams, so it does not know where your sessions may run. Try again in a moment";
 	if (rule === "no" || remote) return null;

@@ -8,7 +8,7 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useReplyWatch } from "renderer/routes/_authenticated/_odin/components/ReplyWatch";
 import { usePaneMeta } from "renderer/routes/_authenticated/_odin/hooks/usePaneMeta";
 import { claudeLaunch } from "renderer/stores/claude-command";
-import { isOnboarding, isPastConnect } from "renderer/stores/first-run-seen";
+import { isOnboarding } from "renderer/stores/first-run-seen";
 import {
 	type OdinRule,
 	rulesPrompt,
@@ -555,7 +555,6 @@ export function useLaunchTaskSession() {
 			const blocked = cloudOnlyBlocker(rule, {
 				remote: !!remote,
 				isResume: !!resumeSessionId,
-				isPastConnect: isPastConnect(activeId),
 			});
 			if (blocked) return { ok: false, error: blocked };
 			// A pinned --session-id is not proof Claude ever wrote the

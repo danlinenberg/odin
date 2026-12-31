@@ -45,6 +45,3 @@ export const useFirstRunSeen = create<{
 /** A new profile that has not passed the connect step: no session starts in it. */
 export const isOnboarding = (profileId: string) =>
 	useFirstRunSeen.getState().profiles[profileId]?.connected === false;
-
-export const isPastConnect = (profileId: string) =>
-	useFirstRunSeen.getState().profiles[profileId]?.connected === true;
