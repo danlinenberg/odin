@@ -21,6 +21,7 @@ import {
 	LuExternalLink,
 	LuListFilter,
 	LuPlus,
+	LuStar,
 } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
@@ -71,7 +72,7 @@ import { STATUS_DOT, TaskPane } from "./TaskPane";
 import { verdictOf } from "./TaskTimeline";
 import { Btn, Empty, Segments } from "./ui";
 import { type NewWhen, useCreateTask } from "./use-create-task";
-import { canMerge, canRunTonight, type RowActions } from "./use-row-actions";
+import { canRunTonight, type RowActions } from "./use-row-actions";
 import type { Asked, SimpleRow } from "./use-simple-rows";
 import { TASK_DRAG, WeekView } from "./WeekView";
 import { WhenMenu } from "./WhenMenu";
@@ -683,8 +684,13 @@ export function TasksPage({
 							<Btn onClick={onTicked((list) => actions.setWhen(list, "later"))}>
 								Later
 							</Btn>
-							{canMerge(tickedRows) && (
-								<Btn onClick={onTicked(actions.merge)}>Merge</Btn>
+							{tickedRows.length > 1 && (
+								<Btn
+									title="Make these one task. Odin carries their work on in one session"
+									onClick={onTicked(actions.merge)}
+								>
+									Merge
+								</Btn>
 							)}
 							<Btn onClick={onTicked(actions.notNeeded)}>Not needed</Btn>
 						</div>
@@ -966,6 +972,13 @@ function TaskRow({
 						>
 							{title}
 						</span>
+						{row.starred && (
+							<LuStar
+								role="img"
+								aria-label="Starred"
+								className="size-3 shrink-0 self-center fill-current text-attention"
+							/>
+						)}
 						{isChild && row.pane?.odinRemote && (
 							<RemoteMark host={row.pane.odinRemote} />
 						)}
@@ -1026,6 +1039,19 @@ function TaskRow({
 						isChild ? "top-0.5" : "top-2",
 					)}
 				>
+					<QuickAction
+						label={row.starred ? "Unstar" : "Star"}
+						onClick={() => actions.star([row], !row.starred)}
+						icon={
+							<LuStar
+								className={cn(
+									"size-3.5",
+									row.starred && "fill-current text-attention",
+								)}
+								aria-hidden
+							/>
+						}
+					/>
 					<QuickAction
 						label="Mark as done"
 						onClick={() => actions.done([row])}

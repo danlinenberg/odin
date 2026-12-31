@@ -92,6 +92,7 @@ export function useSimpleRows(
 	const askedPane = asked?.paneId;
 	const { pending } = useReviewRows();
 	const picks = useSimpleMode((s) => s.picks);
+	const stars = useSimpleMode((s) => s.stars);
 	const reminders = useReminders((s) => s.reminders);
 	const notifyAt = useReminders((s) => s.notifyAt);
 	const picked = useNextInLinePrompt((s) => s.offHours.picked);
@@ -157,6 +158,7 @@ export function useSimpleRows(
 			return {
 				key,
 				at,
+				starred: pane?.odinStarred ?? stars.includes(key),
 				high:
 					!!item &&
 					urgencyOf(
@@ -257,6 +259,7 @@ export function useSimpleRows(
 		sessions,
 		pending,
 		picks,
+		stars,
 		reminders,
 		notifyAt,
 		picked,

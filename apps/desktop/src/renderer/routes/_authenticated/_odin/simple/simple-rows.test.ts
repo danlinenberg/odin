@@ -106,6 +106,15 @@ describe("groupsOf", () => {
 		]);
 		expect(todo?.rows.map((r) => r.key)).toEqual(["b", "high", "a"]);
 	});
+
+	it("puts a starred task above everything else in its group", () => {
+		const row = { status: "todo" as const, due: null, at: 0, high: false };
+		const [todo] = groupsOf([
+			{ ...row, key: "now", place: "now", high: true },
+			{ ...row, key: "star", place: "today", starred: true },
+		]);
+		expect(todo?.rows.map((r) => r.key)).toEqual(["star", "now"]);
+	});
 });
 
 describe("sourceRating", () => {

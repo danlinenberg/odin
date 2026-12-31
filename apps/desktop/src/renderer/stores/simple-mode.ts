@@ -31,7 +31,7 @@ export function withPick(
 /**
  * Settings > Appearance > Simple mode: the same tasks and sessions behind a
  * calmer set of screens. Each profile has its own answer: a new one starts in
- * it, one already in use does not (useSimpleShell). Everything but `picks`, `asks` and `declined` lives in the stores full Odin uses.
+ * it, one already in use does not (useSimpleShell). Everything but `picks`, `stars`, `asks` and `declined` lives in the stores full Odin uses.
  */
 export const useSimpleMode = create<{
 	/** The active profile's answer. */
@@ -45,6 +45,9 @@ export const useSimpleMode = create<{
 	enter: (profile: string, isNew: boolean) => void;
 	picks: Record<string, WhenPick>;
 	setWhen: (key: string, when: SimpleWhen | null) => void;
+	/** Tasks you starred. A session's own star (`odinStarred`) wins over it. */
+	stars: string[];
+	star: (key: string, starred: boolean) => void;
 	/** Questions sent to a teammate's agent from a task: conversation to task. */
 	asks: Record<string, string>;
 	noteAsk: (conversationId: string, taskKey: string) => void;
@@ -72,6 +75,14 @@ export const useSimpleMode = create<{
 				set((s) => ({
 					picks: withPick(s.picks, key, when && { when, at: Date.now() }),
 				})),
+			stars: [],
+			star: (key, starred) =>
+				set((s) => {
+					const rest = s.stars.filter((k) => k !== key);
+					return {
+						stars: starred ? [...rest, key].slice(-MAX_WHEN_PICKS) : rest,
+					};
+				}),
 			declined: [],
 			decline: (keys) =>
 				set((s) => ({

@@ -64,4 +64,19 @@ describe("mergePrompt", () => {
 		);
 		expect(prompt.endsWith("## 2. Add logout")).toBe(true);
 	});
+
+	it("names the transcript's own file, which a launch copies to its host", () => {
+		const prompt = mergePrompt([
+			{
+				title: "Fix login",
+				brief: null,
+				sessionId: "abc",
+				transcript: "/Users/me/.claude/projects/p/abc.jsonl",
+			},
+		]);
+		expect(prompt).toContain("This session is merged into this one");
+		expect(prompt).toContain(
+			"\nTranscript: /Users/me/.claude/projects/p/abc.jsonl",
+		);
+	});
 });

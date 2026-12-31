@@ -64,6 +64,8 @@ export interface Placed {
 	key: string;
 	/** High priority: first in its group. */
 	high: boolean;
+	/** Starred by you: at the top of its group. */
+	starred?: boolean;
 	status: SimpleStatus;
 	place: SimplePlace;
 	due: string | null;
@@ -137,6 +139,7 @@ export function groupsOf<R extends Placed>(
 ): SimpleGroup<R>[] {
 	const sorted = [...rows].sort(
 		(a, b) =>
+			Number(!!b.starred) - Number(!!a.starred) ||
 			Number(b.place === "now") - Number(a.place === "now") ||
 			Number(b.high) - Number(a.high) ||
 			(a.due ?? "9999").localeCompare(b.due ?? "9999") ||

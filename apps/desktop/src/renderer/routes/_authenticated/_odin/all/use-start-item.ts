@@ -2,6 +2,7 @@ import { toast } from "@odin/ui/sonner";
 import { useNavigate } from "@tanstack/react-router";
 import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useSimpleMode } from "renderer/stores/simple-mode";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import {
 	askSessionContext,
@@ -28,6 +29,14 @@ export const START_ANOTHER_TIP =
 	"Start another session on this task - it stays linked too, and Open on board opens the newest";
 
 export { paneWorksOn } from "./all-items";
+
+/** The star on a session's card, which the board, Simple mode and the phone show. */
+export const starPane = (paneId: string, odinStarred: boolean) =>
+	useTabsStore.setState(({ panes }) =>
+		panes[paneId]
+			? { panes: { ...panes, [paneId]: { ...panes[paneId], odinStarred } } }
+			: {},
+	);
 
 /** What starting a row came to: the session, or why there is none. */
 export type StartResult =
@@ -180,6 +189,9 @@ export function useStartAllItem(
 			toast.error(result.error);
 			return { ok: false, error: result.error };
 		}
+		// Starred in Simple mode before it had a session to carry the star.
+		if (useSimpleMode.getState().stars.includes(item.key))
+			starPane(result.paneId, true);
 		if (item.source === "Slack") {
 			markStarted.mutate({ id: item.launch.key });
 			usePaneMeta.getState().setTitle(result.paneId, item.launch.title);

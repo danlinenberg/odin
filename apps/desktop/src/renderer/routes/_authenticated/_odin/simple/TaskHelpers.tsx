@@ -1,4 +1,11 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@odin/ui/popover";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@odin/ui/select";
 import { toast } from "@odin/ui/sonner";
 import { Switch } from "@odin/ui/switch";
 import { cn } from "@odin/ui/utils";
@@ -21,6 +28,7 @@ import { useSimpleMode } from "renderer/stores/simple-mode";
 import { neverTurnedOn } from "shared/never-turned-on";
 import { useTalkWithTeammate } from "../board/AgentTalkPanel";
 import { useReplyWatch, watchConditions } from "../components/ReplyWatch";
+import { Face } from "../components/TeammateFaces";
 import { useCheckOne } from "../hooks/useBacklogReview";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { SumUp } from "./SumUp";
@@ -253,18 +261,31 @@ function AskTeammate({ row }: { row: SimpleRow }) {
 						ask();
 					}}
 				>
-					<select
-						aria-label="Whose agent"
-						value={who?.key}
-						onChange={(e) => setKey(e.target.value)}
-						className={cn(FIELD, "h-8 [&>option]:bg-popover")}
-					>
-						{teammates.map((t) => (
-							<option key={t.key} value={t.key}>
-								{t.name}'s agent
-							</option>
-						))}
-					</select>
+					<Select value={who?.key} onValueChange={setKey}>
+						<SelectTrigger
+							aria-label="Whose agent"
+							size="sm"
+							className={cn(
+								FIELD,
+								"dark:bg-background dark:hover:bg-background",
+							)}
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{teammates.map((t) => (
+								<SelectItem
+									key={t.key}
+									value={t.key}
+									textValue={t.name}
+									className="text-[12px]"
+								>
+									<Face name={t.name} photo={t.photo} />
+									{t.name}'s agent
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 					<textarea
 						required
 						rows={3}

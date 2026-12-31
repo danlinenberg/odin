@@ -36,4 +36,13 @@ describe("simple mode", () => {
 		expect(picks["task:0"]).toBeUndefined();
 		expect("task:9" in withPick(picks, "task:9", null)).toBe(false);
 	});
+
+	it("stars a task once and takes its star off", () => {
+		const { star } = useSimpleMode.getState();
+		star("task:1", true);
+		star("task:1", true);
+		expect(useSimpleMode.getState().stars).toEqual(["task:1"]);
+		star("task:1", false);
+		expect(useSimpleMode.getState().stars).toEqual([]);
+	});
 });

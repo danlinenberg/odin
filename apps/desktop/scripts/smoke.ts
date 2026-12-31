@@ -346,8 +346,12 @@ const portFile = join(home, "chromium", "DevToolsActivePort");
 for (let i = 0; i < 60 && !target; i++) {
 	await sleep(1000);
 	// Chromium writes the port it picked as the first line of this file.
-	const port =
-		existsSync(portFile) && readFileSync(portFile, "utf8").split("\n")[0];
+	let port = "";
+	try {
+		port = readFileSync(portFile, "utf8").split("\n")[0];
+	} catch {
+		// Not there yet, or Windows has it locked while Chromium writes it.
+	}
 	if (!port) continue;
 	const targets = (await fetch(`http://127.0.0.1:${port}/json/list`)
 		.then((r) => r.json())
@@ -1662,7 +1666,29 @@ await step(
 		await waitForText("today, tonight and later together");
 		await click("button", "Today");
 		await click("li button", "Smoke export fails on large files");
+		await click("article button", "Star");
+		await waitForText("Starred");
+		if (
+			!(await page<boolean>(
+				`!!document.querySelector('li [aria-label="Starred"]')`,
+			))
+		)
+			throw new Error("the starred task has no star in the list");
+		await click("article button", "Starred");
+		await waitForText("Starred", false);
 		await pasteImage("Note for Odin");
+		// The list of teammates shows each one's face, which a native list can't.
+		await click("button", "Ask a teammate's agent");
+		// By key: a mouse left over the toasts would keep them up for later steps.
+		await page(
+			`document.querySelector('[aria-label="Whose agent"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`,
+		);
+		await sleep(400);
+		const mate = await page<string>(
+			`__find('[role="option"]:has(.rounded-full)', "SSam's agent")?.innerText ?? ""`,
+		);
+		if (!mate) throw new Error("no face beside Sam's agent");
+		await click("button", "Ask a teammate's agent");
 		// What you typed stays on its task while you look at another one, and
 		// Search all opens a task the list is not showing, finished ones too.
 		await fill('textarea[aria-label="Note for Odin"]', "Smoke kept note");
@@ -1719,6 +1745,110 @@ await step(
 		if (await isSimple()) throw new Error("Full Odin did not turn it off");
 		await click("button", "Simple mode");
 		if (!(await isSimple())) throw new Error("no way back from the top bar");
+		await menu("Full Odin");
+		await rail("Tasks");
+	},
+);
+
+const MERGE_TASKS = ["invoices", "receipts"].map(
+	(what) => `Smoke merge ${what} ${Date.now()}`,
+);
+await step(
+	"Simple mode: Merge makes two started tasks one, on one new session, and Undo splits them",
+	async () => {
+		const shot = async (name: string) => {
+			if (!SHOTS) return;
+			const { data } = await send("Page.captureScreenshot");
+			await Bun.write(
+				join(SHOTS, `${name}.png`),
+				Buffer.from(data as string, "base64"),
+			);
+		};
+		const until = async (what: string, isTrue: () => Promise<boolean>) => {
+			for (const end = Date.now() + 60_000; ; await sleep(250)) {
+				if (await isTrue()) return;
+				if (Date.now() > end) throw new Error(what);
+			}
+		};
+		const listed = async () =>
+			(
+				await page<string[]>(
+					`[...document.querySelectorAll("li [role=checkbox]")].map((e) => e.getAttribute("aria-label"))`,
+				)
+			).filter((label) => MERGE_TASKS.some((task) => label.includes(task)))
+				.length;
+		// A busy CI machine holds launches back; this step needs five to start.
+		await page(
+			`localStorage.setItem("odin-launch-limits", ${JSON.stringify(
+				JSON.stringify({
+					state: {
+						hostCpuPercent: 101,
+						minFreeMemoryGb: 0,
+						minFreeDiskGb: 0,
+						maxWorkingAgents: 0,
+						oneSessionPerCheckout: false,
+					},
+					version: 1,
+				}),
+			)})`,
+		);
+		await send("Page.reload");
+		await sleep(1000);
+		await waitForText("Simple mode", true, 60_000);
+		await click("button", "Simple mode");
+		// Left open by the step before: its task was still working.
+		if (await page<boolean>(`!!__find("[role=dialog] button", "Cancel")`))
+			await click("[role=dialog] button", "Cancel");
+		for (const task of MERGE_TASKS) {
+			await click("button", "New task");
+			await fill('textarea[aria-label="New task"]', task);
+			await click("button", "Start");
+			await until(`"${task}" never started`, async () =>
+				fakeClaudeRuns().some((run) => run.args.includes(task)),
+			);
+		}
+		for (const task of MERGE_TASKS)
+			await click("li [role=checkbox]", `Pick ${task}`);
+		await shot("simple-merge-bar");
+		await click("button", "Make these one task");
+		await waitForText("Merged 2 tasks into one", true, 60_000);
+		await until(
+			"the merged task is not one row",
+			async () => (await listed()) === 1,
+		);
+		await shot("simple-merged");
+		await until("no session carries both on", async () =>
+			fakeClaudeRuns().some(
+				({ args }) =>
+					MERGE_TASKS.every((task) => args.includes(`. ${task}`)) &&
+					// Each file's full path, not the "~" one a host can't be sent.
+					args.match(/^Transcript: [^~\r\n]+\.jsonl\r?$/gm)?.length === 2,
+			),
+		);
+		const resumes = () =>
+			fakeClaudeRuns().filter((run) => run.args.includes("--resume")).length;
+		const resumed = resumes();
+		await click("[data-sonner-toast] button[data-action]", "Undo");
+		await until(
+			"Undo did not bring both back",
+			async () => (await listed()) === 2,
+		);
+		await until(
+			"Undo did not resume both sessions",
+			async () => resumes() === resumed + 2,
+		);
+		await shot("simple-merge-undone");
+		for (const task of MERGE_TASKS)
+			await click("li [role=checkbox]", `Pick ${task}`);
+		// The bar's, by its text: each row has an icon button of the same name.
+		await page(
+			`[...document.querySelectorAll("button")].find((e) => e.textContent === "Not needed")?.click()`,
+		);
+		await until("the two tasks stayed", async () => (await listed()) === 0);
+		await page(`localStorage.removeItem("odin-launch-limits")`);
+		await send("Page.reload");
+		await sleep(1000);
+		await waitForText("New task", true, 60_000);
 		await menu("Full Odin");
 		await rail("Tasks");
 	},

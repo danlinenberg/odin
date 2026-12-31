@@ -35,6 +35,8 @@ export interface MergePart {
 	brief: string | null;
 	/** Claude's session id: its transcript is the whole conversation. */
 	sessionId?: string;
+	/** Where this computer keeps that transcript (withTranscripts). */
+	transcript?: string;
 	/** Its brief's STATUS line, where it stands now. */
 	status?: string;
 	cwd?: string;
@@ -54,7 +56,7 @@ export function mergePrompt(parts: readonly MergePart[]): string {
 			.trim();
 		const facts = [
 			part.sessionId &&
-				`Transcript: ~/.claude/projects/*/${part.sessionId}.jsonl`,
+				`Transcript: ${part.transcript ?? `~/.claude/projects/*/${part.sessionId}.jsonl`}`,
 			part.cwd && `Checkout: ${part.cwd}`,
 			part.status && `Last status: ${part.status}`,
 		].filter(Boolean);
@@ -65,7 +67,7 @@ export function mergePrompt(parts: readonly MergePart[]): string {
 	return [
 		`Merged: ${parts.map((part) => part.title).join(" + ")}`,
 		"",
-		`These ${parts.length} sessions are merged into this one - carry their work on together as one task. Read each transcript before you act: it holds what was already done and decided. Don't redo finished work, and reuse the branches and PRs they opened.`,
+		`${parts.length === 1 ? "This session is" : `These ${parts.length} sessions are`} merged into this one - carry the work on together as one task. Read each transcript before you act: it holds what was already done and decided. Don't redo finished work, and reuse the branches and PRs they opened. A checkout that is gone left its branch in the repo, and its uncommitted files on refs/pruned/<the checkout's folder name>.`,
 		"",
 		...sections.flatMap((section) => [section, ""]),
 	]
