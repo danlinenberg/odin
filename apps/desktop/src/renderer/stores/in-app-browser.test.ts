@@ -3,12 +3,28 @@ import {
 	addressToUrl,
 	backFromSignIn,
 	finishSignIn,
+	openInOdin,
 	slackAppUrl,
 	slackThread,
 	slackWebClientUrl,
 	startSignIn,
 	useInAppBrowser,
 } from "./in-app-browser";
+
+describe("openInOdin", () => {
+	it("opens a site off the list, even with links sent to your own browser", () => {
+		useInAppBrowser.setState({ external: true });
+		openInOdin("https://console.example.com/project");
+		expect(useInAppBrowser.getState().url).toBe(
+			"https://console.example.com/project",
+		);
+		openInOdin("https://acme.slack.com/archives/C0123/p1700000000123456");
+		expect(useInAppBrowser.getState().url).toBe(
+			"https://acme.slack.com/messages/C0123/p1700000000123456",
+		);
+		useInAppBrowser.setState({ external: false, url: null });
+	});
+});
 
 describe("a sign-in a session waits for", () => {
 	const needed = "https://console.example.com/project";

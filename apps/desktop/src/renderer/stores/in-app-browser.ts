@@ -76,6 +76,12 @@ export function startSignIn(url: string, onDone: () => void): void {
 	});
 }
 
+/** Opens any web link in Odin's browser, whatever its site and the links setting say. */
+export function openInOdin(url: string): void {
+	opens++;
+	useInAppBrowser.setState({ url: slackWebClientUrl(url), signIn: null });
+}
+
 /** You are signed in: the panel closes and the session hears it. */
 export function finishSignIn(): void {
 	const { signIn } = useInAppBrowser.getState();

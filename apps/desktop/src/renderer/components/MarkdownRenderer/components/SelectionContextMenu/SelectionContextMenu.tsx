@@ -12,9 +12,9 @@ import type {
 	RefObject,
 } from "react";
 import { useState } from "react";
-import { LuCopy, LuExternalLink } from "react-icons/lu";
+import { LuCopy, LuExternalLink, LuPanelRight } from "react-icons/lu";
 import { useCopyToClipboard } from "renderer/hooks/useCopyToClipboard";
-import { openExternally } from "renderer/stores/in-app-browser";
+import { openExternally, openInOdin } from "renderer/stores/in-app-browser";
 
 function getModifierKeyLabel() {
 	const isMac = navigator.platform.toLowerCase().includes("mac");
@@ -49,8 +49,16 @@ export function SelectionContextMenu<T extends HTMLElement>({
 		setSelectionText(selection?.toString() ?? "");
 
 		const target = event.target;
-		const anchor = target instanceof Element ? target.closest("a") : null;
-		setLinkHref(anchor instanceof HTMLAnchorElement ? anchor.href : null);
+		// An action item's link is a button that carries its address in data-href.
+		const link =
+			target instanceof Element
+				? target.closest<HTMLElement>("a, [data-href]")
+				: null;
+		setLinkHref(
+			link instanceof HTMLAnchorElement
+				? link.href
+				: (link?.dataset.href ?? null),
+		);
 	};
 
 	const handleCopy = async () => {
@@ -98,10 +106,16 @@ export function SelectionContextMenu<T extends HTMLElement>({
 					<ContextMenuShortcut>{`${modifierKeyLabel}C`}</ContextMenuShortcut>
 				</ContextMenuItem>
 				{linkHref && /^https?:/i.test(linkHref) && (
-					<ContextMenuItem onSelect={() => openExternally(linkHref)}>
-						<LuExternalLink className="size-4" />
-						Open in Browser
-					</ContextMenuItem>
+					<>
+						<ContextMenuItem onSelect={() => openInOdin(linkHref)}>
+							<LuPanelRight className="size-4" />
+							Open in Odin
+						</ContextMenuItem>
+						<ContextMenuItem onSelect={() => openExternally(linkHref)}>
+							<LuExternalLink className="size-4" />
+							Open in Browser
+						</ContextMenuItem>
+					</>
 				)}
 				{linkHref && (
 					<ContextMenuItem onSelect={handleCopyLinkAddress}>
