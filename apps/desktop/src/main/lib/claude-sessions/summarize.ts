@@ -48,6 +48,11 @@ export interface WrittenBrief {
 	 * writeBrief, not the model.
 	 */
 	replyAt?: string | null;
+	/**
+	 * Where the task stands, explained in Markdown to someone who lost the
+	 * thread: Sum it up shows it. Missing on a brief from before it.
+	 */
+	explain?: string | null;
 	/** Set when the model ran but didn't answer in the shape we asked for. */
 	raw: string | null;
 }
@@ -126,7 +131,7 @@ export function digest({
 
 const INSTRUCTIONS = `You are briefing an engineer who is about to open an in-progress agent session and needs to understand it in ten seconds.
 
-Reply with EXACTLY eight lines and nothing else. No markdown, no code fences, no preamble:
+Reply with EXACTLY eight lines, then the EXPLAIN block, and nothing else. No code fences, no preamble, and no markdown in the eight lines:
 TITLE: <under 60 characters - a name for this session, as a human would title the task. No trailing period.>
 GOAL: <one sentence - the main objective of this whole session: the outcome the human wants, read from the OPENING REQUEST and the HUMAN'S FIRST FOLLOW-UPS. Never the latest step or the current blocker - that is STATUS.>
 DONE: <one or two sentences - what this session actually did about it: what it found, changed, shipped. Name the files, PRs, numbers.>
@@ -135,19 +140,29 @@ NEXT: <one sentence addressed to the engineer - never to the agent - starting wi
 TAGS: <1-3 comma-separated tags describing the work, chosen ONLY from this list: ${BRIEF_TAGS.join(", ")}>
 LAST: <a TL;DR of the AGENT's LATEST reply only (the last AGENT turn), not the whole session: one to three short sentences on this one line. Only what the agent did or found. Never repeat its asks, action items or next steps - the app shows those on their own. Keep the names, numbers, PR numbers and file names. Copy any URL whole, with its https://.>
 URGENCY: <needs-you if that latest reply asks the engineer to decide, answer, approve, run or check something; otherwise fyi>
+EXPLAIN:
+<Markdown over as many lines as it needs, under 220 words, for the engineer who opened this task and says "I don't follow, explain it to me". Write it as you would tell a smart colleague who never saw the work:
+- Open with one or two sentences: who wants what, and why. If something is needed from the engineer, say how many things.
+- Then each thing asked, or each thing done when nothing is asked, as a bold numbered line ("**1. The client ID, so Alex can test**") with one to three "- " bullets under it: what it is and why it is needed, as far as the session says. With only one thing, skip the number and use plain sentences.
+- Then, only if the session shows one, a paragraph starting "**The problem:**" with a catch or risk that is still open, in terms of what would happen to whom. A bug already fixed is not one.
+- Then, only if the engineer has to decide and the agent recommended something, a paragraph starting "**What I suggest:**" with that recommendation and what it costs. Never make up a recommendation.
+Short everyday words. Say what a technical term does instead of only naming it. No headings, no tables, no file paths or commit names unless the engineer must open them. Every reason, cause and effect must be stated in the session: a gap is better than a guess, so cut any sentence you can't point to there. Call the engineer "you", the agent "Odin", and any other person "they" unless the session states their pronouns.>
 
 Rules:
 - Always answer in English, even when the conversation is in another language.
 - Be concrete: name the files, numbers, PRs, decisions. No filler, no "the user asked".
-- Under 200 characters per line, LAST under 320.
+- Under 200 characters per line, LAST under 320. EXPLAIN has its own limit above.
 - TITLE names the subject - the user, bug, feature or PR - never the medium. If the session hasn't yet said what it's about (the request is only a link or an image), leave TITLE empty rather than write "Slack thread investigation" or "Review PR": the card keeps the first title it gets.
 - TAGS: never invent a tag outside the list. Pick the fewest that fit; if none fit, leave the line empty.`;
 
-/** Pull the four labelled lines back out; tolerate a chatty model. */
+/** Pull the labelled lines and the EXPLAIN block back out; tolerate a chatty model. */
 export function parseBrief(text: string): WrittenBrief {
+	// EXPLAIN is free text to the end, so a "Status:" in it is never read as a field.
+	const [lines = "", ...rest] = text.split(/^[ \t]*\**EXPLAIN\**[ \t]*:\**/im);
+	const explain = rest.join("").trim() || null;
 	// [ \t], not \s: an empty "TITLE:" line must not read on into "GOAL: ...".
 	const field = (label: string) =>
-		text
+		lines
 			.match(
 				new RegExp(`^[ \\t]*\\**${label}\\**[ \\t]*:[ \\t]*(.+)$`, "im"),
 			)?.[1]
@@ -184,6 +199,7 @@ export function parseBrief(text: string): WrittenBrief {
 		tags,
 		last: field("LAST"),
 		urgency: urgencyOf(field("URGENCY")),
+		explain,
 		raw:
 			title || goal || status || next
 				? null
@@ -266,7 +282,7 @@ interface CacheEntry {
  * instead of served forever - a title-less brief on an idle session would
  * otherwise never be asked for its title.
  */
-const BRIEF_VERSION = 6;
+const BRIEF_VERSION = 7;
 
 /** Survives restarts, so reopening the app doesn't re-summarise everything. */
 export function defaultCachePath(): string {

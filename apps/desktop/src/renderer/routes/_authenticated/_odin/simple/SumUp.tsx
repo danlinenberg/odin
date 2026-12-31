@@ -1,10 +1,13 @@
+import { cn } from "@odin/ui/utils";
 import type { ReactNode } from "react";
+import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { Inline } from "../board/AnswerItem";
+import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 
 /**
- * The task in a few lines, from words Odin wrote before you asked: a started
- * task's brief, or what one nobody started asks. Nothing is sent to its session.
+ * The task explained, from words Odin wrote before you asked: a started task's
+ * brief, or what one nobody started asks. Nothing is sent to its session.
  */
 export function SumUp({
 	sessionId,
@@ -28,6 +31,8 @@ export function SumUp({
 		{ enabled: !!sessionId, retry: false },
 	);
 	const brief = fresh ?? last;
+	const explain = sessionId ? brief?.explain : null;
+	// A brief from before explanations, or one whose model left it out.
 	const lines = sessionId
 		? [
 				["Asked", brief?.goal],
@@ -45,12 +50,21 @@ export function SumUp({
 			aria-live="polite"
 			className="cursor-text select-text space-y-1 rounded-lg bg-secondary px-3 py-2 text-[13px] leading-relaxed"
 		>
-			{written.map(([name, text]) => (
-				<p key={name} dir="auto" className="break-words">
-					<span className="font-semibold">{name}:</span>{" "}
-					<Inline text={text ?? ""} />
-				</p>
-			))}
+			{explain ? (
+				<MarkdownRenderer
+					content={explain}
+					style="default"
+					allowHtml={false}
+					className={cn(COMPACT_MARKDOWN, "text-[13px] leading-relaxed")}
+				/>
+			) : (
+				written.map(([name, text]) => (
+					<p key={name} dir="auto" className="break-words">
+						<span className="font-semibold">{name}:</span>{" "}
+						<Inline text={text ?? ""} />
+					</p>
+				))
+			)}
 			{isFetching ? (
 				<Quiet>{written.length ? "Updating…" : "Summing it up…"}</Quiet>
 			) : (
