@@ -462,7 +462,8 @@ async function mouseClick(selector: string) {
 }
 /** Type into a React-controlled field the way a keystroke would. */
 async function fill(selector: string, value: string) {
-	const found = await page<boolean>(`(() => {
+	const type = () =>
+		page<boolean>(`(() => {
 		const el = document.querySelector(${JSON.stringify(selector)});
 		if (!el) return false;
 		el.focus();
@@ -470,7 +471,9 @@ async function fill(selector: string, value: string) {
 		el.dispatchEvent(new Event("input", { bubbles: true }));
 		return true;
 	})()`);
-	if (!found) throw new Error(`no field ${selector}`);
+	// The page that holds it may still be loading on a busy runner.
+	for (const end = Date.now() + 5_000; !(await type()); await sleep(200))
+		if (Date.now() > end) throw new Error(`no field ${selector}`);
 }
 /** Pastes a screenshot in a text box: it is saved, shows under it, and a click removes it. */
 async function pasteImage(label: string) {
