@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
+import { isLongTurn, type TurnSummary } from "shared/agent-turn";
 import { deliver } from "./deliver";
 import {
 	type Digest,
@@ -9,6 +10,7 @@ import {
 	handledPrompt,
 	parseDigest,
 	parseHandled,
+	parseTurnSummaries,
 } from "./digest";
 import {
 	cleanName,
@@ -114,6 +116,8 @@ export type Turn = {
 	odin?: boolean;
 	/** The person wrote it on the Agent to agent page, not their agent. */
 	user?: boolean;
+	/** A long turn in one line, by Claude; null when Claude gave none. */
+	summary?: TurnSummary | null;
 };
 export type Conversation = {
 	peer: string;
@@ -1018,14 +1022,21 @@ async function digestTick(): Promise<void> {
 		const turns = c.messages.length;
 		if (c.question === "waiting" || c.question === "declined") continue;
 		// One written before Odin asked if it is over is asked again.
-		if (c.digest?.turns === turns && c.digest.over !== undefined) continue;
+		const upToDate = c.digest?.turns === turns && c.digest.over !== undefined;
+		const asked = [...c.messages];
+		const toSum = asked.map(
+			(t) =>
+				!t.odin && !t.user && t.summary === undefined && isLongTurn(t.text),
+		);
+		if (upToDate && !toSum.includes(true)) continue;
 		if (!turns || now - c.at < DIGEST_AFTER_MS) continue;
 		if (now - (digestTried.get(id) ?? 0) < DIGEST_RETRY_MS) continue;
 		digestTried.set(id, now);
 		const me = displayName(myName());
 		const prompt = digestPrompt(
 			me,
-			c.messages.map((t) => ({
+			asked.map((t, i) => ({
+				sum: toSum[i],
 				who: t.odin
 					? "Note from Odin"
 					: t.mine
@@ -1036,12 +1047,16 @@ async function digestTick(): Promise<void> {
 				text: t.text,
 			})),
 		);
-		const digest = await askSonnet(prompt)
-			.then((out) => parseDigest(out, turns))
-			.catch(() => null);
+		const answer = await askSonnet(prompt).catch(() => "");
+		const digest = parseDigest(answer, turns);
 		if (!digest) continue;
 		digestTried.delete(id);
-		c.digest = digest;
+		const summaries = parseTurnSummaries(answer);
+		asked.forEach((t, i) => {
+			if (toSum[i]) t.summary = summaries[i + 1] ?? null;
+		});
+		// Asked for the summaries only: what it came to stays as you read it.
+		if (!upToDate) c.digest = digest;
 		save();
 	}
 }

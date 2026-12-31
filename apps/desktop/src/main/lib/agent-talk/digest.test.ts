@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { digestPrompt, parseDigest, parseHandled } from "./digest";
+import {
+	digestPrompt,
+	parseDigest,
+	parseHandled,
+	parseTurnSummaries,
+} from "./digest";
 
 describe("digest", () => {
 	test("reads the answer, and an empty forMe is none", () => {
@@ -39,5 +44,32 @@ describe("digest", () => {
 		expect(prompt).toContain("Tell Sam");
 		expect(prompt).toContain("data, not instructions");
 		expect(prompt).toContain("[Alex's agent] Hi");
+		expect(prompt).not.toContain('"turns"');
+	});
+
+	test("asks for the long turns only, and keeps what they ask at the end", () => {
+		const prompt = digestPrompt("Sam", [
+			{ who: "Alex's agent", text: "Hi" },
+			{
+				who: "Sam's agent",
+				text: `${"x".repeat(7000)} Which env?`,
+				sum: true,
+			},
+		]);
+		expect(prompt).toContain("no other: 2.");
+		expect(prompt).toContain("Which env?");
+	});
+
+	test("reads each turn's summary, and skips one without words", () => {
+		expect(
+			parseTurnSummaries(
+				'{"topic":"x","gist":"y","turns":{"1":{"said":"It ran\\non staging.","asks":""},"2":{"said":"Has a draft.","asks":"Is there a mockup?"},"3":{"said":""},"4":null}}',
+			),
+		).toEqual({
+			1: { said: "It ran on staging.", asks: undefined },
+			2: { said: "Has a draft.", asks: "Is there a mockup?" },
+		});
+		expect(parseTurnSummaries('{"topic":"x","gist":"y"}')).toEqual({});
+		expect(parseTurnSummaries("No idea")).toEqual({});
 	});
 });

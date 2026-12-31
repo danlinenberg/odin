@@ -151,7 +151,7 @@ import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { replyTodoText, usePaneMeta } from "../hooks/usePaneMeta";
 import { usePendingFocus } from "../hooks/usePendingFocus";
 import { LIBRARY_BADGE, siteOf, useLibraryItems } from "../projects/library";
-import { AGENT_TALK, AgentTalkIcon } from "./AgentTalkPanel";
+import { AGENT_TALK, AgentTalkIcon, TurnSummaryLine } from "./AgentTalkPanel";
 import {
 	ALLOW_ONCE_REPLY,
 	actionItemEntries,
@@ -1923,6 +1923,15 @@ function AgentTalkBubble({
 }) {
 	const [open, setOpen] = useState(false);
 	const long = said.length > 300 || said.split("\n").length > 4;
+	// The rail keeps this list fresh. A turn typed in here may open with a line on who wrote it.
+	const { data } = electronTrpc.agentTalk.all.useQuery(undefined, {
+		enabled: !!conversation && long,
+	});
+	const summary = long
+		? data
+				?.find((c) => c.id === conversation)
+				?.messages.find((m) => !m.mine && said.endsWith(m.text.trim()))?.summary
+		: null;
 	return (
 		<div
 			className={cn(
@@ -1941,25 +1950,33 @@ function AgentTalkBubble({
 				{name && <TeammateFaces name={name} />}
 				{name ? `${name}'s agent` : "Agent to agent"}
 			</div>
-			<div className={cn(long && !open && "line-clamp-3")}>
-				<MarkdownRenderer
-					content={withReplyLinks(said)}
-					style="default"
-					allowHtml={false}
-					tagsAsText
+			{summary && <TurnSummaryLine {...summary} />}
+			{(!summary || open) && (
+				<div
 					className={cn(
-						COMPACT_MARKDOWN,
-						"text-[14px] text-foreground [&_li]:whitespace-pre-wrap [&_p]:whitespace-pre-wrap",
+						long && !open && "line-clamp-3",
+						summary && "mt-2 border-t border-border pt-2",
 					)}
-				/>
-			</div>
+				>
+					<MarkdownRenderer
+						content={withReplyLinks(said)}
+						style="default"
+						allowHtml={false}
+						tagsAsText
+						className={cn(
+							COMPACT_MARKDOWN,
+							"text-[14px] text-foreground [&_li]:whitespace-pre-wrap [&_p]:whitespace-pre-wrap",
+						)}
+					/>
+				</div>
+			)}
 			{long && (
 				<button
 					type="button"
 					onClick={() => setOpen(!open)}
 					className="mt-1 text-[12px] text-link hover:underline"
 				>
-					{open ? "Show less" : "Show more"}
+					{open ? "Hide full message" : "Show full message"}
 				</button>
 			)}
 			<MessageTime at={at} className="mt-1" />
