@@ -1,6 +1,6 @@
 import { cn } from "@odin/ui/utils";
 import { type ReactNode, useEffect, useState } from "react";
-import { LuCheck, LuExternalLink } from "react-icons/lu";
+import { LuCheck, LuCloud, LuExternalLink } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { openUrl } from "renderer/stores/in-app-browser";
@@ -208,6 +208,18 @@ function Facts({ row, context }: { row: SimpleRow; context: TaskContext }) {
 				</dd>
 				{row.item && <Details item={row.item} />}
 				{row.at > 0 && <Fact name="Updated">{formatRelativeTime(row.at)}</Fact>}
+				{row.pane && (row.pane.odinRemote || row.pane.odinLocalWhy) && (
+					<Fact name="Runs on">
+						{row.pane.odinRemote ? (
+							<>
+								<LuCloud aria-hidden className="size-3" />
+								{row.pane.odinRemote}
+							</>
+						) : (
+							<span title={row.pane.odinLocalWhy}>This computer</span>
+						)}
+					</Fact>
+				)}
 				{row.person && (
 					<Fact name="With">
 						<Face name={row.person} photo={photo} className="size-5" />

@@ -15,11 +15,14 @@ import {
 	useOdinRules,
 } from "renderer/stores/odin-rules";
 import { useSessionInstructions } from "renderer/stores/session-instructions";
+import { useSimpleMode } from "renderer/stores/simple-mode";
 import { useStartingPanes } from "renderer/stores/starting-panes";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { SHELL_RULE } from "shared/constants";
 import { isVideoFile } from "shared/file-types";
 import { claimedCheckout } from "shared/launch-gate";
+import { neverTurnedOn } from "shared/never-turned-on";
+import { CROW_TAG } from "shared/odin-tags";
 
 function slugify(title: string): string {
 	return (
@@ -402,21 +405,62 @@ export function useLaunchTaskSession() {
 						description: `${why}.`,
 					});
 			};
-			const launchTarget = () =>
-				utils.client.remoteHost?.launchPlace
-					.query({ repoPath: repoPath ?? null, source: source ?? null })
-					.then(({ host, why }) => {
-						if (why) stayHere(`Not on the remote host: ${why}`);
-						return host;
-					})
-					// A failed check runs it here: say so, or the switch looks ignored.
-					.catch((error: unknown) => {
-						console.error("[launch] where to run it:", error);
-						stayHere(
-							`Couldn't check the remote host: ${error instanceof Error ? error.message : String(error)}`,
-						);
-						return null;
-					});
+			// The first task of Simple mode turns on a host Odin connected to by
+			// itself. A question to Huginn is not a task.
+			const turnOnForSimple = async () => {
+				if (!useSimpleMode.getState().on || tags?.includes(CROW_TAG)) return;
+				const config = await utils.client.remoteHost.get.query();
+				if (!config.host || !neverTurnedOn(config.host)) return;
+				const name = config.host.name || config.host.instanceId;
+				let id: string | number | undefined;
+				// Only once it waits for you: a try that failed before answers at once.
+				const timer = setTimeout(() => {
+					id = toast.loading(
+						config.hasClaudeToken
+							? `Turning on ${name} for your tasks`
+							: `Approve Claude in your browser, and your tasks run on ${name}`,
+						{
+							description: "The sign-ins of your connected apps go there too.",
+						},
+					);
+				}, 500);
+				try {
+					await utils.client.remoteHost.turnOnForSimple.mutate();
+					const { host } = await utils.client.remoteHost.get.query();
+					if (host?.on)
+						toast.success(`Your tasks now run on ${name}`, {
+							description:
+								"The sign-ins of your connected apps (Slack, Notion, Jira, GitHub, ClickUp) are there too. Change it in Settings > Remote.",
+						});
+				} finally {
+					clearTimeout(timer);
+					if (id !== undefined) toast.dismiss(id);
+					void utils.remoteHost.get.invalidate();
+				}
+			};
+			const launchTarget = async () => {
+				await turnOnForSimple().catch((error: unknown) =>
+					stayHere(
+						`Couldn't turn on the remote host: ${(error instanceof Error ? error.message : String(error)).replace(/\.$/, "")}`,
+					),
+				);
+				return (
+					utils.client.remoteHost?.launchPlace
+						.query({ repoPath: repoPath ?? null, source: source ?? null })
+						.then(({ host, why }) => {
+							if (why) stayHere(`Not on the remote host: ${why}`);
+							return host;
+						})
+						// A failed check runs it here: say so, or the switch looks ignored.
+						.catch((error: unknown) => {
+							console.error("[launch] where to run it:", error);
+							stayHere(
+								`Couldn't check the remote host: ${error instanceof Error ? error.message : String(error)}`,
+							);
+							return null;
+						})
+				);
+			};
 			// Everything the card needs, asked at once: one after another, these
 			// round trips to a busy main process held the card back for seconds.
 			const [workspace, hostConfig, profiles, target] = await Promise.all([

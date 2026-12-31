@@ -16,6 +16,7 @@ import {
 	LuChevronDown,
 	LuChevronRight,
 	LuClipboardCheck,
+	LuCloud,
 	LuExternalLink,
 	LuListFilter,
 	LuPlus,
@@ -924,6 +925,9 @@ function TaskRow({
 						>
 							{title}
 						</span>
+						{isChild && row.pane?.odinRemote && (
+							<RemoteMark host={row.pane.odinRemote} />
+						)}
 						<span
 							className={cn(
 								"shrink-0 text-[12px] text-muted-foreground tabular-nums group-hover:invisible",
@@ -942,6 +946,9 @@ function TaskRow({
 					</span>
 					{!isChild && (
 						<span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+							{row.pane?.odinRemote && (
+								<RemoteMark host={row.pane.odinRemote} />
+							)}
 							{row.high && <span className={cn(CHIP, PILL.danger)}>High</span>}
 							{offered && (
 								<span className={cn(CHIP, PILL.brand)}>Odin can do it</span>
@@ -986,6 +993,21 @@ function TaskRow({
 		</RowMenu>
 	);
 }
+
+/** Its session runs on the remote host, not on this computer. */
+const RemoteMark = ({ host }: { host: string }) => (
+	<span
+		title={`Runs on ${host}. It goes on when your computer sleeps`}
+		className={cn(
+			CHIP,
+			PILL.neutral,
+			"flex items-center gap-1 text-[12px] text-muted-foreground",
+		)}
+	>
+		<LuCloud aria-hidden className="size-3" />
+		Remote
+	</span>
+);
 
 function QuickAction({
 	label,
