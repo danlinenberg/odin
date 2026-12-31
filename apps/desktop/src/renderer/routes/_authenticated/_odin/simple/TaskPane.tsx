@@ -1,6 +1,6 @@
 import { cn } from "@odin/ui/utils";
 import { type ReactNode, useEffect, useState } from "react";
-import { LuCheck, LuCloud, LuExternalLink } from "react-icons/lu";
+import { LuCheck, LuCloud, LuExternalLink, LuStar } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { openUrl } from "renderer/stores/in-app-browser";
@@ -136,6 +136,20 @@ export function TaskPane({
 						) : (
 							<>
 								<WhenMenu row={row} actions={actions} />
+								<Btn
+									aria-pressed={!!row.starred}
+									title="Starred tasks are at the top of their group"
+									onClick={() => actions.star([row], !row.starred)}
+								>
+									<LuStar
+										className={cn(
+											"size-3",
+											row.starred && "fill-current text-attention",
+										)}
+										aria-hidden
+									/>
+									{row.starred ? "Starred" : "Star"}
+								</Btn>
 								<Btn look="done" onClick={() => actions.done([row])}>
 									<LuCheck className="size-3" aria-hidden />
 									Mark as done

@@ -1666,6 +1666,16 @@ await step(
 		await waitForText("today, tonight and later together");
 		await click("button", "Today");
 		await click("li button", "Smoke export fails on large files");
+		await click("article button", "Star");
+		await waitForText("Starred");
+		if (
+			!(await page<boolean>(
+				`!!document.querySelector('li [aria-label="Starred"]')`,
+			))
+		)
+			throw new Error("the starred task has no star in the list");
+		await click("article button", "Starred");
+		await waitForText("Starred", false);
 		await pasteImage("Note for Odin");
 		// The list of teammates shows each one's face, which a native list can't.
 		await click("button", "Ask a teammate's agent");

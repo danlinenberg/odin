@@ -106,6 +106,12 @@ function RowItems({
 			<ContextMenuItem onSelect={() => actions.done([row])} className={ITEM}>
 				Mark as done
 			</ContextMenuItem>
+			<ContextMenuItem
+				onSelect={() => actions.star([row], !row.starred)}
+				className={ITEM}
+			>
+				{row.starred ? "Unstar" : "Star"}
+			</ContextMenuItem>
 			{url && (
 				<ContextMenuItem onSelect={() => openUrl(url)} className={ITEM}>
 					Open in {row.source}
