@@ -77,21 +77,26 @@ export function Inline({ text }: { text: string }) {
 export function useSendToSession() {
 	const write = electronTrpc.terminal.write.useMutation();
 	const toHost = electronTrpc.remoteHost.filesToHost.useMutation();
-	return (paneId: string, message: string) =>
-		inLine(paneId, async () => {
+	return async (paneId: string, message: string) => {
+		// A line of its own up to here: in the pane's, this waited for a delivery
+		// that can itself wait half an hour for the host.
+		const typeIt = await inLine(`send:${paneId}`, async () => {
 			const host = useTabsStore.getState().panes[paneId]?.odinRemote;
 			// One on its way to this computer reads the files here.
 			const { text } =
 				host && !isMoving(paneId)
 					? await toHost.mutateAsync({ text: message, paths: [], host })
 					: { text: message };
-			if (phoneReply(paneId, text) === "live") {
-				// Loaded on use: the chat view's module sets up stores this has no need
-				// of, and the brief is imported far more widely.
-				const { typeIntoClaude } = await import("./ChatView");
-				await typeIntoClaude(write.mutateAsync, paneId, text);
-			}
+			return phoneReply(paneId, text) === "live" ? text : null;
 		});
+		if (typeIt === null) return;
+		await inLine(paneId, async () => {
+			// Loaded on use: the chat view's module sets up stores this has no need
+			// of, and the brief is imported far more widely.
+			const { typeIntoClaude } = await import("./ChatView");
+			await typeIntoClaude(write.mutateAsync, paneId, typeIt);
+		});
+	};
 }
 
 /**

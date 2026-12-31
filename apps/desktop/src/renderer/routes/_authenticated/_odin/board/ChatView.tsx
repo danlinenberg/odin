@@ -6903,6 +6903,31 @@ export function hostDeps(paneId: string): HostDeps {
 }
 
 /**
+ * A reply from outside the chat view (the phone, a task's timeline) to a
+ * running remote session: it goes in once Claude is drawn on the host.
+ */
+export function replyOnHost(paneId: string, text: string, lost: () => void) {
+	let typed = false;
+	return deliverOnHost(
+		paneId,
+		{
+			type: async () => {
+				await typeIntoClaude(
+					(input) => electronTrpcClient.terminal.write.mutate(input),
+					paneId,
+					text,
+				);
+				typed = true;
+			},
+			arrived: () => typed,
+			waiting: () => undefined,
+			lost,
+		},
+		hostDeps(paneId),
+	).catch(lost);
+}
+
+/**
  * Pastes file paths into Claude's input box, then waits until Claude drew
  * each one: an image as [Image #N] (after it read the file off disk), any
  * other file as its path. Without text after them, Enter comes next, and a
