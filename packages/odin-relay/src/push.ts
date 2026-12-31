@@ -5,16 +5,18 @@ import { connect } from "node:http2";
  * The lock screen widget's silent pushes (apps/mobile/ios/App/OdinWidget),
  * signed here with the App Store app's APNs key, so no Odin user needs one:
  *
- *   POST /push   {token, ended: [ms, ...], sandbox?, alert?, waiting?}
+ *   POST /push   {token, ended: [ms, ...], sandbox?, alert?, waiting?, sealed?}
  *
  * With alert (a turn just ended), the push also shows a banner on the phone
  * that says only how many sessions wait (`waiting`, else as many as ended):
- * never a title, since it goes through Apple.
+ * never a title, since it goes through Apple. `sealed` is the text that names
+ * them, encrypted for that phone: the relay passes it on unread, and the app's
+ * notification extension opens it and shows it in the count's place.
  *
  * Odin on the user's computer sends it when the sessions that ended in the
- * last hour change (apps/desktop/src/main/lib/phone/push.ts). The push holds
- * only those end times. The relay keeps nothing: no token is stored, and the
- * topic is fixed to the Odin app, so it can't push to any other app.
+ * last hour change (apps/desktop/src/main/lib/phone/push.ts). The relay keeps
+ * nothing: no token is stored, and the topic is fixed to the Odin app, so it
+ * can't push to any other app.
  */
 
 export type PushConfig = {
@@ -43,6 +45,8 @@ const HOSTS: Record<Env, string> = {
 const TOKEN = /^[0-9a-f]{64,200}$/;
 const MAX_BODY = 4_096;
 const MAX_ENDED = 50;
+/** Base64; Apple takes 4 KB for the whole push. */
+const SEALED = /^[A-Za-z0-9+/]{1,2800}={0,2}$/;
 /** One push per phone per this long: iOS drops silent pushes that come faster anyway. */
 const TOKEN_GAP_MS = 20_000;
 /** Pushes one IP address may ask for in a minute: one Odin with a few phones needs a handful. */
@@ -132,6 +136,7 @@ export function pushRoute(
 			sandbox?: unknown;
 			alert?: unknown;
 			waiting?: unknown;
+			sealed?: unknown;
 		};
 		try {
 			input = JSON.parse(text);
@@ -144,6 +149,12 @@ export function pushRoute(
 			!Array.isArray(ended) ||
 			ended.length > MAX_ENDED ||
 			!ended.every((at) => Number.isFinite(at))
+		)
+			return json(400);
+		const { sealed } = input;
+		if (
+			sealed !== undefined &&
+			(typeof sealed !== "string" || !SEALED.test(sealed))
 		)
 			return json(400);
 		const alert = input.alert === true && ended.length > 0;
@@ -177,9 +188,15 @@ export function pushRoute(
 					},
 					sound: "default",
 					"content-available": 1,
+					// Lets the app's extension put the sealed text in.
+					...(sealed && { "mutable-content": 1 }),
 				}
 			: { "content-available": 1 };
-		const body = JSON.stringify({ aps, ended });
+		const body = JSON.stringify({
+			aps,
+			ended,
+			...(alert && sealed && { sealed }),
+		});
 		// An Xcode build's token is the sandbox's, an App Store build's
 		// production's; Odin says which once it knows.
 		const order: Env[] =

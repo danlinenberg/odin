@@ -13,11 +13,13 @@ Needs Xcode (Mac App Store) and the iPhone plugged in or on the same Wi-Fi.
    project, and opens it in Xcode.
 2. In Xcode: the App target > Signing & Capabilities > Team: pick your Apple
    ID. Do the same for the OdinShareExtension target (Odin in the share
-   sheet) and the OdinWidgetExtension target (the lock screen widget): Xcode
+   sheet), the OdinWidgetExtension target (the lock screen widget) and the
+   OdinNotificationExtension target (the titles in notifications): Xcode
    makes their signing profiles, the App Group and the push capability the
    first time. This needs a paid developer account: a free Apple ID can't
    sign push or an App Group, and its builds stop opening after 7 days. With
-   a free Apple ID, delete the OdinWidgetExtension target and
+   a free Apple ID, delete the OdinWidgetExtension and
+   OdinNotificationExtension targets and
    `App/App.entitlements` before you build; the rest of the app works.
 3. Pick your iPhone at the top, press Run. The first time, the iPhone asks
    you to trust the developer: Settings > General > VPN & Device Management.
@@ -35,8 +37,10 @@ app writes the count to the App Group (`group.$(ODIN_BUNDLE_ID)`) each time
 the board loads. With the phone locked, Odin sends a silent push with the end
 times when a turn ends, through Odin's relay, which signs it with the app's
 APNs key (`packages/odin-relay`, `APNS_*`). Nobody sets up a key. When a
-turn ends, that push also shows a notification with only the count of
-sessions waiting (iOS asks to allow it once).
+turn ends, that push also shows a notification (iOS asks to allow it once).
+Apple and the relay see only the count of sessions waiting; the titles come
+encrypted, and `OdinNotification` opens them on the phone with a key from the
+Keychain (`SealKey.swift`).
 
 ## Walk the screens end to end, with no phone
 
@@ -77,7 +81,8 @@ bun run e2e "odin://pair?k=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&c=x&l=ws%
 - `bun run fake-odin` prints a pair link for the Simulator: the same channel,
   with sample sessions.
 - The bundle ID is one setting, `ODIN_BUNDLE_ID` (the share extension is
-  `$(ODIN_BUNDLE_ID).share`, the widget `$(ODIN_BUNDLE_ID).widget`). A build under another team overrides that, not
+  `$(ODIN_BUNDLE_ID).share`, the widget `$(ODIN_BUNDLE_ID).widget`, the notification extension
+  `$(ODIN_BUNDLE_ID).notification`). A build under another team overrides that, not
   `PRODUCT_BUNDLE_IDENTIFIER`, so the app and its extension move together.
 
 ## Odin for Android

@@ -13,7 +13,7 @@ type Native = {
 		plugin: string,
 		method: string,
 		options?: object,
-	) => Promise<{ token?: string; topic?: string }>;
+	) => Promise<{ token?: string; topic?: string; seal?: string }>;
 };
 const native = () =>
 	(window as { Capacitor?: Native }).Capacitor?.nativePromise;
@@ -30,18 +30,21 @@ export function updateWidget(ended: number[]): void {
 
 let registered = false;
 
-/** Once a launch: this phone's APNs token to Odin, over the encrypted channel. */
+/**
+ * Once a launch: this phone's APNs token to Odin, over the encrypted channel,
+ * with the key for its notifications' text (none from an older app).
+ */
 export async function registerPush(odinFetch: OdinFetch): Promise<void> {
 	const call = native();
 	if (registered || !call) return;
 	registered = true;
 	try {
-		const { token, topic } = await call("OdinWidget", "pushToken");
+		const { token, topic, seal } = await call("OdinWidget", "pushToken");
 		if (!token || !topic) return;
 		await odinFetch("/push-token", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ token, topic }),
+			body: JSON.stringify({ token, topic, seal }),
 		});
 	} catch {
 		// No push on this phone (or this Odin): the widget updates when the app opens.

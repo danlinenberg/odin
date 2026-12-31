@@ -5,7 +5,8 @@ import UserNotifications
 /// The lock screen widget's side of the screens (renderer/mobile/widget.ts):
 /// `update` saves the end times the board shows for the widget, and
 /// `pushToken` hands back this phone's APNs token and bundle ID, which the
-/// screens send Odin so it can push new counts with the phone locked.
+/// screens send Odin so it can push new counts with the phone locked, with the
+/// key for the notifications' text (SealKey.swift).
 @objc(OdinWidgetPlugin)
 public class OdinWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "OdinWidgetPlugin"
@@ -25,7 +26,9 @@ public class OdinWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         PushToken.request { result in
             switch result {
             case .success(let token):
-                call.resolve(["token": token, "topic": Bundle.main.bundleIdentifier ?? ""])
+                var answer = ["token": token, "topic": Bundle.main.bundleIdentifier ?? ""]
+                answer["seal"] = SealKey.forOdin()
+                call.resolve(answer)
             case .failure(let error):
                 call.reject(error.localizedDescription)
             }

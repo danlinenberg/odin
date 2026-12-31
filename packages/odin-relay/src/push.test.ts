@@ -112,3 +112,33 @@ test("with alert, the push shows a banner with only the count", async () => {
 	);
 	expect(sent[1].headers["apns-push-type"]).toBe("background");
 });
+
+test("a sealed text goes on unread, beside the count, and only with a banner", async () => {
+	const sent: { aps: Record<string, unknown>; sealed?: string }[] = [];
+	const push = pushRoute(config, async (_host, _path, _headers, body) => {
+		sent.push(JSON.parse(body));
+		return { status: 200 };
+	});
+	const ask = (n: string, body: object) =>
+		push(
+			post({ token: n.repeat(64), ended: [1], sandbox: false, ...body }),
+			"ip",
+		);
+	await ask("1", { alert: true, sealed: "c2VhbGVk" });
+	expect(sent[0]?.sealed).toBe("c2VhbGVk");
+	expect(sent[0]?.aps).toEqual({
+		alert: { title: "Odin", body: "A session is waiting on you" },
+		sound: "default",
+		"content-available": 1,
+		"mutable-content": 1,
+	});
+	await ask("2", { sealed: "c2VhbGVk" });
+	expect(sent[1]).toEqual({
+		aps: { "content-available": 1 },
+		ended: [1],
+	} as never);
+	expect((await ask("3", { alert: true, sealed: "a title" })).status).toBe(400);
+	expect(
+		(await ask("4", { alert: true, sealed: "A".repeat(2_801) })).status,
+	).toBe(400);
+});

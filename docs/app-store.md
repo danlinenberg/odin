@@ -112,6 +112,8 @@ Why that is true:
   in `Info.plist` says so: "Odin turns what you say into a reply, using
   Apple's speech recognition."
 - The phone's private key is stored in the iOS Keychain on the device only.
+- Session titles in notifications are encrypted by the user's Odin and opened on
+  the phone. The relay and Apple's push service carry them unread.
 - Odin in the share sheet (the OdinShareExtension target) puts the shared
   images on a named pasteboard that only apps from the same team can read, on
   the device. Nothing leaves the phone until the user picks a session in the
@@ -174,17 +176,18 @@ and phone, filled in App Store Connect.
 
 ## The build
 
-- Version 1.1, build 2 (1.0 is on the App Store, so App Store Connect takes no
+- Version 1.2, build 3 (1.1 is on the App Store, so App Store Connect takes no
   more uploads for it): `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`,
   set once at the project level of the Xcode project, so the app and its
   extensions always carry the same numbers (App Store Connect refuses
   an upload where they differ). Raise the build number for every upload
   there, in the project's Build Settings under Versioning, not in a target's
   General tab, which writes a number for that one target only.
-- Three targets go into the archive: App, OdinShareExtension
-  (`com.danlinenberg.odin.share`, Odin in the share sheet) and
+- Four targets go into the archive: App, OdinShareExtension
+  (`com.danlinenberg.odin.share`, Odin in the share sheet),
   OdinWidgetExtension (`com.danlinenberg.odin.widget`, the lock screen
-  widget). All need the
+  widget) and OdinNotificationExtension
+  (`com.danlinenberg.odin.notification`, the titles in notifications). All need the
   team set under Signing & Capabilities; with automatic signing Xcode
   registers the extensions' App IDs itself. The share extension has no privacy
   manifest of its own because it calls none of the APIs that need a reason:
@@ -238,7 +241,8 @@ file.png` shows the state.
    English (U.S.), the bundle ID, SKU `odin-ios`, full access.
 4. Fill App Information, Pricing (Free) and App Privacy from this page.
 5. In Xcode (`bun run ios` in `apps/mobile`): set the team on the App and
-   OdinShareExtension and OdinWidgetExtension targets, select "Any iOS Device", then Product >
+   OdinShareExtension, OdinWidgetExtension and OdinNotificationExtension
+   targets, select "Any iOS Device", then Product >
    Archive, then Distribute App > App Store Connect > Upload.
 6. Answer the encryption question for the build (see above).
 7. TestFlight > Internal Testing: create a group, add colleagues (they must
