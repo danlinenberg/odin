@@ -23,6 +23,12 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 	const hostStep = electronTrpc.remoteHost.awsHostStep.useQuery(undefined, {
 		refetchInterval: 2_000,
 	});
+	const { data: aws } = electronTrpc.remoteHost.awsSettings.useQuery();
+	const computers = electronTrpc.remoteHost.awsInstances.useQuery(
+		{ profile: aws?.profile, region: aws?.region ?? "us-east-1", tags: [] },
+		{ enabled: !!aws && !remote.data?.host, retry: false },
+	);
+	const isAwsSignedIn = !!computers.data && !computers.error;
 	const team = electronTrpc.agentTalk.settings.useQuery(undefined, {
 		refetchInterval: 30_000,
 	});
@@ -86,6 +92,11 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 					? `New sessions run on ${hostName}`
 					: `${hostName} is ready. Turn on "Run new sessions on the host"`,
 				error: null,
+				halfway: isAwsSignedIn
+					? computers.data?.instances.length
+						? "Signed in to AWS. Now connect a computer"
+						: "Signed in to AWS. No computer for Odin there yet"
+					: undefined,
 			},
 			panel: <RemoteHostSection />,
 		},

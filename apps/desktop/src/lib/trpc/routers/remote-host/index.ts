@@ -243,7 +243,11 @@ import {
 	isAwsSignInExpired,
 	reopenAwsSignIn,
 } from "../terminal/aws-sso";
-import { firstAwsSignIn, saveAwsRole } from "../terminal/aws-sso-setup";
+import {
+	firstAwsSignIn,
+	rolesToPick,
+	saveAwsRole,
+} from "../terminal/aws-sso-setup";
 import { getProcessEnvWithShellEnv } from "../workspaces/utils/shell-env";
 
 const run = promisify(execFile);
@@ -1357,6 +1361,7 @@ export const createRemoteHostRouter = () =>
 					shell.openExternal(url).catch(() => {});
 				}),
 			),
+		awsRolesToPick: publicProcedure.query(() => rolesToPick()),
 		awsSaveRole: publicProcedure
 			.input(z.object({ accountId: z.string(), roleName: z.string() }))
 			.mutation(({ input }) => saveAwsRole(input)),

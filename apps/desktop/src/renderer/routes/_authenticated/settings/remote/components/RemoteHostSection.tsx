@@ -586,7 +586,13 @@ export function RemoteHostSection() {
 				: null;
 
 	const error = instances.error;
-	const hasNoAwsYet = !!error && isProfilesRead && !profiles.length;
+	// Not `error`: each search clears it, and coming back from the browser starts
+	// one, which would take the sign-in off screen halfway.
+	const hasNoAwsYet =
+		isProfilesRead &&
+		!profiles.length &&
+		!instances.data &&
+		instances.errorUpdateCount > 0;
 	// AWS's hosts are offered until one is in use, so also beside machines
 	// over SSH; there, only when the account has some.
 	const offersAws =

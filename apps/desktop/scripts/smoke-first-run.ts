@@ -377,6 +377,18 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.press("Close Slack");
 		await pc.press("Connect Remote computer (AWS)");
 		await pc.sees("AWS access portal address", 40_000);
+		// Coming back from the browser searches AWS again: the sign-in stays.
+		const kept = await pc.page<boolean>(`(async () => {
+			const box = document.querySelector('input[aria-label="AWS access portal address"]');
+			window.dispatchEvent(new Event("blur"));
+			window.dispatchEvent(new Event("focus"));
+			for (let i = 0; i < 40; i++) {
+				await new Promise((r) => setTimeout(r, 50));
+				if (!box?.isConnected) return false;
+			}
+			return !!box;
+		})()`);
+		if (!kept) throw new Error("the AWS sign-in started over on focus");
 		await pc.shoot("connect-aws");
 		await pc.press("Connect Teammates");
 		await pc.sees("Your team link");

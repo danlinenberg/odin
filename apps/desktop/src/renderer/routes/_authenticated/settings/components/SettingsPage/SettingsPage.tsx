@@ -181,21 +181,26 @@ export function StatusDot({
 	configured,
 	identity,
 	error,
+	halfway,
 }: {
 	loading: boolean;
 	configured: boolean;
 	identity: string | null;
 	error: string | null;
+	/** What is done and what is left, before it is connected. */
+	halfway?: string;
 }) {
 	if (loading)
 		return <span className="text-xs text-muted-foreground">checking…</span>;
 	const color = !configured
-		? "bg-muted-foreground/30"
+		? halfway
+			? "bg-attention"
+			: "bg-muted-foreground/30"
 		: error
 			? "bg-danger"
 			: "bg-success";
 	const label = !configured
-		? "Not connected"
+		? (halfway ?? "Not connected")
 		: error
 			? `Failed: ${error}`
 			: (identity ?? "Connected");

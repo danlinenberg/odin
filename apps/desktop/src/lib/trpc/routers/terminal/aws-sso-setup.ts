@@ -122,6 +122,8 @@ let signedIn: {
 	roles: AwsRole[];
 } | null = null;
 
+export const rolesToPick = (): AwsRole[] => signedIn?.roles ?? [];
+
 export async function firstAwsSignIn(
 	{ startUrl, region }: { startUrl: string; region: string },
 	openPage: (url: string) => void,

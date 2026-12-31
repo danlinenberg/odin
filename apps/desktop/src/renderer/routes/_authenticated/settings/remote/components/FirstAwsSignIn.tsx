@@ -16,10 +16,14 @@ export function FirstAwsSignIn({ onSaved }: { onSaved: () => void }) {
 			if (roles.length === 1 && roles[0]) save.mutate(roles[0]);
 		},
 	});
-	const roles = signIn.data ?? [];
+	// Also the roles of a sign-in approved while this was closed.
+	const waiting = electronTrpc.remoteHost.awsRolesToPick.useQuery(undefined, {
+		refetchInterval: 2_000,
+	});
+	const roles = signIn.data ?? waiting.data ?? [];
 	const error = signIn.error ?? save.error;
 
-	if (roles.length > 1)
+	if (roles.length > 0)
 		return (
 			<SettingRow
 				label="Pick the AWS account and role"
