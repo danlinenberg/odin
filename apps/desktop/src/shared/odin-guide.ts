@@ -129,7 +129,7 @@ Four columns: **Working** (blue), **Needs you** (amber), **Final Review** (green
 ## Board header
 - **+ New Task**, **Search tasks** (title, brief, tags, person, repo, PRs), and a filter ("All tasks" by default; Starred / Groups / Tags / Repos / People).
 - **Next in line** is the panel on the left; ▶ Start launches a row, the moon picks it for tonight.
-- **Reminders strip**: reminders whose day came and unread "New reply" pings, with Resume/Open, Snooze and ✕. Nothing shows for finished work: Done on a task hides its reminder, deleting a task drops it, and Done on a session (also Move to Docs and Remind me) stops its pings; Undo or resuming the session brings them back. Hover a reminder to see its whole text; you can select and copy it there or in the strip.
+- **Reminders strip**: reminders whose day came and unread "New reply" pings, with Resume/Open, Snooze and ✕. Open on a task of your own goes to the session working on it, or opens the task in Tasks when none is. Nothing shows for finished work: Done on a task hides its reminder, deleting a task drops it, and Done on a session (also Move to Docs and Remind me) stops its pings; Undo or resuming the session brings them back. Hover a reminder to see its whole text; you can select and copy it there or in the strip.
 
 ## Cards
 - Hover, at the card's bottom right: ☆ Star (pins to top), ✓ Done (always visible in Final Review), the bell Remind me (Later today: the full hours left today, back at that hour; under it a calendar from tomorrow on; only a click on an hour or a day sets it, the month arrows just turn the page).
