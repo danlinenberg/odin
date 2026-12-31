@@ -60,7 +60,9 @@ export function TaskTimeline({
 	const [whole, setWhole] = useState(false);
 	const [note, setNote, markNoteSent] = usePersistedDraft(`note:${row.key}`);
 	const start = async (words: string, onAutopilot: boolean) => {
-		if (await onStart(words, onAutopilot)) markNoteSent();
+		const started = await onStart(words, onAutopilot);
+		if (started) markNoteSent();
+		return started;
 	};
 	const [stoppedAt, setStoppedAt] = useState(0);
 	const sessionId =
@@ -196,10 +198,7 @@ export function TaskTimeline({
 								quiet={suggestAutopilot}
 								actions={actions}
 								onAsk={(text) =>
-									void start(
-										[note.trim(), text].filter(Boolean).join("\n\n"),
-										false,
-									)
+									start([note.trim(), text].filter(Boolean).join("\n\n"), false)
 								}
 							/>
 						)}
@@ -521,7 +520,7 @@ function NotStarted({
 	/** Start Autopilot is the button to press. */
 	quiet: boolean;
 	actions: RowActions;
-	onAsk: (text: string) => void;
+	onAsk: (text: string) => Promise<boolean>;
 }) {
 	const judged = verdict?.line ? verdict : null;
 	return (
@@ -717,10 +716,14 @@ function Now({
 						row={row}
 						actions={actions}
 						onAsk={(text) =>
-							void send(pane.id, text).catch((error) =>
-								toast.error(
-									error instanceof Error ? error.message : String(error),
-								),
+							send(pane.id, text).then(
+								() => true,
+								(error) => {
+									toast.error(
+										error instanceof Error ? error.message : String(error),
+									);
+									return false;
+								},
 							)
 						}
 					/>

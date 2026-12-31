@@ -4,6 +4,7 @@ import {
 	type HostDeps,
 	type HostMessage,
 	idleStopped,
+	inLine,
 	menuAnswerKeys,
 	promptLine,
 } from "./host-delivery";
@@ -62,6 +63,22 @@ function message(
 	};
 	return { msg, typedAt };
 }
+
+describe("inLine", () => {
+	test("a second line to a session waits until the first is sent, also when that fails", async () => {
+		const typed: string[] = [];
+		const send = (text: string, fails = false) =>
+			inLine("pane-line", async () => {
+				typed.push(text);
+				await new Promise((resolve) => setTimeout(resolve, 5));
+				typed.push("Enter");
+				if (fails) throw new Error("lost");
+			});
+		const first = send("one", true).catch(() => undefined);
+		await Promise.all([first, send("two")]);
+		expect(typed).toEqual(["one", "Enter", "two", "Enter"]);
+	});
+});
 
 describe("deliverOnHost", () => {
 	test("a one-line reply to a stopped Claude goes in at its prompt, and is not typed again", async () => {

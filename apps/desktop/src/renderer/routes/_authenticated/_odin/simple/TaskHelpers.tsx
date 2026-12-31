@@ -135,6 +135,9 @@ function More({ row, actions, onHost: picked, onOnHost }: HelperProps) {
 const DRAFT =
 	"Draft my reply to this in my voice. Only show it here, don't send it.";
 
+/** When an ask Odin never took can be made again: opening a closed session takes a while. */
+const ASK_AGAIN_MS = 30_000;
+
 /** The asks people make most, one click each, under the box you write in. */
 export function QuickAsks({
 	row,
@@ -148,9 +151,17 @@ export function QuickAsks({
 	disabled?: boolean;
 	/** What a task nobody started asks. A started one has its brief. */
 	sum?: string;
-	onAsk: (text: string) => void;
+	/** Whether it went. */
+	onAsk: (text: string) => Promise<boolean>;
 }) {
 	const [isSummed, setIsSummed] = useState(false);
+	const [isAsking, setIsAsking] = useState(false);
+	const askDraft = async () => {
+		setIsAsking(true);
+		const went = await onAsk(DRAFT);
+		// These buttons go away once Odin works on it.
+		setTimeout(() => setIsAsking(false), went ? ASK_AGAIN_MS : 0);
+	};
 	const { pane } = row;
 	const sessionId =
 		usePaneMeta((s) => (pane ? s.sessionIdByPane[pane.id] : undefined)) ??
@@ -164,9 +175,9 @@ export function QuickAsks({
 				className="flex flex-wrap gap-2"
 			>
 				{row.url && row.person && (
-					<Btn onClick={() => onAsk(DRAFT)}>
+					<Btn disabled={isAsking} onClick={() => void askDraft()}>
 						<LuPenLine className="size-3" aria-hidden />
-						Draft my reply
+						{isAsking ? "Asking Odin..." : "Draft my reply"}
 					</Btn>
 				)}
 				{canSum && (

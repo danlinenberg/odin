@@ -189,7 +189,7 @@ async function arrivedWithin(
 /** Each pane's deliveries, one after another: two replies typed at once interleave. */
 const lines = new Map<string, Promise<unknown>>();
 
-function inLine<T>(paneId: string, job: () => Promise<T>): Promise<T> {
+export function inLine<T>(paneId: string, job: () => Promise<T>): Promise<T> {
 	const run = (lines.get(paneId) ?? Promise.resolve()).then(job, job);
 	const tail = run.catch(() => undefined);
 	lines.set(paneId, tail);
