@@ -24,7 +24,7 @@ import {
 } from "renderer/stores";
 import {
 	builtInThemes,
-	darkTheme as defaultDarkTheme,
+	greyTheme as defaultDarkTheme,
 	lightTheme as defaultLightTheme,
 	getTerminalColors,
 	parseThemeConfigFile,

@@ -2,8 +2,8 @@ import type { ITheme } from "@xterm/xterm";
 import {
 	builtInThemes,
 	DEFAULT_THEME_ID,
-	darkTheme,
 	getTerminalColors,
+	greyTheme,
 	type Theme,
 	type ThemeMetadata,
 } from "shared/themes";
@@ -17,7 +17,7 @@ export const SYSTEM_THEME_ID = "system";
 
 /** Built-in fallback theme IDs for system mode */
 const DEFAULT_LIGHT_THEME_ID = "light";
-const DEFAULT_DARK_THEME_ID = "dark";
+const DEFAULT_DARK_THEME_ID = DEFAULT_THEME_ID;
 
 interface ThemeState {
 	/** Current active theme ID (can be "system" or a specific theme ID) */
@@ -141,6 +141,7 @@ function applyTheme(theme: Theme): {
 
 	// Update dark/light class
 	updateThemeClass(theme.type);
+	document.documentElement.dataset.theme = theme.id;
 
 	syncThemeToLocalStorage(theme);
 
@@ -421,7 +422,7 @@ export const useThemeStore = create<ThemeState>()(
 // Convenience hooks
 export const useTheme = () => useThemeStore((state) => state.activeTheme);
 export const useResolvedTheme = () =>
-	useThemeStore((state) => state.activeTheme ?? darkTheme);
+	useThemeStore((state) => state.activeTheme ?? greyTheme);
 export const useTerminalTheme = () =>
 	useThemeStore((state) => state.terminalTheme);
 export const useSetTheme = () => useThemeStore((state) => state.setTheme);

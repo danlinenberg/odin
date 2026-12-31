@@ -2,7 +2,7 @@
  * UI state schemas (persisted from renderer zustand stores)
  */
 import type { BaseTabsState } from "shared/tabs-types";
-import type { Theme } from "shared/themes";
+import { DEFAULT_THEME_ID, type Theme } from "shared/themes";
 
 // Re-export for convenience
 export type { BaseTabsState as TabsState, Pane } from "shared/tabs-types";
@@ -37,10 +37,10 @@ export const defaultAppState: AppState = {
 		tabHistoryStacks: {},
 	},
 	themeState: {
-		activeThemeId: "dark",
+		activeThemeId: DEFAULT_THEME_ID,
 		customThemes: [],
 		systemLightThemeId: "light",
-		systemDarkThemeId: "dark",
+		systemDarkThemeId: DEFAULT_THEME_ID,
 	},
 	hotkeysState: {
 		version: 1,

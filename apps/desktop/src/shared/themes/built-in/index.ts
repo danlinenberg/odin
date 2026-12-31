@@ -1,5 +1,6 @@
 import type { Theme } from "../types";
 import { darkTheme } from "./ember";
+import { greyTheme } from "./grey";
 import { lightTheme } from "./light";
 import { molokaiTheme } from "./molokai";
 import { monokaiTheme } from "./monokai";
@@ -7,6 +8,7 @@ import { monokaiTheme } from "./monokai";
  * All built-in themes
  */
 export const builtInThemes: Theme[] = [
+	greyTheme,
 	darkTheme,
 	lightTheme,
 	monokaiTheme,
@@ -14,9 +16,9 @@ export const builtInThemes: Theme[] = [
 ];
 
 /**
- * Default theme ID
+ * What a new install starts with, and what a missing theme falls back to
  */
-export const DEFAULT_THEME_ID = "dark";
+export const DEFAULT_THEME_ID = "grey";
 
 /**
  * Get a built-in theme by ID
@@ -26,4 +28,4 @@ export function getBuiltInTheme(id: string): Theme | undefined {
 }
 
 // Re-export individual themes
-export { darkTheme, lightTheme, molokaiTheme, monokaiTheme };
+export { darkTheme, greyTheme, lightTheme, molokaiTheme, monokaiTheme };

@@ -6,6 +6,7 @@ export {
 	DEFAULT_THEME_ID,
 	darkTheme,
 	getBuiltInTheme,
+	greyTheme,
 	lightTheme,
 	molokaiTheme,
 	monokaiTheme,

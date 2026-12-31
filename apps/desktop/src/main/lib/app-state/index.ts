@@ -13,7 +13,7 @@ let _appState: AppStateDB | null = null;
  * Handles legacy app-state.json files that may have a different structure
  * (e.g., from old electron-store format with keys like "tabs-storage").
  */
-function ensureValidShape(data: Partial<AppState>): AppState {
+export function ensureValidShape(data: Partial<AppState>): AppState {
 	return {
 		tabsState: {
 			...defaultAppState.tabsState,
@@ -21,6 +21,9 @@ function ensureValidShape(data: Partial<AppState>): AppState {
 		},
 		themeState: {
 			...defaultAppState.themeState,
+			// A file from before Odin Grey that lacks these ran with Odin Dark.
+			activeThemeId: "dark",
+			systemDarkThemeId: "dark",
 			...(data.themeState ?? {}),
 		},
 		hotkeysState: {

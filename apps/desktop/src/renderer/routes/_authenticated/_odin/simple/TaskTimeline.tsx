@@ -130,7 +130,11 @@ export function TaskTimeline({
 										? "primary"
 										: "secondary"
 							}
-							className="px-3 py-1.5"
+							className={cn(
+								"px-3 py-1.5",
+								!autopilot &&
+									"grey:bg-none grey:bg-[#2a72d4] grey:text-white grey:ring-transparent grey:hover:bg-[#3a80de]",
+							)}
 							aria-pressed={autopilot}
 							disabled={starting}
 							title={
