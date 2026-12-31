@@ -1,6 +1,6 @@
 import { cn } from "@odin/ui/utils";
 import { type ReactNode, useEffect, useState } from "react";
-import { LuCheck, LuExternalLink } from "react-icons/lu";
+import { LuCheck, LuCloud, LuExternalLink } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { openUrl } from "renderer/stores/in-app-browser";
@@ -154,7 +154,6 @@ export function TaskPane({
 				<TaskTimeline
 					row={row}
 					context={context}
-					tasks={tasks}
 					actions={actions}
 					onStart={(note, autopilot) =>
 						startTask(row, tasks, { autopilot, onHost }, note)
@@ -209,6 +208,18 @@ function Facts({ row, context }: { row: SimpleRow; context: TaskContext }) {
 				</dd>
 				{row.item && <Details item={row.item} />}
 				{row.at > 0 && <Fact name="Updated">{formatRelativeTime(row.at)}</Fact>}
+				{row.pane && (row.pane.odinRemote || row.pane.odinLocalWhy) && (
+					<Fact name="Runs on">
+						{row.pane.odinRemote ? (
+							<>
+								<LuCloud aria-hidden className="size-3" />
+								{row.pane.odinRemote}
+							</>
+						) : (
+							<span title={row.pane.odinLocalWhy}>This computer</span>
+						)}
+					</Fact>
+				)}
 				{row.person && (
 					<Fact name="With">
 						<Face name={row.person} photo={photo} className="size-5" />
@@ -218,7 +229,7 @@ function Facts({ row, context }: { row: SimpleRow; context: TaskContext }) {
 				{row.item && <SourceFacts item={row.item} />}
 			</dl>
 			{row.pane ? (
-				<TaskBrief key={row.pane.id} pane={row.pane} source={row.url} />
+				<TaskBrief key={row.pane.id} pane={row.pane} />
 			) : (
 				<AboutTask context={context} />
 			)}

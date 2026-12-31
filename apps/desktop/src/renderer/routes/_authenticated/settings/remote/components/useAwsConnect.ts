@@ -7,9 +7,8 @@ export function useAwsConnect() {
 		undefined,
 		{ refetchInterval: 1_000 },
 	);
-	const onConnected = () => utils.remoteHost.invalidate();
 	const connect = electronTrpc.remoteHost.awsConnect.useMutation({
-		onSettled: onConnected,
+		onSettled: () => utils.remoteHost.invalidate(),
 	});
 	const status =
 		state?.step === "approve-aws"
@@ -22,5 +21,5 @@ export function useAwsConnect() {
 						? "Setting up your computer. This can take some minutes"
 						: null;
 	const error = state?.error ?? connect.error?.message;
-	return { state, connect, status, error, onConnected };
+	return { state, connect, status, error };
 }

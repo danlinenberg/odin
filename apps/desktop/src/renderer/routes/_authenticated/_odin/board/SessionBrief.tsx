@@ -316,7 +316,7 @@ function AddToMyTodos({ paneId, items }: { paneId: string; items: string[] }) {
 	);
 }
 
-function Section({
+export function Section({
 	label,
 	divided,
 	icon: Icon,
@@ -744,75 +744,30 @@ export function HoverBrief({ sessionId }: { sessionId?: string | null }) {
 	);
 }
 
-export function SessionBrief({
+/**
+ * A session's links in a section per type - its ticket, thread, pull requests
+ * by repo, pages, artifacts, email and the ones you added - with where each
+ * stands. The board's Brief and Simple mode's both show these.
+ */
+export function useBriefLinks({
 	paneId,
-	cwd,
-	claudeSessionId,
-	marker,
-	live,
-	launch = null,
-	starting = false,
-	drop = null,
-	actions,
-	onClose,
+	launch,
+	transcript,
+	open = true,
 }: {
 	paneId: string;
-	cwd: string | null;
-	claudeSessionId: string | null;
-	/** Card title - identifies the transcript for sessions launched without an id. */
-	marker: string;
-	live: boolean;
 	/** The pane's launch brief - the row it was started from. */
 	launch?: string | null;
-	/** Queued or launching: no transcript yet is expected, not an error. */
-	starting?: boolean;
-	/** The board's call that this is a duplicate or can be dropped. */
-	drop?: BriefDrop | null;
-	/** Buttons at the right end of the header. */
-	actions?: React.ReactNode;
-	/** Closes the panel, from the ⓘ Brief chip in its header. */
-	onClose?: () => void;
+	transcript:
+		| { messages: BriefMessage[]; links?: BriefMessage[] }
+		| null
+		| undefined;
+	/** Off screen, nothing is asked of GitHub, Jira or Slack. */
+	open?: boolean;
 }) {
-	const sendKeys = useHotkeyDisplay("SUBMIT").text;
-	// Same lookup Resume uses: the pane's own conversation id, then the legacy
-	// localStorage mirror for panes launched before that was recorded, then -
-	// for the oldest ones, which have neither - the newest transcript in the
-	// session's directory that mentions the task.
-	// Your own notes. Written straight to the persisted store on each keystroke:
-	// it's a handful of characters into localStorage, and anything cleverer
-	// (debounce, save button) can lose the last words you typed.
-	const notes = usePaneMeta((s) => s.notesByPane[paneId] ?? "");
-	const setNotes = usePaneMeta((s) => s.setNotes);
-	const addTodo = usePaneMeta((s) => s.addTodo);
-	const submitNote = () => {
-		addTodo(paneId, notes);
-		setNotes(paneId, "");
-	};
 	// Links you attach yourself - the brief only finds what the transcript quotes.
 	const links = usePaneMeta((s) => s.linksByPane[paneId]) ?? [];
-	const addLink = usePaneMeta((s) => s.addLink);
 	const removeLink = usePaneMeta((s) => s.removeLink);
-	const [draftLink, setDraftLink] = useState("");
-	// Type `@` in the box and Library's artifacts, links, Notion pages, Slack
-	// bookmarks and docs are searchable; picking one adds it, named by its title.
-	const { items: library } = useLibraryItems();
-	const [libraryPick, setLibraryPick] = useState(0);
-	const [libraryClosed, setLibraryClosed] = useState(false);
-	const atToken = libraryClosed ? undefined : fileToken(draftLink);
-	const libraryMatches =
-		atToken === undefined
-			? []
-			: matchLibrary(library, atToken, true, 8).map(({ item }) => item);
-	const activePick = Math.min(
-		libraryPick,
-		Math.max(libraryMatches.length - 1, 0),
-	);
-	const pickLibrary = (item: LibraryItem) => {
-		// A saved doc has no url: it goes in as the file, like a dropped one.
-		addLink(paneId, item.url ?? fileUrl(item.key), item.title);
-		setDraftLink(insertMention(draftLink, "").trim());
-		setLibraryPick(0);
-	};
 	const hiddenUrls = usePaneMeta((s) => s.hiddenByPane[paneId]) ?? [];
 	const setHidden = usePaneMeta((s) => s.setHidden);
 	const hide = (url: string) => setHidden(paneId, url, true);
@@ -821,54 +776,6 @@ export function SessionBrief({
 	const setName = usePaneMeta((s) => s.setName);
 	const [renaming, setRenaming] = useState<string | null>(null);
 
-	const mirrored = usePaneMeta((s) => s.sessionIdByPane[paneId]);
-	const known = claudeSessionId ?? mirrored ?? null;
-	const { data: found, isFetching: isSearching } =
-		electronTrpc.terminal.findClaudeSession.useQuery(
-			{ cwd: cwd ?? "", marker },
-			{ enabled: !known && !!cwd, retry: false },
-		);
-	const sessionId = known ?? found?.sessionId ?? null;
-
-	// The written brief. Slow the first time (a `claude -p` spawn, ~7s), then
-	// cached in the main process until the session says something new.
-	const {
-		data: written,
-		isFetching: isWriting,
-		error,
-	} = electronTrpc.terminal.summarizeClaudeSession.useQuery(
-		{ sessionId: sessionId ?? "" },
-		{
-			enabled: !!sessionId,
-			retry: false,
-			staleTime: 30_000,
-			// A live agent keeps working; an unchanged transcript costs one stat.
-			refetchInterval: live ? 60_000 : false,
-		},
-	);
-
-	// Facts, straight from the transcript - they cost nothing and they're the
-	// part of the panel that stays true while the brief is still being written.
-	const { data: transcript } =
-		electronTrpc.terminal.readClaudeTranscript.useQuery(
-			{ sessionId: sessionId ?? "" },
-			{
-				enabled: !!sessionId,
-				retry: false,
-				refetchInterval: live ? 15_000 : false,
-			},
-		);
-	const facts = transcript ? sessionBrief(transcript.messages) : null;
-	// `credential` is missing until main restarts onto it.
-	const credential = transcript?.credential
-		? credentialFacts(transcript.credential)
-		: null;
-	// The agent's own ACTION ITEMS list, verbatim - the model paraphrasing it
-	// came out as "execute the six action items", which tells you nothing.
-	const todo = transcript ? actionItems(transcript.messages) : [];
-	const askedAt = transcript?.messages.findLast(
-		(m) => m.role === "assistant",
-	)?.at;
 	// `links` is missing until main restarts onto it; the tail still has most.
 	const linkSource = transcript
 		? (transcript.links ?? transcript.messages)
@@ -888,9 +795,6 @@ export function SessionBrief({
 	const foundIssue = linkSource ? jiraIssue(linkSource) : null;
 	const foundArtifacts = linkSource ? artifactLinks(linkSource) : [];
 	const foundEmail = emailLink(launch, linkSource ?? []);
-	// Only rules that actually fired, and on which PR - not every rule the
-	// launch prompt listed. `rules` is missing until main restarts onto it.
-	const rules = transcript?.rules ?? [];
 	// What you hid drops out of its section; the "Hidden" fold below lists it.
 	const isHidden = (url: string) => hiddenUrls.includes(url);
 	const prs = allPrs.filter((pr) => !isHidden(pr.url));
@@ -907,7 +811,7 @@ export function SessionBrief({
 		jiraKey(sourceLink(launch)?.url ?? "") ?? foundIssue?.key ?? null;
 	const { data: ticketLinks = [] } = electronTrpc.work.jiraIssueLinks.useQuery(
 		{ key: ticketKey ?? "" },
-		{ enabled: !!ticketKey, retry: false, staleTime: 60_000 },
+		{ enabled: open && !!ticketKey, retry: false, staleTime: 60_000 },
 	);
 	const yours = links.map((link) =>
 		typeof link === "string" ? { url: link } : (link as BriefLink),
@@ -948,7 +852,7 @@ export function SessionBrief({
 	const { data: previews } = electronTrpc.slack.previews.useQuery(
 		{ urls: slackUrls },
 		{
-			enabled: slackUrls.length > 0,
+			enabled: open && slackUrls.length > 0,
 			retry: false,
 			staleTime: Infinity,
 			// Slack sends `:slightly_smiling_face:`; the link and its hover show 🙂.
@@ -989,7 +893,7 @@ export function SessionBrief({
 	const { data: prStates } = electronTrpc.terminal.pullRequestStates.useQuery(
 		{ urls: stateUrls },
 		{
-			enabled: stateUrls.length > 0,
+			enabled: open && stateUrls.length > 0,
 			retry: false,
 			// A PR the session just linked keeps the others' chips while it loads.
 			placeholderData: (previous) => previous,
@@ -1041,7 +945,7 @@ export function SessionBrief({
 	const { data: jiraStates } = electronTrpc.work.jiraIssueStates.useQuery(
 		{ keys: jiraKeys },
 		{
-			enabled: jiraKeys.length > 0,
+			enabled: open && jiraKeys.length > 0,
 			retry: false,
 			staleTime: 30_000,
 			refetchInterval: 60_000,
@@ -1417,6 +1321,171 @@ export function SessionBrief({
 			)}
 		</>
 	);
+	const hiddenFold = hiddenList.length > 0 && (
+		<details className="group/hidden">
+			<summary className="cursor-pointer list-none text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground hover:text-soft-foreground">
+				<span className="inline-block transition-transform group-open/hidden:rotate-90">
+					›
+				</span>{" "}
+				Hidden ({hiddenList.length})
+			</summary>
+			<div className="mt-1 flex flex-col gap-1">
+				{hiddenList.map(({ url, label }) => (
+					<div key={url} className="group flex items-center gap-1.5">
+						<Hover text={hoverFor(url)}>
+							<button
+								type="button"
+								onClick={() => openUrl(url)}
+								dir="auto"
+								className="min-w-0 flex-1 truncate text-left text-[12px] text-muted-foreground hover:underline"
+							>
+								{label} ↗
+							</button>
+						</Hover>
+						<button
+							type="button"
+							title="Show on the brief again"
+							onClick={() => setHidden(paneId, url, false)}
+							className="ml-auto shrink-0 text-[11px] text-faint-foreground opacity-0 hover:text-soft-foreground group-hover:opacity-100"
+						>
+							show
+						</button>
+					</div>
+				))}
+			</div>
+		</details>
+	);
+	const count =
+		[issue, thread, page, email].filter(Boolean).length +
+		ownPrs.length +
+		artifacts.length +
+		added.length;
+	return { resources, conflictNote, hiddenFold, hoverFor, count };
+}
+
+export function SessionBrief({
+	paneId,
+	cwd,
+	claudeSessionId,
+	marker,
+	live,
+	launch = null,
+	starting = false,
+	drop = null,
+	actions,
+	onClose,
+}: {
+	paneId: string;
+	cwd: string | null;
+	claudeSessionId: string | null;
+	/** Card title - identifies the transcript for sessions launched without an id. */
+	marker: string;
+	live: boolean;
+	/** The pane's launch brief - the row it was started from. */
+	launch?: string | null;
+	/** Queued or launching: no transcript yet is expected, not an error. */
+	starting?: boolean;
+	/** The board's call that this is a duplicate or can be dropped. */
+	drop?: BriefDrop | null;
+	/** Buttons at the right end of the header. */
+	actions?: React.ReactNode;
+	/** Closes the panel, from the ⓘ Brief chip in its header. */
+	onClose?: () => void;
+}) {
+	const sendKeys = useHotkeyDisplay("SUBMIT").text;
+	// Same lookup Resume uses: the pane's own conversation id, then the legacy
+	// localStorage mirror for panes launched before that was recorded, then -
+	// for the oldest ones, which have neither - the newest transcript in the
+	// session's directory that mentions the task.
+	// Your own notes. Written straight to the persisted store on each keystroke:
+	// it's a handful of characters into localStorage, and anything cleverer
+	// (debounce, save button) can lose the last words you typed.
+	const notes = usePaneMeta((s) => s.notesByPane[paneId] ?? "");
+	const setNotes = usePaneMeta((s) => s.setNotes);
+	const addTodo = usePaneMeta((s) => s.addTodo);
+	const submitNote = () => {
+		addTodo(paneId, notes);
+		setNotes(paneId, "");
+	};
+	const addLink = usePaneMeta((s) => s.addLink);
+	const [draftLink, setDraftLink] = useState("");
+	// Type `@` in the box and Library's artifacts, links, Notion pages, Slack
+	// bookmarks and docs are searchable; picking one adds it, named by its title.
+	const { items: library } = useLibraryItems();
+	const [libraryPick, setLibraryPick] = useState(0);
+	const [libraryClosed, setLibraryClosed] = useState(false);
+	const atToken = libraryClosed ? undefined : fileToken(draftLink);
+	const libraryMatches =
+		atToken === undefined
+			? []
+			: matchLibrary(library, atToken, true, 8).map(({ item }) => item);
+	const activePick = Math.min(
+		libraryPick,
+		Math.max(libraryMatches.length - 1, 0),
+	);
+	const pickLibrary = (item: LibraryItem) => {
+		// A saved doc has no url: it goes in as the file, like a dropped one.
+		addLink(paneId, item.url ?? fileUrl(item.key), item.title);
+		setDraftLink(insertMention(draftLink, "").trim());
+		setLibraryPick(0);
+	};
+
+	const mirrored = usePaneMeta((s) => s.sessionIdByPane[paneId]);
+	const known = claudeSessionId ?? mirrored ?? null;
+	const { data: found, isFetching: isSearching } =
+		electronTrpc.terminal.findClaudeSession.useQuery(
+			{ cwd: cwd ?? "", marker },
+			{ enabled: !known && !!cwd, retry: false },
+		);
+	const sessionId = known ?? found?.sessionId ?? null;
+
+	// The written brief. Slow the first time (a `claude -p` spawn, ~7s), then
+	// cached in the main process until the session says something new.
+	const {
+		data: written,
+		isFetching: isWriting,
+		error,
+	} = electronTrpc.terminal.summarizeClaudeSession.useQuery(
+		{ sessionId: sessionId ?? "" },
+		{
+			enabled: !!sessionId,
+			retry: false,
+			staleTime: 30_000,
+			// A live agent keeps working; an unchanged transcript costs one stat.
+			refetchInterval: live ? 60_000 : false,
+		},
+	);
+
+	// Facts, straight from the transcript - they cost nothing and they're the
+	// part of the panel that stays true while the brief is still being written.
+	const { data: transcript } =
+		electronTrpc.terminal.readClaudeTranscript.useQuery(
+			{ sessionId: sessionId ?? "" },
+			{
+				enabled: !!sessionId,
+				retry: false,
+				refetchInterval: live ? 15_000 : false,
+			},
+		);
+	const facts = transcript ? sessionBrief(transcript.messages) : null;
+	// `credential` is missing until main restarts onto it.
+	const credential = transcript?.credential
+		? credentialFacts(transcript.credential)
+		: null;
+	// The agent's own ACTION ITEMS list, verbatim - the model paraphrasing it
+	// came out as "execute the six action items", which tells you nothing.
+	const todo = transcript ? actionItems(transcript.messages) : [];
+	const askedAt = transcript?.messages.findLast(
+		(m) => m.role === "assistant",
+	)?.at;
+	// Only rules that actually fired, and on which PR - not every rule the
+	// launch prompt listed. `rules` is missing until main restarts onto it.
+	const rules = transcript?.rules ?? [];
+	const { resources, conflictNote, hiddenFold, hoverFor } = useBriefLinks({
+		paneId,
+		launch,
+		transcript,
+	});
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: drop zone - a file dropped anywhere on the brief becomes one of your links
@@ -1569,40 +1638,7 @@ export function SessionBrief({
 						</div>
 					</details>
 				)}
-				{hiddenList.length > 0 && (
-					<details className="group/hidden">
-						<summary className="cursor-pointer list-none text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground hover:text-soft-foreground">
-							<span className="inline-block transition-transform group-open/hidden:rotate-90">
-								›
-							</span>{" "}
-							Hidden ({hiddenList.length})
-						</summary>
-						<div className="mt-1 flex flex-col gap-1">
-							{hiddenList.map(({ url, label }) => (
-								<div key={url} className="group flex items-center gap-1.5">
-									<Hover text={hoverFor(url)}>
-										<button
-											type="button"
-											onClick={() => openUrl(url)}
-											dir="auto"
-											className="min-w-0 flex-1 truncate text-left text-[12px] text-muted-foreground hover:underline"
-										>
-											{label} ↗
-										</button>
-									</Hover>
-									<button
-										type="button"
-										title="Show on the brief again"
-										onClick={() => setHidden(paneId, url, false)}
-										className="ml-auto shrink-0 text-[11px] text-faint-foreground opacity-0 hover:text-soft-foreground group-hover:opacity-100"
-									>
-										show
-									</button>
-								</div>
-							))}
-						</div>
-					</details>
-				)}
+				{hiddenFold}
 				{facts && (
 					<div className="pt-2 text-[11px] text-muted-foreground">
 						{facts.turns} turns

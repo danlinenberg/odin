@@ -16,6 +16,7 @@ import {
 	LuChevronDown,
 	LuChevronRight,
 	LuClipboardCheck,
+	LuCloud,
 	LuExternalLink,
 	LuListFilter,
 	LuPlus,
@@ -727,6 +728,7 @@ type Tone = "attention" | "working" | "brand" | "success" | "neutral";
 /** Whose turn a group is, as Odin's own colours say it everywhere. */
 const TONE: Record<string, Tone> = {
 	needs: "attention",
+	finished: "success",
 	progress: "working",
 	tonight: "brand",
 };
@@ -923,6 +925,9 @@ function TaskRow({
 						>
 							{title}
 						</span>
+						{isChild && row.pane?.odinRemote && (
+							<RemoteMark host={row.pane.odinRemote} />
+						)}
 						<span
 							className={cn(
 								"shrink-0 text-[12px] text-muted-foreground tabular-nums group-hover:invisible",
@@ -941,6 +946,9 @@ function TaskRow({
 					</span>
 					{!isChild && (
 						<span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+							{row.pane?.odinRemote && (
+								<RemoteMark host={row.pane.odinRemote} />
+							)}
 							{row.high && <span className={cn(CHIP, PILL.danger)}>High</span>}
 							{offered && (
 								<span className={cn(CHIP, PILL.brand)}>Odin can do it</span>
@@ -985,6 +993,21 @@ function TaskRow({
 		</RowMenu>
 	);
 }
+
+/** Its session runs on the remote host, not on this computer. */
+const RemoteMark = ({ host }: { host: string }) => (
+	<span
+		title={`Runs on ${host}. It goes on when your computer sleeps`}
+		className={cn(
+			CHIP,
+			PILL.neutral,
+			"flex items-center gap-1 text-[12px] text-muted-foreground",
+		)}
+	>
+		<LuCloud aria-hidden className="size-3" />
+		Remote
+	</span>
+);
 
 function QuickAction({
 	label,
@@ -1035,18 +1058,11 @@ function NewTask({
 	const nightStart = useNextInLinePrompt((s) => s.offHours.start);
 	const [value, setValue, markSent] = usePersistedDraft("simple-new-task");
 	const [when, setWhen] = useState<NewWhen>("now");
-	const [starting, setStarting] = useState(false);
-	const create = async () => {
-		if (!value.trim() || starting) return;
-		setStarting(true);
-		try {
-			const key = await createTask(value, when);
-			if (!key) return;
-			markSent();
-			onAdded(key, when);
-		} finally {
-			setStarting(false);
-		}
+	const create = () => {
+		const key = createTask(value, when);
+		if (!key) return;
+		markSent();
+		onAdded(key, when);
 	};
 	const { text, change, submit, attach, saving, chips } = useAttachments({
 		value,
@@ -1098,8 +1114,8 @@ function NewTask({
 				<Btn className="ml-auto" onClick={onClose}>
 					Cancel
 				</Btn>
-				<Btn look="primary" type="submit" disabled={isEmpty || starting}>
-					{starting ? "Starting..." : NEW_WHEN[when].button}
+				<Btn look="primary" type="submit" disabled={isEmpty}>
+					{NEW_WHEN[when].button}
 				</Btn>
 			</div>
 			<p className="text-[11px] text-muted-foreground">

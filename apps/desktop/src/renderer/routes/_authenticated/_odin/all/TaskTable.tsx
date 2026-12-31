@@ -257,7 +257,7 @@ export function useTaskRows(onSlackStarted?: () => void, onBoard = false) {
 		[reading],
 	);
 	// The board's own poll (one shared query): an ended session is not Working.
-	const { data: daemonSessions } =
+	const { data: daemonSessions, refetch: refreshSessions } =
 		electronTrpc.terminal.listDaemonSessions.useQuery(undefined, {
 			refetchInterval: 5_000,
 		});
@@ -275,6 +275,7 @@ export function useTaskRows(onSlackStarted?: () => void, onBoard = false) {
 		...start,
 		/** Is this session's terminal still up; undefined until the poll answers. */
 		sessionAlive: (paneId: string) => alivePaneIds?.has(paneId),
+		refreshSessions,
 		statuses,
 		types,
 		reminders,

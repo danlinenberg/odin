@@ -30,9 +30,6 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 	const needsGithub = !host && !!aws.state?.needsGithub;
 	const [isRemoteDetailed, setRemoteDetailed] = useState(false);
 	const asksAddress = !host && !isRemoteDetailed && !!aws.state?.isFirst;
-	const turnOn = electronTrpc.remoteHost.setOn.useMutation({
-		onSettled: aws.onConnected,
-	});
 	const team = electronTrpc.agentTalk.settings.useQuery(undefined, {
 		refetchInterval: 30_000,
 	});
@@ -101,21 +98,15 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 				configured: !!host?.on,
 				identity: `New sessions run on ${hostName}`,
 				error: null,
-				halfway: turnOn.isPending
-					? "Approve Claude in your browser"
-					: (aws.status ?? undefined),
+				halfway: aws.status ?? undefined,
 			},
-			connectNow: host
-				? () => turnOn.mutate(true)
-				: aws.state && (!aws.state.isFirst || aws.state.startUrl)
+			connectNow:
+				host || (aws.state && (!aws.state.isFirst || aws.state.startUrl))
 					? () => aws.connect.mutate(null)
 					: undefined,
-			isBusy: !!aws.status || turnOn.isPending,
+			isBusy: !!aws.status,
 			// The address form shows its own.
-			error:
-				asksAddress && openRow === "remote"
-					? null
-					: (turnOn.error?.message ?? aws.error),
+			error: asksAddress && openRow === "remote" ? null : aws.error,
 			panel: !asksAddress ? (
 				<RemoteHostSection />
 			) : (

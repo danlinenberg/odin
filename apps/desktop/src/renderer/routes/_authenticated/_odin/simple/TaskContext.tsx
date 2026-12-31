@@ -9,7 +9,7 @@ import { Linked } from "../all/TaskDetails";
 import { useTaskMeta } from "../all/task-meta";
 import { useTeammate } from "../components/PersonChip";
 import { Face } from "../components/TeammateFaces";
-import { HEADING, Part } from "./TaskBrief";
+import { Part } from "./TaskBrief";
 import { contextText, shownFacts, worthBrief } from "./task-context";
 import type { SimpleRow } from "./use-simple-rows";
 
@@ -247,7 +247,7 @@ function Message({ ts, who, me, queued, text, files }: ShownMessage) {
 					</p>
 				)}
 				{files.length > 0 && (
-					<p className={cn(HEADING, "flex items-center gap-1 text-[12px]")}>
+					<p className="mb-0.5 flex items-center gap-1 text-[12px] text-muted-foreground">
 						<LuPaperclip className="size-3 shrink-0" aria-hidden />
 						{files.join(", ")}
 					</p>
