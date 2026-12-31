@@ -82,7 +82,19 @@ describe("groupsOf", () => {
 					});
 		const shown = groupsOf(rows).flatMap((g) => g.rows.map((r) => r.key));
 		expect(shown.sort()).toEqual(rows.map((r) => r.key).sort());
-		expect(needsYouCount(rows)).toBe(8);
+		expect(needsYouCount(rows)).toBe(4);
+	});
+
+	it("keeps finished work apart from questions", () => {
+		const row = { place: "today" as const, due: null, at: 0, high: false };
+		const groups = groupsOf([
+			{ ...row, key: "result", status: "review" },
+			{ ...row, key: "question", status: "needs" },
+		]);
+		expect(groups.map((g) => [g.id, g.rows[0]?.key])).toEqual([
+			["needs", "question"],
+			["finished", "result"],
+		]);
 	});
 
 	it("puts what is for now first, then high priority, then the nearest date", () => {

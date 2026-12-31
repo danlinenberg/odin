@@ -79,9 +79,6 @@ export interface SimpleGroup<R> {
 	rows: R[];
 }
 
-const waitsOnYou = (row: Placed) =>
-	row.status === "needs" || row.status === "review";
-
 const isToday = (row: Placed) => row.place === "now" || row.place === "today";
 
 /** Whose turn it is: Odin's while it works on a task or will start it tonight. */
@@ -98,9 +95,15 @@ const GROUPS: {
 	{
 		id: "needs",
 		label: "Needs you",
-		hint: "questions and finished work",
+		hint: "Odin waits for your answer",
 		needsYou: true,
-		has: (row) => isToday(row) && waitsOnYou(row),
+		has: (row) => isToday(row) && row.status === "needs",
+	},
+	{
+		id: "finished",
+		label: "Finished",
+		hint: "check these and mark them as done",
+		has: (row) => isToday(row) && row.status === "review",
 	},
 	{
 		id: "progress",
@@ -254,4 +257,4 @@ export const rowWith = <
 
 /** How many tasks wait on you today: the yellow count beside Tasks. */
 export const needsYouCount = (rows: readonly Placed[]): number =>
-	rows.filter((row) => waitsOnYou(row) && isToday(row)).length;
+	rows.filter((row) => row.status === "needs" && isToday(row)).length;

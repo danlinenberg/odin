@@ -18,6 +18,7 @@ import {
 } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useSimpleMode } from "renderer/stores/simple-mode";
+import { neverTurnedOn } from "shared/never-turned-on";
 import { useTalkWithTeammate } from "../board/AgentTalkPanel";
 import { useReplyWatch, watchConditions } from "../components/ReplyWatch";
 import { useCheckOne } from "../hooks/useBacklogReview";
@@ -37,7 +38,7 @@ export interface StartWith {
 interface HelperProps {
 	row: SimpleRow;
 	actions: RowActions;
-	/** Undefined: as the remote host's own switch says. */
+	/** Undefined: on the remote host, unless you turned it off in Settings. */
 	onHost: boolean | undefined;
 	onOnHost: (on: boolean) => void;
 }
@@ -65,7 +66,9 @@ function More({ row, actions, onHost: picked, onOnHost }: HelperProps) {
 	const openInFull = useOpenInFull();
 	const { teammates } = useTalkWithTeammate();
 	const { data: remote } = electronTrpc.remoteHost.get.useQuery();
-	const onHost = picked ?? remote?.host?.on ?? false;
+	const host = remote?.host;
+	// The first task started here turns the host on.
+	const onHost = picked ?? (!!host && (host.on || neverTurnedOn(host)));
 	return (
 		<section aria-label="More for this task" className="flex flex-col gap-1.5">
 			{!teammates.length && (
