@@ -112,10 +112,6 @@ export async function cloudOnly(): Promise<CloudOnly> {
 		});
 		asking = { key, answer };
 	}
-	// The last answer holds while GitHub is asked again.
-	if (known) {
-		void asking?.answer.catch(() => {});
-		return known;
-	}
-	return asking?.answer ?? "unknown";
+	const answer = await asking.answer;
+	return answer === "unknown" ? (known ?? "unknown") : answer;
 }
