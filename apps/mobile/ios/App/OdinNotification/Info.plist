@@ -27,7 +27,7 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).NotificationService</string>
 	</dict>
-	<key>OdinAppGroup</key>
-	<string>group.$(ODIN_BUNDLE_ID)</string>
+	<key>OdinKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(ODIN_BUNDLE_ID).notification</string>
 </dict>
 </plist>
