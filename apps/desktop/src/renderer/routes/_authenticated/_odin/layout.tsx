@@ -631,9 +631,9 @@ function OdinShell() {
 	};
 
 	return (
-		// The faint violet light over the top-left of every page is the shell's
-		// - it's what keeps a dark, mostly-neutral app from reading as grey.
-		<div className="flex h-full w-full flex-col bg-background grey:bg-none bg-[radial-gradient(1200px_420px_at_18%_-160px,color-mix(in_oklab,var(--primary)_13%,transparent),transparent_70%)] text-foreground">
+		// The faint light over the top-left of every page (violet, blue in Odin
+		// Grey) is the shell's - it keeps a mostly-neutral app from looking flat.
+		<div className="flex h-full w-full flex-col bg-background bg-[radial-gradient(1200px_420px_at_18%_-160px,color-mix(in_oklab,var(--page-light)_13%,transparent),transparent_70%)] text-foreground">
 			<ShellRunners
 				activeProfileId={activeProfileId}
 				isProfileLoading={isProfileLoading}
@@ -652,7 +652,7 @@ function OdinShell() {
 					style={{ width: isMac ? `${84 / zoomFactor}px` : "16px" }}
 				/>
 				<ZoomStable enabled={isMac}>
-					<span className="bg-gradient-to-r from-primary-ink to-primary bg-clip-text text-xs font-bold text-transparent">
+					<span className="bg-gradient-to-r from-primary-ink to-primary grey:to-working bg-clip-text text-xs font-bold text-transparent">
 						{workConfig?.isDev ? "Odin Dev" : "Odin"}
 					</span>
 				</ZoomStable>

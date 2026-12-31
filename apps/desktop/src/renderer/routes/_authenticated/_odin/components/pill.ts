@@ -10,7 +10,7 @@
 export const PILL = {
 	/** Odin's own doing - Night Agent, auto-started, automations, merged. */
 	brand:
-		"bg-gradient-to-r from-primary/30 to-working/15 text-primary-ink glow-primary grey:from-working/30 grey:text-working-ink",
+		"bg-gradient-to-r from-primary/30 to-working/15 text-primary-ink glow-primary grey:glow-working grey:from-working/30 grey:text-working-ink",
 	/** In flight - a running agent, a live session. */
 	working:
 		"bg-gradient-to-r from-working/30 to-primary/15 text-working-ink glow-working",

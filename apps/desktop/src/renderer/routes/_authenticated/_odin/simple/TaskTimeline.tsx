@@ -197,8 +197,9 @@ export function TaskTimeline({
 							}
 							className={cn(
 								"px-3 py-1.5",
-								!autopilot &&
-									"grey:bg-none grey:bg-[#2a72d4] grey:text-white grey:ring-transparent grey:hover:bg-[#3a80de]",
+								autopilot
+									? "grey:bg-working/20 grey:text-working-ink grey:ring-working/40"
+									: "grey:bg-none grey:bg-[#2a72d4] grey:text-white grey:ring-transparent grey:hover:bg-[#3a80de]",
 							)}
 							aria-pressed={autopilot}
 							disabled={starting || (!pane && noteBox.saving)}
@@ -554,9 +555,21 @@ function LooksDone({ row, actions }: { row: SimpleRow; actions: RowActions }) {
 
 /** The step it is at now, one colour a state: the box, its label and its marker. */
 const BOX = {
-	attention: ["border-attention/60", "text-attention-ink", "bg-attention"],
-	working: ["border-working/60", "text-working-ink", "bg-working"],
-	success: ["border-success/60", "text-success-ink", "bg-success"],
+	attention: [
+		"border-attention/60 grey:shadow-[0_0_24px_-8px_color-mix(in_oklab,var(--attention)_60%,transparent)]",
+		"text-attention-ink",
+		"bg-attention",
+	],
+	working: [
+		"border-working/60 grey:shadow-[0_0_24px_-8px_color-mix(in_oklab,var(--working)_60%,transparent)]",
+		"text-working-ink",
+		"bg-working",
+	],
+	success: [
+		"border-success/60 grey:shadow-[0_0_24px_-8px_color-mix(in_oklab,var(--success)_60%,transparent)]",
+		"text-success-ink",
+		"bg-success",
+	],
 	brand: ["border-primary/60", "text-primary-ink", "bg-primary"],
 	neutral: ["border-border", "text-soft-foreground", "bg-muted-foreground"],
 } as const;
