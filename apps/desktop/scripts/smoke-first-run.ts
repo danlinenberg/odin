@@ -187,8 +187,12 @@ class Computer {
 		let url: string | undefined;
 		for (let i = 0; i < 120 && !url; i++) {
 			await sleep(500);
-			const port =
-				existsSync(portFile) && readFileSync(portFile, "utf8").split("\n")[0];
+			let port = "";
+			try {
+				port = readFileSync(portFile, "utf8").split("\n")[0];
+			} catch {
+				// Not there yet, or Windows has it locked while Chromium writes it.
+			}
 			if (!port) continue;
 			const targets = (await fetch(`http://127.0.0.1:${port}/json/list`)
 				.then((r) => r.json())
