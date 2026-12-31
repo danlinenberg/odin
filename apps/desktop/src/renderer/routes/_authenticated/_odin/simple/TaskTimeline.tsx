@@ -20,7 +20,7 @@ import { useTaskMeta } from "../all/task-meta";
 import { AGENT_TALK, ConversationTurns } from "../board/AgentTalkPanel";
 import { AnswerItem, useSendToSession } from "../board/AnswerItem";
 import { LiveTurn, openChatFile, userText } from "../board/ChatView";
-import { useTeammate } from "../components/PersonChip";
+import { useMyPhoto, useTeammate } from "../components/PersonChip";
 import { useAttachments } from "../components/TaskBox";
 import { Face } from "../components/TeammateFaces";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
@@ -301,11 +301,17 @@ function Step({
 
 const DISC = "flex size-7 items-center justify-center rounded-full";
 
-const YOU = (
-	<span className={cn(DISC, "bg-primary/15 text-primary-ink")}>
-		<LuUser className="size-3.5" />
-	</span>
-);
+/** My photo, or a plain figure when Slack and Jira have none. */
+function You() {
+	const photo = useMyPhoto();
+	return photo ? (
+		<Face name="You" photo={photo} className="size-7 text-[12px]" />
+	) : (
+		<span className={cn(DISC, "bg-primary/15 text-primary-ink")}>
+			<LuUser className="size-3.5" />
+		</span>
+	);
+}
 
 const ODIN_DID = (
 	<span className={cn(DISC, "bg-success/15 text-success-ink")}>
@@ -335,7 +341,7 @@ function Origin({ row }: { row: SimpleRow }) {
 				who ? (
 					<Face name={who} photo={photo} className="size-7 text-[12px]" />
 				) : (
-					YOU
+					<You />
 				)
 			}
 			who={who ? `${who} wrote` : "You added this"}
@@ -402,7 +408,7 @@ function Past({ steps }: { steps: TimelineStep[] }) {
 
 const YouSaid = ({ text }: { text: string | null }) =>
 	text ? (
-		<Step marker={YOU} who="You">
+		<Step marker={<You />} who="You">
 			<Quote>
 				<p className="line-clamp-4">{myWords(text)}</p>
 			</Quote>
