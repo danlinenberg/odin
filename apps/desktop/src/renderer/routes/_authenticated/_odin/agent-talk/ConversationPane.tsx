@@ -197,7 +197,6 @@ export function ConversationPane({ c }: { c: InboxRow }) {
 			</header>
 			<ConversationTurns c={c} className="min-h-0 flex-1 px-6 py-4" />
 			{live &&
-				!c.outOfTurns &&
 				(c.paused ? (
 					<div className="flex items-center gap-3 border-t border-border px-6 py-3 text-[12px] text-muted-foreground">
 						<span className="min-w-0 flex-1">

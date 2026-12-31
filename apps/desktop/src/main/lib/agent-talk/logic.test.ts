@@ -21,6 +21,7 @@ import {
 	nameFromSlack,
 	notRelated,
 	notSentNote,
+	outOfTurns,
 	type Peer,
 	parseTeamLink,
 	pickPerson,
@@ -101,6 +102,14 @@ describe("turnRefusal", () => {
 		expect(
 			turnRefusal({ members, messages: turns(MAX_TURNS + 20) }, "hi"),
 		).toContain(`${MAX_TURNS + 20} turns`);
+	});
+	test("a person's own turn starts the count again", () => {
+		const full = [...turns(MAX_TURNS), { user: true }];
+		expect(turnRefusal({ messages: full }, "hi")).toBeNull();
+		expect(outOfTurns({ messages: [...full, ...turns(MAX_TURNS - 1)] })).toBe(
+			false,
+		);
+		expect(outOfTurns({ messages: [...full, ...turns(MAX_TURNS)] })).toBe(true);
 	});
 });
 
