@@ -8,8 +8,8 @@ import { monokaiTheme } from "./monokai";
  * All built-in themes
  */
 export const builtInThemes: Theme[] = [
-	greyTheme,
 	darkTheme,
+	greyTheme,
 	lightTheme,
 	monokaiTheme,
 	molokaiTheme,
@@ -18,7 +18,7 @@ export const builtInThemes: Theme[] = [
 /**
  * What a new install starts with, and what a missing theme falls back to
  */
-export const DEFAULT_THEME_ID = "grey";
+export const DEFAULT_THEME_ID = "dark";
 
 /**
  * Get a built-in theme by ID

@@ -1,7 +1,7 @@
 import type { Theme } from "../types";
 
 /**
- * Grey theme - the default for a new install. Neutral surfaces, white for the
+ * Grey theme. Neutral surfaces, white for the
  * main thing to do, and colour only for a state. What isn't a surface (status
  * hues, links, flat buttons) is under data-theme="grey" in globals.css and the
  * `grey:` classes in pill.ts.

@@ -152,7 +152,7 @@
 	--danger-ink: color-mix(in oklab, var(--danger) 70%, black);
 }
 
-/* Odin Grey, a new install's theme: the surfaces the first paint needs before
+/* Odin Grey: the surfaces the first paint needs before
    the theme store hydrates, and what the store doesn't hold. */
 :root[data-theme="grey"] {
 	--background: #1a1a1a;

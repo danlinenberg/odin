@@ -9,7 +9,7 @@
 		);
 		// Nothing saved yet: a new install, which starts with DEFAULT_THEME_ID.
 		document.documentElement.dataset.theme =
-			localStorage.getItem("theme-id") ?? "grey";
+			localStorage.getItem("theme-id") ?? "dark";
 	} catch (_e) {
 		document.documentElement.classList.add("dark");
 	}

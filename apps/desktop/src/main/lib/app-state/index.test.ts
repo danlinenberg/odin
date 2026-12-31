@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { ensureValidShape } from "./index";
 import { defaultAppState } from "./schemas";
 
-test("a new install starts with Odin Grey", () => {
+test("a new install starts with Odin Dark", () => {
 	const { themeState } = ensureValidShape(defaultAppState);
-	expect(themeState.activeThemeId).toBe("grey");
-	expect(themeState.systemDarkThemeId).toBe("grey");
+	expect(themeState.activeThemeId).toBe("dark");
+	expect(themeState.systemDarkThemeId).toBe("dark");
 });
 
 test("an install from before Odin Grey keeps Odin Dark", () => {
