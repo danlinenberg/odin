@@ -63,7 +63,14 @@ const sendBoard = (column: string, statusAt: number, phoneAt?: number) => {
 		board,
 		JSON.stringify({
 			sessions: [
-				{ paneId: "p", sessionId: SESSION, column, statusAt, phoneAt },
+				{
+					paneId: "p",
+					title: "Ship it",
+					sessionId: SESSION,
+					column,
+					statusAt,
+					phoneAt,
+				},
 			],
 		}),
 	);
@@ -170,7 +177,7 @@ test("a question on the screen notifies too, though no turn ended", async () => 
 	]);
 	// The same question later is the same end time.
 	const first = await endedTurns();
-	expect(first).toHaveLength(1);
+	expect(first.map((turn) => turn.title)).toEqual(["Ship it"]);
 	pass(120_000);
 	expect(await endedTurns()).toEqual(first);
 });

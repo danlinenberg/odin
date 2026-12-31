@@ -244,13 +244,21 @@ export async function endedTurns(now = Date.now()): Promise<Ended[]> {
 				used[session.sessionId] ?? 0,
 				session.card?.phoneAt ?? 0,
 			);
-			return { column: status, statusAt, phoneAt };
+			return { session, column: status, statusAt, phoneAt };
 		}),
 	);
-	return recentlyEnded(rows, now).map((row) => ({
-		at: row.statusAt,
-		forPhone: endedForPhone(row.statusAt, row.phoneAt),
-	}));
+	return Promise.all(
+		recentlyEnded(rows, now).map(async (row) => {
+			const forPhone = endedForPhone(row.statusAt, row.phoneAt);
+			return {
+				at: row.statusAt,
+				forPhone,
+				title: forPhone
+					? await namedText(await titleOf(row.session), slackName)
+					: undefined,
+			};
+		}),
+	);
 }
 
 async function sessionOrThrow(paneId: string) {

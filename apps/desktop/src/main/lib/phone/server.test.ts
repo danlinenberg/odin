@@ -141,6 +141,16 @@ test("a phone's push token is kept on its own entry, and nothing else is", async
 		token,
 		topic: "com.example.odin",
 	});
+	// The updated app adds the key its notifications' text is encrypted with.
+	const seal = Buffer.alloc(32, 7).toString("base64");
+	const withKey = { token, topic: "com.example.odin", seal };
+	expect((await send({ ...withKey, seal: "short" })).status).toBe(400);
+	expect((await send(withKey)).status).toBe(204);
+	expect(hostSyncs).toBe(syncsBefore + 2);
+	const saved = JSON.parse(readFileSync(trustFiles.devices, "utf8"));
+	expect(saved.find((d: { key: string }) => d.key === mine)?.push).toEqual(
+		withKey,
+	);
 	paired.close();
 });
 

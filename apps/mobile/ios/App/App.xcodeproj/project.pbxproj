@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B1DE71000000000000000001 /* SealKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE71000000000000000003 /* SealKey.swift */; };
+		B1DE71000000000000000002 /* SealKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE71000000000000000003 /* SealKey.swift */; };
+		B1DE71000000000000000004 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE71000000000000000005 /* NotificationService.swift */; };
+		B1DE71000000000000000006 /* OdinNotificationExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B1DE71000000000000000007 /* OdinNotificationExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B1DE70000000000000000001 /* OdinWidgetPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE70000000000000000002 /* OdinWidgetPlugin.swift */; };
 		B1DE70000000000000000003 /* EndedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE70000000000000000005 /* EndedStore.swift */; };
 		B1DE70000000000000000004 /* EndedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE70000000000000000005 /* EndedStore.swift */; };
@@ -45,6 +49,13 @@
 			remoteGlobalIDString = B1DE70000000000000000010;
 			remoteInfo = OdinWidgetExtension;
 		};
+		B1DE71000000000000000008 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B1DE71000000000000000010;
+			remoteInfo = OdinNotificationExtension;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -56,6 +67,7 @@
 			files = (
 				DB39B6281DDD995DA2455CB0 /* OdinShareExtension.appex in Embed Foundation Extensions */,
 				B1DE7000000000000000000C /* OdinWidgetExtension.appex in Embed Foundation Extensions */,
+				B1DE71000000000000000006 /* OdinNotificationExtension.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -89,6 +101,11 @@
 		B1DE70000000000000000009 /* OdinWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OdinWidget.entitlements; sourceTree = "<group>"; };
 		B1DE7000000000000000000A /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		B1DE7000000000000000000B /* OdinWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OdinWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B1DE71000000000000000003 /* SealKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SealKey.swift; sourceTree = "<group>"; };
+		B1DE71000000000000000005 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
+		B1DE71000000000000000007 /* OdinNotificationExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OdinNotificationExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B1DE71000000000000000009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B1DE7100000000000000000A /* OdinNotification.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OdinNotification.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -115,6 +132,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B1DE71000000000000000012 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -127,6 +151,7 @@
 				9C71B5C12AEE14D486548852 /* Frameworks */,
 				DDDAE7D96778276CD15759E8 /* OdinShareExtension */,
 				B1DE7000000000000000000F /* OdinWidget */,
+				B1DE7100000000000000000F /* OdinNotification */,
 			);
 			sourceTree = "<group>";
 		};
@@ -136,6 +161,7 @@
 				504EC3041FED79650016851F /* App.app */,
 				6D4C9DC0A535F07BF39BF544 /* OdinShareExtension.appex */,
 				B1DE7000000000000000000B /* OdinWidgetExtension.appex */,
+				B1DE71000000000000000007 /* OdinNotificationExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -199,6 +225,17 @@
 			path = OdinWidget;
 			sourceTree = "<group>";
 		};
+		B1DE7100000000000000000F /* OdinNotification */ = {
+			isa = PBXGroup;
+			children = (
+				B1DE71000000000000000005 /* NotificationService.swift */,
+				B1DE71000000000000000003 /* SealKey.swift */,
+				B1DE71000000000000000009 /* Info.plist */,
+				B1DE7100000000000000000A /* OdinNotification.entitlements */,
+			);
+			path = OdinNotification;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -216,6 +253,7 @@
 			dependencies = (
 				C8CC36EF06742060A1B5A5EE /* PBXTargetDependency */,
 				B1DE7000000000000000000E /* PBXTargetDependency */,
+				B1DE7100000000000000000E /* PBXTargetDependency */,
 			);
 			name = App;
 			packageProductDependencies = (
@@ -259,6 +297,23 @@
 			productReference = B1DE7000000000000000000B /* OdinWidgetExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		B1DE71000000000000000010 /* OdinNotificationExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B1DE71000000000000000016 /* Build configuration list for PBXNativeTarget "OdinNotificationExtension" */;
+			buildPhases = (
+				B1DE71000000000000000011 /* Sources */,
+				B1DE71000000000000000012 /* Frameworks */,
+				B1DE71000000000000000013 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = OdinNotificationExtension;
+			productName = OdinNotificationExtension;
+			productReference = B1DE71000000000000000007 /* OdinNotificationExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -294,6 +349,7 @@
 				504EC3031FED79650016851F /* App */,
 				AF50C7D0D454AF7B9A477C3E /* OdinShareExtension */,
 				B1DE70000000000000000010 /* OdinWidgetExtension */,
+				B1DE71000000000000000010 /* OdinNotificationExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -327,6 +383,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B1DE71000000000000000013 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -341,6 +404,7 @@
 				0B37612803228485565E2DB6 /* OdinShare.swift in Sources */,
 				B1DE70000000000000000001 /* OdinWidgetPlugin.swift in Sources */,
 				B1DE70000000000000000003 /* EndedStore.swift in Sources */,
+				B1DE71000000000000000001 /* SealKey.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -361,6 +425,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B1DE71000000000000000011 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B1DE71000000000000000004 /* NotificationService.swift in Sources */,
+				B1DE71000000000000000002 /* SealKey.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -375,6 +448,12 @@
 			name = OdinWidgetExtension;
 			target = B1DE70000000000000000010 /* OdinWidgetExtension */;
 			targetProxy = B1DE7000000000000000000D /* PBXContainerItemProxy */;
+		};
+		B1DE7100000000000000000E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = OdinNotificationExtension;
+			target = B1DE71000000000000000010 /* OdinNotificationExtension */;
+			targetProxy = B1DE71000000000000000008 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -645,6 +724,51 @@
 			};
 			name = Debug;
 		};
+		B1DE71000000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OdinNotification/OdinNotification.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OdinNotification/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ODIN_BUNDLE_ID).notification";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		B1DE71000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OdinNotification/OdinNotification.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OdinNotification/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ODIN_BUNDLE_ID).notification";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -680,6 +804,15 @@
 			buildConfigurations = (
 				B1DE70000000000000000015 /* Release */,
 				B1DE70000000000000000014 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B1DE71000000000000000016 /* Build configuration list for PBXNativeTarget "OdinNotificationExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B1DE71000000000000000015 /* Release */,
+				B1DE71000000000000000014 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

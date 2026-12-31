@@ -83,13 +83,19 @@ One thing leaves the channel: the lock screen widget's silent push
 (`main/lib/phone/push.ts`). When a turn ends, Odin sends Odin's own relay the
 phone's push token and the end times of the sessions that ended in the last
 hour, and how many of those you drive from the phone (the notification's
-count) - no title, no text, no session ID. The relay signs the push with the
+count) - no readable title, no text, no session ID. The titles of the sessions
+that just ended go along sealed: ChaCha20-Poly1305 with a random nonce, under a
+key the phone made for this alone (`packages/odin-channel/src/seal.ts`). A
+notification extension in the app opens them on the phone and shows them in
+the count's place (`apps/mobile/ios/App/OdinNotification`); an app from before
+it shows the count. The relay signs the push with the
 App Store app's APNs key and hands it to Apple (`packages/odin-relay/src/push.ts`).
 It stores nothing, and its topic is fixed to the Odin app. So Odin's relay and
-Apple see those times and the token. The phone sends Odin that token over the
-channel (`POST /push-token`), and Odin keeps it on the phone's entry in
-`phone-devices.json`, so removing the phone forgets it too. With a remote host,
-Odin also copies it there with the list of paired phones
+Apple see those times, the token, and how long the sealed titles are. The phone
+sends Odin that token and the key over the
+channel (`POST /push-token`), and Odin keeps them on the phone's entry in
+`phone-devices.json`, so removing the phone forgets them too. With a remote host,
+Odin also copies them there with the list of paired phones
 (`laptop-devices.json`, mode 0600): while the Mac is asleep, closed or offline,
 the host sends the same push for the sessions on it
 (`main/lib/phone/host/push.ts`). Pushes always go
@@ -234,13 +240,14 @@ reach one, since a host dials the relay outbound on 443.
 ## Storage of keys
 
 - **Host**: `~/.odin/phone-identity` (the private key) and
-  `~/.odin/phone-devices.json` (the trusted phones' public keys and push
-  tokens), both mode 0600.
+  `~/.odin/phone-devices.json` (the trusted phones' public keys, push
+  tokens and notification keys), both mode 0600.
 - **Odin's relay**: the App Store app's APNs key, from `APNS_KEY_FILE`, for the
   widget's pushes. No user holds one.
 - **Phone**: the iOS Keychain, through a small native plugin in `apps/mobile`,
   stored "this device only": protected by iOS data protection and never copied
-  into a backup.
+  into a backup. The notification key is beside it, under the App Group, so the
+  notification extension can read it.
 
 ## Testing
 

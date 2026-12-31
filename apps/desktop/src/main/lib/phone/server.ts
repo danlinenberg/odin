@@ -215,13 +215,14 @@ const status = (code: number): ChannelResponse => ({
  * The phone's push token for its lock screen widget (push.ts), kept on its
  * entry in the trusted list: the channel knows which phone sent it, which
  * the loopback app doesn't. An APNs token is hex; the topic is the app's
- * bundle ID.
+ * bundle ID, and `seal` the key its notifications' text is encrypted with.
  */
 export function savePushToken(phone: Uint8Array, body: Uint8Array): number {
 	let token: unknown;
 	let topic: unknown;
+	let seal: unknown;
 	try {
-		({ token, topic } = JSON.parse(Buffer.from(body).toString("utf8")));
+		({ token, topic, seal } = JSON.parse(Buffer.from(body).toString("utf8")));
 	} catch {
 		return 400;
 	}
@@ -229,10 +230,19 @@ export function savePushToken(phone: Uint8Array, body: Uint8Array): number {
 		return 400;
 	if (typeof topic !== "string" || !/^[A-Za-z0-9.-]{1,155}$/.test(topic))
 		return 400;
+	if (
+		seal !== undefined &&
+		(typeof seal !== "string" || !/^[A-Za-z0-9+/]{43}=$/.test(seal))
+	)
+		return 400;
 	const key = Buffer.from(phone).toString("base64url");
 	const before = devices().find((d) => d.key === key)?.push;
-	if (before?.token !== token || before.topic !== topic) {
-		setPush(key, { token, topic });
+	if (
+		before?.token !== token ||
+		before.topic !== topic ||
+		before.seal !== seal
+	) {
+		setPush(key, { token, topic, ...(seal && { seal }) });
 		// The remote host notifies the phone with this computer away.
 		syncHostSoon();
 	}

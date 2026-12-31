@@ -15,8 +15,17 @@ import { ODIN_HOME_DIR } from "../app-environment";
  * key, the phones it trusts, and the one-time code the QR code carries.
  */
 
-/** Where a phone's widget pushes go: its APNs token, its app, and which APNs took it. */
-export type PushTarget = { token: string; topic: string; sandbox?: boolean };
+/**
+ * Where a phone's widget pushes go: its APNs token, its app, and which APNs
+ * took it. `seal` is the key (base64, 32 bytes) the phone made for the text of
+ * its notifications; an app from before it sends none, and gets only a count.
+ */
+export type PushTarget = {
+	token: string;
+	topic: string;
+	seal?: string;
+	sandbox?: boolean;
+};
 
 export type Device = {
 	key: string;
