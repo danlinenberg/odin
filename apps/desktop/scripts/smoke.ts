@@ -2071,9 +2071,11 @@ await step(
 			);
 		}
 		await click("button", "In Hebrew");
+		await waitForText("redrafting in hebrew");
+		// The fake on Windows doesn't echo what is typed into it.
 		for (
 			const end = Date.now() + 15_000;
-			!terminalTails().includes("Redraft this in Hebrew");
+			!WIN && !terminalTails().includes("Redraft this in Hebrew");
 			await sleep(300)
 		)
 			if (Date.now() > end)
