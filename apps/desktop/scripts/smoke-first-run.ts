@@ -429,9 +429,11 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.seesNot("What changed");
 		await pc.shoot("welcome");
 		if (
-			await pc.page(`!!document.querySelector('button[aria-pressed="true"]')`)
+			await pc.page(
+				`[...document.querySelectorAll("button:enabled")].some((e) => e.textContent.trim() === "Start")`,
+			)
 		)
-			throw new Error("a task is picked before you pick one");
+			throw new Error("Start works before you pick a task");
 	},
 	"no folders": async (pc) => {
 		pc.touch("login-ok");
