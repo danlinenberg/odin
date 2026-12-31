@@ -727,6 +727,7 @@ type Tone = "attention" | "working" | "brand" | "success" | "neutral";
 /** Whose turn a group is, as Odin's own colours say it everywhere. */
 const TONE: Record<string, Tone> = {
 	needs: "attention",
+	finished: "success",
 	progress: "working",
 	tonight: "brand",
 };
