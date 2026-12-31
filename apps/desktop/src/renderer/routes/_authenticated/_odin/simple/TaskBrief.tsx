@@ -9,9 +9,9 @@ import { usePaneMeta } from "../hooks/usePaneMeta";
 import { taskLinks } from "./brief-links";
 
 /**
- * What a started task is about, where it stands and its links, folded until
- * you want it. The words are written by Claude, so they are asked for only
- * once it is open.
+ * What a started task is about, where it stands and its links, open until you
+ * fold it. The words are written by Claude, so they are asked for only while
+ * it is open.
  */
 export function TaskBrief({
 	pane,
@@ -20,7 +20,7 @@ export function TaskBrief({
 	pane: Pane;
 	source: string | null;
 }) {
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = useState(true);
 	const sessionId =
 		usePaneMeta((s) => s.sessionIdByPane[pane.id]) ?? pane.claudeSessionId;
 	const added = usePaneMeta((s) => s.linksByPane[pane.id]);
@@ -37,7 +37,13 @@ export function TaskBrief({
 		error,
 	} = electronTrpc.terminal.summarizeClaudeSession.useQuery(
 		{ sessionId: sessionId ?? "" },
-		{ enabled: open && !!sessionId, retry: false, staleTime: 30_000 },
+		{
+			enabled: open && !!sessionId,
+			retry: false,
+			staleTime: 30_000,
+			// It stays open while Claude works, so what it says has to keep up.
+			refetchInterval: pane.status === "working" ? 60_000 : false,
+		},
 	);
 	if (!sessionId) return null;
 	const links = taskLinks({
