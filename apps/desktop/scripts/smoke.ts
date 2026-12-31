@@ -1777,6 +1777,24 @@ await step(
 				)
 			).filter((label) => MERGE_TASKS.some((task) => label.includes(task)))
 				.length;
+		// A busy CI machine holds launches back; this step needs five to start.
+		await page(
+			`localStorage.setItem("odin-launch-limits", ${JSON.stringify(
+				JSON.stringify({
+					state: {
+						hostCpuPercent: 101,
+						minFreeMemoryGb: 0,
+						minFreeDiskGb: 0,
+						maxWorkingAgents: 0,
+						oneSessionPerCheckout: false,
+					},
+					version: 1,
+				}),
+			)})`,
+		);
+		await send("Page.reload");
+		await sleep(1000);
+		await waitForText("Simple mode", true, 60_000);
 		await click("button", "Simple mode");
 		// Left open by the step before: its task was still working.
 		if (await page<boolean>(`!!__find("[role=dialog] button", "Cancel")`))
@@ -1827,6 +1845,10 @@ await step(
 			`[...document.querySelectorAll("button")].find((e) => e.textContent === "Not needed")?.click()`,
 		);
 		await until("the two tasks stayed", async () => (await listed()) === 0);
+		await page(`localStorage.removeItem("odin-launch-limits")`);
+		await send("Page.reload");
+		await sleep(1000);
+		await waitForText("New task", true, 60_000);
 		await menu("Full Odin");
 		await rail("Tasks");
 	},
