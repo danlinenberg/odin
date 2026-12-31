@@ -346,8 +346,12 @@ const portFile = join(home, "chromium", "DevToolsActivePort");
 for (let i = 0; i < 60 && !target; i++) {
 	await sleep(1000);
 	// Chromium writes the port it picked as the first line of this file.
-	const port =
-		existsSync(portFile) && readFileSync(portFile, "utf8").split("\n")[0];
+	let port = "";
+	try {
+		port = readFileSync(portFile, "utf8").split("\n")[0];
+	} catch {
+		// Not there yet, or Windows has it locked while Chromium writes it.
+	}
 	if (!port) continue;
 	const targets = (await fetch(`http://127.0.0.1:${port}/json/list`)
 		.then((r) => r.json())
