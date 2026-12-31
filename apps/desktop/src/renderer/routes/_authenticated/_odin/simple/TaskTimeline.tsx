@@ -1,7 +1,7 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { LuCheck, LuShip, LuSquare, LuUser } from "react-icons/lu";
+import { LuCheck, LuPlane, LuSquare, LuUser } from "react-icons/lu";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { startQueuedPane } from "renderer/hooks/useTaskQueue";
 import { electronTrpc } from "renderer/lib/electron-trpc";
@@ -160,7 +160,7 @@ export function TaskTimeline({
 									: void start(note.trim(), true)
 							}
 						>
-							<LuShip className="size-3.5" aria-hidden />
+							<LuPlane className="size-3.5" aria-hidden />
 							{autopilot ? "Autopilot is on" : "Start Autopilot"}
 						</Btn>
 					)}
