@@ -788,6 +788,18 @@ function Now({
 						))}
 					</ol>
 				)}
+				{/* Looks done, above, has the same button. */}
+				{now === "ready" && !row.closed && !row.doneHint && (
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-success/35 bg-success/[0.07] px-3 py-2">
+						<p className="mr-auto text-[13px]">
+							If it looks right, there is nothing left to do.
+						</p>
+						<Btn look="done" onClick={() => actions.done([row])}>
+							<LuCheck className="size-3" aria-hidden />
+							Mark as done
+						</Btn>
+					</div>
+				)}
 				{now !== "queued" && (
 					<Reply
 						key={pane.id}

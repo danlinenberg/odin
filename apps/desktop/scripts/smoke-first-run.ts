@@ -460,6 +460,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.session(TASK);
 		await pc.sees("Now: needs you", 40_000);
 		await pc.sees("Sum it up");
+		await pc.seesNot("nothing left to do");
 		await pc.seesNot("What I suggest:");
 		await pc.click("Sum it up");
 		await pc.sees("What I suggest: say yes to the ID");
@@ -491,6 +492,32 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		})()`);
 		if (gone)
 			throw new Error(`the question left the screen ${gone} times in 8s`);
+	},
+	finished: async (pc) => {
+		pc.addRepo();
+		pc.touch("login-ok");
+		pc.answerWith(
+			TASK,
+			"No questions are open: both were answered this week.\n\nACTION ITEMS: none",
+			"TITLE: Open questions\nGOAL: List what is open.\nSTATUS: Done.",
+		);
+		await pc.boot();
+		await pc.sees(WELCOME, 60_000);
+		await pc.write(TASK);
+		await pc.click("Start");
+		await pc.session(TASK);
+		await pc.sees("Now: ready for you", 40_000);
+		await pc.shoot("ready");
+		// The one in the box, where action items go, not the one under the name.
+		const pressed = await pc.page<boolean>(`(() => {
+			const button = [...document.querySelectorAll('[aria-label="Timeline"] button')]
+				.find((e) => e.textContent.trim() === "Mark as done");
+			button?.click();
+			return !!button;
+		})()`);
+		if (!pressed) throw new Error("no Mark as done where action items go");
+		await sleep(1000);
+		await pc.seesNot("Now: ready for you");
 	},
 	"closed midway": async (pc) => {
 		pc.addRepo();
