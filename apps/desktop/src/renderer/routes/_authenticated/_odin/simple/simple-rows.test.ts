@@ -1,15 +1,18 @@
 import { describe, expect, it } from "bun:test";
+import type { SessionGroup } from "shared/session-group";
 import {
 	backlogOf,
 	groupsOf,
 	needsYouCount,
 	type Placed,
+	parentOf,
 	placeOf,
 	rowWith,
 	type SimpleStatus,
 	sourceRating,
 	statusOf,
 	whoOf,
+	withFamilies,
 } from "./simple-rows";
 
 const AT = new Date(2026, 5, 10, 12).getTime();
@@ -142,5 +145,77 @@ describe("rowWith", () => {
 		expect(rowWith(rows, "slack:1")).toBe(ticket);
 		expect(rowWith(rows, "jira:A-1")).toBe(ticket);
 		expect(rowWith(rows, "slack:2")).toBeUndefined();
+	});
+});
+
+describe("withFamilies", () => {
+	const row = (key: string, status: SimpleStatus, over: object = {}) => ({
+		key,
+		high: false,
+		status,
+		place: "today" as const,
+		due: null,
+		at: 0,
+		pane: undefined as { odinGroup?: SessionGroup } | undefined,
+		...over,
+	});
+	const inGroup = (name: string, leader = false) => ({
+		pane: {
+			odinGroup: {
+				name,
+				color: "blue" as const,
+				...(leader && { leader: true }),
+			},
+		},
+	});
+	const shape = (rows: ReturnType<typeof row>[]) =>
+		withFamilies(groupsOf(rows)).map((group) => ({
+			id: group.id,
+			count: group.count,
+			rows: group.rows.map(({ key }) =>
+				group.children.has(key) ? `> ${key}` : key,
+			),
+		}));
+
+	it("puts children under their parent, where the most urgent one is", () => {
+		expect(
+			shape([
+				row("asks", "needs", inGroup("Launch")),
+				row("other", "needs"),
+				row("works", "progress", inGroup("Launch")),
+				row("parent", "progress", inGroup("Launch", true)),
+				row("alone", "progress"),
+			]),
+		).toEqual([
+			{ id: "needs", count: 2, rows: ["parent", "> asks", "> works", "other"] },
+			{ id: "progress", count: 1, rows: ["alone"] },
+		]);
+	});
+
+	it("leaves a group with no parent, and a parent put off, as they are", () => {
+		expect(
+			shape([
+				row("a", "needs", inGroup("Loose")),
+				row("b", "progress", inGroup("Loose")),
+				row("child", "progress", inGroup("Launch")),
+				row("parent", "todo", {
+					...inGroup("Launch", true),
+					place: "later",
+				}),
+			]),
+		).toEqual([
+			{ id: "needs", count: 1, rows: ["a"] },
+			{ id: "progress", count: 2, rows: ["b", "child"] },
+			{ id: "later", count: 1, rows: ["parent"] },
+		]);
+	});
+
+	it("names a child's parent, and none for the parent itself", () => {
+		const parent = row("parent", "todo", inGroup("Launch", true));
+		const child = row("child", "needs", inGroup("Launch"));
+		const rows = [parent, child, row("loose", "needs", inGroup("Loose"))];
+		expect(parentOf(rows, child)).toBe(parent);
+		expect(parentOf(rows, parent)).toBeUndefined();
+		expect(parentOf(rows, rows[2])).toBeUndefined();
 	});
 });

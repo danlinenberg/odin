@@ -48,9 +48,16 @@ import { useOdinProfile } from "../hooks/useOdinProfile";
 import { useMyTasks, useOdinTasks } from "../hooks/useOdinTasks";
 import { Repeats } from "./Repeats";
 import { RowMenu } from "./RowMenu";
-import { backlogOf, groupsOf, type SimpleStatus } from "./simple-rows";
+import {
+	backlogOf,
+	groupsOf,
+	parentOf,
+	type SimpleStatus,
+	STATUS_LABEL,
+	withFamilies,
+} from "./simple-rows";
 import { startTask } from "./start-task";
-import { TaskPane } from "./TaskPane";
+import { STATUS_DOT, TaskPane } from "./TaskPane";
 import { verdictOf } from "./TaskTimeline";
 import { Btn, Empty, Segments } from "./ui";
 import { type NewWhen, useCreateTask } from "./use-create-task";
@@ -189,8 +196,8 @@ export function TasksPage({
 	);
 	const everywhere = !!words || onlyClosable;
 	const isOn = (id: View) => everywhere || view === id;
-	const allGroups = groupsOf(shown);
-	const backlog = backlogOf(allGroups);
+	const allGroups = withFamilies(groupsOf(shown));
+	const backlog = withFamilies(backlogOf(allGroups));
 	const groups =
 		!everywhere && view === "backlog"
 			? backlog
@@ -239,9 +246,11 @@ export function TasksPage({
 	// Opened from Search all or a notice: the list goes to it too.
 	const list = useRef<HTMLDivElement>(null);
 	const revealed = open && "key" in open && open.reveal ? open : null;
-	const revealedGroup = groupsOf(
-		rows.filter((row) => row.key === revealed?.key),
-	)[0]?.id;
+	const revealedGroup =
+		revealed &&
+		withFamilies(groupsOf(rows)).find((group) =>
+			group.rows.some((row) => row.key === revealed.key),
+		)?.id;
 	useEffect(() => {
 		if (!revealed || !revealedGroup) return;
 		setFind("");
@@ -515,7 +524,7 @@ export function TasksPage({
 								<GroupHeading
 									title={group.label}
 									hint={group.hint}
-									count={group.rows.length}
+									count={group.count}
 									tone={TONE[group.id]}
 									folded={isFolded(group.id)}
 									onFold={() => fold(group.id)}
@@ -526,6 +535,7 @@ export function TasksPage({
 											<TaskRow
 												key={row.key}
 												row={row}
+												isChild={group.children.has(row.key)}
 												selected={row.key === selected?.key}
 												offered={offered.includes(row)}
 												draggable={isWeek && row.status !== "progress"}
@@ -643,6 +653,8 @@ export function TasksPage({
 							// Each session on a task has a page of its own.
 							key={`${selected.key} ${found?.pane?.id ?? ""}`}
 							row={selected}
+							parent={parentOf(rows, selected)}
+							onParent={(key) => onOpen({ key, reveal: true })}
 							tasks={tasks}
 							actions={actions}
 							onBack={() => onOpen(null)}
@@ -785,6 +797,7 @@ const NEXT: Record<SimpleStatus, string> = {
 
 function TaskRow({
 	row,
+	isChild,
 	selected,
 	offered,
 	draggable,
@@ -797,6 +810,8 @@ function TaskRow({
 	actions,
 }: {
 	row: SimpleRow;
+	/** One line under the session that started it. */
+	isChild: boolean;
 	selected: boolean;
 	/** Odin offers to do this one alone. */
 	offered: boolean;
@@ -832,18 +847,34 @@ function TaskRow({
 				draggable={draggable}
 				onDragStart={(e) => e.dataTransfer.setData(TASK_DRAG, row.key)}
 				className={cn(
-					"group relative flex items-start gap-3 px-3 transition-colors [contain-intrinsic-size:auto_60px] [content-visibility:auto]",
+					"group relative flex items-start gap-3 px-3 transition-colors [content-visibility:auto]",
+					isChild
+						? "pl-10 [contain-intrinsic-size:auto_34px]"
+						: "[contain-intrinsic-size:auto_60px]",
 					selected ? "bg-accent" : "hover:bg-accent/50",
 				)}
 			>
-				<span className="relative mt-3 flex size-7 shrink-0 items-center justify-center">
+				<span
+					className={cn(
+						"relative flex shrink-0 items-center justify-center",
+						isChild ? "mt-2 size-4" : "mt-3 size-7",
+					)}
+				>
 					<span
 						className={cn(
 							"group-focus-within:invisible group-hover:invisible",
 							anyTicked && "invisible",
 						)}
 					>
-						{row.person ? (
+						{isChild ? (
+							<span
+								aria-hidden
+								className={cn(
+									"block size-2 rounded-full",
+									STATUS_DOT[row.status],
+								)}
+							/>
+						) : row.person ? (
 							<Face
 								name={row.person}
 								photo={photo}
@@ -869,12 +900,20 @@ function TaskRow({
 					type="button"
 					aria-current={selected || undefined}
 					onClick={onOpen}
-					className="min-w-0 flex-1 py-2.5 text-left outline-none focus-visible:underline hover:bg-none!"
+					className={cn(
+						"min-w-0 flex-1 text-left outline-none focus-visible:underline hover:bg-none!",
+						isChild ? "py-1.5" : "py-2.5",
+					)}
 				>
 					<span className="flex items-baseline gap-2">
 						<span
 							dir="auto"
-							className="line-clamp-2 min-w-0 flex-1 text-[14px] leading-snug font-semibold text-foreground"
+							className={cn(
+								"min-w-0 flex-1 leading-snug text-foreground",
+								isChild
+									? "truncate text-[13px]"
+									: "line-clamp-2 text-[14px] font-semibold",
+							)}
 						>
 							{title}
 						</span>
@@ -887,26 +926,37 @@ function TaskRow({
 						>
 							{row.due
 								? dueLabel(row.due, Date.now())
-								: row.at > 0 && formatRelativeTime(row.at)}
+								: isChild
+									? row.doneHint
+										? "Done?"
+										: STATUS_LABEL[row.status]
+									: row.at > 0 && formatRelativeTime(row.at)}
 						</span>
 					</span>
-					<span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
-						{row.high && <span className={cn(CHIP, PILL.danger)}>High</span>}
-						{offered && (
-							<span className={cn(CHIP, PILL.brand)}>Odin can do it</span>
-						)}
-						{row.doneHint ? (
-							<span className={cn(CHIP, PILL.brand)}>Done?</span>
-						) : (
-							row.person &&
-							row.item && <Icon aria-hidden className="size-3 shrink-0" />
-						)}
-						<span dir="auto" className="truncate">
-							{subline}
+					{!isChild && (
+						<span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+							{row.high && <span className={cn(CHIP, PILL.danger)}>High</span>}
+							{offered && (
+								<span className={cn(CHIP, PILL.brand)}>Odin can do it</span>
+							)}
+							{row.doneHint ? (
+								<span className={cn(CHIP, PILL.brand)}>Done?</span>
+							) : (
+								row.person &&
+								row.item && <Icon aria-hidden className="size-3 shrink-0" />
+							)}
+							<span dir="auto" className="truncate">
+								{subline}
+							</span>
 						</span>
-					</span>
+					)}
 				</button>
-				<div className="absolute top-2 right-2 hidden gap-0.5 rounded-[6px] bg-accent group-focus-within:flex group-hover:flex has-data-[state=open]:flex">
+				<div
+					className={cn(
+						"absolute right-2 hidden gap-0.5 rounded-[6px] bg-accent group-focus-within:flex group-hover:flex has-data-[state=open]:flex",
+						isChild ? "top-0.5" : "top-2",
+					)}
+				>
 					<QuickAction
 						label="Mark as done"
 						onClick={() => actions.done([row])}

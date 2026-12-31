@@ -1,4 +1,5 @@
 import type { SimpleWhen, WhenPick } from "renderer/stores/simple-mode";
+import { keepGroupsTogether, type SessionGroup } from "shared/session-group";
 import type { PaneStatus } from "shared/tabs-types";
 import type { AllItem, Band } from "../all/all-items";
 import { dayOf } from "../components/Reminders";
@@ -145,6 +146,74 @@ export function groupsOf<R extends Placed>(
 		needsYou: !!needsYou,
 		rows: sorted.filter(has),
 	})).filter((group) => group.rows.length > 0);
+}
+
+export interface FamilyGroup<R> extends SimpleGroup<R> {
+	/** Rows whose own group this is: the rest are here to stay with their family. */
+	count: number;
+	/** Keys of the rows drawn under the parent above them. */
+	children: ReadonlySet<string>;
+}
+
+type InFamily = Placed & { pane?: { odinGroup?: SessionGroup } };
+
+/**
+ * The same groups with each parent session's children right under it, all of
+ * them where the most urgent one is. A task on Tonight or Later stays there by
+ * itself, and so does a child whose parent is not among these rows.
+ */
+export function withFamilies<R extends InFamily>(
+	groups: readonly SimpleGroup<R>[],
+): FamilyGroup<R>[] {
+	const cards = groups.flatMap(({ id, rows }) =>
+		rows.map((row) => ({
+			row,
+			status: id,
+			family:
+				id === "tonight" || id === "later" ? undefined : row.pane?.odinGroup,
+		})),
+	);
+	const led = new Set(
+		cards.flatMap(({ family }) => (family?.leader ? [family.name] : [])),
+	);
+	const placed = keepGroupsTogether(
+		cards.map(({ row, status, family }) => ({
+			row,
+			status,
+			pane: {
+				id: row.key,
+				odinGroup: family && led.has(family.name) ? family : undefined,
+			},
+		})),
+		(status) => groups.findIndex((group) => group.id === status),
+	);
+	return groups
+		.map((group) => {
+			const here = placed.filter((card) => card.place === group.id);
+			return {
+				...group,
+				rows: here.map((card) => card.row),
+				count: here.filter((card) => card.status === group.id).length,
+				children: new Set(
+					here
+						.filter(({ pane }) => pane.odinGroup && !pane.odinGroup.leader)
+						.map((card) => card.row.key),
+				),
+			};
+		})
+		.filter((group) => group.rows.length > 0);
+}
+
+/** The row of the parent session that leads this one's group. */
+export function parentOf<R extends InFamily>(
+	rows: readonly R[],
+	row: R | null | undefined,
+): R | undefined {
+	const group = row?.pane?.odinGroup;
+	if (!group || group.leader) return undefined;
+	return rows.find(
+		({ pane }) => pane?.odinGroup?.leader && pane.odinGroup.name === group.name,
+	);
 }
 
 /** Everything nobody has started, whichever day it is on, in the list's own order. */
