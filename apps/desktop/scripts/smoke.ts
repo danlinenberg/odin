@@ -1662,6 +1662,16 @@ await step(
 		await waitForText("today, tonight and later together");
 		await click("button", "Today");
 		await click("li button", "Smoke export fails on large files");
+		await click("article button", "Star");
+		await waitForText("Starred");
+		if (
+			!(await page<boolean>(
+				`!!document.querySelector('li [aria-label="Starred"]')`,
+			))
+		)
+			throw new Error("the starred task has no star in the list");
+		await click("article button", "Starred");
+		await waitForText("Starred", false);
 		await pasteImage("Note for Odin");
 		// What you typed stays on its task while you look at another one, and
 		// Search all opens a task the list is not showing, finished ones too.

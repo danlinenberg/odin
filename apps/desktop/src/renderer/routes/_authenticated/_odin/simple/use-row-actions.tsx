@@ -11,6 +11,7 @@ import { type AllItem, paneMatchRule } from "../all/all-items";
 import { mergeTicked } from "../all/manual-merges";
 import type { TaskRows } from "../all/TaskTable";
 import { dayAfter, useTaskMeta } from "../all/task-meta";
+import { starPane } from "../all/use-start-item";
 import { useNightAgentIntro } from "../board/NightAgentIntro";
 import { useDropMany } from "../components/DropHint";
 import { dayOf, useReminders } from "../components/Reminders";
@@ -124,6 +125,14 @@ export function useRowActions(
 		}
 	};
 
+	/** On the task, and on its session, whose star the board and the phone show. */
+	const star = (rows: SimpleRow[], starred: boolean) => {
+		for (const { key, pane } of rows) {
+			useSimpleMode.getState().star(key, starred);
+			if (pane) starPane(pane.id, starred);
+		}
+	};
+
 	return {
 		/** The first-use notice about the computer staying awake, and "Ping me when…". */
 		dialog: (
@@ -137,6 +146,7 @@ export function useRowActions(
 		done: (rows: SimpleRow[]) => finish(rows, false),
 		/** What full Odin calls Drop: off the list, and not work you did. */
 		notNeeded: (rows: SimpleRow[]) => finish(rows, true),
+		star,
 		setTonight,
 		setWhen,
 		showWeek,

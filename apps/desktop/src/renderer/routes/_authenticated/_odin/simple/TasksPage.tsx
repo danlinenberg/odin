@@ -21,6 +21,7 @@ import {
 	LuExternalLink,
 	LuListFilter,
 	LuPlus,
+	LuStar,
 } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
@@ -966,6 +967,13 @@ function TaskRow({
 						>
 							{title}
 						</span>
+						{row.starred && (
+							<LuStar
+								role="img"
+								aria-label="Starred"
+								className="size-3 shrink-0 self-center fill-current text-attention"
+							/>
+						)}
 						{isChild && row.pane?.odinRemote && (
 							<RemoteMark host={row.pane.odinRemote} />
 						)}
@@ -1026,6 +1034,19 @@ function TaskRow({
 						isChild ? "top-0.5" : "top-2",
 					)}
 				>
+					<QuickAction
+						label={row.starred ? "Unstar" : "Star"}
+						onClick={() => actions.star([row], !row.starred)}
+						icon={
+							<LuStar
+								className={cn(
+									"size-3.5",
+									row.starred && "fill-current text-attention",
+								)}
+								aria-hidden
+							/>
+						}
+					/>
 					<QuickAction
 						label="Mark as done"
 						onClick={() => actions.done([row])}
