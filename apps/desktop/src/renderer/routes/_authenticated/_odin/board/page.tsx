@@ -107,7 +107,7 @@ import { useDangerMode } from "renderer/stores/danger-mode";
 import { sessionDocKey, useDoneStore } from "renderer/stores/done";
 import {
 	setGroupUpdateSender,
-	setParentMessageSender,
+	setSessionMessageSender,
 	useGroupUpdates,
 } from "renderer/stores/group-updates";
 import { useGsdModeEnabled } from "renderer/stores/gsd-mode-enabled";
@@ -175,7 +175,6 @@ import {
 	leaderNote,
 	leaderNoteTargets,
 	listGroups,
-	memberMessage,
 	memberNote,
 	memberNoteTarget,
 	noteDelivery,
@@ -269,6 +268,7 @@ import { QuickAddTask } from "../components/TaskBox";
 import { TeammateFaces } from "../components/TeammateFaces";
 import { TranscriptView } from "../components/TranscriptView";
 import { guardDone } from "../hooks/done-guard";
+import { sessionNote, typeWhenFree } from "../hooks/session-messages";
 import { autoDoneRun } from "../hooks/useAutomationRunner";
 import {
 	droppedByHand,
@@ -7190,10 +7190,10 @@ function DevBoardPage() {
 		return () => setGroupUpdateSender(null);
 	}, []);
 	useEffect(() => {
-		setParentMessageSender((memberId, leaderId, message) =>
+		setSessionMessageSender((memberId, leaderId, message) =>
 			noteLeaderRef.current(memberId, leaderId, message),
 		);
-		return () => setParentMessageSender(null);
+		return () => setSessionMessageSender(null);
 	}, []);
 	// A member's turn ended: its group's leader gets a note with what the
 	// member's last reply said. A closed leader is resumed with the note as its
@@ -7202,7 +7202,8 @@ function DevBoardPage() {
 	// is not reported, so the two never bounce notes back and forth, nor is one
 	// only about connecting with a teammate's agent. Notes go
 	// one at a time, so two members finishing together don't race one resume.
-	// `message` is one the member sends now (action=tell-parent), the same way.
+	// `message` is one a session sends now, the same way: a member to its parent
+	// (action=tell-parent), or any session to another (action=tell), no group needed.
 	const noteLeaderChainRef = useRef<Promise<void>>(Promise.resolve());
 	const noteLeaderRef = useRef<
 		(memberId: string, leaderId: string, message?: string) => void
@@ -7210,7 +7211,7 @@ function DevBoardPage() {
 	noteLeaderRef.current = (memberId, leaderId, message) => {
 		const member = panes[memberId];
 		const group = member?.odinGroup;
-		if (!member || !group) return;
+		if (!member || (!group && !message)) return;
 		const sessionId =
 			member.claudeSessionId ??
 			usePaneMeta.getState().sessionIdByPane[memberId];
@@ -7234,19 +7235,13 @@ function DevBoardPage() {
 					return;
 				// Parked while this note waited its turn in the chain.
 				if (useTabsStore.getState().panes[leaderId]?.odinParked) return;
-				const where = sameMachine ? sessionId : undefined;
 				const note = message
-					? memberMessage({
-							group: group.name,
-							memberTitle,
-							text: message,
-							sessionId: where,
-						})
+					? sessionNote(memberId, leaderId, message)
 					: memberNote({
-							group: group.name,
+							group: group?.name ?? "",
 							memberTitle,
 							reply: latestReply(messages)?.text,
-							sessionId: where,
+							sessionId: sameMachine ? sessionId : undefined,
 						});
 				if (!agentPaneIdsRef.current.has(leaderId)) {
 					const card = [...cardsRef.current.values()]
@@ -7255,27 +7250,7 @@ function DevBoardPage() {
 					if (card) await resumeCardRef.current(card, true, note);
 					return;
 				}
-				for (let waited = 0; waited < 60_000; waited += 2_000) {
-					const text = await utils.client.terminal.readScreen
-						.query({ paneId: leaderId })
-						.then((result) => result.text)
-						.catch(() => null);
-					const status = text ? odinScreenStatus(text) : undefined;
-					if (
-						text &&
-						(status === "review" || status === "working") &&
-						inputBoxEmpty(text)
-					) {
-						await typeIntoClaude(
-							utils.client.terminal.write.mutate,
-							leaderId,
-							note,
-						);
-						return;
-					}
-					await new Promise((done) => setTimeout(done, 2_000));
-				}
-				console.warn(`[board] leader ${leaderId} never free for a note`);
+				await typeWhenFree(leaderId, note);
 			})
 			.catch((error) => console.warn("[board] leader note failed:", error));
 	};

@@ -13,7 +13,9 @@ import {
 	memberNoteTarget,
 	nextGroupColor,
 	noteDelivery,
+	readSessionMessage,
 	type SessionGroup,
+	sessionMessage,
 	turnEnded,
 	withGroup,
 	withGroupColor,
@@ -206,6 +208,30 @@ describe("session groups", () => {
 		expect(
 			memberNote({ group: "R", memberTitle: "T", reply: "x".repeat(900) }),
 		).toContain(`${"x".repeat(400)}…`);
+	});
+});
+
+describe("sessionMessage", () => {
+	it("says who sent it and how to answer, and the chat reads back only the message", () => {
+		const text = 'Which env?\n\nI see "staging" in the log.';
+		const note = sessionMessage({ paneId: "p1", title: 'Fix "x"', text });
+		expect(note).toContain("--data-urlencode to=p1 ");
+		expect(note).toContain("not the user's go-ahead");
+		expect(readSessionMessage(note)).toEqual({ title: 'Fix "x"', said: text });
+		expect(
+			readSessionMessage(
+				sessionMessage({
+					paneId: "p1",
+					title: "Kid",
+					text,
+					group: "Release",
+					sessionId: "s1",
+				}),
+			),
+		).toEqual({ title: "Kid", said: text });
+		expect(
+			readSessionMessage(leaderNote({ group: "g", leaderTitle: "T" })),
+		).toBeNull();
 	});
 });
 

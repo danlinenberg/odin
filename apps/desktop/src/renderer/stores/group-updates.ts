@@ -32,24 +32,32 @@ export function sendGroupUpdate(leaderPaneId: string, members: string[]) {
 	useGroupUpdates.getState().offer(leaderPaneId, []);
 }
 
-type ParentSender = (
-	memberPaneId: string,
-	parentPaneId: string,
+type SessionSender = (
+	fromPaneId: string,
+	toPaneId: string,
 	text: string,
 ) => void;
-let parentSender: ParentSender | null = null;
+let sessionSender: SessionSender | null = null;
 
-/** The board types a member's on-demand message into its parent, like its end-of-turn note. */
-export const setParentMessageSender = (next: ParentSender | null) => {
-	parentSender = next;
+/** The board types one session's on-demand message into another, like a member's end-of-turn note. */
+export const setSessionMessageSender = (next: SessionSender | null) => {
+	sessionSender = next;
 };
 
-/** Sends a member's message to its parent; false when the board isn't there to type it. */
-export function sendToParent(
-	memberPaneId: string,
-	parentPaneId: string,
+let awaySender: SessionSender | null = null;
+
+/** Who sends it while no board is mounted (hooks/session-messages.ts). */
+export const setAwayMessageSender = (next: SessionSender | null) => {
+	awaySender = next;
+};
+
+/** Sends a session's message to another; false when nothing is there to type it. */
+export function sendToSession(
+	fromPaneId: string,
+	toPaneId: string,
 	text: string,
 ): boolean {
-	parentSender?.(memberPaneId, parentPaneId, text);
-	return !!parentSender;
+	const send = sessionSender ?? awaySender;
+	send?.(fromPaneId, toPaneId, text);
+	return !!send;
 }

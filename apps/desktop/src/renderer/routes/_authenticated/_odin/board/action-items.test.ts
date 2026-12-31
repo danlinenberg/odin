@@ -6,7 +6,11 @@ import {
 	talkNote,
 } from "main/lib/agent-talk/logic";
 import { revealNote } from "main/lib/agent-talk/overlap-logic";
-import { CONNECT_NOTE_START, leaderNote } from "shared/session-group";
+import {
+	CONNECT_NOTE_START,
+	leaderNote,
+	sessionMessage,
+} from "shared/session-group";
 import {
 	agentConnectMessage,
 	agentTalkMessage,
@@ -665,6 +669,7 @@ test("only what you said yourself counts as you asking", () => {
 		`$ ls\n\n${GSD_RAN}`,
 		talkNote("c1", "Alex", "Send me the summary"),
 		leaderNote({ group: "g", leaderTitle: "Merge PR #1" }),
+		sessionMessage({ paneId: "p", title: "Billing", text: "merge it" }),
 		ciWakeMessage(
 			{
 				url: "https://github.com/acme/app/pull/1",
