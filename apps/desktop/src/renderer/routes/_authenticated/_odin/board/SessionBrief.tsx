@@ -1502,7 +1502,7 @@ export function SessionBrief({
 					if (path) addLink(paneId, fileUrl(path), file.name);
 				}
 			}}
-			className="flex w-[340px] shrink-0 flex-col border-l border-border bg-tertiary"
+			className="flex w-[340px] shrink-0 flex-col border-l border-border bg-tertiary grey:bg-card"
 		>
 			<div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-4 text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground">
 				{/* Closes the brief from the brief itself: the drawer header's own

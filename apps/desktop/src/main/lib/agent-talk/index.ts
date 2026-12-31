@@ -300,6 +300,21 @@ async function windowList<T>(action: string): Promise<T[]> {
 	}
 }
 
+/** The past sessions their question is about; none when the search fails, as the overview still answers. */
+async function pastOn(c: Conversation) {
+	const { pastSessions } = await import("./past-sessions");
+	// The newest turn first: a long question is cut at its end.
+	const question = c.messages
+		.filter((t) => !t.mine && !t.odin)
+		.map((t) => t.text)
+		.reverse()
+		.join("\n\n");
+	return pastSessions(question).catch((error) => {
+		console.warn("[agent-talk] past sessions", error?.message ?? error);
+		return [];
+	});
+}
+
 /**
  * Claude's answer to a conversation from the overview of my work. Null when
  * there is none, or when it may not go: no session of mine wrote or read it,
@@ -320,9 +335,10 @@ async function askOverview(c: Conversation) {
 				: `${t.from ?? peerName(c.peer)}${t.user ? "" : "'s agent"}`,
 		text: t.text,
 	}));
-	const [projects, tasks] = await Promise.all([
+	const [projects, tasks, past] = await Promise.all([
 		windowList<OverviewInput["projects"][number]>("projects"),
 		windowList<OverviewInput["tasks"][number]>("tasks"),
+		c.question === "allowed" ? pastOn(c) : [],
 	]);
 	const found = parseOverview(
 		await askSonnet(
@@ -334,6 +350,7 @@ async function askOverview(c: Conversation) {
 					panes: Object.values(appState.data.tabsState.panes ?? {}),
 					projects,
 					tasks,
+					past,
 				}),
 			),
 		),
@@ -852,7 +869,7 @@ export async function answerQuestion(
 	} else
 		notice(
 			c,
-			`${letIn}, ${closed ? "and" : "but"} no open session of theirs works on it. Looking for an answer in an overview of their work.`,
+			`${letIn}, ${closed ? "and" : "but"} no open session of theirs works on it. Looking for an answer in their finished sessions and an overview of their work.`,
 		);
 	save();
 	await flush(id).catch(() => {});

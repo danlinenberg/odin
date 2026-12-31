@@ -77,11 +77,16 @@ const lineOf = (row: Pick<SimpleRow, "pane" | "alive" | "status">) =>
 /**
  * The list's rows, and the one you asked for by name when the list leaves it
  * out (your own PR, a finished task) or shows a newer session on it.
+ * `rowOn` is the row of any open session, listed or not.
  */
 export function useSimpleRows(
 	tasks: TaskRows,
 	asked: Asked | null,
-): { rows: SimpleRow[]; found: SimpleRow | null } {
+): {
+	rows: SimpleRow[];
+	found: SimpleRow | null;
+	rowOn: (paneId: string) => SimpleRow | null;
+} {
 	const { open, every, sessions } = useProjectItems();
 	const askedKey = asked?.key;
 	const askedPane = asked?.paneId;
@@ -222,25 +227,28 @@ export function useSimpleRows(
 			...open.filter((item) => !mergedAway(item)).map((item) => taskRow(item)),
 			...sessions.map(sessionRow),
 		];
+		const rowOn = (paneId: string): SimpleRow | null => {
+			const pane = panes[paneId];
+			if (!pane) return null;
+			const listed = rows.find((row) => row.pane?.id === pane.id);
+			if (listed) return listed;
+			const item =
+				rowOfPane(
+					rows.flatMap((row) => row.item ?? []),
+					pane,
+				) ?? rowOfPane(every, pane);
+			return item ? taskRow(item, pane) : sessionRow(pane);
+		};
 		const findAsked = (): SimpleRow | null => {
-			const pane = askedPane ? panes[askedPane] : undefined;
-			if (pane) {
-				const listed = rows.find((row) => row.pane?.id === pane.id);
-				if (listed) return listed;
-				const item =
-					rowOfPane(
-						rows.flatMap((row) => row.item ?? []),
-						pane,
-					) ?? rowOfPane(every, pane);
-				return item ? taskRow(item, pane) : sessionRow(pane);
-			}
+			const onPane = askedPane ? rowOn(askedPane) : null;
+			if (onPane) return onPane;
 			if (!askedKey) return null;
 			const listed = rowWith(rows, askedKey);
 			if (listed) return listed;
 			const item = every.find((row) => row.key === askedKey);
 			return item ? { ...taskRow(item), closed: item.done } : null;
 		};
-		return { rows, found: findAsked() };
+		return { rows, found: findAsked(), rowOn };
 	}, [
 		open,
 		every,

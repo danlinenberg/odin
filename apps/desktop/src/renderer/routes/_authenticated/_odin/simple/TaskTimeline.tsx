@@ -231,6 +231,10 @@ export function TaskTimeline({
 									pane={pane}
 									transcriptPath={transcript?.path ?? null}
 									latest={latest}
+									heard={
+										transcript?.messages.filter((m) => m.role === "user")
+											.length ?? 0
+									}
 									canStop={row.alive && row.status === "progress"}
 									onStopped={() => setStoppedAt(Date.now())}
 								/>
@@ -663,6 +667,7 @@ function Now({
 	pane,
 	transcriptPath,
 	latest,
+	heard,
 	canStop,
 	onStopped,
 }: {
@@ -672,6 +677,8 @@ function Now({
 	pane: Pane;
 	transcriptPath: string | null;
 	latest: TimelineStep | undefined;
+	/** How many messages the session has taken. */
+	heard: number;
 	canStop: boolean;
 	onStopped: () => void;
 }) {
@@ -785,6 +792,7 @@ function Now({
 					<Reply
 						key={pane.id}
 						paneId={pane.id}
+						heard={heard}
 						placeholder={
 							now === "working"
 								? "Add something while it works"
@@ -831,27 +839,30 @@ function Words({ text, paneId }: { text: string; paneId: string }) {
 
 function Reply({
 	paneId,
+	heard,
 	placeholder,
 }: {
 	paneId: string;
+	heard: number;
 	placeholder: string;
 }) {
 	const send = useSendToSession();
 	// The same draft as the whole conversation's box, which can take its place.
 	const [text, setText, markSent] = usePersistedDraft(paneId);
-	const [sending, setSending] = useState(false);
+	// What you sent, until the session has it: that takes seconds, or as long as
+	// its host is away.
+	const [sent, setSent] = useState<{ text: string; heard: number }>();
 	const reply = () => {
-		if (!text.trim() || sending) return;
-		setSending(true);
+		if (!text.trim()) return;
+		setSent({ text: text.trim(), heard });
 		// Emptied at once: what you type while it goes is your next message.
 		markSent();
 		setText("");
-		send(paneId, text.trim())
-			.catch((error) => {
-				setText((next) => [text, next].filter((t) => t.trim()).join("\n"));
-				toast.error(error instanceof Error ? error.message : String(error));
-			})
-			.finally(() => setSending(false));
+		send(paneId, text.trim()).catch((error) => {
+			setSent(undefined);
+			setText((next) => [text, next].filter((t) => t.trim()).join("\n"));
+			toast.error(error instanceof Error ? error.message : String(error));
+		});
 	};
 	const box = useAttachments({
 		value: text,
@@ -859,13 +870,23 @@ function Reply({
 		onSubmit: reply,
 	});
 	return (
-		<WriteBox
-			label="Message to Odin"
-			placeholder={placeholder}
-			box={box}
-			disabled={(!text.trim() && !box.saving) || sending}
-			button={sending ? "Sending..." : "Send"}
-		/>
+		<>
+			{sent?.heard === heard && (
+				<output
+					dir="auto"
+					className="line-clamp-3 break-words text-[12px] text-muted-foreground"
+				>
+					On its way to Odin: {sent.text}
+				</output>
+			)}
+			<WriteBox
+				label="Message to Odin"
+				placeholder={placeholder}
+				box={box}
+				disabled={!text.trim() && !box.saving}
+				button="Send"
+			/>
+		</>
 	);
 }
 
