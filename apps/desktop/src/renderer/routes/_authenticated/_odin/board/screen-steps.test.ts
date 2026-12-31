@@ -447,4 +447,27 @@ describe("unrecordedSteps", () => {
 		).toEqual([command]);
 		expect(unrecordedSteps([command], [{ kind: "tool" }])).toEqual([]);
 	});
+
+	test("a command the transcript just finished, still running on an older read of the screen", () => {
+		const done = (command: string, description?: string, msg = "m1") => ({
+			kind: "tool",
+			msg,
+			name: "Bash",
+			input: { command, description },
+			result: "ok",
+		});
+		const read = { kind: "tool" as const, text: "Read the upload step" };
+		const upload = done("cat upload.ts", "Read the upload step");
+		expect(unrecordedSteps([read], [upload])).toEqual([]);
+		expect(unrecordedSteps([command], [done("python3 -I - <<'EOF'")])).toEqual(
+			[],
+		);
+		// Beside another that ended after it, in one message.
+		expect(unrecordedSteps([read], [upload, done("ls", "List")])).toEqual([]);
+		// A new one, or the same again later in the turn, is running.
+		expect(unrecordedSteps([command], [upload])).toEqual([command]);
+		expect(unrecordedSteps([read], [upload, done("ls", "List", "m2")])).toEqual(
+			[read],
+		);
+	});
 });

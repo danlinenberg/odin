@@ -1,4 +1,5 @@
 import { SPINNER } from "shared/odin-screen-status";
+import { toolDescription } from "./tool-description";
 
 /**
  * What Claude has drawn for the turn in progress, read off its screen: the
@@ -204,6 +205,32 @@ const squash = (text: string) => plain(text).replace(/ /g, "");
 /** Fewer letters than this is a word or two, which any prompt may hold. */
 const PROMPT_ROW = 20;
 
+/** What `unrecordedSteps` reads of a transcript row. */
+type TurnItem = {
+	kind: string;
+	text?: string;
+	msg?: string;
+	name?: string;
+	input?: Record<string, unknown>;
+	result?: string;
+};
+
+/**
+ * The command on screen is this recorded one: drawn by its description, or as
+ * "Bash(...)" with the command itself, which the screen cuts short.
+ */
+function isCommand(step: ScreenStep, { name, input }: TurnItem): boolean {
+	if (!name || !input) return false;
+	const drawn = plain(step.text);
+	return [
+		toolDescription({ name, input }),
+		typeof input.command === "string" ? `${name} ${input.command}` : "",
+	].some((text) => {
+		const recorded = plain(text);
+		return !!recorded && !!drawn && recorded.startsWith(drawn);
+	});
+}
+
 /**
  * The steps the transcript has not recorded yet, so the chat view shows each
  * once. A line counts as recorded when a reply of this turn contains its
@@ -213,11 +240,13 @@ const PROMPT_ROW = 20;
  * the rows of it still showing sit two columns in, like Claude's, with
  * nothing above them to say whose they are (see `screenSteps`). The running
  * command counts as recorded once the transcript holds any command of this
- * turn still without its result.
+ * turn still without its result, or ends on that same command: the screen was
+ * read just before it finished, and it showed twice for a second, once done
+ * and once running.
  */
 export function unrecordedSteps<T extends ScreenStep>(
 	steps: T[],
-	turn: { kind: string; text?: string; result?: string }[],
+	turn: TurnItem[],
 	prompt = "",
 ): T[] {
 	const replies = turn.flatMap((item) =>
@@ -226,9 +255,17 @@ export function unrecordedSteps<T extends ScreenStep>(
 	const commandRunning = turn.some(
 		(item) => item.kind === "tool" && item.result === undefined,
 	);
+	// Commands that ran side by side came in one message.
+	const last = turn.findLast((item) => item.kind === "tool");
+	const finished = turn.filter(
+		(item) =>
+			item === last ||
+			(item.kind === "tool" && !!item.msg && item.msg === last?.msg),
+	);
 	const yours = squash(prompt);
 	return steps.filter((step) => {
-		if (step.kind === "tool") return !commandRunning;
+		if (step.kind === "tool")
+			return !commandRunning && !finished.some((item) => isCommand(step, item));
 		const head = plain(step.text).slice(0, 60);
 		if (!head || replies.some((reply) => reply.includes(head))) return false;
 		const rows = squash(step.text);
