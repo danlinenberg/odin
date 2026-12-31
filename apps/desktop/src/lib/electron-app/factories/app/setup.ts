@@ -3,6 +3,7 @@ import { env } from "main/env.main";
 import { loadReactDevToolsExtension } from "main/lib/extensions";
 import { attachInAppBrowserContextMenu } from "main/lib/in-app-browser-context-menu";
 import { menuEmitter } from "main/lib/menu-events";
+import { stopWebviewEscapeLoop } from "main/lib/webview-escape";
 import { IN_APP_BROWSER_PARTITION, PLATFORM } from "shared/constants";
 import { plainChromeUserAgent } from "shared/in-app-browser-user-agent";
 import { opensInOdin } from "shared/in-odin-links";
@@ -11,6 +12,11 @@ import { makeAppId } from "shared/utils";
 import { ignoreConsoleWarnings } from "../../utils/ignore-console-warnings";
 
 ignoreConsoleWarnings(["Manifest version 2 is deprecated"]);
+
+// Here, not in makeAppSetup: the main window exists before its listeners do.
+app.on("web-contents-created", (_, contents) =>
+	stopWebviewEscapeLoop(contents),
+);
 
 export async function makeAppSetup(
 	createWindow: () => Promise<BrowserWindow>,
