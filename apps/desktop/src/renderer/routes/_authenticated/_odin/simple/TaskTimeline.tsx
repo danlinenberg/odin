@@ -16,7 +16,6 @@ import type { Pane } from "shared/tabs-types";
 import { useAgentInbox } from "../agent-talk/use-agent-inbox";
 import { type HandsOffNote, stampOf, useHandsOff } from "../all/hands-off";
 import { Linked } from "../all/TaskDetails";
-import type { TaskRows } from "../all/TaskTable";
 import { useTaskMeta } from "../all/task-meta";
 import { AGENT_TALK, ConversationTurns } from "../board/AgentTalkPanel";
 import { AnswerItem, useSendToSession } from "../board/AnswerItem";
@@ -29,6 +28,7 @@ import { useBacklogReview } from "../hooks/useBacklogReview";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { usePaneMeta } from "../hooks/usePaneMeta";
 import { SessionChat, useStop } from "./SessionChat";
+import { useStartingTasks } from "./start-task";
 import { Conversation, type TaskContext } from "./TaskContext";
 import { QuickAsks } from "./TaskHelpers";
 import { asksOf, gist, myWords, stepsOf, type TimelineStep } from "./timeline";
@@ -49,13 +49,11 @@ const STARTING_MS = 60_000;
 export function TaskTimeline({
 	row,
 	context,
-	tasks,
 	actions,
 	onStart,
 }: {
 	row: SimpleRow;
 	context: TaskContext;
-	tasks: TaskRows;
 	actions: RowActions;
 	/** Whether it started. */
 	onStart: (note: string, autopilot: boolean) => Promise<boolean>;
@@ -72,25 +70,31 @@ export function TaskTimeline({
 	const sessionId =
 		usePaneMeta((s) => (pane ? s.sessionIdByPane[pane.id] : undefined)) ??
 		pane?.claudeSessionId;
-	const { data: transcript, isLoading } =
-		electronTrpc.terminal.readClaudeTranscript.useQuery(
-			{ sessionId: sessionId ?? "" },
-			{
-				enabled: !!sessionId,
-				retry: false,
-				// Its last words land in the transcript just after the status turns.
-				refetchInterval: ({ state }) =>
-					row.status === "progress" ||
-					state.data?.messages.at(-1)?.role !== "assistant"
-						? 2_500
-						: 10_000,
-			},
-		);
+	const {
+		data: transcript,
+		isLoading,
+		isFetched,
+	} = electronTrpc.terminal.readClaudeTranscript.useQuery(
+		{ sessionId: sessionId ?? "" },
+		{
+			enabled: !!sessionId,
+			retry: false,
+			// Its last words land in the transcript just after the status turns.
+			refetchInterval: ({ state }) =>
+				row.status === "progress" ||
+				state.data?.messages.at(-1)?.role !== "assistant"
+					? 2_500
+					: 10_000,
+		},
+	);
 	const steps = stepsOf(transcript?.messages ?? [], userText);
 	const autopilot = useDangerMode((s) => !!pane && !!s.on[pane.id]);
 	const toggleAutopilot = useDangerMode((s) => s.toggle);
 	const verdict = useVerdict(row);
-	const starting = !!row.item && tasks.launchingKey === row.item.launch.key;
+	const starting = useStartingTasks((s) => s.keys.includes(row.key));
+	// The first read only: a new session has no transcript for a while, and each
+	// retry would blink the box away.
+	const isReading = isLoading && !isFetched && !starting;
 	const noteBox = useAttachments({
 		value: note,
 		onChange: setNote,
@@ -108,7 +112,7 @@ export function TaskTimeline({
 	useEffect(() => {
 		const boxes = line.current?.querySelectorAll("[data-now]");
 		boxes?.[boxes.length - 1]?.scrollIntoView({ block: "nearest" });
-	}, [row.key, now, latest?.id, isLoading, whole]);
+	}, [row.key, now, latest?.id, isReading, whole]);
 
 	return (
 		<section
@@ -181,7 +185,7 @@ export function TaskTimeline({
 						{row.doneHint && <LooksDone row={row} actions={actions} />}
 						{pane && now ? (
 							// Its last words say which step it is at.
-							!isLoading && (
+							!isReading && (
 								<Now
 									row={row}
 									actions={actions}
@@ -193,12 +197,15 @@ export function TaskTimeline({
 									onStopped={() => setStoppedAt(Date.now())}
 								/>
 							)
+						) : starting ? (
+							<NowBox tone="working" label="Now: Odin is working">
+								<p className="text-[13px] leading-relaxed">{READING}</p>
+							</NowBox>
 						) : (
 							<NotStarted
 								row={row}
 								verdict={verdict}
 								noteBox={noteBox}
-								starting={starting}
 								quiet={suggestAutopilot}
 								actions={actions}
 								onAsk={(text) =>
@@ -224,6 +231,9 @@ export function TaskTimeline({
 
 const TEXT_BUTTON =
 	"text-[12px] font-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:underline";
+
+/** Before Odin's first word on a task. */
+const READING = "Reading the task and what belongs to it.";
 
 type NowState = "queued" | "working" | "asking" | "needs" | "paused" | "ready";
 
@@ -251,14 +261,15 @@ function nowOf(
 
 /** What comes after "now", so nobody has to guess who moves next. */
 function nextWords(row: SimpleRow, autopilot: boolean): string {
-	if (row.tonight && !row.pane)
+	const isUnstarted = !row.pane && row.status === "todo";
+	if (row.tonight && isUnstarted)
 		return "Next: Odin works on it tonight. The result waits here in the morning.";
 	if (row.pane && (row.status === "todo" || isWaiting(row)))
 		return "Next: write to Odin to go on, or mark it as done.";
 	if (row.status === "review")
 		return "Next: tell Odin what to change, or mark it as done.";
 	if (row.status === "needs") return "Next: Odin goes on with your answer.";
-	if (!row.pane)
+	if (isUnstarted)
 		return autopilot
 			? "Next: start it. Odin then works by itself, and stops only for something that needs you."
 			: "Next: start it. Odin comes back here with a question or a result.";
@@ -531,7 +542,6 @@ function NotStarted({
 	row,
 	verdict,
 	noteBox,
-	starting,
 	quiet,
 	actions,
 	onAsk,
@@ -539,7 +549,6 @@ function NotStarted({
 	row: SimpleRow;
 	verdict: HandsOffNote | null;
 	noteBox: Attachments;
-	starting: boolean;
 	/** Start Autopilot is the button to press. */
 	quiet: boolean;
 	actions: RowActions;
@@ -566,21 +575,14 @@ function NotStarted({
 				label="Note for Odin"
 				placeholder="Add anything Odin should know (optional)"
 				box={noteBox}
-				disabled={starting}
 				quiet={quiet}
-				button={
-					starting
-						? "Starting..."
-						: row.tonight
-							? "Start now instead"
-							: "Start task"
-				}
+				button={row.tonight ? "Start now instead" : "Start task"}
 			/>
 			<QuickAsks
 				key={row.key}
 				row={row}
 				actions={actions}
-				disabled={starting || noteBox.saving}
+				disabled={noteBox.saving}
 				sum={verdict?.sum}
 				onAsk={onAsk}
 			/>
@@ -666,7 +668,7 @@ function Now({
 							? `Odin starts this as soon as there is room: ${pane.odinQueued?.reason}`
 							: latest?.odin
 								? gist(latest.odin, 320)
-								: "Reading the task and what belongs to it."}
+								: READING}
 					</p>
 				) : latest?.odin ? (
 					body && (
@@ -839,7 +841,7 @@ function WriteBox({
 	placeholder: string;
 	box: Attachments;
 	button: string;
-	disabled: boolean;
+	disabled?: boolean;
 	/** Another button is the one to press. */
 	quiet?: boolean;
 }) {

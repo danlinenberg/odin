@@ -28,6 +28,7 @@ import {
 	sourceRating,
 	statusOf,
 } from "./simple-rows";
+import { useStartingTasks } from "./start-task";
 
 /** A task as Simple mode shows it: a row of Tasks, or a session with no row. */
 export interface SimpleRow extends Placed {
@@ -93,6 +94,7 @@ export function useSimpleRows(
 	const { waiting, sessionAlive } = tasks;
 	const queue = useTaskMeta((s) => s.queue);
 	const merges = useManualMerges((s) => s.groups);
+	const starting = useStartingTasks((s) => s.keys);
 
 	// One that just started is in no list of live sessions yet, and would wait
 	// under To do until the next poll.
@@ -143,7 +145,7 @@ export function useSimpleRows(
 							pane.odinClosedIn,
 						)
 					: null,
-				!!pane?.odinQueued,
+				!!pane?.odinQueued || starting.includes(key),
 			);
 			const due = effectiveDue(key, reminders, item?.dueDate);
 			const dueNow = isDue(due, now, reminders[key]?.at ?? notifyAt);
@@ -252,6 +254,7 @@ export function useSimpleRows(
 		picked,
 		queue,
 		merges,
+		starting,
 		panes,
 		waiting,
 		sessionAlive,

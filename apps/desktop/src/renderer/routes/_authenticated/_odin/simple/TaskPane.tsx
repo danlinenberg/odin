@@ -154,7 +154,6 @@ export function TaskPane({
 				<TaskTimeline
 					row={row}
 					context={context}
-					tasks={tasks}
 					actions={actions}
 					onStart={(note, autopilot) =>
 						startTask(row, tasks, { autopilot, onHost }, note)

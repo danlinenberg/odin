@@ -1035,18 +1035,11 @@ function NewTask({
 	const nightStart = useNextInLinePrompt((s) => s.offHours.start);
 	const [value, setValue, markSent] = usePersistedDraft("simple-new-task");
 	const [when, setWhen] = useState<NewWhen>("now");
-	const [starting, setStarting] = useState(false);
-	const create = async () => {
-		if (!value.trim() || starting) return;
-		setStarting(true);
-		try {
-			const key = await createTask(value, when);
-			if (!key) return;
-			markSent();
-			onAdded(key, when);
-		} finally {
-			setStarting(false);
-		}
+	const create = () => {
+		const key = createTask(value, when);
+		if (!key) return;
+		markSent();
+		onAdded(key, when);
 	};
 	const { text, change, submit, attach, saving, chips } = useAttachments({
 		value,
@@ -1098,8 +1091,8 @@ function NewTask({
 				<Btn className="ml-auto" onClick={onClose}>
 					Cancel
 				</Btn>
-				<Btn look="primary" type="submit" disabled={isEmpty || starting}>
-					{starting ? "Starting..." : NEW_WHEN[when].button}
+				<Btn look="primary" type="submit" disabled={isEmpty}>
+					{NEW_WHEN[when].button}
 				</Btn>
 			</div>
 			<p className="text-[11px] text-muted-foreground">

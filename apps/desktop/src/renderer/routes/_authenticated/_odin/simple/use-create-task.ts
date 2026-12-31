@@ -2,6 +2,7 @@ import { useSimpleMode } from "renderer/stores/simple-mode";
 import { allItems } from "../all/all-items";
 import type { TaskRows } from "../all/TaskTable";
 import { useMyTasks, useOdinTasks } from "../hooks/useOdinTasks";
+import { launchTask } from "./start-task";
 import type { RowActions } from "./use-row-actions";
 
 export type NewWhen = "now" | "tonight" | "later";
@@ -14,10 +15,10 @@ const NO_FEEDS: Parameters<typeof allItems>[0] = {
 	notion: [],
 };
 
-/** Adds a task and starts it, or lines it up. Answers its row's key. */
+/** Adds a task and starts it, or lines it up. Answers its row's key, while the start goes on. */
 export function useCreateTask(tasks: TaskRows, actions: RowActions) {
 	const { add } = useMyTasks();
-	return async (text: string, when: NewWhen): Promise<string | undefined> => {
+	return (text: string, when: NewWhen): string | undefined => {
 		const id = add(text);
 		if (!id) return;
 		const key = `task:${id}`;
@@ -26,8 +27,7 @@ export function useCreateTask(tasks: TaskRows, actions: RowActions) {
 		if (when === "now") {
 			const task = useOdinTasks.getState().tasks.find((t) => t.id === id);
 			const item = task && allItems({ ...NO_FEEDS, tasks: [task] })[0];
-			if (item)
-				await tasks.start(item, undefined, { guidelines: "", images: [] });
+			if (item) void launchTask(item, tasks, { guidelines: "", images: [] });
 		}
 		return key;
 	};
