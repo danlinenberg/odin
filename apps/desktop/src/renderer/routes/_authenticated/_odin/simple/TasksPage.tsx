@@ -72,7 +72,7 @@ import { STATUS_DOT, TaskPane } from "./TaskPane";
 import { verdictOf } from "./TaskTimeline";
 import { Btn, Empty, Segments } from "./ui";
 import { type NewWhen, useCreateTask } from "./use-create-task";
-import { canMerge, canRunTonight, type RowActions } from "./use-row-actions";
+import { canRunTonight, type RowActions } from "./use-row-actions";
 import type { Asked, SimpleRow } from "./use-simple-rows";
 import { TASK_DRAG, WeekView } from "./WeekView";
 import { WhenMenu } from "./WhenMenu";
@@ -684,8 +684,13 @@ export function TasksPage({
 							<Btn onClick={onTicked((list) => actions.setWhen(list, "later"))}>
 								Later
 							</Btn>
-							{canMerge(tickedRows) && (
-								<Btn onClick={onTicked(actions.merge)}>Merge</Btn>
+							{tickedRows.length > 1 && (
+								<Btn
+									title="Make these one task. Odin carries their work on in one session"
+									onClick={onTicked(actions.merge)}
+								>
+									Merge
+								</Btn>
 							)}
 							<Btn onClick={onTicked(actions.notNeeded)}>Not needed</Btn>
 						</div>

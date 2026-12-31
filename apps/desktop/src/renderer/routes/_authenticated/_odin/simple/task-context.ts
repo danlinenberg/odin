@@ -10,7 +10,10 @@ export function shownFacts(
 	return item.details
 		.filter(
 			([name, value]) =>
-				!HAS_A_LINE.has(name.toLowerCase()) && value !== item.person,
+				!HAS_A_LINE.has(name.toLowerCase()) &&
+				// SourceFacts links each of the other apps' copies.
+				!name.startsWith("Also in ") &&
+				value !== item.person,
 		)
 		.map(([name, value]) =>
 			// "To do" above it is Odin's own status.

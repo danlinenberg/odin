@@ -378,6 +378,7 @@ import { onIdleArrival, restoreAfterCompact } from "./idle-compact";
 import { atResettableLimit, resetsSoon, takeLimitReset } from "./limit-reset";
 import { MCP_SIGNED_IN_RETRY, mcpRestartKey } from "./mcp-sign-in-restart";
 import { menuTop } from "./menu-fit";
+import { withTranscripts } from "./merge-transcripts";
 import {
 	endMove,
 	type HeldMessage,
@@ -8495,20 +8496,17 @@ function DevBoardPage() {
 	const mergeCards = async (cards: BoardCard[]) => {
 		const [first] = cards;
 		if (!first || cards.length < 2) return;
-		const prompt = mergePrompt(
-			cards.map((card) => {
-				const sessionId =
-					card.pane.claudeSessionId ?? sessionIdByPane[card.pane.id];
-				return {
-					title: cardTitle(card),
-					brief: card.pane.odinBrief ?? briefByPane[card.pane.id] ?? null,
-					sessionId,
-					status: sessionId ? briefStatus[sessionId] : undefined,
-					cwd: sessionCwd(card.pane) ?? card.repoPath,
-				};
-			}),
-		);
-		const title = sessionTitle(prompt, cardTitle(first));
+		const parts = cards.map((card) => {
+			const sessionId =
+				card.pane.claudeSessionId ?? sessionIdByPane[card.pane.id];
+			return {
+				title: cardTitle(card),
+				brief: card.pane.odinBrief ?? briefByPane[card.pane.id] ?? null,
+				sessionId,
+				status: sessionId ? briefStatus[sessionId] : undefined,
+				cwd: sessionCwd(card.pane) ?? card.repoPath,
+			};
+		});
 		// The merged rows go to Done now, not after the slow part of the launch:
 		// left up, they could be ticked and merged again into a duplicate.
 		const undos = cards
@@ -8517,6 +8515,8 @@ function DevBoardPage() {
 		const undoAll = () => {
 			for (const undo of undos) undo();
 		};
+		const prompt = mergePrompt(await withTranscripts(parts));
+		const title = sessionTitle(prompt, cardTitle(first));
 		const result = await launch({
 			key: `merge:${cards
 				.map((card) => card.pane.id)

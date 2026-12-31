@@ -14,7 +14,7 @@ import type { TaskRows } from "../all/TaskTable";
 import { useReplyWatch, watchConditions } from "../components/ReplyWatch";
 import { ProjectMenuItems } from "../projects/ProjectMenuItems";
 import { startTask } from "./start-task";
-import { canMerge, type RowActions, WAIT_DAYS } from "./use-row-actions";
+import { type RowActions, WAIT_DAYS } from "./use-row-actions";
 import type { SimpleRow } from "./use-simple-rows";
 
 const ITEM = "text-[12px]";
@@ -203,11 +203,9 @@ function PickedItems({
 			>
 				Later
 			</ContextMenuItem>
-			{canMerge(rows) && (
-				<ContextMenuItem onSelect={onPicked(actions.merge)} className={ITEM}>
-					Merge into one
-				</ContextMenuItem>
-			)}
+			<ContextMenuItem onSelect={onPicked(actions.merge)} className={ITEM}>
+				Merge into one
+			</ContextMenuItem>
 			<ContextMenuItem onSelect={onPicked(actions.notNeeded)} className={ITEM}>
 				Not needed
 			</ContextMenuItem>
