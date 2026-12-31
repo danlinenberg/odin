@@ -2,6 +2,7 @@ import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AwsKeys } from "main/lib/remote-host/ssm";
+import { prodOnly } from "shared/host-setup";
 import {
 	deviceSignIn,
 	parseIni,
@@ -131,30 +132,24 @@ sso_role_name = ${role.roleName}
 	return sso.session;
 }
 
-/** Production first: that is where a team keeps what everyone uses. */
-export const prodFirst = <T>(all: T[], nameOf: (each: T) => string): T[] => {
-	const isProd = (each: T) =>
-		/(^|[^a-z])prod/i.test(nameOf(each)) &&
-		!/(non|pre)[^a-z]?prod/i.test(nameOf(each));
-	return [...all.filter(isProd), ...all.filter((each) => !isProd(each))];
-};
-
-let signedIn: {
+export interface AwsSignIn {
 	sso: SsoConfig & { session: string };
 	token: string;
 	roles: AwsRole[];
-} | null = null;
+}
 
-/** The first role of this sign-in, production first, that can do what `can` asks. */
+/**
+ * The first role of this sign-in, in no test account and production first, that can do what `can`
+ * asks. With none, `problem` is what AWS said about the first one it refused.
+ */
 export async function roleThat(
+	{ sso, token, roles }: AwsSignIn,
 	can: (credentials: AwsKeys) => Promise<boolean>,
-	from = signedIn,
-): Promise<AwsRole | null> {
-	if (!from) return null;
-	const { sso, token } = from;
-	const roles = prodFirst(from.roles, (role) => role.accountName);
+): Promise<{ role: AwsRole } | { role: null; problem: string | null }> {
+	const ordered = prodOnly(roles, (role) => role.accountName);
+	let problem: string | null = null;
 	const able = await Promise.all(
-		roles.map(async ({ accountId, roleName }) => {
+		ordered.map(async ({ accountId, accountName, roleName }) => {
 			try {
 				const { roleCredentials } = await askPortal<{
 					roleCredentials: AwsKeys;
@@ -162,16 +157,36 @@ export async function roleThat(
 					account_id: accountId,
 					role_name: roleName,
 				});
-				return await can(roleCredentials);
-			} catch {
+				// Only the keys: the expiry comes as a number, and the AWS SDK fails on it.
+				const { accessKeyId, secretAccessKey, sessionToken } = roleCredentials;
+				return await can({ accessKeyId, secretAccessKey, sessionToken });
+			} catch (error) {
+				const said = error instanceof Error ? error.message : String(error);
+				console.warn(`[aws-connect] ${accountName} - ${roleName}: ${said}`);
+				problem ??= said;
 				return false;
 			}
 		}),
 	);
-	return roles.find((_, at) => able[at]) ?? null;
+	const role = ordered.find((_, at) => able[at]);
+	return role ? { role } : { role: null, problem };
 }
 
-export const rolesToPick = (): AwsRole[] => signedIn?.roles ?? [];
+/** The token of a sign-in to this portal that is still good, so trying again asks for no approval. */
+async function savedToken(
+	sso: SsoConfig,
+	home: string,
+): Promise<string | null> {
+	try {
+		const saved = JSON.parse(await readFile(ssoCacheFile(sso, home), "utf8"));
+		const isGood =
+			saved.startUrl === sso.startUrl &&
+			Date.parse(saved.expiresAt) > Date.now() + 5 * 60_000;
+		return isGood ? saved.accessToken : null;
+	} catch {
+		return null;
+	}
+}
 
 /** The region an access portal is in: its page names the AWS services it calls. */
 export async function portalRegion(startUrl: string): Promise<string> {
@@ -186,40 +201,31 @@ export async function portalRegion(startUrl: string): Promise<string> {
 	return region;
 }
 
+/** Signs in to the portal, and lists every account and role it gives. */
 export async function firstAwsSignIn(
 	startUrl: string,
 	openPage: (url: string) => void,
 	home = homedir(),
-): Promise<AwsRole[]> {
+): Promise<AwsSignIn> {
 	const sso = {
 		startUrl,
 		region: await portalRegion(startUrl),
 		session: freeName(await readConfig(home)),
 		scopes: ["sso:account:access"],
 	};
+	const saved = await savedToken(sso, home);
+	if (saved) {
+		const roles = await listRoles(sso, saved).catch(() => []);
+		if (roles.length) return { sso, token: saved, roles };
+	}
+
 	await deviceSignIn(sso, openPage, { home });
-	const { accessToken } = JSON.parse(
-		await readFile(ssoCacheFile(sso, home), "utf8"),
-	) as { accessToken: string };
-	const roles = await listRoles(sso, accessToken);
+	const token = await savedToken(sso, home);
+	if (!token) throw new Error("AWS did not keep the sign-in. Try again.");
+	const roles = await listRoles(sso, token);
 	if (!roles.length)
 		throw new Error(
 			"You are signed in, but you have no AWS account there yet. Ask whoever manages AWS for access.",
 		);
-	signedIn = { sso, token: accessToken, roles };
-	return roles;
-}
-
-export async function saveAwsRole(
-	picked: Pick<AwsRole, "accountId" | "roleName">,
-	home = homedir(),
-): Promise<string> {
-	const role = signedIn?.roles.find(
-		({ accountId, roleName }) =>
-			accountId === picked.accountId && roleName === picked.roleName,
-	);
-	if (!signedIn || !role) throw new Error("Sign in to AWS again.");
-	const profile = await addProfile(signedIn.sso, role, home);
-	signedIn = null;
-	return profile;
+	return { sso, token, roles };
 }

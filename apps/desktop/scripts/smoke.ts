@@ -646,6 +646,13 @@ async function menu(label: string) {
 	await click("button", label);
 }
 
+/** These flows have a teammate from the start, so the step reads Continue, not Skip for now. */
+async function passConnectStep(ms?: number) {
+	await waitForText("Connect Odin to your work", true, ms);
+	await waitForText("Continue");
+	await click("button", "Continue");
+}
+
 const isSimple = () =>
 	page<boolean>(`!!document.querySelector("[data-simple-mode]")`);
 
@@ -653,10 +660,7 @@ await step(
 	"a new install starts in Simple mode, and Full Odin leads to the board",
 	async () => {
 		// The first starts themselves are in smoke-first-run.ts.
-		await waitForText("Connect Odin to your work", true, 60_000);
-		// It has a teammate already, so the step is not empty.
-		await waitForText("Continue");
-		await click("button", "Continue");
+		await passConnectStep(60_000);
 		await waitForText("What should Odin do first?");
 		if (!(await isSimple())) throw new Error("a new install is in full Odin");
 		await click("button", "Go to the empty list");
@@ -1080,8 +1084,7 @@ await step("a new profile sees none of the first one's tasks", async () => {
 	await click("button", "Switch to");
 	await click("a", "Back");
 	// A new profile starts in Simple mode, and leaves the first one in full Odin.
-	await waitForText("Connect Odin to your work");
-	await click("button", "Skip for now");
+	await passConnectStep();
 	await waitForText("What should Odin do first?");
 	if (!(await isSimple())) throw new Error("a new profile is in full Odin");
 	await waitForText(TASK, false);

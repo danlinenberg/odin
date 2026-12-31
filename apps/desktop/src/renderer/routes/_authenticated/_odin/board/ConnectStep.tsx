@@ -26,6 +26,8 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 		refetchInterval: 2_000,
 	});
 	const aws = useAwsConnect();
+	const host = remote.data?.host;
+	const needsGithub = !host && !!aws.state?.needsGithub;
 	const [isRemoteDetailed, setRemoteDetailed] = useState(false);
 	const turnOn = electronTrpc.remoteHost.setOn.useMutation({
 		onSettled: aws.onConnected,
@@ -34,7 +36,6 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 		refetchInterval: 30_000,
 	});
 
-	const host = remote.data?.host;
 	const hostName = host?.name || host?.instanceId;
 	const teammates = team.data?.teammates ?? [];
 	const accountOf = (provider: "slack" | "github") => {
@@ -67,6 +68,7 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 		/** Connects with this click alone; without it, the row opens. */
 		connectNow?: () => void;
 		isBusy?: boolean;
+		isBlocked?: boolean;
 		error?: string | null;
 	}[] = [
 		{
@@ -89,7 +91,10 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 			id: "remote",
 			name: "Remote computer (AWS)",
 			icon: <FaAws className="size-5" />,
-			why: "Sessions run there from the start, and go on with this computer closed.",
+			why: needsGithub
+				? "Connect GitHub first: sessions there work on your code."
+				: "Sessions run there from the start, and go on with this computer closed.",
+			isBlocked: needsGithub,
 			status: {
 				loading: remote.isLoading,
 				configured: !!host?.on,
@@ -101,17 +106,13 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 			},
 			connectNow: host
 				? () => turnOn.mutate(true)
-				: aws.state &&
-						(!aws.state.isFirst || aws.state.startUrl) &&
-						!aws.state.roles.length
+				: aws.state && (!aws.state.isFirst || aws.state.startUrl)
 					? () => aws.connect.mutate(null)
 					: undefined,
 			isBusy: !!aws.status || turnOn.isPending,
 			error: turnOn.error?.message ?? aws.state?.error,
 			panel:
-				host ||
-				isRemoteDetailed ||
-				!(aws.state?.isFirst || aws.state?.roles.length) ? (
+				host || isRemoteDetailed || !aws.state?.isFirst ? (
 					<RemoteHostSection />
 				) : (
 					<>
@@ -177,16 +178,18 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 										<p className="mt-0.5 text-[12px] text-muted-foreground">
 											{why}
 										</p>
-										{error && !isOpen && (
+										{error && (
 											<p className="mt-1 cursor-text select-text text-[12px] text-destructive">
 												{error}{" "}
-												<button
-													type="button"
-													onClick={() => setOpenRow(id)}
-													className="underline underline-offset-2"
-												>
-													More options
-												</button>
+												{!isOpen && (
+													<button
+														type="button"
+														onClick={() => setOpenRow(id)}
+														className="underline underline-offset-2"
+													>
+														More options
+													</button>
+												)}
 											</p>
 										)}
 									</div>
@@ -195,7 +198,7 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 									type="button"
 									aria-expanded={isOpen}
 									aria-label={`${isOpen ? "Close" : status.configured ? "Change" : "Connect"} ${name}`}
-									disabled={row.isBusy && !isOpen}
+									disabled={(row.isBusy || row.isBlocked) && !isOpen}
 									onClick={() => {
 										if (connectNow && !isOpen && !status.configured)
 											connectNow();

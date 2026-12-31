@@ -50,7 +50,7 @@ import {
 import { AwsHost } from "main/lib/remote-host/aws-host";
 import {
 	bringUpHost,
-	canUseHostsNow,
+	canUseHosts,
 	findReadyHost,
 	launchHost,
 	listAwsProfiles,
@@ -218,6 +218,7 @@ import {
 	hostNameProblem,
 	hostPackagesProblem,
 	hostPolicyArnProblem,
+	prodOnly,
 } from "shared/host-setup";
 import {
 	pickClusterHost,
@@ -247,11 +248,9 @@ import {
 	reopenAwsSignIn,
 } from "../terminal/aws-sso";
 import {
+	addProfile,
 	firstAwsSignIn,
-	prodFirst,
-	rolesToPick,
 	roleThat,
-	saveAwsRole,
 } from "../terminal/aws-sso-setup";
 import { getProcessEnvWithShellEnv } from "../workspaces/utils/shell-env";
 
@@ -1009,16 +1008,16 @@ let awsConnect: { step: AwsConnectStep | null; error: string | null } = {
 	error: null,
 };
 
-/** The profile to run hosts with: from a first sign-in, or one that is here. Null leaves the role to pick. */
+/** The profile to run hosts with: from a first sign-in, or one that is here. */
 async function awsProfileForHosts(
 	startUrl: string | null,
 	region: string,
-): Promise<string | null> {
+): Promise<string> {
 	const picked = readOdinConfig().awsInstances?.profile;
 	const known = listAwsProfiles();
 	const profiles = picked
 		? [picked]
-		: prodFirst(
+		: prodOnly(
 				["", ...known].filter((name) => !runsCredentialProgram(name)),
 				(name) => name,
 			);
@@ -1027,14 +1026,17 @@ async function awsProfileForHosts(
 
 	awsConnect.step = "approve-aws";
 	if (startUrl) {
-		await firstAwsSignIn(startUrl, (url) => {
+		const signIn = await firstAwsSignIn(startUrl, (url) => {
 			shell.openExternal(url).catch(() => {});
 		});
 		awsConnect.step = "finding";
-		const role = await roleThat((credentials) =>
-			canUseHostsNow({ region, credentials }),
+		const found = await roleThat(signIn, (credentials) =>
+			canUseHosts({ region, credentials }),
 		);
-		return role && saveAwsRole(role);
+		if (found.role) return addProfile(signIn.sso, found.role);
+		throw new Error(
+			`You are signed in to AWS, but none of your ${signIn.roles.length} roles can run sessions on a production Odin computer in ${region}. Ask whoever manages AWS for access.${found.problem ? ` AWS said: ${found.problem}` : ""}`,
+		);
 	}
 	if (!known.length)
 		throw new Error("Paste your company's AWS access portal address first.");
@@ -1056,16 +1058,21 @@ async function awsProfileForHosts(
 async function connectAws(startUrl: string | null): Promise<void> {
 	if (awsConnect.step || hostStep)
 		throw new Error("A computer is already on its way.");
+	if (!readOdinConfig().githubLogin)
+		throw new Error("Connect GitHub first: sessions there work on your code.");
 	awsConnect = { step: "finding", error: null };
 	const odinProfile = activeProfileId();
 	try {
 		const settings = readOdinConfig().awsInstances;
 		const region = settings?.region ?? DEFAULT_AWS_REGION;
 		const profile = await awsProfileForHosts(startUrl, region);
-		if (profile === null) return;
 		const target = { ...(profile && { profile }), region };
-		const instance = bestHost((await listInstances(target, [])).instances);
-		if (!instance) throw new Error(`No Odin computer in ${region}.`);
+		const { instances } = await listInstances(target, []);
+		const instance = bestHost(prodOnly(instances, ({ name }) => name));
+		if (!instance)
+			throw new Error(
+				`No production Odin computer in ${region}. To use another one, pick it in Settings > Remote.`,
+			);
 		if (hostStep) throw new Error("A computer is already on its way.");
 		awsConnect.step = "host";
 		hostStep = { step: "checking", id: instance.id, action: "use" };
@@ -1133,7 +1140,9 @@ async function autoConnectHost(): Promise<void> {
 	if (!githubLogin || !known.length || hostStep || awsConnect.step) return;
 	const profileId = activeProfileId();
 	const user = hostUser();
-	const profiles = picked?.profile ? [picked.profile] : ["", ...known];
+	const profiles = picked?.profile
+		? [picked.profile]
+		: prodOnly(["", ...known], (name) => name);
 	const found = await findReadyHost(
 		profiles.filter((profile) => !runsCredentialProgram(profile)),
 		picked?.region ?? DEFAULT_AWS_REGION,
@@ -1534,15 +1543,11 @@ export const createRemoteHostRouter = () =>
 				...awsConnect,
 				host: hostStep?.step ?? null,
 				startUrl: resolveAwsStartUrl(),
+				needsGithub: !readOdinConfig().githubLogin,
 				/** AWS was never used on this computer. */
 				isFirst: !listAwsProfiles().length && !process.env.AWS_ACCESS_KEY_ID,
-				/** Roles of a sign-in none of which can use a host: one is picked by hand. */
-				roles: awsConnect.step ? [] : rolesToPick(),
 			};
 		}),
-		awsSaveRole: publicProcedure
-			.input(z.object({ accountId: z.string(), roleName: z.string() }))
-			.mutation(({ input }) => saveAwsRole(input)),
 		signInAws: publicProcedure
 			.input(z.object({ profile: z.string().optional() }).optional())
 			.mutation(async ({ input }) => {

@@ -25,6 +25,7 @@ import {
 	hostNameProblem,
 	hostPolicyArnProblem,
 	packageNames,
+	prodOnly,
 } from "shared/host-setup";
 import { type OssTool, toolInstallScript } from "shared/oss-tools";
 import { HOST_TOOL_PLACE, installedOssTools } from "../oss-tools";
@@ -281,13 +282,6 @@ export async function canUseHosts(target: AwsTarget): Promise<boolean> {
 
 const PROFILE_CHECK_MS = 15_000;
 
-/** canUseHosts, where a role that fails or takes too long can't. */
-export const canUseHostsNow = (target: AwsTarget): Promise<boolean> =>
-	Promise.race([
-		canUseHosts(target).catch(() => false),
-		delay(PROFILE_CHECK_MS).then(() => false),
-	]);
-
 /**
  * The profiles that can use the hosts in the region; "" is AWS's own default.
  * One that is signed out, fails or takes too long is left out.
@@ -298,7 +292,12 @@ export async function profilesWithHosts(
 ): Promise<string[]> {
 	const usable = await Promise.all(
 		profiles.map((profile) =>
-			canUseHostsNow({ profile: profile || undefined, region }),
+			Promise.race([
+				canUseHosts({ profile: profile || undefined, region }).catch(
+					() => false,
+				),
+				delay(PROFILE_CHECK_MS).then(() => false),
+			]),
 		),
 	);
 	return profiles.filter((_, at) => usable[at]);
@@ -306,7 +305,7 @@ export async function profilesWithHosts(
 
 /**
  * A host Odin can connect to by itself: the first profile that can use the
- * region's hosts, and one of them that is up. A stopped host, or one SSM does
+ * region's hosts, and one of them that is up and not for tests. A stopped host, or one SSM does
  * not see, is left for Connect: starting it costs money and giving it access
  * changes the account.
  */
@@ -316,7 +315,8 @@ export async function findReadyHost(
 ): Promise<{ target: AwsTarget; instance: AwsInstance } | null> {
 	for (const profile of await profilesWithHosts(profiles, region)) {
 		const target = { ...(profile && { profile }), region };
-		const instance = (await listInstances(target, [])).instances.find(
+		const { instances } = await listInstances(target, []);
+		const instance = prodOnly(instances, ({ name }) => name).find(
 			(each) => each.state === "running" && each.ssmOnline,
 		);
 		if (instance) return { target, instance };

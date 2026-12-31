@@ -1,14 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { ssoConfig } from "./aws-sso";
+import { dirname, join } from "node:path";
+import type { AwsKeys } from "main/lib/remote-host/ssm";
+import { ssoCacheFile, ssoConfig } from "./aws-sso";
 import {
 	addProfile,
+	firstAwsSignIn,
 	freeName,
 	listRoles,
 	portalRegion,
-	prodFirst,
 	roleThat,
 } from "./aws-sso-setup";
 
@@ -79,17 +80,6 @@ test("listRoles reads every page of accounts, and each one's roles", async () =>
 	expect(asked).toHaveLength(4);
 });
 
-test("prodFirst puts production first and leaves the rest in order", () => {
-	const names = ["acme-dev", "non-prod", "acme-prod", "preprod", "Production"];
-	expect(prodFirst(names, (name) => name)).toEqual([
-		"acme-prod",
-		"Production",
-		"acme-dev",
-		"non-prod",
-		"preprod",
-	]);
-});
-
 test("roleThat takes the first role that can, production first, and skips one AWS refuses", async () => {
 	const role = (accountName: string, roleName: string) => ({
 		accountId: accountName,
@@ -101,6 +91,7 @@ test("roleThat takes the first role that can, production first, and skips one AW
 		token: "t",
 		roles: [
 			role("dev", "Developer"),
+			role("acme", "Developer"),
 			role("prod", "Refused"),
 			role("prod", "ReadOnly"),
 			role("prod", "Developer"),
@@ -112,14 +103,65 @@ test("roleThat takes the first role that can, production first, and skips one AW
 		const name = url.searchParams.get("role_name");
 		if (name === "Refused") return new Response("", { status: 403 });
 		return Response.json({
-			roleCredentials: { accessKeyId: name, secretAccessKey: "s" },
+			roleCredentials: {
+				accessKeyId: name,
+				secretAccessKey: "s",
+				sessionToken: "t",
+				expiration: Date.now() + 3_600_000,
+			},
 		});
 	}) as unknown as typeof fetch;
-	const can = async (keys: { accessKeyId: string }) =>
-		keys.accessKeyId === "Developer";
-	expect(await roleThat(can, from)).toEqual(role("prod", "Developer"));
-	expect(await roleThat(async () => false, from)).toBeNull();
-	expect(await roleThat(can, null)).toBeNull();
+	// The AWS SDK fails on an expiry that is a number, so only the keys go on.
+	const can = async (credentials: AwsKeys) => {
+		expect(credentials).not.toHaveProperty("expiration");
+		return credentials.accessKeyId === "Developer";
+	};
+	expect(await roleThat(from, can)).toEqual({
+		role: role("prod", "Developer"),
+	});
+	expect(
+		(await roleThat({ ...from, roles: [role("dev", "Developer")] }, can)).role,
+	).toBeNull();
+	expect(await roleThat(from, async () => false)).toEqual({
+		role: null,
+		problem: "AWS answered 403 for federation/credentials",
+	});
+});
+
+test("trying again uses the sign-in that is still good, with no page to approve", async () => {
+	delete process.env.AWS_CONFIG_FILE;
+	const home = mkdtempSync(join(tmpdir(), "odin-aws-"));
+	const file = ssoCacheFile(SSO, home);
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(
+		file,
+		JSON.stringify({
+			startUrl: SSO.startUrl,
+			accessToken: "kept",
+			expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+		}),
+	);
+	globalThis.fetch = (async (input: string | URL) => {
+		const url = String(input);
+		if (url === SSO.startUrl)
+			return new Response("https://portal.sso.eu-west-1.amazonaws.com");
+		if (url.includes("assignment/accounts"))
+			return Response.json({
+				accountList: [{ accountId: "123456789012", accountName: "Acme" }],
+			});
+		if (url.includes("assignment/roles"))
+			return Response.json({ roleList: [{ roleName: "Developer" }] });
+		throw new Error(`unexpected call: ${url}`);
+	}) as unknown as typeof fetch;
+	const { token, roles } = await firstAwsSignIn(
+		SSO.startUrl,
+		() => {
+			throw new Error("asked to approve again");
+		},
+		home,
+	);
+	expect(token).toBe("kept");
+	expect(roles.map((role) => role.roleName)).toEqual(["Developer"]);
 });
 
 test("portalRegion reads the region off the portal's page, and says when it is none", async () => {

@@ -5,6 +5,7 @@ import {
 	hostPackagesProblem,
 	hostPolicyArnProblem,
 	packageNames,
+	prodOnly,
 } from "./host-setup";
 
 describe("host-setup", () => {
@@ -91,4 +92,23 @@ test("bestHost takes one that is up, else one that is running, else any", () => 
 	expect(bestHost([stopped, running])).toBe(running);
 	expect(bestHost([stopped])).toBe(stopped);
 	expect(bestHost([])).toBeUndefined();
+});
+
+test("prodOnly leaves out test and development, and puts production first", () => {
+	const names = [
+		"acme",
+		"acme-dev",
+		"non-prod",
+		"odin-test-2",
+		"acme-prod",
+		"Staging",
+		"devices",
+		"Production",
+	];
+	expect(prodOnly(names, (name) => name)).toEqual([
+		"acme-prod",
+		"Production",
+		"acme",
+		"devices",
+	]);
 });

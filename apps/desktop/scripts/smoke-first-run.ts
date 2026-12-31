@@ -265,6 +265,20 @@ class Computer {
 		if ((await this.text()).includes(needle.toLowerCase()))
 			throw new Error(`"${needle}" is on screen`);
 	}
+	/** As a finished GitHub sign-in leaves it in the config. */
+	connectGithub() {
+		const file = join(this.home, ".config", "odin.json");
+		const config = existsSync(file)
+			? JSON.parse(readFileSync(file, "utf8"))
+			: {};
+		const active = config.profiles?.find(
+			(each: { id: string }) => each.id === config.activeProfileId,
+		);
+		if (active) active.config = { ...active.config, githubLogin: "smoke" };
+		else config.githubLogin = "smoke";
+		mkdirSync(join(this.home, ".config"), { recursive: true });
+		writeFileSync(file, JSON.stringify(config));
+	}
 	async skipConnect() {
 		await this.sees(CONNECT, 60_000);
 		await this.click("Skip for now");
@@ -375,6 +389,12 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.shoot("connect");
 		await pc.press("Connect Slack");
 		await pc.press("Close Slack");
+		// The remote computer is for people with code: GitHub comes first.
+		await pc.press("Connect Remote computer (AWS)");
+		await pc.sees("Connect GitHub first");
+		await pc.seesNot("Your company's AWS address");
+		pc.connectGithub();
+		await pc.sees("Sessions run there from the start");
 		await pc.press("Connect Remote computer (AWS)");
 		await pc.sees("Your company's AWS address", 40_000);
 		// Coming back from the browser searches AWS again: the sign-in stays.
