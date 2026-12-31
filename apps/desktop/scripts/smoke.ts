@@ -1663,6 +1663,14 @@ await step(
 		await click("button", "Today");
 		await click("li button", "Smoke export fails on large files");
 		await pasteImage("Note for Odin");
+		// The list of teammates shows each one's face, which a native list can't.
+		await click("button", "Ask a teammate's agent");
+		await mouseClick('[aria-label="Whose agent"]');
+		const mate = await page<string>(
+			`__find('[role="option"]:has(.rounded-full)', "SSam's agent")?.innerText ?? ""`,
+		);
+		if (!mate) throw new Error("no face beside Sam's agent");
+		await click("button", "Ask a teammate's agent");
 		// What you typed stays on its task while you look at another one, and
 		// Search all opens a task the list is not showing, finished ones too.
 		await fill('textarea[aria-label="Note for Odin"]', "Smoke kept note");
