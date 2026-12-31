@@ -12,8 +12,9 @@ import type {
 	RefObject,
 } from "react";
 import { useState } from "react";
-import { LuCopy } from "react-icons/lu";
+import { LuCopy, LuExternalLink } from "react-icons/lu";
 import { useCopyToClipboard } from "renderer/hooks/useCopyToClipboard";
+import { openExternally } from "renderer/stores/in-app-browser";
 
 function getModifierKeyLabel() {
 	const isMac = navigator.platform.toLowerCase().includes("mac");
@@ -96,6 +97,12 @@ export function SelectionContextMenu<T extends HTMLElement>({
 					Copy
 					<ContextMenuShortcut>{`${modifierKeyLabel}C`}</ContextMenuShortcut>
 				</ContextMenuItem>
+				{linkHref && /^https?:/i.test(linkHref) && (
+					<ContextMenuItem onSelect={() => openExternally(linkHref)}>
+						<LuExternalLink className="size-4" />
+						Open in Browser
+					</ContextMenuItem>
+				)}
 				{linkHref && (
 					<ContextMenuItem onSelect={handleCopyLinkAddress}>
 						Copy Link Address

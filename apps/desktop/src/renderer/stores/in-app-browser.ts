@@ -173,7 +173,8 @@ function openFile(url: string): void {
 	});
 }
 
-function openExternally(url: string): void {
+/** Opens a link in your own browser, whatever the links setting says. */
+export function openExternally(url: string): void {
 	electronTrpcClient.external.openUrl.mutate(url).catch((error) => {
 		console.error("[openUrl] Failed to open URL:", url, error);
 	});
