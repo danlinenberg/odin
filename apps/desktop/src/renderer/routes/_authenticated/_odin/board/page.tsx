@@ -344,6 +344,7 @@ import {
 	interruptClaude,
 	movedHere,
 	needsClaudeLogin,
+	replyOnHost,
 	SessionStartError,
 	typeIntoClaude,
 } from "./ChatView";
@@ -372,7 +373,6 @@ import {
 	saveDrawerFractions,
 } from "./drawer-width";
 import { HostScreenView } from "./HostScreenView";
-import { deliverOnHost } from "./host-delivery";
 import { hostStartDelay } from "./host-start-gap";
 import { onIdleArrival, restoreAfterCompact } from "./idle-compact";
 import { atResettableLimit, resetsSoon, takeLimitReset } from "./limit-reset";
@@ -7311,24 +7311,7 @@ function DevBoardPage() {
 				if (!useTabsStore.getState().panes[paneId]?.odinRemote) return "live";
 				// Remote: as its chat box does, the reply waits while the pane
 				// reconnects to the host, then goes in once Claude is drawn.
-				let typed = false;
-				void deliverOnHost(
-					paneId,
-					{
-						type: async () => {
-							await typeIntoClaude(
-								(input) => electronTrpcClient.terminal.write.mutate(input),
-								paneId,
-								text,
-							);
-							typed = true;
-						},
-						arrived: () => typed,
-						waiting: () => undefined,
-						lost: () => undefined,
-					},
-					hostDeps(paneId),
-				).catch(() => undefined);
+				void replyOnHost(paneId, text, () => undefined);
 				return "delivered";
 			}
 			// Still waiting for the host's room: starting it now would move it to
