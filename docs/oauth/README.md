@@ -105,6 +105,10 @@ start sessions on the remote computer only, never on their own, for example
 `acme/product`. Put a `-` before a login to leave that person out:
 `acme/product, -alex`. Without it, everyone picks where their sessions run.
 
+These two are per machine only: a company's own setup writes them to
+`~/.config/odin.json`. They are never baked into a build, since anyone can
+download a release.
+
 ## Two ways to supply the credentials
 
 **Per machine** - `~/.config/odin.json`, as above. Right for one person, but it

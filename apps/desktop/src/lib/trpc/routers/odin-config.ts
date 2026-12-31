@@ -839,23 +839,12 @@ export function resolveSlackOAuthApp(): SlackOAuthApp | null {
 	return { clientId, clientSecret, redirectUrl };
 }
 
-/** The cloud-only GitHub teams this Odin came with, or this machine's own. */
-export function resolveCloudOnlyTeams(): string | null {
-	return (
-		appValue(["ODIN_CLOUD_ONLY_TEAMS"], readOdinConfig().cloudOnlyTeams) ||
-		process.env.ODIN_CLOUD_ONLY_TEAMS_BAKED ||
-		null
-	);
-}
+// These two name one company, and anyone can download a release: never bake them in.
+export const resolveCloudOnlyTeams = (): string | null =>
+	appValue(["ODIN_CLOUD_ONLY_TEAMS"], readOdinConfig().cloudOnlyTeams);
 
-/** The AWS access portal this Odin came with, or this machine's own; null asks for it. */
-export function resolveAwsStartUrl(): string | null {
-	return (
-		appValue(["ODIN_AWS_START_URL"], readOdinConfig().awsStartUrl) ||
-		process.env.ODIN_AWS_START_URL_BAKED ||
-		null
-	);
-}
+export const resolveAwsStartUrl = (): string | null =>
+	appValue(["ODIN_AWS_START_URL"], readOdinConfig().awsStartUrl);
 
 export interface NotionOAuthApp {
 	clientId: string;

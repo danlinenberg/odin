@@ -105,14 +105,6 @@ export default defineConfig({
 				process.env.ODIN_SLACK_REDIRECT_URL,
 				"",
 			),
-			"process.env.ODIN_AWS_START_URL_BAKED": defineEnv(
-				process.env.ODIN_AWS_START_URL,
-				"",
-			),
-			"process.env.ODIN_CLOUD_ONLY_TEAMS_BAKED": defineEnv(
-				process.env.ODIN_CLOUD_ONLY_TEAMS,
-				"",
-			),
 			// GitHub's device flow needs only a client id, and it isn't a secret -
 			// the flow has none. Baking it is what makes that row one click.
 			"process.env.ODIN_GITHUB_CLIENT_ID_BAKED": defineEnv(

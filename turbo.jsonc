@@ -25,8 +25,6 @@
 		// for a build with them.
 		"ODIN_SLACK_*",
 		"ODIN_GITHUB_CLIENT_ID",
-		"ODIN_AWS_START_URL",
-		"ODIN_CLOUD_ONLY_TEAMS",
 		"ODIN_NOTION_*",
 		"ODIN_JIRA_*"
 	],
