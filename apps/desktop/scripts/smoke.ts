@@ -2051,6 +2051,58 @@ await step(
 );
 
 await step(
+	"Simple mode: a task's timeline stays at the bottom, and still while you read above it",
+	async () => {
+		const sessionId = fakeClaudeRuns()
+			.find((r) => r.pid === sessionPid)
+			?.args.match(/--(?:session-id|resume)\n(\S+)/)?.[1];
+		const reply = (text: string) =>
+			appendFileSync(
+				join(home, ".claude", "projects", "smoke", `${sessionId}.jsonl`),
+				`${JSON.stringify({
+					type: "assistant",
+					timestamp: new Date().toISOString(),
+					message: {
+						role: "assistant",
+						stop_reason: "end_turn",
+						content: [{ type: "text", text }],
+					},
+				})}\n`,
+			);
+		const asks = (count: number) =>
+			`Smoke round ${count}.\n\nACTION ITEMS\n${Array.from({ length: count }, (_, i) => `${i + 1}. Smoke ask ${i + 1} of ${count}`).join("\n")}`;
+		const timeline = `document.querySelector('section[aria-label="Timeline"]')`;
+		const view = () =>
+			page<{ top: number; below: number }>(
+				`(() => { const e = ${timeline}; return { top: e.scrollTop, below: e.scrollHeight - e.scrollTop - e.clientHeight }; })()`,
+			);
+		const expectBottom = async (when: string) => {
+			await sleep(500);
+			const { top, below } = await view();
+			if (top === 0) throw new Error(`${when}: nothing to scroll`);
+			if (below > 2) throw new Error(`${when}: ${below}px above the bottom`);
+		};
+		await click("button", "Simple mode");
+		await searchFor(SESSION);
+		reply(asks(12));
+		await waitForText("smoke ask 12 of 12", true, 30_000);
+		await expectBottom("12 action items came in");
+		reply(asks(20));
+		await waitForText("smoke ask 20 of 20", true, 30_000);
+		await expectBottom("20 action items came in");
+		await page(`${timeline}.scrollTop = 40`);
+		await sleep(300);
+		reply(asks(24));
+		await waitForText("smoke ask 24 of 24", true, 30_000);
+		await sleep(500);
+		const { top } = await view();
+		if (top !== 40) throw new Error(`reading at 40px, moved to ${top}px`);
+		await menu("Full Odin");
+		await rail("Dev Board");
+	},
+);
+
+await step(
 	"Simple mode: a draft offers the other language I write in, and asks the session for it",
 	async () => {
 		const sessionId = fakeClaudeRuns()
