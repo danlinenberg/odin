@@ -1,6 +1,13 @@
 import { toast } from "@odin/ui/sonner";
 import { cn } from "@odin/ui/utils";
-import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	Fragment,
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { LuCheck, LuPlane, LuSquare, LuUser } from "react-icons/lu";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { SendToSession } from "renderer/components/MarkdownRenderer/components/CodeBlock/CodeBlock";
@@ -106,23 +113,54 @@ export function TaskTimeline({
 	const latest = steps.at(-1);
 	const now = pane && nowOf(row, pane, latest, stoppedAt);
 
-	// However long the history is, a task opens at the step it is at now.
-	const line = useRef<HTMLOListElement>(null);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: each is a new "now"
+	// A task opens at its bottom, where you answer, and stays there as it grows
+	// until you scroll up to read.
+	const scrollRef = useRef<HTMLElement>(null);
+	const contentRef = useRef<HTMLDivElement>(null);
+	const pinnedRef = useRef(true);
+	const lastTopRef = useRef(0);
+	const toBottom = () => {
+		const el = scrollRef.current;
+		if (!el || !pinnedRef.current) return;
+		el.scrollTop = el.scrollHeight;
+		lastTopRef.current = el.scrollTop;
+	};
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another task, view or round starts at the bottom again
+	useLayoutEffect(() => {
+		pinnedRef.current = true;
+		toBottom();
+	}, [row.key, whole, latest?.id]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: toBottom reads only refs
 	useEffect(() => {
-		const boxes = line.current?.querySelectorAll("[data-now]");
-		boxes?.[boxes.length - 1]?.scrollIntoView({ block: "nearest" });
-	}, [row.key, now, latest?.id, isReading, whole]);
+		const observer = new ResizeObserver(toBottom);
+		if (scrollRef.current) observer.observe(scrollRef.current);
+		if (contentRef.current) observer.observe(contentRef.current);
+		return () => observer.disconnect();
+	}, []);
 
 	return (
 		<section
+			ref={scrollRef}
 			aria-label="Timeline"
+			onScroll={({ currentTarget: el }) => {
+				// Only scrolling up lets go: growing content moves the bottom away too.
+				const up = el.scrollTop < lastTopRef.current;
+				lastTopRef.current = el.scrollTop;
+				const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+				if (atBottom || up) pinnedRef.current = atBottom;
+			}}
+			onClickCapture={(event) => {
+				// Unfolding text to read it must not scroll it away.
+				if ((event.target as HTMLElement).closest("[data-unfolds]"))
+					pinnedRef.current = false;
+			}}
 			className={cn(
 				"flex min-h-0 flex-1 flex-col @min-[1060px]:col-start-1 @min-[1060px]:row-start-2",
 				!whole && "overflow-y-auto px-6 py-4",
 			)}
 		>
 			<div
+				ref={contentRef}
 				className={cn(
 					whole
 						? "flex min-h-0 flex-1 flex-col"
@@ -178,7 +216,7 @@ export function TaskTimeline({
 				{whole && pane ? (
 					<SessionChat pane={pane} alive={row.alive} />
 				) : (
-					<ol ref={line} className="px-4">
+					<ol className="px-4">
 						<Origin row={row} context={context} />
 						{pane && <Past steps={steps.slice(0, -1)} />}
 						<AgentTalks row={row} />
@@ -408,6 +446,7 @@ function Past({ steps }: { steps: TimelineStep[] }) {
 				<Step marker={<span className="size-2 rounded-full bg-border" />}>
 					<button
 						type="button"
+						data-unfolds
 						onClick={() => setAll(true)}
 						className={cn(TEXT_BUTTON, "py-1.5")}
 					>
@@ -529,9 +568,8 @@ function NowBox({
 	return (
 		<Step marker={<span className={cn("size-3 rounded-full", dot)} />}>
 			<div
-				data-now
 				className={cn(
-					"flex scroll-my-4 flex-col gap-3 rounded-lg border bg-background px-4 py-3",
+					"flex flex-col gap-3 rounded-lg border bg-background px-4 py-3",
 					box,
 				)}
 			>

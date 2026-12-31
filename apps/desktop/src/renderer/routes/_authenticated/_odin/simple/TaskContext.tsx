@@ -158,6 +158,7 @@ export function Conversation({
 		<div className="mt-3">
 			<button
 				type="button"
+				data-unfolds
 				aria-expanded={shown}
 				onClick={() => {
 					if (!open) ask();
