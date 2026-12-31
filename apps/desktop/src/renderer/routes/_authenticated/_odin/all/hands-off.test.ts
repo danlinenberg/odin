@@ -7,10 +7,13 @@ const row = (key: string, body = "") =>
 
 test("a task is judged once, and again when its words or your notes change", () => {
 	const task = row("a", "Fix it");
-	const notes = { a: { alone: true, line: "Fixes it", of: stampOf(task) } };
+	const verdict = { alone: true, line: "Fixes it", of: stampOf(task) };
+	const notes = { a: { ...verdict, sum: "Alex wants it fixed" } };
 	expect(unjudged([task, row("b")], notes, {}).map((i) => i.key)).toEqual([
 		"b",
 	]);
+	// One from before summaries is asked for its summary.
+	expect(unjudged([task], { a: verdict }, {})).toHaveLength(1);
 	expect(unjudged([row("a", "Fix both")], notes, {})).toHaveLength(1);
 	expect(unjudged([task], notes, { a: "Use the blue one" })).toHaveLength(1);
 });

@@ -7,6 +7,8 @@ import type { AllItem, Band } from "./all-items";
 export interface HandsOffNote {
 	alone: boolean;
 	line: string;
+	/** What the task asks, for Sum it up. Missing on a verdict from before it. */
+	sum?: string;
 	/** What the task said when it was judged, so an edit asks again. */
 	of: string;
 }
@@ -15,7 +17,8 @@ export interface HandsOffNote {
 const MAX_KEPT = 400;
 /** The tasks looked at, from the top of the list. */
 const MAX_JUDGED = 200;
-const BATCH = 40;
+/** Few enough that the prompt fits a Windows command line. */
+const BATCH = 20;
 
 /**
  * Whether Odin can finish a task alone, per task key, with the line that says
@@ -71,15 +74,18 @@ export function stampOf(item: AllItem, note?: string): string {
 	return hash.toString(36);
 }
 
-/** The tasks with no verdict, or one on words that have changed since. */
+/** The tasks with no verdict or summary, or one on words that have changed since. */
 export function unjudged(
 	items: AllItem[],
 	notes: Record<string, HandsOffNote>,
 	myNotes: Record<string, string>,
 ): AllItem[] {
-	return items
-		.slice(0, MAX_JUDGED)
-		.filter((item) => notes[item.key]?.of !== stampOf(item, myNotes[item.key]));
+	return items.slice(0, MAX_JUDGED).filter((item) => {
+		const note = notes[item.key];
+		return (
+			note?.sum === undefined || note.of !== stampOf(item, myNotes[item.key])
+		);
+	});
 }
 
 /**
@@ -116,9 +122,13 @@ export function useJudgeHandsOff(
 						Object.fromEntries(
 							batch.map((item) => {
 								// One it left out says nothing, and isn't asked again.
-								const { alone = false, line = "" } = byKey.get(item.key) ?? {};
+								const {
+									alone = false,
+									line = "",
+									sum = "",
+								} = byKey.get(item.key) ?? {};
 								const of = stampOf(item, myNotes[item.key]);
-								return [item.key, { alone, line, of }];
+								return [item.key, { alone, line, sum, of }];
 							}),
 						),
 					);

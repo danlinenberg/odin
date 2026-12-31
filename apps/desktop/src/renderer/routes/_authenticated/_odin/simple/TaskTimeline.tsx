@@ -555,9 +555,11 @@ function NotStarted({
 				}
 			/>
 			<QuickAsks
+				key={row.key}
 				row={row}
 				actions={actions}
 				disabled={starting || noteBox.saving}
+				sum={verdict?.sum}
 				onAsk={onAsk}
 			/>
 		</NowBox>
@@ -644,7 +646,7 @@ function Now({
 				)}
 				{now === "working" && workspaceId && (
 					<LiveTurn
-						key={pane.id}
+						key={`live:${pane.id}`}
 						paneId={pane.id}
 						path={transcriptPath}
 						workspaceId={workspaceId}
@@ -711,6 +713,7 @@ function Now({
 				)}
 				{now !== "queued" && now !== "working" && (
 					<QuickAsks
+						key={`asks:${pane.id}`}
 						row={row}
 						actions={actions}
 						onAsk={(text) =>

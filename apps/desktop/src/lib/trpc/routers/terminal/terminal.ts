@@ -628,6 +628,14 @@ export const createTerminalRouter = () => {
 				return writeBrief(input);
 			}),
 
+		/** The brief as last written, however old: no model call, so no wait. */
+		lastClaudeSessionBrief: publicProcedure
+			.input(z.object({ sessionId: z.string() }))
+			.query(async ({ input }) => {
+				const { cachedBriefs } = await import("main/lib/claude-sessions");
+				return (await cachedBriefs()).get(input.sessionId) ?? null;
+			}),
+
 		/**
 		 * Odin fork: OPEN / MERGED / CLOSED for the PR links the brief found in a
 		 * transcript. Keyed by url so the panel can look each one up.

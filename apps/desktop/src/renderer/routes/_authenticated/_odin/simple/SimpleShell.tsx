@@ -40,6 +40,7 @@ import { Btn, Segments } from "./ui";
 import { useAnswersResume } from "./use-resume";
 import { useRowActions } from "./use-row-actions";
 import { useSimpleRows } from "./use-simple-rows";
+import { useWarmBriefs } from "./use-warm-briefs";
 
 /**
  * Odin with Simple mode on: one screen of tasks over the same stores, feeds
@@ -84,6 +85,7 @@ export function SimpleShell({
 	const actions = useRowActions(tasks, (from) => setOpen({ week: true, from }));
 	const needsYou = needsYouCount(rows);
 	useAnswersResume(tasks.sessionAlive);
+	useWarmBriefs(rows);
 	const myNotes = useTaskMeta((s) => s.notes);
 	useJudgeHandsOff(
 		mostUrgent(
