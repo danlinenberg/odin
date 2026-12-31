@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	asksOnScreen,
 	cursorReached,
 	menuKeys,
 	parseScreenAside,
@@ -247,10 +248,12 @@ describe("parseScreenDialog", () => {
 		expect(parseScreenDialog(odd)).toBe(
 			"Pick a theme\n\n❯ Dark mode\nEnter to confirm",
 		);
+		expect(asksOnScreen(odd)).toBe(true);
 	});
 
 	it("ignores the input box", () => {
 		expect(parseScreenDialog(INPUT)).toBeNull();
+		expect(asksOnScreen(INPUT)).toBe(false);
 	});
 });
 

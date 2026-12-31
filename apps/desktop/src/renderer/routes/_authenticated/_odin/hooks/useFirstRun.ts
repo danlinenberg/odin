@@ -3,59 +3,16 @@ import { useLaunchTaskSession } from "renderer/hooks/useLaunchTaskSession";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useClaudeCommand } from "renderer/stores/claude-command";
+import { useFirstRunSeen } from "renderer/stores/first-run-seen";
 import { useStartingPanes } from "renderer/stores/starting-panes";
 import { useTabsStore } from "renderer/stores/tabs/store";
-import {
-	type FirstOffer,
-	type FirstRunSeen,
-	type FirstTask,
-	type GettingStartedProgress,
-	plan,
-	seenFromGettingStarted,
-} from "shared/first-run";
+import { type FirstOffer, type FirstTask, plan } from "shared/first-run";
 import { profileOf } from "shared/odin-profile";
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import { useOdinProfile } from "./useOdinProfile";
 import { taskPrompt, useMyTasks, useOdinTasks } from "./useOdinTasks";
 import { useOdinWorkspace } from "./useOdinWorkspace";
 import { launchErrorMessage } from "./useStartTask";
-
-/** The Get started card's store, converted once: its version 0 was a checklist. */
-const useSeen = create<{
-	profiles: Record<string, FirstRunSeen | undefined>;
-	update: (profileId: string, patch: FirstRunSeen) => void;
-}>()(
-	persist(
-		(set) => ({
-			profiles: {},
-			update: (profileId, patch) =>
-				set((s) => ({
-					profiles: {
-						...s.profiles,
-						[profileId]: { ...s.profiles[profileId], ...patch },
-					},
-				})),
-		}),
-		{
-			name: "odin-getting-started",
-			version: 1,
-			migrate: (old) => {
-				const { profiles = {} } = (old ?? {}) as {
-					profiles?: Record<string, GettingStartedProgress>;
-				};
-				return {
-					profiles: Object.fromEntries(
-						Object.entries(profiles).map(([id, progress]) => [
-							id,
-							seenFromGettingStarted(progress),
-						]),
-					),
-				};
-			},
-		},
-	),
-);
 
 /** The start of the first task: under way, or why it failed (until Try again). */
 const useStart = create<{ busy: boolean; error: string | null }>(() => ({
@@ -69,10 +26,10 @@ const LISTED_AFTER_MS = 6_000;
 /** The active profile's facts, and the plan they give (shared/first-run.ts). */
 export function useFirstRun() {
 	const { activeId, isLoading } = useOdinProfile();
-	const seen = useSeen((s) => s.profiles[activeId]);
+	const seen = useFirstRunSeen((s) => s.profiles[activeId]);
 	const first = seen?.first;
 	// Until the profile is known, someone past the first run keeps their board.
-	const anyStarted = useSeen((s) =>
+	const anyStarted = useFirstRunSeen((s) =>
 		Object.values(s.profiles).some((profile) => profile?.started),
 	);
 	const { todos, automations } = useMyTasks();
@@ -106,6 +63,10 @@ export function useFirstRun() {
 		},
 	);
 	const computer = facts.data ?? null;
+	const remote = electronTrpc.remoteHost.get.useQuery(undefined, {
+		enabled: !seen?.started,
+	});
+	const isHostOn = !!remote.data?.host?.on;
 
 	const firstPane = useTabsStore((s) =>
 		first?.paneId ? s.panes[first.paneId] : undefined,
@@ -137,11 +98,11 @@ export function useFirstRun() {
 	const result = useMemo(
 		() =>
 			plan(
-				{ computer, sessions, tasks, customClaude, firstStopped },
+				{ computer, sessions, tasks, customClaude, firstStopped, isHostOn },
 				seen,
 				Date.now(),
 			),
-		[computer, sessions, tasks, customClaude, firstStopped, seen],
+		[computer, sessions, tasks, customClaude, firstStopped, isHostOn, seen],
 	);
 	const stage = !isLoading ? result.stage : anyStarted ? "board" : "checking";
 
@@ -160,10 +121,11 @@ export function useFirstRun() {
 		isFirstOver: !!first?.paneId && (!firstPane || hasAnswered),
 		/** In use for certain, not only because a check gave no answer. */
 		isUsed:
-			sessions > 0 ||
-			tasks > 0 ||
-			(!!computer?.hasHistory && !first) ||
-			(!seen && !!computer?.connections),
+			seen?.connected !== false &&
+			(sessions > 0 ||
+				tasks > 0 ||
+				(!!computer?.hasHistory && !first) ||
+				(!seen && !!computer?.connections)),
 		busy,
 		error,
 	};
@@ -173,7 +135,7 @@ export function useFirstRun() {
 export function useFirstTask() {
 	const { activeId } = useOdinProfile();
 	const { add, remove, setPane } = useMyTasks();
-	const update = useSeen((s) => s.update);
+	const update = useFirstRunSeen((s) => s.update);
 	const { ensureWorkspace } = useOdinWorkspace();
 	const { launch } = useLaunchTaskSession();
 
@@ -198,9 +160,11 @@ export function useFirstTask() {
 			offer.repo,
 		);
 		if (!taskId) return false;
-		const { base, repo, needsGit, sessionId } = offer;
+		const { base, repo, needsGit, onlyHere, sessionId } = offer;
 		useStart.setState({ error: null });
-		update(activeId, { first: { taskId, base, repo, needsGit, sessionId } });
+		update(activeId, {
+			first: { taskId, base, repo, needsGit, onlyHere, sessionId },
+		});
 		return true;
 	};
 
@@ -225,8 +189,7 @@ export function useFirstTask() {
 				repoPath: first.repo,
 				resumeSessionId: first.sessionId,
 				carryOn: !!first.sessionId,
-				// The screen named a folder on this computer.
-				onHost: false,
+				onHost: first.onlyHere ? false : undefined,
 			});
 			if (!result.ok) throw new Error(result.error);
 			setPane(task.id, result.paneId);
@@ -250,6 +213,7 @@ export function useFirstTask() {
 			update(activeId, { first: undefined });
 			remove(first.taskId);
 		},
+		connected: () => update(activeId, { connected: true }),
 		/** Past the welcome screen with no task. */
 		skip: () => update(activeId, { started: true }),
 	};
@@ -272,7 +236,7 @@ export function FirstRunRunner() {
 		error,
 	} = useFirstRun();
 	const { start } = useFirstTask();
-	const update = useSeen((s) => s.update);
+	const update = useFirstRunSeen((s) => s.update);
 	const hasTask = useOdinTasks((s) =>
 		s.tasks.some((task) => task.id === first?.taskId),
 	);
@@ -290,7 +254,8 @@ export function FirstRunRunner() {
 		if (isFirstOver || (first && !first.paneId && !hasTask))
 			update(activeId, { first: undefined });
 		else if (!seen?.started && isUsed) update(activeId, { started: true });
-		else if (!seen && stage === "welcome") update(activeId, {});
+		else if (seen?.connected === undefined && stage === "connect")
+			update(activeId, { connected: false });
 	}, [
 		isLoading,
 		busy,

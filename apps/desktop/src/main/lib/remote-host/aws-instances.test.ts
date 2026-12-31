@@ -978,6 +978,26 @@ describe("findReadyHost", () => {
 		});
 	});
 
+	test("never one that is named for tests", async () => {
+		answer = (name) =>
+			name === "DescribeInstancesCommand"
+				? {
+						Reservations: [
+							{
+								Instances: [
+									{
+										InstanceId: "i-1",
+										State: { Name: "running" },
+										Tags: [{ Key: "Name", Value: "odin-test" }],
+									},
+								],
+							},
+						],
+					}
+				: hosts("running", "Online")(name);
+		expect(await findReadyHost(["work"], "us-east-1")).toBeNull();
+	});
+
 	test("never one that is stopped or out of SSM's reach, and it starts nothing", async () => {
 		sent.length = 0;
 		answer = hosts("stopped", "ConnectionLost");

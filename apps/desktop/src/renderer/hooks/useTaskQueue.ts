@@ -301,6 +301,13 @@ export async function moveQueuedToHost(
 	return true;
 }
 
+const CLOUD_ONLY_WAITS = {
+	"no-github": "Connect GitHub first, in Settings > Connections",
+	yes: "Your GitHub team's sessions run on the remote computer only. This one starts when there is room there",
+	unknown:
+		"Odin could not read your GitHub teams, so this one waits for room on the remote computer",
+};
+
 /**
  * The other way: a new task waiting on the remote host's room starts on this
  * Mac now instead, in its own worktree like any local launch. False when it
@@ -313,6 +320,8 @@ export async function moveQueuedToMac(
 	const remote = pane.odinQueued?.remote;
 	const tab = useTabsStore.getState().tabs.find((tab) => tab.id === pane.tabId);
 	if (!pane.odinQueued || !remote?.prompt || !tab) return false;
+	const rule = await client.remoteHost.cloudOnly.query();
+	if (rule !== "no") throw new Error(CLOUD_ONLY_WAITS[rule]);
 	const workspace = await client.workspaces.get.query({ id: tab.workspaceId });
 	if (!workspace?.worktreePath) return false;
 	const title = pane.odinTaskTitle ?? "task";

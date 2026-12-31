@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { activeProfileId } from "lib/trpc/routers/odin-config";
@@ -42,6 +42,10 @@ export async function newestProject(
 			at: await stat(join(path, ".git", "logs", "HEAD")).then(
 				(file) => file.mtimeMs,
 				() => 0, // no commit yet, so nothing changed in it
+			),
+			onGithub: await readFile(join(path, ".git", "config"), "utf8").then(
+				(config) => /^\s*url\s*=.*github\.com/m.test(config),
+				() => false,
 			),
 		})),
 	);

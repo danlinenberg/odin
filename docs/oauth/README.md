@@ -95,6 +95,23 @@ all three values are set, that row asks for them and saves them to
 `~/.config/odin.json`, so a fresh clone run in dev on another machine needs only
 a paste (Slack, Notion and Jira alike).
 
+`awsStartUrl` (`ODIN_AWS_START_URL`) is your company's AWS access portal, for
+example `https://acme.awsapps.com/start`. It is not a secret. With it, connecting
+AWS is one click: Odin asks for no address, and finds the account, the role and
+the host by itself.
+
+`cloudOnlyTeams` (`ODIN_CLOUD_ONLY_TEAMS`) names the GitHub teams whose people
+start sessions on the remote computer only, never on their own, for example
+`acme/product`. Put a `-` before a team or a login to leave it out:
+`acme/product, -acme/local, -alex`. To let one person work locally, add them to
+the left-out team on GitHub; nothing changes on their computer. With it, a new profile
+connects GitHub before its first session. Without it, GitHub is optional and
+everyone picks where their sessions run.
+
+These two are per machine only: a company's own setup writes them to
+`~/.config/odin.json`. They are never baked into a build, since anyone can
+download a release.
+
 ## Two ways to supply the credentials
 
 **Per machine** - `~/.config/odin.json`, as above. Right for one person, but it

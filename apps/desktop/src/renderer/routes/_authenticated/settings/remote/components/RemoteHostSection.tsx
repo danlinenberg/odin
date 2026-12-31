@@ -22,7 +22,6 @@ import {
 	LuCircleCheck,
 	LuCircleMinus,
 	LuCircleX,
-	LuCopy,
 	LuLoaderCircle,
 	LuTriangleAlert,
 } from "react-icons/lu";
@@ -32,10 +31,14 @@ import {
 } from "renderer/lib/electron-trpc";
 import {
 	awsSignInNeeded,
+	bestHost,
 	hostPackagesProblem,
 	hostPolicyArnProblem,
 } from "shared/host-setup";
 import { SettingRow, SettingsSection } from "../../components/SettingsPage";
+import { ClaudeHostSignIn } from "./ClaudeHostSignIn";
+import { FirstAwsSignIn } from "./FirstAwsSignIn";
+import { useAwsConnect } from "./useAwsConnect";
 
 const DEFAULT_REGION = "us-east-1";
 // The connectors whose tokens expire: the host gets a sign-in of its own.
@@ -433,31 +436,15 @@ export function RemoteHostSection() {
 		(setOn.isPending && setOn.variables === true && !current?.hasClaudeToken) ||
 		(use.isPending && !current?.hasClaudeToken);
 	// The first session on a host that is off signs in to Claude from outside this page.
+	const awsConnect = useAwsConnect();
 	const awaitingClaude =
 		signingIn ||
 		addSsh.isPending ||
+		awsConnect.state?.step === "approve-claude" ||
 		(!!current?.host && !current.hasClaudeToken);
-	// The link, for a tab that never came up, and a box for the code Claude's
-	// sign-in page may show (on Windows it always does).
-	const claudeSignIn = electronTrpc.remoteHost.claudeSignIn.useQuery(
-		undefined,
-		{ refetchInterval: awaitingClaude ? 1000 : false },
-	);
-	const signInPrompt = awaitingClaude ? claudeSignIn.data : null;
-	const [claudeCode, setClaudeCode] = useState("");
-	const sendClaudeCode = electronTrpc.remoteHost.submitClaudeCode.useMutation({
-		onSuccess: () => {
-			setClaudeCode("");
-			void claudeSignIn.refetch();
-		},
-		onError,
-	});
-	useEffect(() => {
-		if (!awaitingClaude) sendClaudeCode.reset();
-	}, [awaitingClaude, sendClaudeCode.reset]);
 
 	const { data: saved } = electronTrpc.remoteHost.awsSettings.useQuery();
-	const { data: profiles = [] } =
+	const { data: profiles = [], isSuccess: isProfilesRead } =
 		electronTrpc.remoteHost.awsProfiles.useQuery();
 	// No profile picked and no [default] in the AWS config: Odin uses this one.
 	const { data: fallbackProfile } =
@@ -585,6 +572,13 @@ export function RemoteHostSection() {
 				: null;
 
 	const error = instances.error;
+	// Not `error`: each search clears it, and coming back from the browser starts
+	// one, which would take the sign-in off screen halfway.
+	const hasNoAwsYet =
+		isProfilesRead &&
+		!profiles.length &&
+		!instances.data &&
+		instances.errorUpdateCount > 0;
 	// AWS's hosts are offered until one is in use, so also beside machines
 	// over SSH; there, only when the account has some.
 	const offersAws =
@@ -611,13 +605,8 @@ export function RemoteHostSection() {
 			instance.name.toLowerCase().includes(needle) ||
 			instance.id.toLowerCase().includes(needle),
 	);
-	// Connect picks the host itself: one that is running and SSM can reach,
-	// else one that is running, else any. Every other one joins its cluster.
-	const rank = (instance: { state: string; ssmOnline: boolean }) =>
-		(instance.state === "running" ? 2 : 0) + (instance.ssmOnline ? 1 : 0);
-	const best = [...(instances.data?.instances ?? [])].sort(
-		(a, b) => rank(b) - rank(a),
-	)[0];
+	// Connect picks the host itself; every other one joins its cluster.
+	const best = bestHost(instances.data?.instances ?? []);
 
 	// Held open while a connect is running, failed or waits for a password.
 	const sshOpen =
@@ -636,71 +625,7 @@ export function RemoteHostSection() {
 					onChanged={refresh}
 				/>
 			))}
-			{signInPrompt && (
-				<SettingRow
-					label="Sign in to Claude for the host"
-					stacked
-					description={
-						<span className="select-text cursor-text">
-							Odin opened Claude's sign-in page in your browser. Approve there.
-							If the page shows a code, paste it here.
-							<span className="mt-2 flex items-start gap-2">
-								<span className="min-w-0 break-all font-mono text-xs">
-									{signInPrompt.url}
-								</span>
-								<Button
-									size="sm"
-									variant="outline"
-									className="shrink-0"
-									onClick={() =>
-										navigator.clipboard
-											.writeText(signInPrompt.url)
-											.then(() => toast.success("Link copied."))
-									}
-								>
-									<LuCopy className="size-3.5" />
-									Copy
-								</Button>
-							</span>
-						</span>
-					}
-				>
-					{sendClaudeCode.isSuccess && !signInPrompt.awaitingCode ? (
-						<span className="flex items-center gap-2 text-sm text-muted-foreground">
-							<LuLoaderCircle className="size-3.5 animate-spin" />
-							Checking the code...
-						</span>
-					) : (
-						<form
-							className="flex gap-2"
-							onSubmit={(event) => {
-								event.preventDefault();
-								if (claudeCode.trim())
-									sendClaudeCode.mutate({ code: claudeCode });
-							}}
-						>
-							<Input
-								value={claudeCode}
-								onChange={(event) => setClaudeCode(event.target.value)}
-								placeholder="Paste the code from the Claude page"
-								aria-label="Paste the code from the Claude page"
-								className="font-mono"
-							/>
-							<Button
-								type="submit"
-								size="sm"
-								disabled={
-									!claudeCode.trim() ||
-									!signInPrompt.awaitingCode ||
-									sendClaudeCode.isPending
-								}
-							>
-								Submit
-							</Button>
-						</form>
-					)}
-				</SettingRow>
-			)}
+			{awaitingClaude && <ClaudeHostSignIn />}
 			{current?.host && (
 				<SettingRow
 					label={
@@ -940,7 +865,9 @@ export function RemoteHostSection() {
 			)}
 			{offersAws && (
 				<>
-					{error && awsSignInNeeded(error.message) ? (
+					{hasNoAwsYet ? (
+						<FirstAwsSignIn />
+					) : error && awsSignInNeeded(error.message) ? (
 						<SettingRow
 							label="Sign in to AWS"
 							description={`Your AWS sign-in for the ${profile || fallbackProfile || "default"} profile is missing or has run out. Odin opens the approval page in your browser.`}
@@ -969,7 +896,7 @@ export function RemoteHostSection() {
 							/>
 						)
 					)}
-					{loaded && (
+					{loaded && !hasNoAwsYet && (
 						<SettingRow
 							label="Hosts in this account"
 							description={`Instances tagged Odin = host in the ${profile || fallbackProfile || "default"} profile, ${region || DEFAULT_REGION}. Connect runs new sessions on them, each on the one with the most free memory. A host made or tagged since the list loaded shows after Search again; one in another account shows after you change the profile under Advanced.`}

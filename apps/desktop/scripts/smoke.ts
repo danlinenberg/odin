@@ -337,7 +337,7 @@ async function quit(code: number): Promise<never> {
 setTimeout(() => {
 	console.error("FAIL smoke timed out\n", appLog.slice(-4000));
 	void quit(1);
-}, 360_000).unref();
+}, 480_000).unref();
 
 // --- CDP ---------------------------------------------------------------------
 type Target = { type: string; url: string; webSocketDebuggerUrl?: string };
@@ -652,6 +652,12 @@ async function menu(label: string) {
 	await click("button", label);
 }
 
+async function passConnectStep(ms?: number) {
+	await waitForText("Connect Odin to your work", true, ms);
+	await waitForText("Continue");
+	await click("button", "Continue");
+}
+
 const isSimple = () =>
 	page<boolean>(`!!document.querySelector("[data-simple-mode]")`);
 
@@ -659,7 +665,8 @@ await step(
 	"a new install starts in Simple mode, and Full Odin leads to the board",
 	async () => {
 		// The first starts themselves are in smoke-first-run.ts.
-		await waitForText("What should Odin do first?", true, 60_000);
+		await passConnectStep(60_000);
+		await waitForText("What should Odin do first?");
 		if (!(await isSimple())) throw new Error("a new install is in full Odin");
 		await click("button", "Go to the empty list");
 		// Not "Nothing to do": a teammate's question may already be in the list.
@@ -1082,6 +1089,7 @@ await step("a new profile sees none of the first one's tasks", async () => {
 	await click("button", "Switch to");
 	await click("a", "Back");
 	// A new profile starts in Simple mode, and leaves the first one in full Odin.
+	await passConnectStep();
 	await waitForText("What should Odin do first?");
 	if (!(await isSimple())) throw new Error("a new profile is in full Odin");
 	await waitForText(TASK, false);

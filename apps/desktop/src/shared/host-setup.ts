@@ -56,3 +56,24 @@ export const awsSignInNeeded = (err: unknown): boolean =>
 	/SSO session|token (has expired|is expired)|ExpiredToken|could not load credentials/i.test(
 		String(err),
 	);
+
+/** The host Connect picks: one that is up, else one that is running, else any. */
+export function bestHost<T extends { state: string; ssmOnline: boolean }>(
+	instances: T[],
+): T | undefined {
+	const rank = ({ state, ssmOnline }: T) =>
+		(state === "running" ? 2 : 0) + (ssmOnline ? 1 : 0);
+	return [...instances].sort((a, b) => rank(b) - rank(a))[0];
+}
+
+const TEST_NAME =
+	/(^|[^a-z])(dev|develop|development|test|testing|stage|staging|stg|sandbox|qa|(non|pre)[^a-z]?prod(uction)?)(?![a-z])/i;
+const PROD_NAME = /(^|[^a-z])prod/i;
+
+/** What Odin may connect to by itself, by name: nothing for tests or development, production first. */
+export const prodOnly = <T>(all: T[], nameOf: (each: T) => string): T[] => {
+	const isProd = (each: T) => (PROD_NAME.test(nameOf(each)) ? 1 : 0);
+	return all
+		.filter((each) => !TEST_NAME.test(nameOf(each)))
+		.sort((a, b) => isProd(b) - isProd(a));
+};

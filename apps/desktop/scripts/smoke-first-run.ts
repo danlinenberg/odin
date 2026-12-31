@@ -30,7 +30,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Claude Code's stand-in. Signed in once $HOME/login-ok exists; `auth login`
  * waits for that file. A session writes the folder it runs in and its argv to
  * $HOME/ran-<pid>, then stays alive. With $HOME/transcript it files that as its
- * conversation and stops; `-p` answers with $HOME/brief.
+ * conversation and stops; `-p` answers with $HOME/brief. With $HOME/asks-first
+ * it asks a question of its own first, as the real one does before it writes a
+ * transcript.
  */
 const CLAUDE = `#!/bin/sh
 if [ "$1 $2" = "auth status" ]; then
@@ -53,7 +55,11 @@ for a; do
 	fi
 	prev=$a
 done
-echo "fake claude is working"
+if [ -e "$HOME/asks-first" ]; then
+	printf ' Allow external CLAUDE.md file imports?\\n\\n ❯ No, disable external imports\\n   Yes, allow external imports\\n\\n Enter to confirm · Esc to cancel\\n'
+else
+	echo "fake claude is working"
+fi
 i=0; while [ $i -lt 600 ]; do sleep 1; i=$((i+1)); done
 `;
 /** What Apple's stub does on a Mac without the Command Line Tools. */
@@ -163,7 +169,7 @@ class Computer {
 		);
 		writeFileSync(join(this.home, "brief"), `${brief}\n`);
 	}
-	touch(file: "login-ok" | "no-git") {
+	touch(file: "login-ok" | "no-git" | "asks-first") {
 		writeFileSync(join(this.home, file), "");
 	}
 
@@ -284,6 +290,23 @@ class Computer {
 		if ((await this.text()).includes(needle.toLowerCase()))
 			throw new Error(`"${needle}" is on screen`);
 	}
+	async passConnect() {
+		await this.sees(CONNECT, 60_000);
+		const isOn = `[...document.querySelectorAll("button:enabled")].some((e) => e.textContent === "Continue")`;
+		for (let i = 0; i < 40 && !(await this.page(isOn)); i++) await sleep(250);
+		await this.click("Continue");
+	}
+	/** As a finished GitHub sign-in leaves it: a login, here with no token. */
+	connectGithub() {
+		const file = join(this.home, ".config", "odin.json");
+		const config = JSON.parse(readFileSync(file, "utf8"));
+		const active = config.profiles?.find(
+			(each: { id: string }) => each.id === config.activeProfileId,
+		);
+		if (active) active.config = { ...active.config, githubLogin: "smoke" };
+		else config.githubLogin = "smoke";
+		writeFileSync(file, JSON.stringify(config));
+	}
 	async click(label: string) {
 		const pressed = await this.page<boolean>(`(() => {
 			const button = [...document.querySelectorAll("button:enabled")]
@@ -292,6 +315,16 @@ class Computer {
 			return !!button;
 		})()`);
 		if (!pressed) throw new Error(`no button "${label}" to press`);
+		await sleep(400);
+	}
+	/** By its accessible name, where several buttons read the same. */
+	async press(name: string) {
+		const pressed = await this.page<boolean>(`(() => {
+			const button = document.querySelector('button[aria-label="${name}"]');
+			button?.click();
+			return !!button;
+		})()`);
+		if (!pressed) throw new Error(`no button named "${name}" to press`);
 		await sleep(400);
 	}
 	async write(text: string) {
@@ -337,6 +370,7 @@ class Computer {
 	}
 }
 
+const CONNECT = "Connect Odin to your work";
 const WELCOME = "What should Odin do first?";
 /** On the first task once it has a session: a new install is in Simple mode. */
 const STARTED = "Show the whole conversation";
@@ -348,7 +382,8 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 	"signed out": async (pc) => {
 		pc.addRepo();
 		await pc.boot();
-		await pc.sees(WELCOME, 60_000);
+		await pc.passConnect();
+		await pc.sees(WELCOME);
 		await pc.sees("What changed in web-app this week?");
 		await pc.sees("without asking at each step");
 		// The sign-in comes with the task: no strip asks for it as well.
@@ -370,13 +405,75 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.sees(TASK);
 		await pc.shoot("started");
 	},
+	"connect step": async (pc) => {
+		await pc.boot();
+		await pc.sees(CONNECT, 60_000);
+		for (const row of ["Slack", "GitHub", "Remote computer (AWS)", "Teammates"])
+			await pc.sees(row);
+		await pc.seesNot("Connect GitHub to continue");
+		await pc.shoot("connect");
+		await pc.press("Connect Slack");
+		await pc.press("Close Slack");
+		await pc.press("Connect Remote computer (AWS)");
+		await pc.sees("Your company's AWS address", 40_000);
+		// Coming back from the browser searches AWS again: the sign-in stays.
+		const kept = await pc.page<boolean>(`(async () => {
+			const box = document.querySelector('input[aria-label="AWS access portal address"]');
+			window.dispatchEvent(new Event("blur"));
+			window.dispatchEvent(new Event("focus"));
+			for (let i = 0; i < 40; i++) {
+				await new Promise((r) => setTimeout(r, 50));
+				if (!box?.isConnected) return false;
+			}
+			return !!box;
+		})()`);
+		if (!kept) throw new Error("the AWS sign-in started over on focus");
+		await pc.shoot("connect-aws");
+		await pc.press("Connect Teammates");
+		await pc.sees("Your team link");
+		await pc.shoot("connect-team");
+		// Closed here, it opens here again.
+		await pc.quit();
+		await pc.boot();
+		await pc.passConnect();
+		await pc.sees(WELCOME);
+		await pc.seesNot(CONNECT);
+	},
+	"cloud-only team": async (pc) => {
+		mkdirSync(join(pc.home, ".config"), { recursive: true });
+		writeFileSync(
+			join(pc.home, ".config", "odin.json"),
+			JSON.stringify({
+				cloudOnlyTeams: "acme/product",
+				cloudOnlyKnown: { key: "acme/product", answer: "yes" },
+			}),
+		);
+		pc.touch("login-ok");
+		await pc.boot();
+		await pc.sees("Connect GitHub to continue", 60_000);
+		await pc.shoot("needs-github");
+		const canSkip = await pc.click("Continue").then(
+			() => true,
+			() => false,
+		);
+		if (canSkip) throw new Error("Continue works without GitHub");
+		pc.connectGithub();
+		await pc.passConnect();
+		await pc.sees(WELCOME);
+		await pc.write(TASK);
+		await pc.click("Start");
+		await pc.sees("sessions run on the remote computer only");
+		await pc.shoot("no-remote");
+		if (pc.findSession(TASK)) throw new Error("the task ran on this computer");
+	},
 	"recent conversation": async (pc) => {
 		const id = crypto.randomUUID();
 		pc.addRepo();
 		pc.addConversation(id, "Make the export button faster");
 		pc.touch("login-ok");
 		await pc.boot();
-		await pc.sees('Pick up "Make the export button faster"', 60_000);
+		await pc.passConnect();
+		await pc.sees('Pick up "Make the export button faster"');
 		await pc.shoot("welcome");
 		await pc.click("Start");
 		const { args } = await pc.session("Carry on from where this conversation");
@@ -387,7 +484,8 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 	"no folders": async (pc) => {
 		pc.touch("login-ok");
 		await pc.boot();
-		await pc.sees(WELCOME, 60_000);
+		await pc.passConnect();
+		await pc.sees(WELCOME);
 		await pc.sees("Turn my notes into a plan");
 		await pc.sees("Odin. Odin reads and changes files there");
 		await pc.seesNot("What changed");
@@ -407,7 +505,8 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		pc.touch("login-ok");
 		pc.touch("no-git");
 		await pc.boot();
-		await pc.sees(WELCOME, 60_000);
+		await pc.passConnect();
+		await pc.sees(WELCOME);
 		await pc.sees("This task needs Git");
 		await pc.shoot("welcome");
 		await pc.click("Pick a task without Git");
@@ -444,7 +543,8 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 			].join("\n"),
 		);
 		await pc.boot();
-		await pc.sees(WELCOME, 60_000);
+		await pc.passConnect();
+		await pc.sees(WELCOME);
 		await pc.write(TASK);
 		await pc.click("Start");
 		await pc.session(TASK);
@@ -458,10 +558,36 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.click("Sum it up");
 		await pc.seesNot("What I suggest:");
 	},
+	"Claude asks first": async (pc) => {
+		pc.touch("login-ok");
+		pc.touch("asks-first");
+		await pc.boot();
+		await pc.passConnect();
+		await pc.sees(WELCOME);
+		await pc.write(TASK);
+		await pc.click("Start");
+		await pc.session(TASK);
+		// The question is on the task itself, and stays there to be answered.
+		await pc.sees("Now: needs you", 45_000);
+		await pc.sees("Yes, allow external imports");
+		await pc.seesNot("Not on disk yet");
+		await pc.shoot("question");
+		const gone = await pc.page<number>(`(async () => {
+			let gone = 0;
+			for (let i = 0; i < 80; i++) {
+				await new Promise((r) => setTimeout(r, 100));
+				if (!document.body.innerText.includes("Yes, allow external imports")) gone++;
+			}
+			return gone;
+		})()`);
+		if (gone)
+			throw new Error(`the question left the screen ${gone} times in 8s`);
+	},
 	"closed midway": async (pc) => {
 		pc.addRepo();
 		await pc.boot();
-		await pc.sees(WELCOME, 60_000);
+		await pc.passConnect();
+		await pc.sees(WELCOME);
 		await pc.write(TASK);
 		await pc.click(SIGN_IN);
 		await pc.sees(FINISH);
@@ -490,7 +616,8 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 const WINDOWS_FLOWS: typeof FLOWS = {
 	"Windows, no Claude": async (pc) => {
 		await pc.boot();
-		await pc.sees(WELCOME, 60_000);
+		await pc.passConnect();
+		await pc.sees(WELCOME);
 		await pc.write(TASK);
 		await pc.click(SIGN_IN);
 		await pc.sees(`"${TASK}" is still here`);

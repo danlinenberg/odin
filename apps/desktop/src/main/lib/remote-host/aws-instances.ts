@@ -25,6 +25,7 @@ import {
 	hostNameProblem,
 	hostPolicyArnProblem,
 	packageNames,
+	prodOnly,
 } from "shared/host-setup";
 import { type OssTool, toolInstallScript } from "shared/oss-tools";
 import { HOST_TOOL_PLACE, installedOssTools } from "../oss-tools";
@@ -40,7 +41,7 @@ import {
 	ghInstallScript,
 	nodeInstallScript,
 } from "./session";
-import { awsClientConfig } from "./ssm";
+import { type AwsKeys, awsClientConfig } from "./ssm";
 
 /**
  * Settings > Remote host > the instances: every EC2 instance in the account
@@ -52,6 +53,8 @@ import { awsClientConfig } from "./ssm";
 export interface AwsTarget {
 	profile?: string;
 	region?: string;
+	/** A role's own keys, for one that is no profile here yet. */
+	credentials?: AwsKeys;
 }
 
 export interface TagPair {
@@ -302,7 +305,7 @@ export async function profilesWithHosts(
 
 /**
  * A host Odin can connect to by itself: the first profile that can use the
- * region's hosts, and one of them that is up. A stopped host, or one SSM does
+ * region's hosts, and one of them that is up and not for tests. A stopped host, or one SSM does
  * not see, is left for Connect: starting it costs money and giving it access
  * changes the account.
  */
@@ -312,7 +315,8 @@ export async function findReadyHost(
 ): Promise<{ target: AwsTarget; instance: AwsInstance } | null> {
 	for (const profile of await profilesWithHosts(profiles, region)) {
 		const target = { ...(profile && { profile }), region };
-		const instance = (await listInstances(target, [])).instances.find(
+		const { instances } = await listInstances(target, []);
+		const instance = prodOnly(instances, ({ name }) => name).find(
 			(each) => each.state === "running" && each.ssmOnline,
 		);
 		if (instance) return { target, instance };

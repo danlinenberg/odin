@@ -271,7 +271,10 @@ const TASKS = [
 ];
 
 try {
-	await waitForText("What should Odin do first?", true, 60_000);
+	await waitForText("Connect Odin to your work", true, 60_000);
+	await waitForText("Continue");
+	await click("button", "Continue");
+	await waitForText("What should Odin do first?");
 	await click("button", "Go to the empty board");
 	await waitForText("next in line");
 	await send("Emulation.setDeviceMetricsOverride", {
