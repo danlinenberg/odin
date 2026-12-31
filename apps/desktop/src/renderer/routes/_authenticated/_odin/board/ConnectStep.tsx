@@ -26,7 +26,9 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 	const hostStep = electronTrpc.remoteHost.awsHostStep.useQuery(undefined, {
 		refetchInterval: 2_000,
 	});
-	const rule = electronTrpc.remoteHost.cloudOnly.useQuery();
+	const rule = electronTrpc.remoteHost.cloudOnly.useQuery(undefined, {
+		refetchInterval: 5_000,
+	});
 	const aws = useAwsConnect();
 	const host = remote.data?.host;
 	const connectsAtOnce =
@@ -141,6 +143,7 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 	];
 	// The login alone counts too: a check that cannot reach GitHub locks nobody out.
 	const hasGithub = github.configured || aws.state?.needsGithub === false;
+	const mustConnectGithub = rule.data === "no-github" && !hasGithub;
 	const showsRemoteSettings = openRow === "remote" && !asksAddress;
 	const asksForClaude =
 		aws.state?.step === "approve-claude" && !showsRemoteSettings;
@@ -228,20 +231,23 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 				</output>
 			)}
 			<div className="flex items-center gap-3">
-				<button
-					type="button"
-					disabled={!hasGithub}
-					onClick={onDone}
-					className={cn(
-						"h-9 rounded-[9px] px-4 text-[13px] font-semibold disabled:opacity-50",
-						BUTTON.primary,
-					)}
-				>
-					Continue
-				</button>
-				{!hasGithub && (
+				{!rule.isLoading && (
+					<button
+						type="button"
+						disabled={mustConnectGithub}
+						onClick={onDone}
+						className={cn(
+							"h-9 rounded-[9px] px-4 text-[13px] font-semibold disabled:opacity-50",
+							BUTTON.primary,
+						)}
+					>
+						Continue
+					</button>
+				)}
+				{mustConnectGithub && (
 					<span className="text-[12px] text-muted-foreground">
-						Connect GitHub to continue. Odin starts no session before that.
+						Connect GitHub to continue. On this computer, your GitHub team
+						decides where your sessions run.
 					</span>
 				)}
 			</div>

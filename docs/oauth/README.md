@@ -102,8 +102,11 @@ the host by itself.
 
 `cloudOnlyTeams` (`ODIN_CLOUD_ONLY_TEAMS`) names the GitHub teams whose people
 start sessions on the remote computer only, never on their own, for example
-`acme/product`. Put a `-` before a login to leave that person out:
-`acme/product, -alex`. Without it, everyone picks where their sessions run.
+`acme/product`. Put a `-` before a team or a login to leave it out:
+`acme/product, -acme/local, -alex`. To let one person work locally, add them to
+the left-out team on GitHub; nothing changes on their computer. With it, a new profile
+connects GitHub before its first session. Without it, GitHub is optional and
+everyone picks where their sessions run.
 
 These two are per machine only: a company's own setup writes them to
 `~/.config/odin.json`. They are never baked into a build, since anyone can

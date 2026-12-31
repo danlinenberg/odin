@@ -28,6 +28,18 @@ test.each<[string, string, string[] | number, number, string]>([
 	["in another team", "acme/product", ["acme/core"], 200, "no"],
 	["outside the organization", "acme/product", [], 404, "no"],
 	["left out by name", "acme/product, -alex", ["acme/product"], 200, "no"],
+	[
+		"in the team, and in one it leaves out",
+		"acme/product, -acme/local",
+		[
+			"acme/product",
+			...Array.from({ length: 100 }, (_, n) => `acme/t${n}`),
+			"acme/local",
+		],
+		200,
+		"no",
+	],
+	["only a team it leaves out", "-acme/local", ["acme/core"], 200, "no"],
 	["the organization blocks the app", "acme/product", [], 403, "unknown"],
 	["GitHub is down", "acme/product", 502, 200, "unknown"],
 	["no team named", "", ["acme/product"], 200, "no"],

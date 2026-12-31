@@ -22,7 +22,6 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import electronBinary from "electron";
-import { connectGithub } from "./smoke-github";
 
 const APP_DIR = join(import.meta.dir, "..");
 const OUT = join(APP_DIR, "..", "..", "site", "shots");
@@ -273,8 +272,7 @@ const TASKS = [
 
 try {
 	await waitForText("Connect Odin to your work", true, 60_000);
-	connectGithub(home);
-	await waitForText("Connect GitHub to continue", false);
+	await waitForText("Continue");
 	await click("button", "Continue");
 	await waitForText("What should Odin do first?");
 	await click("button", "Go to the empty board");

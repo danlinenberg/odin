@@ -1,7 +1,7 @@
 /**
  * Whether a person's sessions run on the remote computer only: "yes" for the
- * GitHub teams the build or odin.json names. "unknown" is GitHub not answering
- * for someone it never answered for before.
+ * GitHub teams odin.json names, "no" for everyone when it names none. "unknown"
+ * is GitHub not answering for someone it never answered for before.
  */
 export type CloudOnly = "yes" | "no" | "unknown" | "no-github";
 

@@ -20,7 +20,6 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import electronBinary from "electron";
-import { connectGithub } from "./smoke-github";
 
 const WIN = process.platform === "win32";
 const SHOTS = process.env.SMOKE_SHOTS_DIR;
@@ -266,13 +265,22 @@ class Computer {
 		if ((await this.text()).includes(needle.toLowerCase()))
 			throw new Error(`"${needle}" is on screen`);
 	}
-	/** As a finished GitHub sign-in leaves it in the config. */
 	async passConnect() {
 		await this.sees(CONNECT, 60_000);
-		connectGithub(this.home);
-		for (let i = 0; i < 40; i++, await sleep(250))
-			if (!(await this.text()).includes("connect github to continue")) break;
+		const isOn = `[...document.querySelectorAll("button:enabled")].some((e) => e.textContent === "Continue")`;
+		for (let i = 0; i < 40 && !(await this.page(isOn)); i++) await sleep(250);
 		await this.click("Continue");
+	}
+	/** As a finished GitHub sign-in leaves it: a login, here with no token. */
+	connectGithub() {
+		const file = join(this.home, ".config", "odin.json");
+		const config = JSON.parse(readFileSync(file, "utf8"));
+		const active = config.profiles?.find(
+			(each: { id: string }) => each.id === config.activeProfileId,
+		);
+		if (active) active.config = { ...active.config, githubLogin: "smoke" };
+		else config.githubLogin = "smoke";
+		writeFileSync(file, JSON.stringify(config));
 	}
 	async click(label: string) {
 		const pressed = await this.page<boolean>(`(() => {
@@ -377,7 +385,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.sees(CONNECT, 60_000);
 		for (const row of ["Slack", "GitHub", "Remote computer (AWS)", "Teammates"])
 			await pc.sees(row);
-		await pc.sees("Connect GitHub to continue");
+		await pc.seesNot("Connect GitHub to continue");
 		await pc.shoot("connect");
 		await pc.press("Connect Slack");
 		await pc.press("Close Slack");
@@ -417,6 +425,14 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		);
 		pc.touch("login-ok");
 		await pc.boot();
+		await pc.sees("Connect GitHub to continue", 60_000);
+		await pc.shoot("needs-github");
+		const canSkip = await pc.click("Continue").then(
+			() => true,
+			() => false,
+		);
+		if (canSkip) throw new Error("Continue works without GitHub");
+		pc.connectGithub();
 		await pc.passConnect();
 		await pc.sees(WELCOME);
 		await pc.write(TASK);

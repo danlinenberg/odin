@@ -10,14 +10,14 @@ const FRESH_MS = 10 * 60_000;
 const RETRY_MS = 15_000;
 const PAGE = 100;
 
-/** "acme/product, -alex": the teams, and the people in them it leaves out. */
+/** "acme/product, -acme/local, -alex": the teams, and the teams and people it leaves out. */
 export function parseRule(rule: string) {
 	const words = rule
 		.toLowerCase()
 		.split(/[\s,]+/)
 		.filter(Boolean);
 	return {
-		teams: words.filter((word) => word.includes("/")),
+		teams: words.filter((word) => word.includes("/") && word[0] !== "-"),
 		except: words.filter((word) => word[0] === "-").map((w) => w.slice(1)),
 	};
 }
@@ -42,6 +42,7 @@ export async function inCloudOnlyTeam(
 	if (!teams.length || except.includes(account.login?.toLowerCase() ?? ""))
 		return "no";
 	try {
+		const names: string[] = [];
 		for (let page = 1, isLast = false; !isLast; page++) {
 			const res = await ask(
 				`user/teams?per_page=${PAGE}&page=${page}`,
@@ -52,12 +53,15 @@ export async function inCloudOnlyTeam(
 				slug: string;
 				organization: { login: string };
 			}[];
-			const names = mine.map((team) =>
-				`${team.organization.login}/${team.slug}`.toLowerCase(),
+			names.push(
+				...mine.map((team) =>
+					`${team.organization.login}/${team.slug}`.toLowerCase(),
+				),
 			);
-			if (teams.some((team) => names.includes(team))) return "yes";
 			isLast = mine.length < PAGE;
 		}
+		if (except.some((team) => names.includes(team))) return "no";
+		if (teams.some((team) => names.includes(team))) return "yes";
 		// GitHub leaves out, without a word, the teams of an organization that
 		// blocks this app or wants its own sign-in first. Asked about the
 		// organization itself, it answers 403 then, and 404 to someone outside it.
@@ -76,10 +80,10 @@ let asking: { key: string; answer: Promise<CloudOnly> } | null = null;
 
 /** Whether the active profile's person may start sessions on this computer. */
 export async function cloudOnly(): Promise<CloudOnly> {
-	const { githubLogin, githubToken, cloudOnlyKnown } = readOdinConfig();
-	if (!githubLogin && !githubToken) return "no-github";
 	const rule = resolveCloudOnlyTeams();
 	if (!rule) return "no";
+	const { githubLogin, githubToken, cloudOnlyKnown } = readOdinConfig();
+	if (!githubLogin && !githubToken) return "no-github";
 	const accounts = await githubAccountTokens();
 	const key = [rule, ...accounts.map(({ login }) => login)].join(" ");
 	const known = cloudOnlyKnown?.key === key ? cloudOnlyKnown.answer : null;

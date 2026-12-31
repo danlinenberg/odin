@@ -399,7 +399,7 @@ export function useLaunchTaskSession() {
 			if (isOnboarding(activeId))
 				return {
 					ok: false,
-					error: "Finish the first screen first: connect GitHub there",
+					error: "Finish the first screen first: press Continue there",
 				};
 			// The host's own runner starts a plan, and Huginn only answers about Odin.
 			const rule =

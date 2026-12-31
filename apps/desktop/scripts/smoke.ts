@@ -37,7 +37,6 @@ import electronBinary from "electron";
 import { MAX_TURNS } from "../src/main/lib/agent-talk/logic";
 import { topicSummaries } from "../src/main/lib/agent-talk/overlap-logic";
 import { CONNECT_NOTE_START } from "../src/shared/session-group";
-import { connectGithub } from "./smoke-github";
 
 const APP_DIR = join(import.meta.dir, "..");
 const SHOTS = process.env.SMOKE_SHOTS_DIR;
@@ -655,8 +654,7 @@ async function menu(label: string) {
 
 async function passConnectStep(ms?: number) {
 	await waitForText("Connect Odin to your work", true, ms);
-	connectGithub(home);
-	await waitForText("Connect GitHub to continue", false);
+	await waitForText("Continue");
 	await click("button", "Continue");
 }
 
