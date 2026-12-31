@@ -1,5 +1,10 @@
 import { cn } from "@odin/ui/utils";
-import { CodeBlock, QuoteBlock, SafeImage } from "../../components";
+import {
+	CodeBlock,
+	PullRequestHover,
+	QuoteBlock,
+	SafeImage,
+} from "../../components";
 import type { MarkdownStyleConfig } from "../types";
 import "./default.css";
 
@@ -33,14 +38,16 @@ export const defaultConfig: MarkdownStyleConfig = {
 		// A Hebrew paragraph or item reads right-to-left; English stays as it is.
 		p: ({ children }) => <p dir="auto">{children}</p>,
 		a: ({ href, children }) => (
-			<a
-				href={href}
-				className="text-link underline underline-offset-2 hover:text-link/80"
-				target="_blank"
-				rel="noopener noreferrer"
-			>
-				{children}
-			</a>
+			<PullRequestHover href={href}>
+				<a
+					href={href}
+					className="text-link underline underline-offset-2 hover:text-link/80"
+					target="_blank"
+					rel="noopener noreferrer"
+				>
+					{children}
+				</a>
+			</PullRequestHover>
 		),
 		img: ({ src, alt }) => <SafeImage src={src} alt={alt} />,
 		hr: () => <hr className="my-8 border-border" />,

@@ -50,6 +50,8 @@ describe("pullRequestState", () => {
 			failedAt: null,
 			baseSha: null,
 			headRef: null,
+			createdAt: null,
+			mergedAt: null,
 		});
 	});
 
@@ -145,6 +147,8 @@ describe("pullRequestState", () => {
 			failedAt: null,
 			baseSha: null,
 			headRef: null,
+			createdAt: null,
+			mergedAt: null,
 		});
 	});
 
@@ -287,12 +291,21 @@ describe("pullRequestState", () => {
 			return {
 				stdout: JSON.stringify(
 					args[1].includes("/pulls/")
-						? { state: "closed", merged_at: "2026-10-16T10:00:00Z", head: {} }
+						? {
+								state: "closed",
+								created_at: "2026-10-15T09:00:00Z",
+								merged_at: "2026-10-16T10:00:00Z",
+								head: {},
+							}
 						: { check_runs: [] },
 				),
 			};
 		};
-		expect((await pullRequestState(URL, exec))?.state).toBe("MERGED");
+		expect(await pullRequestState(URL, exec)).toMatchObject({
+			state: "MERGED",
+			createdAt: "2026-10-15T09:00:00Z",
+			mergedAt: "2026-10-16T10:00:00Z",
+		});
 	});
 
 	test("no state rather than a throw when gh can't answer", async () => {
