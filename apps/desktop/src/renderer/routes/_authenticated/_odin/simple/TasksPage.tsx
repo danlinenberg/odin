@@ -27,6 +27,7 @@ import { usePersistedDraft } from "renderer/stores/chat-drafts";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { useNextInLinePrompt } from "renderer/stores/next-in-line-prompt";
 import { useSimpleMode } from "renderer/stores/simple-mode";
+import { talkTaskWith } from "shared/agent-talk-task";
 import { profileOf } from "shared/odin-profile";
 import { ConversationPane } from "../agent-talk/ConversationPane";
 import { topicOf } from "../agent-talk/stage";
@@ -37,7 +38,7 @@ import { useHandsOff } from "../all/hands-off";
 import { useMetaOptions } from "../all/MetaOptionSelect";
 import { SOURCE_ICON, type TaskRows } from "../all/TaskTable";
 import { useTaskMeta } from "../all/task-meta";
-import { AGENT_TALK } from "../board/AgentTalkPanel";
+import { AGENT_TALK, AgentTalkIcon } from "../board/AgentTalkPanel";
 import {
 	FeedSearch,
 	FeedSelect,
@@ -842,6 +843,7 @@ function TaskRow({
 	const subline =
 		row.doneHint ?? (row.line || NEXT[row.status] || sourceName(row.source));
 	const photo = useTeammate(row.person)?.photo;
+	const talkWith = talkTaskWith(row.item?.body);
 	const Icon = (row.item && SOURCE_ICON[row.item.to]) || LuClipboardCheck;
 	return (
 		<RowMenu
@@ -948,6 +950,19 @@ function TaskRow({
 							{row.pane?.odinRemote && (
 								<RemoteMark host={row.pane.odinRemote} />
 							)}
+							{talkWith && (
+								<span
+									title={`Agent to agent: a conversation with ${talkWith}'s agent`}
+									className={cn(
+										CHIP,
+										AGENT_TALK.badge,
+										"flex items-center gap-1",
+									)}
+								>
+									<AgentTalkIcon aria-hidden className="size-3" />
+									A2A
+								</span>
+							)}
 							{row.high && <span className={cn(CHIP, PILL.danger)}>High</span>}
 							{offered && (
 								<span className={cn(CHIP, PILL.brand)}>Odin can do it</span>
@@ -956,7 +971,8 @@ function TaskRow({
 								<span className={cn(CHIP, PILL.brand)}>Done?</span>
 							) : (
 								row.person &&
-								row.item && <Icon aria-hidden className="size-3 shrink-0" />
+								row.item &&
+								!talkWith && <Icon aria-hidden className="size-3 shrink-0" />
 							)}
 							<span dir="auto" className="truncate">
 								{subline}

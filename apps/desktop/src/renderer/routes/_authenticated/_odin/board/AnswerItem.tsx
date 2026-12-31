@@ -1,7 +1,7 @@
 import { toast } from "@odin/ui/sonner";
 import { Fragment, useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
-import { openUrl } from "renderer/stores/in-app-browser";
+import { openUrl, startSignIn } from "renderer/stores/in-app-browser";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { useAttachments } from "../components/TaskBox";
 import {
@@ -12,6 +12,8 @@ import {
 	isDoneItem,
 	isYouOnly,
 	itemOptions,
+	SIGNED_IN_REPLY,
+	signInUrl,
 } from "./action-items";
 import { linkKind, linkLabel } from "./brief";
 import { inLine } from "./host-delivery";
@@ -118,9 +120,11 @@ export function AnswerItem({
 	const [sent, setSent] = useState(false);
 	const [answer, setAnswer] = useState("");
 	const { text, options } = itemOptions(item);
+	const signIn = signInUrl(item);
 	const asks = isAnswerItem(item) || options.length > 0;
 	// No button beside the reply box: a plain question, or a "(you only)" item.
 	const bare =
+		!signIn &&
 		!isApprovalItem(item) &&
 		!isDoneItem(item) &&
 		!options.length &&
@@ -141,6 +145,9 @@ export function AnswerItem({
 	};
 	const answerWith = (said: string) =>
 		reply(`Action item ${number} (${item}): ${said}`);
+	const openSignIn = () => {
+		if (signIn) startSignIn(signIn, () => answerWith(SIGNED_IN_REPLY));
+	};
 	const box = useAttachments({
 		value: answer,
 		onChange: setAnswer,
@@ -152,7 +159,15 @@ export function AnswerItem({
 		<li className="flex flex-col gap-1.5 rounded-lg border border-attention/35 bg-attention/[0.07] px-3 py-2">
 			<p className="flex items-baseline gap-2 select-text cursor-text leading-snug">
 				<span className="font-semibold text-attention-ink">{number}.</span>
-				<span className="min-w-0 break-words">
+				<span
+					className="min-w-0 break-words"
+					// Its link opens the sign-in too: your own browser's is no use to the session.
+					onClickCapture={(event) => {
+						if (!signIn || !(event.target as Element).closest("button")) return;
+						event.stopPropagation();
+						openSignIn();
+					}}
+				>
 					<Inline text={text} />
 				</span>
 			</p>
@@ -160,7 +175,11 @@ export function AnswerItem({
 				<p className="pl-5 text-[12px] text-muted-foreground">Sent.</p>
 			) : (
 				<div className="flex flex-wrap items-center gap-1.5 pl-5">
-					{isApprovalItem(item) ? (
+					{signIn ? (
+						<button type="button" className={ITEM_BUTTON} onClick={openSignIn}>
+							Sign in
+						</button>
+					) : isApprovalItem(item) ? (
 						<button
 							type="button"
 							className={ITEM_BUTTON}

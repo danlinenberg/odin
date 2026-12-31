@@ -1,10 +1,42 @@
 import { describe, expect, it } from "bun:test";
 import {
 	addressToUrl,
+	backFromSignIn,
+	finishSignIn,
 	slackAppUrl,
 	slackThread,
 	slackWebClientUrl,
+	startSignIn,
+	useInAppBrowser,
 } from "./in-app-browser";
+
+describe("a sign-in a session waits for", () => {
+	const needed = "https://console.example.com/project";
+
+	it("is over when the page is back from the site that signs you in", () => {
+		let told = 0;
+		startSignIn(needed, () => told++);
+		expect(useInAppBrowser.getState().url).toBe(needed);
+		// The site itself, before it sends you off, is not a sign-in.
+		expect(backFromSignIn(needed)).toBe(false);
+		expect(backFromSignIn("https://accounts.example.net/login")).toBe(false);
+		expect(backFromSignIn("https://accounts.example.net/code")).toBe(false);
+		expect(backFromSignIn("https://console.example.com/home")).toBe(true);
+		finishSignIn();
+		finishSignIn();
+		expect(told).toBe(1);
+		expect(useInAppBrowser.getState().url).toBeNull();
+	});
+
+	it("tells nobody once the panel was closed", () => {
+		let told = 0;
+		startSignIn(needed, () => told++);
+		useInAppBrowser.setState({ url: null, signIn: null });
+		expect(backFromSignIn(needed)).toBe(false);
+		finishSignIn();
+		expect(told).toBe(0);
+	});
+});
 
 describe("slackThread", () => {
 	it("reads a reply's thread off its link", () => {

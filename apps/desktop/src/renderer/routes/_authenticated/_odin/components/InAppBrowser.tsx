@@ -30,6 +30,8 @@ import {
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import {
 	addressToUrl,
+	backFromSignIn,
+	finishSignIn,
 	type SlackThread,
 	slackAppUrl,
 	slackThread,
@@ -41,7 +43,10 @@ import { browserZoomFor } from "shared/text-size";
 import { OnePasswordButton } from "./OnePasswordButton";
 import { BUTTON } from "./pill";
 
-const close = () => useInAppBrowser.setState({ url: null });
+const close = () => useInAppBrowser.setState({ url: null, signIn: null });
+
+/** How long the site stays put after its sign-in before the panel closes: it may still redirect. */
+const SIGN_IN_SETTLE_MS = 2_000;
 
 /** From now on links skip this panel; Undo, or Settings → Appearance, brings it back. */
 const alwaysExternal = () => {
@@ -354,6 +359,14 @@ export function InAppBrowser() {
 	const url = useInAppBrowser((state) => state.url);
 	const widthFraction = useInAppBrowser((state) => state.widthFraction);
 	const showSlackSidebar = useInAppBrowser((state) => state.slackSidebar);
+	const signIn = useInAppBrowser((state) => state.signIn);
+	const signInSettle = useRef<ReturnType<typeof setTimeout> | undefined>(
+		undefined,
+	);
+	// Closed or answered: a landing still settling must not end the next sign-in.
+	useEffect(() => {
+		if (!signIn) clearTimeout(signInSettle.current);
+	}, [signIn]);
 	const [resizing, setResizing] = useState(false);
 	const openExternal = electronTrpc.external.openUrl.useMutation();
 	const openSlackApp = electronTrpc.external.openSlackApp.useMutation({
@@ -479,6 +492,13 @@ export function InAppBrowser() {
 				const { url } = event as { url?: string };
 				if (url) setPage({ url });
 			};
+			const onSignInStep = (event: Event) => {
+				const { signIn } = useInAppBrowser.getState();
+				if (!signIn || site !== siteOf(signIn.url)) return;
+				clearTimeout(signInSettle.current);
+				if (backFromSignIn((event as { url?: string }).url ?? ""))
+					signInSettle.current = setTimeout(finishSignIn, SIGN_IN_SETTLE_MS);
+			};
 			const onTitle = (event: Event) =>
 				setPage({ title: (event as { title?: string }).title ?? "" });
 			const onReady = () => {
@@ -539,6 +559,7 @@ export function InAppBrowser() {
 			};
 			webview.addEventListener("did-navigate", applyZoom);
 			webview.addEventListener("did-navigate", onNavigate);
+			webview.addEventListener("did-navigate", onSignInStep);
 			webview.addEventListener("did-navigate-in-page", onNavigate);
 			webview.addEventListener("page-title-updated", onTitle);
 			webview.addEventListener("dom-ready", onReady);
@@ -549,6 +570,7 @@ export function InAppBrowser() {
 			return () => {
 				webview.removeEventListener("did-navigate", applyZoom);
 				webview.removeEventListener("did-navigate", onNavigate);
+				webview.removeEventListener("did-navigate", onSignInStep);
 				webview.removeEventListener("did-navigate-in-page", onNavigate);
 				webview.removeEventListener("page-title-updated", onTitle);
 				webview.removeEventListener("dom-ready", onReady);
@@ -896,6 +918,26 @@ export function InAppBrowser() {
 						<LuX className="size-4" />
 					</button>
 				</div>
+				{signIn && (
+					<div className="flex shrink-0 items-center gap-3 border-b border-attention/35 bg-attention/[0.07] px-3 py-1.5 text-[13px]">
+						<span className="min-w-0 flex-1">
+							A session needs you signed in to{" "}
+							<b className="font-semibold">{new URL(signIn.url).hostname}</b>.
+							It goes on by itself once you are.
+						</span>
+						<button
+							type="button"
+							title="Tell the session to go on"
+							onClick={finishSignIn}
+							className={cn(
+								"shrink-0 rounded-md px-2.5 py-1 text-xs font-medium",
+								BUTTON.secondary,
+							)}
+						>
+							I'm signed in
+						</button>
+					</div>
+				)}
 				<div className="relative min-h-0 flex-1">
 					{SITES.map(
 						(key) =>

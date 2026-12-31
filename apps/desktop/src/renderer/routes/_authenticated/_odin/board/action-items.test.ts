@@ -29,6 +29,7 @@ import {
 	isMoveHereItem,
 	isOwnMessage,
 	isOwnQuestion,
+	isYouOnly,
 	itemPullRequests,
 	itemSnippets,
 	localCommandsRan,
@@ -39,6 +40,7 @@ import {
 	portTarget,
 	runnableCommands,
 	settledItem,
+	signInUrl,
 	splitActionItems,
 	splitEnd,
 	viewTarget,
@@ -173,6 +175,27 @@ test("an item asking to move the session to my computer gets the Move button", (
 	expect(isMoveHereItem("Merge the PR")).toBe(false);
 	expect(isMoveHereItem("Remove the cache on my computer")).toBe(false);
 	expect(isMoveHereItem("Move it to the remote host")).toBe(false);
+});
+
+test("an item asking for a sign-in in Odin's browser names the page, and is yours alone", () => {
+	const item =
+		"Sign in to Acme in Odin's browser: https://console.example.com/a?b=1.";
+	expect(signInUrl(item)).toBe("https://console.example.com/a?b=1");
+	expect(isYouOnly(item)).toBe(true);
+	expect(gsdOpen(`Blocked.\n\nACTION ITEMS\n1. ${item}`)).toEqual([]);
+	expect(
+		signInUrl(
+			"Sign in to Acme again in Odin\u2019s in-app browser, then tell me: [Acme](https://acme.example.com/) (you only)",
+		),
+	).toBe("https://acme.example.com/");
+	// Another browser, no page, or an item that only mentions signing in.
+	expect(
+		signInUrl("Sign in to https://acme.example.com (you only)"),
+	).toBeNull();
+	expect(signInUrl("Sign in to Acme in Odin's browser")).toBeNull();
+	expect(
+		signInUrl("Check the sign in fix in Odin's browser: https://a.example"),
+	).toBeNull();
 });
 
 const PR = "https://github.com/acme/internal-claude/pull/1091";

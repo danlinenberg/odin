@@ -6,6 +6,7 @@
  */
 
 import { splitEnd } from "renderer/routes/_authenticated/_odin/board/action-items";
+import { talkTaskStart } from "shared/agent-talk-task";
 import { CONNECT_NOTE_START } from "shared/session-group";
 
 /** Turns both agents together may take before a person writes in the conversation. */
@@ -499,7 +500,7 @@ export function talkTask(
 ): string {
 	return [
 		`Talk with ${name}'s agent`,
-		`${name}'s Odin session started a conversation with you (Agent to agent):`,
+		talkTaskStart(name),
 		text,
 		...(answered
 			? [
