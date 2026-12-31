@@ -84,6 +84,14 @@ const COMPUTERS: [
 	["empty computer", {}, undefined, "connect", [], []],
 	["closed on the connect step", { connections: 1 }, {}, "connect", [], []],
 	[
+		"a task written on the connect step does not end it",
+		{ hasHistory: true, tasks: 1 },
+		{ connected: false },
+		"connect",
+		[],
+		[],
+	],
+	[
 		"past the connect step",
 		{},
 		{ connected: true },

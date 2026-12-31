@@ -72,7 +72,10 @@ export interface FirstTask {
 export interface FirstRunSeen {
 	/** Past the welcome screen for good. */
 	started?: boolean;
-	/** Past the connect step: Slack, GitHub, the remote computer, teammates. */
+	/**
+	 * Past the connect step: Slack, GitHub, the remote computer, teammates.
+	 * False from the moment a new profile is shown it: nothing starts until then.
+	 */
 	connected?: boolean;
 	first?: FirstTask;
 }
@@ -204,6 +207,7 @@ export function plan(
 
 	if (seen?.started)
 		return show("board", facts.firstStopped ? ["session-stopped"] : []);
+	if (seen?.connected === false) return show(computer ? "connect" : "checking");
 	if (facts.sessions > 0 || facts.tasks > 0) return show("board");
 	if (!computer) return show("checking");
 	// A start that failed leaves a trace too, and its task still waits here.

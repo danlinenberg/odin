@@ -1,5 +1,5 @@
 import { cn } from "@odin/ui/utils";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { FaAws, FaGithub, FaSlack } from "react-icons/fa";
 import { LuUsers } from "react-icons/lu";
 import { ConnectProvider } from "renderer/components/ConnectProvider/ConnectProvider";
@@ -25,9 +25,21 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 	const hostStep = electronTrpc.remoteHost.awsHostStep.useQuery(undefined, {
 		refetchInterval: 2_000,
 	});
+	const rule = electronTrpc.remoteHost.cloudOnly.useQuery(undefined, {
+		refetchInterval: 2_000,
+	});
 	const aws = useAwsConnect();
 	const host = remote.data?.host;
 	const needsGithub = !host && !!aws.state?.needsGithub;
+	const connectsAtOnce =
+		!!host || (!!aws.state && (!aws.state.isFirst || !!aws.state.startUrl));
+	const [isRemoteNext, setRemoteNext] = useState(false);
+	useEffect(() => {
+		if (!isRemoteNext || needsGithub) return;
+		setRemoteNext(false);
+		if (connectsAtOnce) aws.connect.mutate(null);
+		else setOpenRow("remote");
+	}, [isRemoteNext, needsGithub, connectsAtOnce, aws.connect.mutate]);
 	const [isRemoteDetailed, setRemoteDetailed] = useState(false);
 	const asksAddress = !host && !isRemoteDetailed && !!aws.state?.isFirst;
 	const team = electronTrpc.agentTalk.settings.useQuery(undefined, {
@@ -51,7 +63,7 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 		<ConnectProvider
 			provider={provider}
 			onConnected={() => {
-				setOpenRow(null);
+				setOpenRow((open) => (open === provider ? null : open));
 				void accounts.refetch();
 			}}
 		/>
@@ -66,7 +78,6 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 		/** Connects with this click alone; without it, the row opens. */
 		connectNow?: () => void;
 		isBusy?: boolean;
-		isBlocked?: boolean;
 		error?: string | null;
 	}[] = [
 		{
@@ -90,9 +101,10 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 			name: "Remote computer (AWS)",
 			icon: <FaAws className="size-5" />,
 			why: needsGithub
-				? "Connect GitHub first: sessions there work on your code."
+				? isRemoteNext
+					? "Connect GitHub above. Then AWS opens by itself."
+					: "Sessions there work on your code, so Connect starts with GitHub."
 				: "Sessions run there from the start, and go on with this computer closed.",
-			isBlocked: needsGithub,
 			status: {
 				loading: remote.isLoading,
 				configured: !!host?.on,
@@ -100,8 +112,12 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 				error: null,
 				halfway: aws.status ?? undefined,
 			},
-			connectNow:
-				host || (aws.state && (!aws.state.isFirst || aws.state.startUrl))
+			connectNow: needsGithub
+				? () => {
+						setRemoteNext(true);
+						setOpenRow("github");
+					}
+				: connectsAtOnce
 					? () => aws.connect.mutate(null)
 					: undefined,
 			isBusy: !!aws.status,
@@ -142,7 +158,16 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 			),
 		},
 	];
-	const isAnyConnected = rows.some(({ status }) => status.configured);
+	// The login alone counts too: a check that cannot reach GitHub locks nobody out.
+	const hasGithub = github.configured || aws.state?.needsGithub === false;
+
+	const missing = !hasGithub
+		? "Connect GitHub to continue. Odin starts no session before that."
+		: !rule.data || rule.data === "unknown"
+			? "Reading your GitHub teams..."
+			: rule.data === "yes" && !host?.on
+				? "Connect the remote computer to continue. Your team's sessions run there."
+				: null;
 
 	return (
 		<>
@@ -193,8 +218,9 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 									type="button"
 									aria-expanded={isOpen}
 									aria-label={`${isOpen ? "Close" : status.configured ? "Change" : "Connect"} ${name}`}
-									disabled={(row.isBusy || row.isBlocked) && !isOpen}
+									disabled={row.isBusy && !isOpen}
 									onClick={() => {
+										setRemoteNext(false);
 										if (connectNow && !isOpen && !status.configured)
 											connectNow();
 										else setOpenRow(isOpen ? null : id);
@@ -220,17 +246,21 @@ export function ConnectStep({ onDone }: { onDone: () => void }) {
 					task you start before it ends runs on this computer.
 				</output>
 			)}
-			<div>
+			<div className="flex items-center gap-3">
 				<button
 					type="button"
+					disabled={!!missing}
 					onClick={onDone}
 					className={cn(
-						"h-9 rounded-[9px] px-4 text-[13px] font-semibold",
-						isAnyConnected ? BUTTON.primary : BUTTON.secondary,
+						"h-9 rounded-[9px] px-4 text-[13px] font-semibold disabled:opacity-50",
+						BUTTON.primary,
 					)}
 				>
-					{isAnyConnected ? "Continue" : "Skip for now"}
+					Continue
 				</button>
+				{missing && (
+					<span className="text-[12px] text-muted-foreground">{missing}</span>
+				)}
 			</div>
 		</>
 	);

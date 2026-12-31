@@ -100,6 +100,11 @@ example `https://acme.awsapps.com/start`. It is not a secret. With it, connectin
 AWS is one click: Odin asks for no address, and finds the account, the role and
 the host by itself.
 
+`cloudOnlyTeams` (`ODIN_CLOUD_ONLY_TEAMS`) names the GitHub teams whose people
+start sessions on the remote computer only, never on their own, for example
+`acme/product`. Put a `-` before a login to leave that person out:
+`acme/product, -alex`. Without it, everyone picks where their sessions run.
+
 ## Two ways to supply the credentials
 
 **Per machine** - `~/.config/odin.json`, as above. Right for one person, but it

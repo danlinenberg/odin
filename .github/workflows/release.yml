@@ -135,6 +135,7 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.ODIN_APPLE_API_ISSUER }}
           ODIN_SIGNING_P12: ${{ secrets.ODIN_SIGNING_P12 }}
           ODIN_AWS_START_URL: ${{ secrets.ODIN_AWS_START_URL }}
+          ODIN_CLOUD_ONLY_TEAMS: ${{ secrets.ODIN_CLOUD_ONLY_TEAMS }}
           ODIN_SLACK_CLIENT_ID: ${{ secrets.ODIN_SLACK_CLIENT_ID }}
           ODIN_SLACK_CLIENT_SECRET: ${{ secrets.ODIN_SLACK_CLIENT_SECRET }}
           ODIN_SLACK_REDIRECT_URL: ${{ secrets.ODIN_SLACK_REDIRECT_URL }}
@@ -230,6 +231,7 @@ jobs:
           bunx electron-builder --win --publish never
         env:
           ODIN_AWS_START_URL: ${{ secrets.ODIN_AWS_START_URL }}
+          ODIN_CLOUD_ONLY_TEAMS: ${{ secrets.ODIN_CLOUD_ONLY_TEAMS }}
           ODIN_SLACK_CLIENT_ID: ${{ secrets.ODIN_SLACK_CLIENT_ID }}
           ODIN_SLACK_CLIENT_SECRET: ${{ secrets.ODIN_SLACK_CLIENT_SECRET }}
           ODIN_SLACK_REDIRECT_URL: ${{ secrets.ODIN_SLACK_REDIRECT_URL }}

@@ -20,6 +20,7 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import electronBinary from "electron";
+import { connectGithub } from "./smoke-github";
 
 const WIN = process.platform === "win32";
 const SHOTS = process.env.SMOKE_SHOTS_DIR;
@@ -266,22 +267,12 @@ class Computer {
 			throw new Error(`"${needle}" is on screen`);
 	}
 	/** As a finished GitHub sign-in leaves it in the config. */
-	connectGithub() {
-		const file = join(this.home, ".config", "odin.json");
-		const config = existsSync(file)
-			? JSON.parse(readFileSync(file, "utf8"))
-			: {};
-		const active = config.profiles?.find(
-			(each: { id: string }) => each.id === config.activeProfileId,
-		);
-		if (active) active.config = { ...active.config, githubLogin: "smoke" };
-		else config.githubLogin = "smoke";
-		mkdirSync(join(this.home, ".config"), { recursive: true });
-		writeFileSync(file, JSON.stringify(config));
-	}
-	async skipConnect() {
+	async passConnect() {
 		await this.sees(CONNECT, 60_000);
-		await this.click("Skip for now");
+		connectGithub(this.home);
+		for (let i = 0; i < 40; i++, await sleep(250))
+			if (!(await this.text()).includes("connect github to continue")) break;
+		await this.click("Continue");
 	}
 	async click(label: string) {
 		const pressed = await this.page<boolean>(`(() => {
@@ -358,7 +349,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 	"signed out": async (pc) => {
 		pc.addRepo();
 		await pc.boot();
-		await pc.skipConnect();
+		await pc.passConnect();
 		await pc.sees(WELCOME);
 		await pc.sees("What changed in web-app this week?");
 		await pc.sees("without asking at each step");
@@ -386,16 +377,18 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.sees(CONNECT, 60_000);
 		for (const row of ["Slack", "GitHub", "Remote computer (AWS)", "Teammates"])
 			await pc.sees(row);
+		await pc.sees("Connect GitHub to continue");
 		await pc.shoot("connect");
 		await pc.press("Connect Slack");
 		await pc.press("Close Slack");
-		// The remote computer is for people with code: GitHub comes first.
+		// The remote computer is for people with code: its Connect starts with
+		// GitHub, and goes on to AWS once GitHub is connected.
 		await pc.press("Connect Remote computer (AWS)");
-		await pc.sees("Connect GitHub first");
+		await pc.sees("Then AWS opens by itself");
+		await pc.sees("Device login needs a GitHub OAuth app");
 		await pc.seesNot("Your company's AWS address");
-		pc.connectGithub();
-		await pc.sees("Sessions run there from the start");
-		await pc.press("Connect Remote computer (AWS)");
+		await pc.shoot("connect-github-first");
+		connectGithub(pc.home);
 		await pc.sees("Your company's AWS address", 40_000);
 		// Coming back from the browser searches AWS again: the sign-in stays.
 		const kept = await pc.page<boolean>(`(async () => {
@@ -416,9 +409,25 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		// Closed here, it opens here again.
 		await pc.quit();
 		await pc.boot();
-		await pc.skipConnect();
+		await pc.passConnect();
 		await pc.sees(WELCOME);
 		await pc.seesNot(CONNECT);
+	},
+	"cloud-only team": async (pc) => {
+		mkdirSync(join(pc.home, ".config"), { recursive: true });
+		writeFileSync(
+			join(pc.home, ".config", "odin.json"),
+			JSON.stringify({
+				cloudOnlyTeams: "acme/product",
+				cloudOnlyKnown: { key: "acme/product", answer: "yes" },
+			}),
+		);
+		await pc.boot();
+		await pc.sees("Connect GitHub to continue", 60_000);
+		connectGithub(pc.home);
+		await pc.sees("Connect the remote computer to continue");
+		await pc.seesNot(WELCOME);
+		await pc.shoot("connect");
 	},
 	"recent conversation": async (pc) => {
 		const id = crypto.randomUUID();
@@ -426,7 +435,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		pc.addConversation(id, "Make the export button faster");
 		pc.touch("login-ok");
 		await pc.boot();
-		await pc.skipConnect();
+		await pc.passConnect();
 		await pc.sees('Pick up "Make the export button faster"');
 		await pc.shoot("welcome");
 		await pc.click("Start");
@@ -438,7 +447,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 	"no folders": async (pc) => {
 		pc.touch("login-ok");
 		await pc.boot();
-		await pc.skipConnect();
+		await pc.passConnect();
 		await pc.sees(WELCOME);
 		await pc.sees("Turn my notes into a plan");
 		await pc.sees("Odin. Odin reads and changes files there");
@@ -459,7 +468,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		pc.touch("login-ok");
 		pc.touch("no-git");
 		await pc.boot();
-		await pc.skipConnect();
+		await pc.passConnect();
 		await pc.sees(WELCOME);
 		await pc.sees("This task needs Git");
 		await pc.shoot("welcome");
@@ -473,7 +482,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		pc.touch("login-ok");
 		pc.touch("asks-first");
 		await pc.boot();
-		await pc.skipConnect();
+		await pc.passConnect();
 		await pc.sees(WELCOME);
 		await pc.write(TASK);
 		await pc.click("Start");
@@ -497,7 +506,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 	"closed midway": async (pc) => {
 		pc.addRepo();
 		await pc.boot();
-		await pc.skipConnect();
+		await pc.passConnect();
 		await pc.sees(WELCOME);
 		await pc.write(TASK);
 		await pc.click(SIGN_IN);
@@ -527,7 +536,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 const WINDOWS_FLOWS: typeof FLOWS = {
 	"Windows, no Claude": async (pc) => {
 		await pc.boot();
-		await pc.skipConnect();
+		await pc.passConnect();
 		await pc.sees(WELCOME);
 		await pc.write(TASK);
 		await pc.click(SIGN_IN);

@@ -21,6 +21,7 @@ import {
 } from "electron";
 import { getNotifyScriptPath } from "main/lib/agent-setup/notify-hook";
 import { ODIN_HOME_DIR } from "main/lib/app-environment";
+import { cloudOnly } from "main/lib/cloud-only";
 import { githubOwner, onGithubTokensChanged } from "main/lib/github-token";
 import {
 	type HostJiraPair,
@@ -1606,6 +1607,8 @@ export const createRemoteHostRouter = () =>
 			.mutation(({ input }) =>
 				connectAws(input?.startUrl ?? resolveAwsStartUrl()),
 			),
+		/** Whether this person's sessions may run on this computer (main/lib/cloud-only.ts). */
+		cloudOnly: publicProcedure.query(() => cloudOnly()),
 		awsConnectState: publicProcedure.query(() => {
 			return {
 				...awsConnect,

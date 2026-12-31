@@ -8,6 +8,7 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useReplyWatch } from "renderer/routes/_authenticated/_odin/components/ReplyWatch";
 import { usePaneMeta } from "renderer/routes/_authenticated/_odin/hooks/usePaneMeta";
 import { claudeLaunch } from "renderer/stores/claude-command";
+import { isOnboarding, isPastConnect } from "renderer/stores/first-run-seen";
 import {
 	type OdinRule,
 	rulesPrompt,
@@ -18,6 +19,7 @@ import { useSessionInstructions } from "renderer/stores/session-instructions";
 import { useSimpleMode } from "renderer/stores/simple-mode";
 import { useStartingPanes } from "renderer/stores/starting-panes";
 import { useTabsStore } from "renderer/stores/tabs/store";
+import { cloudOnlyBlocker } from "shared/cloud-only";
 import { SHELL_RULE } from "shared/constants";
 import { isVideoFile } from "shared/file-types";
 import { claimedCheckout } from "shared/launch-gate";
@@ -393,6 +395,19 @@ export function useLaunchTaskSession() {
 		// part, so a launch that fails after that has something to take down.
 		let created: { tabId: string; paneId: string } | null = null;
 		try {
+			const { activeId } = await utils.client.connections.profiles.query();
+			if (isOnboarding(activeId))
+				return {
+					ok: false,
+					error: "Finish the first screen first: connect GitHub there",
+				};
+			// The host's own runner starts a plan, and Huginn only answers about Odin.
+			const rule =
+				planOnly || tags?.includes(CROW_TAG)
+					? "no"
+					: await utils.client.remoteHost.cloudOnly.query();
+			// A resume runs where its conversation is, so it is not moved.
+			const place = rule === "yes" && !resumeSessionId ? true : onHost;
 			// Where it runs, and a toast when the host switch is on but this one
 			// stays here - otherwise it looks like the switch did nothing.
 			// Why it stays here though the host switch is on, kept on the card
@@ -471,7 +486,7 @@ export function useLaunchTaskSession() {
 				planOnly ? undefined : utils.client.connections.profiles.query(),
 				// A plain new session asks where it runs; the rest decide below.
 				// A pinned host skips the check: the pick names where it goes.
-				!planOnly && onHost === undefined && !onHostName && !resumeSessionId
+				!planOnly && place === undefined && !onHostName && !resumeSessionId
 					? launchTarget()
 					: undefined,
 			]);
@@ -488,7 +503,7 @@ export function useLaunchTaskSession() {
 			// A resume runs where its conversation is, whatever new sessions do.
 			// A host session's transcript is mirrored here too, but not its cwd.
 			const savedOn =
-				resumeSessionId && onHost === undefined
+				resumeSessionId && place === undefined
 					? await utils.client.terminal.readClaudeTranscript
 							.query({ sessionId: resumeSessionId })
 							.then(
@@ -528,15 +543,21 @@ export function useLaunchTaskSession() {
 					? host.name || host.instanceId
 					: savedOn === "host"
 						? await clusterHost(resumeSessionId ?? null)
-						: onHost || (onHostName && onHost !== false)
+						: place || (onHostName && place !== false)
 							? // A resume goes to the cluster host that keeps the
 								// conversation: the freest one has no transcript of it.
 								await clusterHost(resumeSessionId ?? null)
-							: onHost === false || savedOn === "here"
+							: place === false || savedOn === "here"
 								? null
 								: target !== undefined
 									? target
 									: await launchTarget();
+			const blocked = cloudOnlyBlocker(rule, {
+				remote: !!remote,
+				isResume: !!resumeSessionId,
+				isPastConnect: isPastConnect(activeId),
+			});
+			if (blocked) return { ok: false, error: blocked };
 			// A pinned --session-id is not proof Claude ever wrote the
 			// conversation: a card Done'd or snoozed before Claude took its prompt
 			// has none, and `claude --resume` then prints "No conversation found"
@@ -892,7 +913,7 @@ export function useLaunchTaskSession() {
 										command,
 										reason: queuedReason,
 										...(remoteLaunch ? { remote: remoteLaunch } : {}),
-										...(onHost === false ? { here: true as const } : {}),
+										...(place === false ? { here: true as const } : {}),
 									},
 								}
 							: {}),

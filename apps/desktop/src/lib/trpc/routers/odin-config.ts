@@ -326,6 +326,10 @@ export interface OdinFileConfig {
 	slackRedirectUrl?: string;
 	/** The company's AWS access portal, so connecting AWS asks for no address. */
 	awsStartUrl?: string;
+	/** GitHub teams whose people run sessions on the remote computer only: "acme/product, -alex". */
+	cloudOnlyTeams?: string;
+	/** GitHub's last answer about them for this profile, for when it gives none. */
+	cloudOnlyKnown?: { key: string; answer: "yes" | "no" };
 
 	/**
 	 * Notion OAuth connection. Unlike Slack, Notion hands back a refresh token
@@ -429,6 +433,7 @@ const SHARED_KEYS = [
 	"slackClientSecret",
 	"slackRedirectUrl",
 	"awsStartUrl",
+	"cloudOnlyTeams",
 	"jiraClientId",
 	"jiraClientSecret",
 	"jiraRedirectUrl",
@@ -835,6 +840,14 @@ export function resolveSlackOAuthApp(): SlackOAuthApp | null {
 }
 
 /** The AWS access portal this Odin came with, or this machine's own; null asks for it. */
+export function resolveCloudOnlyTeams(): string | null {
+	return (
+		appValue(["ODIN_CLOUD_ONLY_TEAMS"], readOdinConfig().cloudOnlyTeams) ||
+		process.env.ODIN_CLOUD_ONLY_TEAMS_BAKED ||
+		null
+	);
+}
+
 export function resolveAwsStartUrl(): string | null {
 	return (
 		appValue(["ODIN_AWS_START_URL"], readOdinConfig().awsStartUrl) ||

@@ -37,6 +37,7 @@ import electronBinary from "electron";
 import { MAX_TURNS } from "../src/main/lib/agent-talk/logic";
 import { topicSummaries } from "../src/main/lib/agent-talk/overlap-logic";
 import { CONNECT_NOTE_START } from "../src/shared/session-group";
+import { connectGithub } from "./smoke-github";
 
 const APP_DIR = join(import.meta.dir, "..");
 const SHOTS = process.env.SMOKE_SHOTS_DIR;
@@ -652,10 +653,10 @@ async function menu(label: string) {
 	await click("button", label);
 }
 
-/** These flows have a teammate from the start, so the step reads Continue, not Skip for now. */
 async function passConnectStep(ms?: number) {
 	await waitForText("Connect Odin to your work", true, ms);
-	await waitForText("Continue");
+	connectGithub(home);
+	await waitForText("Connect GitHub to continue", false);
 	await click("button", "Continue");
 }
 

@@ -31,8 +31,20 @@ const INSTALL_GIT = navigator.platform.toUpperCase().startsWith("MAC")
  * what to show; this draws it.
  */
 export function Welcome() {
-	const { stage, computer, first, blockers, offers, own, refetch, error } =
-		useFirstRun();
+	const {
+		stage,
+		computer,
+		first,
+		blockers,
+		offers: allOffers,
+		own,
+		refetch,
+		error,
+	} = useFirstRun();
+	const rule = electronTrpc.remoteHost.cloudOnly.useQuery();
+	const offers = allOffers.filter(
+		(offer) => rule.data !== "yes" || !offer.onlyHere,
+	);
 	const task = useFirstTask();
 	const isSimple = useSimpleMode((s) => s.on);
 	const signIn = useClaudeSignIn(false, () => {
