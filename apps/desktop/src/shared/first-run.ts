@@ -17,7 +17,12 @@ export interface ComputerFacts {
 	/** Where sessions start when nothing names a folder. */
 	defaultFolder: { path: string; needsGit: boolean } | null;
 	/** The checkout with the newest commit, pull or branch switch. */
-	project: { path: string; name: string; at: number } | null;
+	project: {
+		path: string;
+		name: string;
+		at: number;
+		onGithub: boolean;
+	} | null;
 	/** The newest Claude Code conversation Odin did not start. */
 	conversation: {
 		sessionId: string;
@@ -54,6 +59,8 @@ export interface FirstTask {
 	/** The checkout or folder it runs in, when that is not `base`. */
 	repo?: string;
 	needsGit: boolean;
+	/** What it works on is only on this computer, so a remote host cannot run it. */
+	onlyHere?: boolean;
 	/** The Claude Code conversation it carries on. */
 	sessionId?: string;
 	/** Its session, once it started, and when. */
@@ -65,6 +72,8 @@ export interface FirstTask {
 export interface FirstRunSeen {
 	/** Past the welcome screen for good. */
 	started?: boolean;
+	/** Past the connect step: Slack, GitHub, the remote computer, teammates. */
+	connected?: boolean;
 	first?: FirstTask;
 }
 
@@ -85,10 +94,11 @@ export type Blocker =
 
 export interface FirstRunPlan {
 	/**
-	 * checking: not known yet, show nothing. welcome: pick a task. waiting: the
+	 * checking: not known yet, show nothing. connect: Slack, the remote
+	 * computer and the rest, before a first task. welcome: pick a task. waiting: the
 	 * task is kept until its blockers are gone. start: start it now.
 	 */
-	stage: "checking" | "board" | "welcome" | "waiting" | "start";
+	stage: "checking" | "board" | "connect" | "welcome" | "waiting" | "start";
 	/** What stands between the user and a start. Git counts only for a task that needs it. */
 	blockers: Blocker[];
 	offers: FirstOffer[];
@@ -131,6 +141,7 @@ function offersFor(facts: ComputerFacts, now: number): FirstOffer[] {
 			repo: conversation.cwd,
 			needsGit: conversation.needsGit || !!facts.defaultFolder?.needsGit,
 			sessionId: conversation.sessionId,
+			onlyHere: true,
 		});
 	if (project) {
 		const thisWeek = now - project.at < 7 * DAY;
@@ -144,6 +155,7 @@ function offersFor(facts: ComputerFacts, now: number): FirstOffer[] {
 			base,
 			repo: project.path,
 			needsGit: true,
+			onlyHere: !project.onGithub,
 		});
 	}
 	offers.push({
@@ -170,6 +182,7 @@ function ownTask(facts: ComputerFacts): FirstOffer {
 		base: defaultFolder?.path ?? odinFolder,
 		repo,
 		needsGit: !!repo || !!defaultFolder?.needsGit,
+		onlyHere: !!repo && !project?.onGithub,
 	};
 }
 
@@ -207,7 +220,8 @@ export function plan(
 		);
 	if (computer.git === "missing" && (!seen?.first || seen.first.needsGit))
 		blockers.push("git-missing");
-	if (!seen?.first) return show("welcome", blockers);
+	if (!seen?.first)
+		return seen?.connected ? show("welcome", blockers) : show("connect");
 	return show(blockers.length > 0 ? "waiting" : "start", blockers);
 }
 

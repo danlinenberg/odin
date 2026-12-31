@@ -26,10 +26,15 @@ test("the newest project is the one Git wrote to last", async () => {
 		repo("recent", 2000),
 		repo("bare"),
 	];
+	writeFileSync(
+		join(recent, ".git", "config"),
+		'[remote "origin"]\n\turl = git@github.com:acme/recent.git\n',
+	);
 	expect(await newestProject([old, recent, bare])).toEqual({
 		path: recent,
 		name: "recent",
 		at: 2_000_000,
+		onGithub: true,
 	});
 	expect(await newestProject([bare])).toBeNull();
 	expect(await newestProject([])).toBeNull();

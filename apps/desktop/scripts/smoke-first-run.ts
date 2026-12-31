@@ -265,6 +265,10 @@ class Computer {
 		if ((await this.text()).includes(needle.toLowerCase()))
 			throw new Error(`"${needle}" is on screen`);
 	}
+	async skipConnect() {
+		await this.sees(CONNECT, 60_000);
+		await this.click("Skip for now");
+	}
 	async click(label: string) {
 		const pressed = await this.page<boolean>(`(() => {
 			const button = [...document.querySelectorAll("button:enabled")]
@@ -273,6 +277,16 @@ class Computer {
 			return !!button;
 		})()`);
 		if (!pressed) throw new Error(`no button "${label}" to press`);
+		await sleep(400);
+	}
+	/** By its accessible name, where several buttons read the same. */
+	async press(name: string) {
+		const pressed = await this.page<boolean>(`(() => {
+			const button = document.querySelector('button[aria-label="${name}"]');
+			button?.click();
+			return !!button;
+		})()`);
+		if (!pressed) throw new Error(`no button named "${name}" to press`);
 		await sleep(400);
 	}
 	async write(text: string) {
@@ -318,6 +332,7 @@ class Computer {
 	}
 }
 
+const CONNECT = "Connect Odin to your work";
 const WELCOME = "What should Odin do first?";
 /** On the first task once it has a session: a new install is in Simple mode. */
 const STARTED = "Show the whole conversation";
@@ -329,7 +344,8 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 	"signed out": async (pc) => {
 		pc.addRepo();
 		await pc.boot();
-		await pc.sees(WELCOME, 60_000);
+		await pc.skipConnect();
+		await pc.sees(WELCOME);
 		await pc.sees("What changed in web-app this week?");
 		await pc.sees("without asking at each step");
 		// The sign-in comes with the task: no strip asks for it as well.
@@ -351,13 +367,35 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.sees(TASK);
 		await pc.shoot("started");
 	},
+	"connect step": async (pc) => {
+		await pc.boot();
+		await pc.sees(CONNECT, 60_000);
+		for (const row of ["Slack", "GitHub", "Remote computer (AWS)", "Teammates"])
+			await pc.sees(row);
+		await pc.shoot("connect");
+		await pc.press("Connect Slack");
+		await pc.press("Close Slack");
+		await pc.press("Connect Remote computer (AWS)");
+		await pc.sees("AWS access portal address", 40_000);
+		await pc.shoot("connect-aws");
+		await pc.press("Connect Teammates");
+		await pc.sees("Your team link");
+		await pc.shoot("connect-team");
+		// Closed here, it opens here again.
+		await pc.quit();
+		await pc.boot();
+		await pc.skipConnect();
+		await pc.sees(WELCOME);
+		await pc.seesNot(CONNECT);
+	},
 	"recent conversation": async (pc) => {
 		const id = crypto.randomUUID();
 		pc.addRepo();
 		pc.addConversation(id, "Make the export button faster");
 		pc.touch("login-ok");
 		await pc.boot();
-		await pc.sees('Pick up "Make the export button faster"', 60_000);
+		await pc.skipConnect();
+		await pc.sees('Pick up "Make the export button faster"');
 		await pc.shoot("welcome");
 		await pc.click("Start");
 		const { args } = await pc.session("Carry on from where this conversation");
@@ -368,7 +406,8 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 	"no folders": async (pc) => {
 		pc.touch("login-ok");
 		await pc.boot();
-		await pc.sees(WELCOME, 60_000);
+		await pc.skipConnect();
+		await pc.sees(WELCOME);
 		await pc.sees("Turn my notes into a plan");
 		await pc.sees("Odin. Odin reads and changes files there");
 		await pc.seesNot("What changed");
@@ -388,7 +427,8 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		pc.touch("login-ok");
 		pc.touch("no-git");
 		await pc.boot();
-		await pc.sees(WELCOME, 60_000);
+		await pc.skipConnect();
+		await pc.sees(WELCOME);
 		await pc.sees("This task needs Git");
 		await pc.shoot("welcome");
 		await pc.click("Pick a task without Git");
@@ -401,7 +441,8 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		pc.touch("login-ok");
 		pc.touch("asks-first");
 		await pc.boot();
-		await pc.sees(WELCOME, 60_000);
+		await pc.skipConnect();
+		await pc.sees(WELCOME);
 		await pc.write(TASK);
 		await pc.click("Start");
 		await pc.session(TASK);
@@ -424,7 +465,8 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 	"closed midway": async (pc) => {
 		pc.addRepo();
 		await pc.boot();
-		await pc.sees(WELCOME, 60_000);
+		await pc.skipConnect();
+		await pc.sees(WELCOME);
 		await pc.write(TASK);
 		await pc.click(SIGN_IN);
 		await pc.sees(FINISH);
@@ -453,7 +495,8 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 const WINDOWS_FLOWS: typeof FLOWS = {
 	"Windows, no Claude": async (pc) => {
 		await pc.boot();
-		await pc.sees(WELCOME, 60_000);
+		await pc.skipConnect();
+		await pc.sees(WELCOME);
 		await pc.write(TASK);
 		await pc.click(SIGN_IN);
 		await pc.sees(`"${TASK}" is still here`);

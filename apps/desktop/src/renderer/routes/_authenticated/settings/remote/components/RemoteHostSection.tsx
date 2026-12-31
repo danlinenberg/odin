@@ -36,6 +36,7 @@ import {
 	hostPolicyArnProblem,
 } from "shared/host-setup";
 import { SettingRow, SettingsSection } from "../../components/SettingsPage";
+import { FirstAwsSignIn } from "./FirstAwsSignIn";
 
 const DEFAULT_REGION = "us-east-1";
 // The connectors whose tokens expire: the host gets a sign-in of its own.
@@ -457,7 +458,7 @@ export function RemoteHostSection() {
 	}, [awaitingClaude, sendClaudeCode.reset]);
 
 	const { data: saved } = electronTrpc.remoteHost.awsSettings.useQuery();
-	const { data: profiles = [] } =
+	const { data: profiles = [], isSuccess: isProfilesRead } =
 		electronTrpc.remoteHost.awsProfiles.useQuery();
 	// No profile picked and no [default] in the AWS config: Odin uses this one.
 	const { data: fallbackProfile } =
@@ -585,6 +586,7 @@ export function RemoteHostSection() {
 				: null;
 
 	const error = instances.error;
+	const hasNoAwsYet = !!error && isProfilesRead && !profiles.length;
 	// AWS's hosts are offered until one is in use, so also beside machines
 	// over SSH; there, only when the account has some.
 	const offersAws =
@@ -940,7 +942,15 @@ export function RemoteHostSection() {
 			)}
 			{offersAws && (
 				<>
-					{error && awsSignInNeeded(error.message) ? (
+					{hasNoAwsYet ? (
+						<FirstAwsSignIn
+							onSaved={() => {
+								void utils.remoteHost.awsProfiles.invalidate();
+								void utils.remoteHost.awsFallbackProfile.invalidate();
+								void instances.refetch();
+							}}
+						/>
+					) : error && awsSignInNeeded(error.message) ? (
 						<SettingRow
 							label="Sign in to AWS"
 							description={`Your AWS sign-in for the ${profile || fallbackProfile || "default"} profile is missing or has run out. Odin opens the approval page in your browser.`}
@@ -969,7 +979,7 @@ export function RemoteHostSection() {
 							/>
 						)
 					)}
-					{loaded && (
+					{loaded && !hasNoAwsYet && (
 						<SettingRow
 							label="Hosts in this account"
 							description={`Instances tagged Odin = host in the ${profile || fallbackProfile || "default"} profile, ${region || DEFAULT_REGION}. Connect runs new sessions on them, each on the one with the most free memory. A host made or tagged since the list loaded shows after Search again; one in another account shows after you change the profile under Advanced.`}

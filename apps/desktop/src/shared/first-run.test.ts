@@ -46,7 +46,12 @@ function facts(given: Given | null, read = given !== null): FirstRunFacts {
 }
 const code = {
 	defaultFolder: { path: "/Users/me/dev", needsGit: false },
-	project: { path: "/Users/me/dev/app", name: "app", at: NOW - DAY },
+	project: {
+		path: "/Users/me/dev/app",
+		name: "app",
+		at: NOW - DAY,
+		onGithub: true,
+	},
 };
 const conversation = {
 	sessionId: "s1",
@@ -76,11 +81,20 @@ const COMPUTERS: [
 	offers: string[],
 ][] = [
 	["not read yet", null, undefined, "checking", [], []],
-	["empty computer", {}, undefined, "welcome", ["signed-out"], ["notes"]],
+	["empty computer", {}, undefined, "connect", [], []],
+	["closed on the connect step", { connections: 1 }, {}, "connect", [], []],
+	[
+		"past the connect step",
+		{},
+		{ connected: true },
+		"welcome",
+		["signed-out"],
+		["notes"],
+	],
 	[
 		"has code, new to Claude",
 		code,
-		undefined,
+		{ connected: true },
 		"welcome",
 		["signed-out"],
 		["changes", "notes"],
@@ -88,7 +102,7 @@ const COMPUTERS: [
 	[
 		"uses Claude Code already",
 		{ ...code, claude: "signed-in", conversation },
-		undefined,
+		{ connected: true },
 		"welcome",
 		[],
 		["conversation", "changes", "notes"],
@@ -99,7 +113,7 @@ const COMPUTERS: [
 			claude: "signed-in",
 			conversation: { ...conversation, at: NOW - 15 * DAY },
 		},
-		undefined,
+		{ connected: true },
 		"welcome",
 		[],
 		["notes"],
@@ -107,16 +121,23 @@ const COMPUTERS: [
 	[
 		"no check answered: nothing blocks",
 		{ claude: "unknown", git: "unknown" },
-		{},
+		{ connected: true },
 		"welcome",
 		[],
 		["notes"],
 	],
-	["own Claude command", { customClaude: true }, {}, "welcome", [], ["notes"]],
+	[
+		"own Claude command",
+		{ customClaude: true },
+		{ connected: true },
+		"welcome",
+		[],
+		["notes"],
+	],
 	[
 		"no Git",
 		{ ...code, claude: "signed-in", git: "missing" },
-		{},
+		{ connected: true },
 		"welcome",
 		["git-missing"],
 		["changes", "notes"],
@@ -149,7 +170,7 @@ const COMPUTERS: [
 	[
 		"new, then connected",
 		{ connections: 1 },
-		{},
+		{ connected: true },
 		"welcome",
 		["signed-out"],
 		["notes"],
@@ -224,7 +245,7 @@ describe("plan", () => {
 
 	test("a task of the user's own runs where their code is, else in ~/Odin", () => {
 		const own = (given: Given) => {
-			const got = plan(facts(given), {}, NOW).own;
+			const got = plan(facts(given), { connected: true }, NOW).own;
 			return [got?.base, got?.repo, got?.needsGit];
 		};
 		expect(own({})).toEqual(["/Users/me/Odin", undefined, false]);
@@ -235,10 +256,24 @@ describe("plan", () => {
 		).toEqual(["/Users/me/Odin", "/Users/me/app", true]);
 	});
 
+	test("a conversation, and code that is not on GitHub, stay on this computer", () => {
+		const onlyHere = (onGithub: boolean) =>
+			plan(
+				facts({ project: { ...code.project, onGithub }, conversation }),
+				{ connected: true },
+				NOW,
+			).offers.map((offer) => !!offer.onlyHere);
+		expect(onlyHere(true)).toEqual([true, false, false]);
+		expect(onlyHere(false)).toEqual([true, true, false]);
+	});
+
 	test("the changes offer says this week only when it was", () => {
 		const title = (at: number) =>
-			plan(facts({ project: { ...code.project, at } }), {}, NOW).offers[0]
-				?.title;
+			plan(
+				facts({ project: { ...code.project, at } }),
+				{ connected: true },
+				NOW,
+			).offers[0]?.title;
 		expect(title(NOW - DAY)).toBe("What changed in app this week?");
 		expect(title(NOW - 30 * DAY)).toBe("What changed last in app?");
 	});

@@ -198,9 +198,11 @@ export function useFirstTask() {
 			offer.repo,
 		);
 		if (!taskId) return false;
-		const { base, repo, needsGit, sessionId } = offer;
+		const { base, repo, needsGit, onlyHere, sessionId } = offer;
 		useStart.setState({ error: null });
-		update(activeId, { first: { taskId, base, repo, needsGit, sessionId } });
+		update(activeId, {
+			first: { taskId, base, repo, needsGit, onlyHere, sessionId },
+		});
 		return true;
 	};
 
@@ -225,8 +227,7 @@ export function useFirstTask() {
 				repoPath: first.repo,
 				resumeSessionId: first.sessionId,
 				carryOn: !!first.sessionId,
-				// The screen named a folder on this computer.
-				onHost: false,
+				onHost: first.onlyHere ? false : undefined,
 			});
 			if (!result.ok) throw new Error(result.error);
 			setPane(task.id, result.paneId);
@@ -250,6 +251,7 @@ export function useFirstTask() {
 			update(activeId, { first: undefined });
 			remove(first.taskId);
 		},
+		connected: () => update(activeId, { connected: true }),
 		/** Past the welcome screen with no task. */
 		skip: () => update(activeId, { started: true }),
 	};
@@ -290,7 +292,7 @@ export function FirstRunRunner() {
 		if (isFirstOver || (first && !first.paneId && !hasTask))
 			update(activeId, { first: undefined });
 		else if (!seen?.started && isUsed) update(activeId, { started: true });
-		else if (!seen && stage === "welcome") update(activeId, {});
+		else if (!seen && stage === "connect") update(activeId, {});
 	}, [
 		isLoading,
 		busy,

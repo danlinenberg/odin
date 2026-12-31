@@ -243,6 +243,7 @@ import {
 	isAwsSignInExpired,
 	reopenAwsSignIn,
 } from "../terminal/aws-sso";
+import { firstAwsSignIn, saveAwsRole } from "../terminal/aws-sso-setup";
 import { getProcessEnvWithShellEnv } from "../workspaces/utils/shell-env";
 
 const run = promisify(execFile);
@@ -1333,6 +1334,32 @@ export const createRemoteHostRouter = () =>
 		 * The connection check signs in the host's profile; the host picker,
 		 * before there is a host, the profile picked there.
 		 */
+		/** The first sign-in with no AWS config here: every account and role it gives. */
+		awsFirstSignIn: publicProcedure
+			.input(
+				z.object({
+					startUrl: z
+						.string()
+						.trim()
+						.regex(/^https:\/\/[^\s/]+\S*$/, {
+							message: "The address starts with https://",
+						}),
+					region: z
+						.string()
+						.trim()
+						.regex(/^[a-z]{2}(-[a-z]+)+-\d$/, {
+							message: "Not an AWS region: us-east-1, eu-west-1...",
+						}),
+				}),
+			)
+			.mutation(({ input }) =>
+				firstAwsSignIn(input, (url) => {
+					shell.openExternal(url).catch(() => {});
+				}),
+			),
+		awsSaveRole: publicProcedure
+			.input(z.object({ accountId: z.string(), roleName: z.string() }))
+			.mutation(({ input }) => saveAwsRole(input)),
 		signInAws: publicProcedure
 			.input(z.object({ profile: z.string().optional() }).optional())
 			.mutation(async ({ input }) => {

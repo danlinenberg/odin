@@ -653,7 +653,9 @@ await step(
 	"a new install starts in Simple mode, and Full Odin leads to the board",
 	async () => {
 		// The first starts themselves are in smoke-first-run.ts.
-		await waitForText("What should Odin do first?", true, 60_000);
+		await waitForText("Connect Odin to your work", true, 60_000);
+		await click("button", "Skip for now");
+		await waitForText("What should Odin do first?");
 		if (!(await isSimple())) throw new Error("a new install is in full Odin");
 		await click("button", "Go to the empty list");
 		// Not "Nothing to do": a teammate's question may already be in the list.
@@ -1076,6 +1078,8 @@ await step("a new profile sees none of the first one's tasks", async () => {
 	await click("button", "Switch to");
 	await click("a", "Back");
 	// A new profile starts in Simple mode, and leaves the first one in full Odin.
+	await waitForText("Connect Odin to your work");
+	await click("button", "Skip for now");
 	await waitForText("What should Odin do first?");
 	if (!(await isSimple())) throw new Error("a new profile is in full Odin");
 	await waitForText(TASK, false);

@@ -14,6 +14,7 @@ import { TaskBox } from "../components/TaskBox";
 import { useFirstRun, useFirstTask } from "../hooks/useFirstRun";
 import { parseTask, useOdinTasks } from "../hooks/useOdinTasks";
 import { usePendingFocus } from "../hooks/usePendingFocus";
+import { ConnectStep } from "./ConnectStep";
 
 const ACTION =
 	"h-9 rounded-[9px] px-4 text-[13px] font-semibold disabled:opacity-50";
@@ -30,7 +31,7 @@ const INSTALL_GIT = navigator.platform.toUpperCase().startsWith("MAC")
  * what to show; this draws it.
  */
 export function Welcome() {
-	const { computer, first, blockers, offers, own, refetch, error } =
+	const { stage, computer, first, blockers, offers, own, refetch, error } =
 		useFirstRun();
 	const task = useFirstTask();
 	const isSimple = useSimpleMode((s) => s.on);
@@ -49,7 +50,17 @@ export function Welcome() {
 		void refetch();
 	}, [isSigningIn]);
 
+	const remote = electronTrpc.remoteHost.get.useQuery();
+	const host = remote.data?.host?.on ? remote.data.host : null;
+
 	if (!computer) return null;
+
+	if (stage === "connect")
+		return (
+			<Page>
+				<ConnectStep onDone={task.connected} />
+			</Page>
+		);
 
 	if (first) {
 		const around = {
@@ -197,9 +208,11 @@ export function Welcome() {
 				</div>
 			)}
 			<p className="text-[12px] text-muted-foreground">
-				Works in{" "}
+				{host && !offer.onlyHere ? "Runs on " : "Works in "}
 				<b className="text-soft-foreground">
-					{shortPath(offer.repo ?? offer.base, computer.home)}
+					{host && !offer.onlyHere
+						? host.name || host.instanceId
+						: shortPath(offer.repo ?? offer.base, computer.home)}
 				</b>
 				. Odin reads and changes files there without asking at each step.
 			</p>
