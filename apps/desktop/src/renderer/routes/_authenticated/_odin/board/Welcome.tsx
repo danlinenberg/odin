@@ -1,6 +1,7 @@
 import { cn } from "@odin/ui/utils";
 import { type ReactNode, useEffect, useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useSimpleMode } from "renderer/stores/simple-mode";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import { type FirstOffer, shortPath } from "shared/first-run";
 import {
@@ -32,6 +33,7 @@ export function Welcome() {
 	const { computer, first, blockers, offers, own, refetch, error } =
 		useFirstRun();
 	const task = useFirstTask();
+	const isSimple = useSimpleMode((s) => s.on);
 	const signIn = useClaudeSignIn(false, () => {
 		announceClaudeSignedIn({ remote: false });
 		void refetch();
@@ -190,7 +192,7 @@ export function Welcome() {
 						{isSignedOut ? "Sign in to Claude and start" : "Start"}
 					</button>
 					<button type="button" onClick={task.skip} className={LINK}>
-						Go to the empty board
+						{isSimple ? "Go to the empty list" : "Go to the empty board"}
 					</button>
 				</div>
 			)}
@@ -331,7 +333,7 @@ function SignIn({
 	);
 }
 
-/** Above the board's columns: the first task's session ended with no answer. */
+/** Above the board's columns, or Simple mode's tasks: the first task's session ended with no answer. */
 export function FirstTaskStopped() {
 	const { first, blockers } = useFirstRun();
 	const { start } = useFirstTask();

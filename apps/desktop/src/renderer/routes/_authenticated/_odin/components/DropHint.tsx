@@ -98,7 +98,7 @@ export function useDropByHand() {
  * Drop several ticked tasks by hand at once: one toast for the lot, and one
  * Undo that brings back every one that went. Resolves to how many went.
  */
-export function useDropMany() {
+export function useDropMany(said = "Dropped") {
 	const putAway = usePutAway();
 	return async (items: Doable[]): Promise<number> => {
 		const undos = await Promise.all(
@@ -109,7 +109,7 @@ export function useDropMany() {
 		const went = undos.filter((undo): undo is () => void => !!undo);
 		if (went.length)
 			toast.success(
-				`Dropped - ${went.length} ${went.length === 1 ? "task" : "tasks"}`,
+				`${said} - ${went.length} ${went.length === 1 ? "task" : "tasks"}`,
 				{
 					action: {
 						label: "Undo",

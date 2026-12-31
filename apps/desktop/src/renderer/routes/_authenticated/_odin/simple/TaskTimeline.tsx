@@ -1,0 +1,839 @@
+import { toast } from "@odin/ui/sonner";
+import { cn } from "@odin/ui/utils";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { LuCheck, LuShip, LuSquare, LuUser } from "react-icons/lu";
+import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
+import { startQueuedPane } from "renderer/hooks/useTaskQueue";
+import { electronTrpc } from "renderer/lib/electron-trpc";
+import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
+import { useDangerMode } from "renderer/stores/danger-mode";
+import { useSimpleMode } from "renderer/stores/simple-mode";
+import { fileTarget } from "shared/file-paths";
+import type { Pane } from "shared/tabs-types";
+import { useAgentInbox } from "../agent-talk/use-agent-inbox";
+import { type HandsOffNote, stampOf, useHandsOff } from "../all/hands-off";
+import { Linked } from "../all/TaskDetails";
+import type { TaskRows } from "../all/TaskTable";
+import { useTaskMeta } from "../all/task-meta";
+import { AGENT_TALK, ConversationTurns } from "../board/AgentTalkPanel";
+import { AnswerItem, useSendToSession } from "../board/AnswerItem";
+import { openChatFile, userText } from "../board/ChatView";
+import { useTeammate } from "../components/PersonChip";
+import { Face } from "../components/TeammateFaces";
+import { COMPACT_MARKDOWN } from "../components/TranscriptView";
+import { useBacklogReview } from "../hooks/useBacklogReview";
+import { useOdinProfile } from "../hooks/useOdinProfile";
+import { usePaneMeta } from "../hooks/usePaneMeta";
+import { SessionChat, useStop } from "./SessionChat";
+import { QuickAsks } from "./TaskHelpers";
+import { asksOf, gist, myWords, stepsOf, type TimelineStep } from "./timeline";
+import { Btn, FIELD } from "./ui";
+import type { RowActions } from "./use-row-actions";
+import { isWaiting, type SimpleRow } from "./use-simple-rows";
+
+/** Rounds shown before "Show earlier". */
+const RECENT = 3;
+
+/** How long a session that has not answered yet counts as working on it. */
+const STARTING_MS = 60_000;
+
+/**
+ * A task as one line of events, oldest first: what started it, what Odin did,
+ * what happens now, and what comes next. "Now" holds what you can do about it.
+ */
+export function TaskTimeline({
+	row,
+	tasks,
+	actions,
+	onStart,
+}: {
+	row: SimpleRow;
+	tasks: TaskRows;
+	actions: RowActions;
+	onStart: (note: string, autopilot: boolean) => Promise<void>;
+}) {
+	const { pane } = row;
+	const [whole, setWhole] = useState(false);
+	const [note, setNote] = useState("");
+	const [stoppedAt, setStoppedAt] = useState(0);
+	const sessionId =
+		usePaneMeta((s) => (pane ? s.sessionIdByPane[pane.id] : undefined)) ??
+		pane?.claudeSessionId;
+	const { data: transcript, isLoading } =
+		electronTrpc.terminal.readClaudeTranscript.useQuery(
+			{ sessionId: sessionId ?? "" },
+			{
+				enabled: !!sessionId,
+				retry: false,
+				// Its last words land in the transcript just after the status turns.
+				refetchInterval: ({ state }) =>
+					row.status === "progress" ||
+					state.data?.messages.at(-1)?.role !== "assistant"
+						? 2_500
+						: 10_000,
+			},
+		);
+	const steps = stepsOf(transcript?.messages ?? [], userText);
+	const autopilot = useDangerMode((s) => !!pane && !!s.on[pane.id]);
+	const toggleAutopilot = useDangerMode((s) => s.toggle);
+	const verdict = useVerdict(row);
+	const starting = !!row.item && tasks.launchingKey === row.item.launch.key;
+	// Odin's own suggestion is the one bright button on a task nobody started.
+	const suggestAutopilot = !pane && !!verdict?.alone;
+
+	const latest = steps.at(-1);
+	const now = pane && nowOf(row, pane, latest, stoppedAt);
+
+	// However long the history is, a task opens at the step it is at now.
+	const line = useRef<HTMLOListElement>(null);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: each is a new "now"
+	useEffect(() => {
+		const boxes = line.current?.querySelectorAll("[data-now]");
+		boxes?.[boxes.length - 1]?.scrollIntoView({ block: "nearest" });
+	}, [row.key, now, latest?.id, isLoading, whole]);
+
+	return (
+		<section
+			aria-label="Timeline"
+			className={cn(
+				"flex min-h-0 flex-1 flex-col @min-[1060px]:col-start-1 @min-[1060px]:row-start-2",
+				!whole && "overflow-y-auto px-6 py-4",
+			)}
+		>
+			<div
+				className={cn(
+					whole
+						? "flex min-h-0 flex-1 flex-col"
+						: "rounded-xl border border-border bg-card/60 pb-4",
+				)}
+			>
+				<header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+					<h3 className="mr-auto text-[14px] font-semibold">
+						{whole ? "Conversation" : "Timeline"}
+					</h3>
+					{pane && !pane.odinQueued && (
+						<button
+							type="button"
+							aria-expanded={whole}
+							onClick={() => setWhole(!whole)}
+							className={TEXT_BUTTON}
+						>
+							{whole ? "Back to the timeline" : "Show the whole conversation"}
+						</button>
+					)}
+					{(pane || row.item) && (
+						<Btn
+							look={
+								autopilot
+									? "selected"
+									: suggestAutopilot
+										? "primary"
+										: "secondary"
+							}
+							className="px-3 py-1.5"
+							aria-pressed={autopilot}
+							disabled={starting}
+							title={
+								autopilot
+									? "Stop Autopilot: Odin asks you at every step again"
+									: "Odin goes on by itself, and stops only for something that needs you"
+							}
+							onClick={() =>
+								pane
+									? toggleAutopilot(pane.id, !autopilot)
+									: void onStart(note.trim(), true)
+							}
+						>
+							<LuShip className="size-3.5" aria-hidden />
+							{autopilot ? "Autopilot is on" : "Start Autopilot"}
+						</Btn>
+					)}
+				</header>
+				{whole && pane ? (
+					<SessionChat pane={pane} alive={row.alive} />
+				) : (
+					<ol ref={line} className="px-4">
+						<Origin row={row} />
+						{pane && <Past steps={steps.slice(0, -1)} />}
+						<AgentTalks row={row} />
+						{row.doneHint && <LooksDone row={row} actions={actions} />}
+						{pane && now ? (
+							// Its last words say which step it is at.
+							!isLoading && (
+								<Now
+									row={row}
+									actions={actions}
+									now={now}
+									pane={pane}
+									latest={latest}
+									canStop={row.alive && row.status === "progress"}
+									onStopped={() => setStoppedAt(Date.now())}
+								/>
+							)
+						) : (
+							<NotStarted
+								row={row}
+								verdict={verdict}
+								note={note}
+								onNote={setNote}
+								starting={starting}
+								quiet={suggestAutopilot}
+								onStart={() => void onStart(note.trim(), false)}
+								actions={actions}
+								onAsk={(text) =>
+									void onStart(
+										[note.trim(), text].filter(Boolean).join("\n\n"),
+										false,
+									)
+								}
+							/>
+						)}
+						<Step
+							marker={
+								<span className="size-2.5 rounded-full border-2 border-muted-foreground/60" />
+							}
+						>
+							<p className="pt-1 text-[12px] text-muted-foreground">
+								{nextWords(row, autopilot)}
+							</p>
+						</Step>
+					</ol>
+				)}
+			</div>
+		</section>
+	);
+}
+
+const TEXT_BUTTON =
+	"text-[12px] font-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:underline";
+
+type NowState = "queued" | "working" | "asking" | "needs" | "paused" | "ready";
+
+/** Where a started task stands. "asking" is a question on the session's own screen. */
+function nowOf(
+	row: SimpleRow,
+	pane: Pane,
+	latest: TimelineStep | undefined,
+	stoppedAt: number,
+): NowState {
+	if (pane.odinQueued) return "queued";
+	// A session sits idle for a few seconds before its first word on what you wrote.
+	const asked = latest?.at
+		? new Date(latest.at).getTime()
+		: Number(pane.id.split("-")[1]);
+	const starting =
+		!latest?.odin && asked > stoppedAt && Date.now() - asked < STARTING_MS;
+	if (row.status === "progress" || starting) return "working";
+	const { asks } = asksOf(latest?.odin ?? "");
+	if (pane.status === "permission" && row.alive && !asks.length)
+		return "asking";
+	if (asks.length > 0 || row.status === "needs") return "needs";
+	return row.status === "todo" || !latest?.odin ? "paused" : "ready";
+}
+
+/** What comes after "now", so nobody has to guess who moves next. */
+function nextWords(row: SimpleRow, autopilot: boolean): string {
+	if (row.tonight && !row.pane)
+		return "Next: Odin works on it tonight. The result waits here in the morning.";
+	if (row.pane && (row.status === "todo" || isWaiting(row)))
+		return "Next: write to Odin to go on, or mark it as done.";
+	if (row.status === "review")
+		return "Next: tell Odin what to change, or mark it as done.";
+	if (row.status === "needs") return "Next: Odin goes on with your answer.";
+	if (!row.pane)
+		return autopilot
+			? "Next: start it. Odin then works by itself, and stops only for something that needs you."
+			: "Next: start it. Odin comes back here with a question or a result.";
+	return autopilot
+		? "Next: Odin goes on by itself, and stops only for something that needs you."
+		: "Next: Odin comes back here with a question or a result.";
+}
+
+/** One event on the line: its marker, who and when, and what was said. */
+function Step({
+	marker,
+	who,
+	at,
+	children,
+}: {
+	marker: ReactNode;
+	who?: ReactNode;
+	at?: ReactNode;
+	children?: ReactNode;
+}) {
+	return (
+		<li className="relative flex gap-3 pb-5 before:absolute before:top-7 before:bottom-0 before:left-[13px] before:w-px before:bg-border last:pb-0 last:before:hidden">
+			<span
+				aria-hidden
+				className="flex size-7 shrink-0 items-center justify-center"
+			>
+				{marker}
+			</span>
+			<div className="min-w-0 flex-1">
+				{who && (
+					<p className="flex min-h-7 flex-wrap items-center gap-x-2 text-[13px] font-medium">
+						{who}
+						<span className="text-[12px] font-normal text-muted-foreground">
+							{at}
+						</span>
+					</p>
+				)}
+				{children}
+			</div>
+		</li>
+	);
+}
+
+const DISC = "flex size-7 items-center justify-center rounded-full";
+
+const YOU = (
+	<span className={cn(DISC, "bg-primary/15 text-primary-ink")}>
+		<LuUser className="size-3.5" />
+	</span>
+);
+
+const ODIN_DID = (
+	<span className={cn(DISC, "bg-success/15 text-success-ink")}>
+		<LuCheck className="size-3.5" />
+	</span>
+);
+
+/** Somebody's own words. */
+const Quote = ({ children }: { children: ReactNode }) => (
+	<div
+		dir="auto"
+		className="mt-1 max-h-[190px] cursor-text select-text overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-background px-3 py-2 text-[13px] leading-relaxed"
+	>
+		{children}
+	</div>
+);
+
+/** What started the task, in the words it was sent in. */
+function Origin({ row }: { row: SimpleRow }) {
+	const { item } = row;
+	const who = item?.mention?.author ?? row.person;
+	const photo = useTeammate(who)?.photo;
+	const text = (item?.mention?.text ?? item?.body ?? "").trim();
+	return (
+		<Step
+			marker={
+				who ? (
+					<Face name={who} photo={photo} className="size-7 text-[12px]" />
+				) : (
+					YOU
+				)
+			}
+			who={who ? `${who} wrote` : "You added this"}
+			at={[row.at > 0 && formatRelativeTime(row.at), who && item?.context]
+				.filter(Boolean)
+				.join(", ")}
+		>
+			{(text || item?.image) && (
+				<Quote>
+					{item?.image && (
+						<img
+							src={item.image}
+							alt=""
+							className="max-h-[160px] max-w-full rounded-[6px] object-contain"
+						/>
+					)}
+					{text && <Linked text={text.slice(0, 6000)} />}
+				</Quote>
+			)}
+		</Step>
+	);
+}
+
+/** What was said and done before now, a line each. */
+function Past({ steps }: { steps: TimelineStep[] }) {
+	const [all, setAll] = useState(false);
+	const shown = all ? steps : steps.slice(-RECENT);
+	const hidden = steps.length - shown.length;
+	return (
+		<>
+			{hidden > 0 && (
+				<Step marker={<span className="size-2 rounded-full bg-border" />}>
+					<button
+						type="button"
+						onClick={() => setAll(true)}
+						className={cn(TEXT_BUTTON, "py-1.5")}
+					>
+						Show {hidden} earlier {hidden === 1 ? "step" : "steps"}
+					</button>
+				</Step>
+			)}
+			{shown.map((step) => (
+				<Fragment key={step.id}>
+					<YouSaid text={step.you} />
+					{step.odin && (
+						<Step
+							marker={ODIN_DID}
+							who="Odin"
+							at={step.at && formatRelativeTime(new Date(step.at).getTime())}
+						>
+							<p
+								dir="auto"
+								className="cursor-text select-text text-[13px] leading-relaxed text-soft-foreground"
+							>
+								{gist(step.odin)}
+							</p>
+						</Step>
+					)}
+				</Fragment>
+			))}
+		</>
+	);
+}
+
+const YouSaid = ({ text }: { text: string | null }) =>
+	text ? (
+		<Step marker={YOU} who="You">
+			<Quote>
+				<p className="line-clamp-4">{myWords(text)}</p>
+			</Quote>
+		</Step>
+	) : null;
+
+/** What teammates' agents and yours said about this task. */
+function AgentTalks({ row }: { row: SimpleRow }) {
+	const asks = useSimpleMode((s) => s.asks);
+	const utils = electronTrpc.useUtils();
+	const done = electronTrpc.agentTalk.done.useMutation({
+		onSettled: () => void utils.agentTalk.invalidate(),
+	});
+	const talks = useAgentInbox(5_000).rows.filter(
+		(c) => asks[c.id] === row.key || (!!row.pane && c.paneId === row.pane.id),
+	);
+	return talks.map((c) => (
+		<Step
+			key={c.id}
+			marker={<span className="size-2.5 rounded-full bg-primary" />}
+		>
+			<details
+				open={c.stage.group === "needs"}
+				className={cn("rounded-lg border px-3 py-2", AGENT_TALK.surface)}
+			>
+				<summary className="cursor-pointer text-[12px] font-medium">
+					<span className={AGENT_TALK.text}>Talking with {c.name}'s agent</span>{" "}
+					<span className="text-muted-foreground">{c.stage.label}</span>
+				</summary>
+				<ConversationTurns c={c} className="mt-2 max-h-80 pr-1" />
+				{c.stage.group === "needs" && (
+					<Btn
+						disabled={done.isPending}
+						onClick={() => done.mutate({ id: c.id, done: true })}
+						className="mt-2"
+					>
+						Got it
+					</Btn>
+				)}
+			</details>
+		</Step>
+	));
+}
+
+/** Review's suggestion, with its reason and both answers. */
+function LooksDone({ row, actions }: { row: SimpleRow; actions: RowActions }) {
+	const { activeId } = useOdinProfile();
+	return (
+		<NowBox tone="brand" label="Looks done">
+			<p dir="auto" className="text-[13px]">
+				{row.doneHint}
+			</p>
+			<div className="flex gap-2">
+				<Btn look="done" onClick={() => actions.done([row])}>
+					Mark as done
+				</Btn>
+				<Btn
+					onClick={() => useBacklogReview.getState().keep(activeId, row.key)}
+				>
+					Keep it
+				</Btn>
+			</div>
+		</NowBox>
+	);
+}
+
+/** The step it is at now, one colour a state: the box, its label and its marker. */
+const BOX = {
+	attention: ["border-attention/60", "text-attention-ink", "bg-attention"],
+	working: ["border-working/60", "text-working-ink", "bg-working"],
+	success: ["border-success/60", "text-success-ink", "bg-success"],
+	brand: ["border-primary/60", "text-primary-ink", "bg-primary"],
+	neutral: ["border-border", "text-soft-foreground", "bg-muted-foreground"],
+} as const;
+
+function NowBox({
+	tone,
+	label,
+	children,
+}: {
+	tone: keyof typeof BOX;
+	label: string;
+	children: ReactNode;
+}) {
+	const [box, ink, dot] = BOX[tone];
+	return (
+		<Step marker={<span className={cn("size-3 rounded-full", dot)} />}>
+			<div
+				data-now
+				className={cn(
+					"flex scroll-my-4 flex-col gap-3 rounded-lg border bg-background px-4 py-3",
+					box,
+				)}
+			>
+				<h4 className={cn("text-[13px] font-semibold", ink)}>{label}</h4>
+				{children}
+			</div>
+		</Step>
+	);
+}
+
+/** A task with no session: whether Odin can do it alone, and its start. */
+function NotStarted({
+	row,
+	verdict,
+	note,
+	onNote,
+	starting,
+	quiet,
+	onStart,
+	actions,
+	onAsk,
+}: {
+	row: SimpleRow;
+	verdict: HandsOffNote | null;
+	note: string;
+	onNote: (note: string) => void;
+	starting: boolean;
+	/** Start Autopilot is the button to press. */
+	quiet: boolean;
+	onStart: () => void;
+	actions: RowActions;
+	onAsk: (text: string) => void;
+}) {
+	const judged = verdict?.line ? verdict : null;
+	return (
+		<NowBox
+			tone={judged?.alone ? "brand" : "neutral"}
+			label={
+				!judged
+					? "Now: not started"
+					: judged.alone
+						? "Now: Odin can do this alone"
+						: "Now: this one needs you"
+			}
+		>
+			{judged && (
+				<p dir="auto" className="text-[13px]">
+					{judged.line}
+				</p>
+			)}
+			<WriteBox
+				label="Note for Odin"
+				placeholder="Add anything Odin should know (optional)"
+				value={note}
+				onChange={onNote}
+				onSend={onStart}
+				disabled={starting}
+				quiet={quiet}
+				button={
+					starting
+						? "Starting..."
+						: row.tonight
+							? "Start now instead"
+							: "Start task"
+				}
+			/>
+			<QuickAsks
+				row={row}
+				actions={actions}
+				disabled={starting}
+				onAsk={onAsk}
+			/>
+		</NowBox>
+	);
+}
+
+/** Whether Odin can do the task alone, while that was said of these words. */
+export const verdictOf = (
+	{ item }: SimpleRow,
+	note: HandsOffNote | undefined,
+	mine: string | undefined,
+): HandsOffNote | null =>
+	note && item && note.of === stampOf(item, mine) ? note : null;
+
+export function useVerdict(row: SimpleRow): HandsOffNote | null {
+	const note = useHandsOff((s) => s.notes[row.key]);
+	const mine = useTaskMeta((s) => s.notes[row.key]);
+	return verdictOf(row, note, mine);
+}
+
+const NOW: Record<NowState, [keyof typeof BOX, string]> = {
+	queued: ["working", "Now: waiting for room"],
+	working: ["working", "Now: Odin is working"],
+	asking: ["attention", "Now: needs you"],
+	needs: ["attention", "Now: needs you"],
+	paused: ["neutral", "Now: paused"],
+	ready: ["success", "Now: ready for you"],
+};
+
+function Now({
+	row,
+	actions,
+	now,
+	pane,
+	latest,
+	canStop,
+	onStopped,
+}: {
+	row: SimpleRow;
+	actions: RowActions;
+	now: NowState;
+	pane: Pane;
+	latest: TimelineStep | undefined;
+	canStop: boolean;
+	onStopped: () => void;
+}) {
+	const utils = electronTrpc.useUtils();
+	const stop = useStop();
+	const send = useSendToSession();
+	const [stopping, setStopping] = useState(false);
+	const [tone, label] = NOW[now];
+	const { body, asks } = asksOf(latest?.odin ?? "");
+	if (now === "asking")
+		return (
+			<NowBox tone={tone} label={label}>
+				<div className="-mx-4 -mb-3 flex h-[420px] flex-col">
+					<SessionChat pane={pane} alive />
+				</div>
+			</NowBox>
+		);
+	return (
+		<>
+			<YouSaid text={latest?.you ?? null} />
+			<NowBox tone={tone} label={label}>
+				{now === "queued" || now === "working" ? (
+					<p dir="auto" className="text-[13px] leading-relaxed">
+						{now === "queued"
+							? `Odin starts this as soon as there is room: ${pane.odinQueued?.reason}`
+							: latest?.odin
+								? gist(latest.odin, 320)
+								: "Reading the task and what belongs to it."}
+					</p>
+				) : latest?.odin ? (
+					body && <Words text={body} paneId={pane.id} />
+				) : (
+					<p className="text-[13px] text-muted-foreground">
+						No answer from Odin yet. Write to it to go on.
+					</p>
+				)}
+				{/* A remote host's own limit is never overruled. */}
+				{now === "queued" && !pane.odinQueued?.remote && (
+					<Btn
+						className="self-start"
+						title="Start this session now, gate or no gate"
+						onClick={() =>
+							void startQueuedPane(utils.client, pane).catch((error) =>
+								toast.error(
+									error instanceof Error ? error.message : String(error),
+								),
+							)
+						}
+					>
+						Start now
+					</Btn>
+				)}
+				{now === "working" && canStop && (
+					<Btn
+						className="self-start"
+						disabled={stopping}
+						onClick={() => {
+							setStopping(true);
+							void stop(pane.id)
+								.then(onStopped)
+								.catch((error) =>
+									toast.error(
+										error instanceof Error ? error.message : String(error),
+									),
+								)
+								.finally(() => setStopping(false));
+						}}
+					>
+						<LuSquare className="size-3" aria-hidden />
+						{stopping ? "Stopping..." : "Stop"}
+					</Btn>
+				)}
+				{now === "needs" && asks.length > 0 && (
+					<ol className="flex flex-col gap-2 text-[13px]">
+						{asks.map((item, index) => (
+							<AnswerItem
+								key={item}
+								paneId={pane.id}
+								item={item}
+								number={index + 1}
+							/>
+						))}
+					</ol>
+				)}
+				{now !== "queued" && (
+					<Reply
+						paneId={pane.id}
+						placeholder={
+							now === "working"
+								? "Add something while it works"
+								: "Tell Odin something"
+						}
+					/>
+				)}
+				{now !== "queued" && now !== "working" && (
+					<QuickAsks
+						row={row}
+						actions={actions}
+						onAsk={(text) =>
+							void send(pane.id, text).catch((error) =>
+								toast.error(
+									error instanceof Error ? error.message : String(error),
+								),
+							)
+						}
+					/>
+				)}
+			</NowBox>
+		</>
+	);
+}
+
+/** Odin's reply, a long one folded. */
+function Words({ text, paneId }: { text: string; paneId: string }) {
+	const [open, setOpen] = useState(false);
+	const long = text.length > 900 || text.split("\n").length > 14;
+	return (
+		<div>
+			<div
+				onClickCapture={(event) => {
+					const link = (event.target as HTMLElement).closest("a");
+					const file = fileTarget(link?.getAttribute("href"));
+					if (!file) return;
+					event.preventDefault();
+					void openChatFile(paneId, file);
+				}}
+				className={cn(
+					"cursor-text select-text overflow-hidden",
+					long &&
+						!open &&
+						"max-h-[260px] [mask-image:linear-gradient(black_80%,transparent)]",
+				)}
+			>
+				<MarkdownRenderer
+					content={text}
+					style="default"
+					allowHtml={false}
+					linkPaths
+					className={cn(COMPACT_MARKDOWN, "text-[13px] leading-relaxed")}
+				/>
+			</div>
+			{long && (
+				<button
+					type="button"
+					aria-expanded={open}
+					onClick={() => setOpen(!open)}
+					className={cn(TEXT_BUTTON, "mt-1")}
+				>
+					{open ? "Show less" : "Show all of it"}
+				</button>
+			)}
+		</div>
+	);
+}
+
+function Reply({
+	paneId,
+	placeholder,
+}: {
+	paneId: string;
+	placeholder: string;
+}) {
+	const send = useSendToSession();
+	const [text, setText] = useState("");
+	const [sending, setSending] = useState(false);
+	return (
+		<WriteBox
+			label="Message to Odin"
+			placeholder={placeholder}
+			value={text}
+			onChange={setText}
+			disabled={!text.trim() || sending}
+			button={sending ? "Sending..." : "Send"}
+			onSend={() => {
+				setSending(true);
+				send(paneId, text.trim())
+					.then(() => setText(""))
+					.catch((error) =>
+						toast.error(error instanceof Error ? error.message : String(error)),
+					)
+					.finally(() => setSending(false));
+			}}
+		/>
+	);
+}
+
+/** Where you write to Odin. Enter sends; Shift+Enter is a new line. */
+function WriteBox({
+	label,
+	placeholder,
+	value,
+	onChange,
+	onSend,
+	button,
+	disabled,
+	quiet,
+}: {
+	label: string;
+	placeholder: string;
+	value: string;
+	onChange: (value: string) => void;
+	onSend: () => void;
+	button: string;
+	disabled: boolean;
+	/** Another button is the one to press. */
+	quiet?: boolean;
+}) {
+	return (
+		<form
+			onSubmit={(e) => {
+				e.preventDefault();
+				if (!disabled) onSend();
+			}}
+		>
+			<div className="flex items-end gap-2">
+				<textarea
+					aria-label={label}
+					dir="auto"
+					rows={2}
+					value={value}
+					placeholder={placeholder}
+					onChange={(e) => onChange(e.target.value)}
+					onKeyDown={(e) => {
+						if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
+							return;
+						e.preventDefault();
+						e.currentTarget.form?.requestSubmit();
+					}}
+					className={cn(
+						FIELD,
+						"block max-h-40 resize-none py-2 [field-sizing:content]",
+					)}
+				/>
+				<Btn
+					look={quiet ? "secondary" : "primary"}
+					type="submit"
+					disabled={disabled}
+					className="py-2"
+				>
+					{button}
+				</Btn>
+			</div>
+		</form>
+	);
+}

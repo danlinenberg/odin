@@ -503,14 +503,16 @@ function ReadLaterButton({
 	);
 }
 
-const OWN_PRIORITIES: [string, string][] = [3, 2, 1].map((level) => [
+export const OWN_PRIORITIES: [string, string][] = [3, 2, 1].map((level) => [
 	String(level),
 	PRIORITY_LABELS[level],
 ]);
 /** Another source's row: your level, kept in Odin - nothing goes upstream. */
-const SOURCE_PRIORITIES: [string, string][] = ["High", "Medium", "Low"].map(
-	(label) => [label, label],
-);
+export const SOURCE_PRIORITIES: [string, string][] = [
+	"High",
+	"Medium",
+	"Low",
+].map((label) => [label, label]);
 
 /** The name box "+ Add status..." / "+ Add type..." opens, sized like the pill it replaces. */
 const PANEL_INPUT =

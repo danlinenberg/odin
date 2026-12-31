@@ -314,6 +314,8 @@ class Computer {
 }
 
 const WELCOME = "What should Odin do first?";
+/** On the first task once it has a session: a new install is in Simple mode. */
+const STARTED = "Show the whole conversation";
 const SIGN_IN = "Sign in to Claude and start";
 const FINISH = "Finish signing in, in your browser";
 const TASK = "List the open questions";
@@ -327,7 +329,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.sees("without asking at each step");
 		// The sign-in comes with the task: no strip asks for it as well.
 		await pc.seesNot("Sessions run on your Claude account");
-		await pc.seesNot("next in line");
+		await pc.seesNot(STARTED);
 		await pc.shoot("welcome");
 		await pc.write(TASK);
 		await pc.click(SIGN_IN);
@@ -340,7 +342,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 			throw new Error("the task started before the sign-in");
 		pc.touch("login-ok");
 		await pc.session(TASK);
-		await pc.sees("next in line");
+		await pc.sees(STARTED);
 		await pc.sees(TASK);
 		await pc.shoot("started");
 	},
@@ -356,7 +358,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		const { args } = await pc.session("Carry on from where this conversation");
 		if (!args.includes(`--resume\n${id}`))
 			throw new Error(`the session does not resume it: ${args}`);
-		await pc.sees("next in line");
+		await pc.sees(STARTED);
 	},
 	"no folders": async (pc) => {
 		pc.touch("login-ok");
@@ -374,7 +376,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		const { cwd } = await pc.session("ship on Friday");
 		if (cwd !== join(pc.home, "Odin"))
 			throw new Error(`the session runs in ${cwd}`);
-		await pc.sees("next in line");
+		await pc.sees(STARTED);
 	},
 	"no Git": async (pc) => {
 		pc.addRepo();
@@ -388,7 +390,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.seesNot("This task needs Git");
 		await pc.click("Start");
 		await pc.session("Turn my notes into a plan");
-		await pc.sees("next in line");
+		await pc.sees(STARTED);
 	},
 	"closed midway": async (pc) => {
 		pc.addRepo();
@@ -404,7 +406,7 @@ const FLOWS: Record<string, (computer: Computer) => Promise<void>> = {
 		await pc.shoot("after-restart");
 		pc.touch("login-ok");
 		const { pid } = await pc.session(TASK);
-		await pc.sees("next in line");
+		await pc.sees(STARTED);
 		// It ends with no answer: the card says so, and starts it again.
 		process.kill(pid, "SIGKILL");
 		rmSync(join(pc.home, `ran-${pid}`));

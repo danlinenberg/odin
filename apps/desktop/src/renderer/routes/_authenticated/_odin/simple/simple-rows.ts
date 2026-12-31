@@ -1,0 +1,172 @@
+import type { SimpleWhen, WhenPick } from "renderer/stores/simple-mode";
+import type { PaneStatus } from "shared/tabs-types";
+import type { AllItem, Band } from "../all/all-items";
+import { dayOf } from "../components/Reminders";
+
+/** Who acts next on an open task. */
+export type SimpleStatus = "needs" | "review" | "progress" | "todo";
+
+export type SimplePlace = SimpleWhen | "tonight";
+
+export const STATUS_LABEL: Record<SimpleStatus, string> = {
+	needs: "Needs you",
+	review: "Ready to review",
+	progress: "In progress",
+	todo: "To do",
+};
+
+/** The board's column for a task's session, as who acts next on the task. */
+export function statusOf(
+	column: PaneStatus | null,
+	waitingToStart = false,
+): SimpleStatus {
+	if (waitingToStart || column === "working") return "progress";
+	if (column === "permission" || column === "failed") return "needs";
+	return column === "review" ? "review" : "todo";
+}
+
+/**
+ * Which list a task is on. Tonight's picks first, then a date that came after
+ * you last moved the task, then your own pick, then where Odin would put it.
+ * A task that needs you is never left on Later unless you put it there.
+ */
+export function placeOf(row: {
+	status: SimpleStatus;
+	band: Band;
+	pick?: WhenPick;
+	tonight: boolean;
+	waiting: boolean;
+	due: string | null;
+	dueNow: boolean;
+}): SimplePlace {
+	if (row.tonight && row.status !== "progress") return "tonight";
+	const cameDue =
+		row.dueNow && (!row.pick || (row.due ?? "") > dayOf(row.pick.at));
+	if (cameDue) return "now";
+	if (row.pick) return row.pick.when;
+	if (row.waiting) return "later";
+	if (row.status !== "todo" && row.band === "later") return "today";
+	return row.band;
+}
+
+/** What its source rated it. A message to you is High on its own, which nobody picked. */
+export const sourceRating = (
+	item: Pick<AllItem, "ask" | "priority" | "sourcePriority">,
+): string | null =>
+	item.ask.kind === "asked" || item.ask.kind === "mentioned"
+		? null
+		: item.sourcePriority !== undefined
+			? item.sourcePriority
+			: item.priority;
+
+export interface Placed {
+	key: string;
+	/** High priority: first in its group. */
+	high: boolean;
+	status: SimpleStatus;
+	place: SimplePlace;
+	due: string | null;
+	at: number;
+}
+
+export interface SimpleGroup<R> {
+	id: string;
+	label: string;
+	hint: string;
+	/** Yellow: the group is waiting on you. */
+	needsYou: boolean;
+	rows: R[];
+}
+
+const waitsOnYou = (row: Placed) =>
+	row.status === "needs" || row.status === "review";
+
+const isToday = (row: Placed) => row.place === "now" || row.place === "today";
+
+/** Whose turn it is: Odin's while it works on a task or will start it tonight. */
+export const whoOf = (row: Placed): "You" | "Odin" =>
+	row.status === "progress" || row.place === "tonight" ? "Odin" : "You";
+
+const GROUPS: {
+	id: string;
+	label: string;
+	hint: string;
+	needsYou?: boolean;
+	has: (row: Placed) => boolean;
+}[] = [
+	{
+		id: "needs",
+		label: "Needs you",
+		hint: "questions and finished work",
+		needsYou: true,
+		has: (row) => isToday(row) && waitsOnYou(row),
+	},
+	{
+		id: "progress",
+		label: "Odin is working",
+		hint: "these come back to you by themselves",
+		has: (row) => row.status === "progress",
+	},
+	{
+		id: "todo",
+		label: "To do",
+		hint: "not started, or paused",
+		has: (row) => isToday(row) && row.status === "todo",
+	},
+	{
+		id: "tonight",
+		label: "Tonight",
+		hint: "Odin starts these by itself",
+		has: (row) => row.place === "tonight" && row.status !== "progress",
+	},
+	{
+		id: "later",
+		label: "Later",
+		hint: "you put these off, some until a day",
+		has: (row) => row.place === "later" && row.status !== "progress",
+	},
+];
+
+/** The list's groups in reading order, empty ones left out: most urgent first in each. */
+export function groupsOf<R extends Placed>(
+	rows: readonly R[],
+): SimpleGroup<R>[] {
+	const sorted = [...rows].sort(
+		(a, b) =>
+			Number(b.place === "now") - Number(a.place === "now") ||
+			Number(b.high) - Number(a.high) ||
+			(a.due ?? "9999").localeCompare(b.due ?? "9999") ||
+			b.at - a.at,
+	);
+	return GROUPS.map(({ id, label, hint, needsYou, has }) => ({
+		id,
+		label,
+		hint,
+		needsYou: !!needsYou,
+		rows: sorted.filter(has),
+	})).filter((group) => group.rows.length > 0);
+}
+
+/** Everything nobody has started, whichever day it is on, in the list's own order. */
+export function backlogOf<R extends Placed & { pane?: unknown }>(
+	groups: readonly SimpleGroup<R>[],
+): SimpleGroup<R>[] {
+	const rows = groups
+		.flatMap((group) => group.rows)
+		.filter((row) => row.status === "todo" && !row.pane);
+	return rows.length === 0
+		? []
+		: [
+				{
+					id: "backlog",
+					label: "Not started",
+					hint: "today, tonight and later together",
+					needsYou: false,
+					rows,
+				},
+			];
+}
+
+/** How many tasks wait on you today: the yellow count beside Tasks. */
+export const needsYouCount = (rows: readonly Placed[]): number =>
+	rows.filter((row) => waitsOnYou(row) && isToday(row)).length;

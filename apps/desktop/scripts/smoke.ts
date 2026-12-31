@@ -601,21 +601,38 @@ async function step(name: string, flow: () => Promise<void>) {
 	}
 }
 
-await step("a new profile's welcome screen leads to the board", async () => {
-	// The first starts themselves are in smoke-first-run.ts.
-	await waitForText("What should Odin do first?", true, 60_000);
-	await click("button", "Go to the empty board");
-	await waitForText("next in line");
-	for (const column of ["working", "needs you", "final review", "idle"])
-		await waitForText(column);
-	// Next in line starts open. Folded for the steps after this one: its rows
-	// repeat the task titles they look for on the board.
-	await page(
-		`document.querySelector('button[title="Fold Next in line"]').click()`,
-	);
-	const hash = await page<string>("location.hash");
-	if (!hash.startsWith("#/board")) throw new Error(`landed on ${hash}`);
-});
+/** An entry of Simple mode's Menu, which holds what full Odin has on its rail. */
+async function menu(label: string) {
+	await click("button", "Menu");
+	await click("button", label);
+}
+
+const isSimple = () =>
+	page<boolean>(`!!document.querySelector("[data-simple-mode]")`);
+
+await step(
+	"a new install starts in Simple mode, and Full Odin leads to the board",
+	async () => {
+		// The first starts themselves are in smoke-first-run.ts.
+		await waitForText("What should Odin do first?", true, 60_000);
+		if (!(await isSimple())) throw new Error("a new install is in full Odin");
+		await click("button", "Go to the empty list");
+		// Not "Nothing to do": a teammate's question may already be in the list.
+		await waitForText("show here too");
+		await menu("Full Odin");
+		await rail("Dev Board");
+		await waitForText("next in line");
+		for (const column of ["working", "needs you", "final review", "idle"])
+			await waitForText(column);
+		// Next in line starts open. Folded for the steps after this one: its rows
+		// repeat the task titles they look for on the board.
+		await page(
+			`document.querySelector('button[title="Fold Next in line"]').click()`,
+		);
+		const hash = await page<string>("location.hash");
+		if (!hash.startsWith("#/board")) throw new Error(`landed on ${hash}`);
+	},
+);
 
 // Each rail entry and a line only its screen prints.
 const SCREENS: [string, string][] = [
@@ -1004,11 +1021,12 @@ await step("a new profile sees none of the first one's tasks", async () => {
 	await click("button", "Add profile");
 	await click("button", "Switch to");
 	await click("a", "Back");
-	await rail("Tasks");
-	await waitForText("waiting on you");
+	// A new profile starts in Simple mode, and leaves the first one in full Odin.
+	await waitForText("What should Odin do first?");
+	if (!(await isSimple())) throw new Error("a new profile is in full Odin");
 	await waitForText(TASK, false);
 	// And back: the first profile's task is still there.
-	await rail("Settings");
+	await menu("Settings");
 	await click("button", "Switch to");
 	await click("a", "Back");
 	await rail("Tasks");
@@ -1536,6 +1554,74 @@ await step(
 		await waitForText("close settings");
 		await expectHealthy();
 		await rail("Dev Board");
+	},
+);
+
+await step(
+	"Simple mode: on from Settings, off, and back from the top bar",
+	async () => {
+		if (await isSimple()) throw new Error("this profile left Simple mode");
+		await rail("Settings");
+		await click("a", "Appearance");
+		await click("#simple-mode", "");
+		await click("a", "Back");
+		await waitForText("Tonight");
+		if (!(await isSimple())) throw new Error("the switch did not turn it on");
+		await click("button", "New task");
+		if (!(await page<boolean>(`!!__find("textarea", "New task")`)))
+			throw new Error("no box for a new task");
+		await click("button", "Cancel");
+		await click("button", "Later");
+		await waitForText("Nothing repeats yet");
+		await click("button", "Backlog");
+		await waitForText("today, tonight and later together");
+		await click("button", "Today");
+		await menu("Schedule");
+		await waitForText("Your next 7 days");
+		await click("button", "Close");
+		// A task's right-click menu, on any open one: earlier steps finished some.
+		const opened = await page<boolean>(`(() => {
+			const row = [...document.querySelectorAll("li")].find((e) => e.innerText.includes("Added in Odin"));
+			const at = row?.getBoundingClientRect();
+			row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: at?.x, clientY: at?.y }));
+			return !!row;
+		})()`);
+		if (!opened) throw new Error("no open task to right-click");
+		await waitForText("Waiting on someone else");
+		await waitForText("Add to project");
+		await click('[role="menuitem"]', "When...");
+		await waitForText("Odin starts it by itself");
+		await page(
+			`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
+		);
+		await waitForText("Odin starts it by itself", false);
+		// Full Odin's pages open here too, with a way back.
+		await menu("Insights");
+		await waitForText("who asks");
+		if (!(await isSimple())) throw new Error("Insights left Simple mode");
+		await click("button", "Tasks");
+		await waitForText("Tonight");
+		await menu("Schedule");
+		await click("button", "Automations");
+		await waitForText("add automation");
+		await click("button", "Tasks");
+		await waitForText("Tonight");
+		await menu("Settings");
+		await fill('input[type="search"]', "agent conversations");
+		await click("button", "Agent conversations");
+		await waitForText("Match me on topics");
+		if (!(await isSimple())) throw new Error("that page left Simple mode");
+		await click("button", "Tasks");
+		await waitForText("Tonight");
+		await expectHealthy();
+		await menu("Full Odin");
+		await rail("Tasks");
+		await waitForText("waiting on you");
+		if (await isSimple()) throw new Error("Full Odin did not turn it off");
+		await click("button", "Simple mode");
+		if (!(await isSimple())) throw new Error("no way back from the top bar");
+		await menu("Full Odin");
+		await rail("Tasks");
 	},
 );
 

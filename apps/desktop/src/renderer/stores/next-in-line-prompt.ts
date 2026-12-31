@@ -16,6 +16,8 @@ export interface OffHours {
 	picked: string[];
 	/** Once tonight's picks are started: stop there, or go on with the ranked queue. */
 	afterPicks: "stop" | "ranked";
+	/** Simple mode turned the night on for its picks: never start anything else. */
+	picksOnly?: boolean;
 	/** Whether the first-use notice (keeps the computer awake, power only) was shown. */
 	introSeen: boolean;
 }
@@ -151,6 +153,13 @@ export function toggleNightPick(key: string): void {
 	}
 }
 
+/** Whether the night starts only what you picked, and nothing by itself. */
+export const runsOnlyPicks = (
+	offHours: OffHours,
+	hasOrHadPicks: boolean,
+): boolean =>
+	!!offHours.picksOnly || (hasOrHadPicks && offHours.afterPicks === "stop");
+
 /**
  * Settings → Backlog's "how to sort it": your own words, handed to the
  * model with every ranking. Empty = the model judges importance by itself.
@@ -195,7 +204,14 @@ export const useNextInLinePrompt = create<{
 			setPinOverdueDays: (pinOverdueDays) => set({ pinOverdueDays }),
 			offHours: DEFAULT_OFF_HOURS,
 			setOffHours: (patch) =>
-				set((state) => ({ offHours: { ...state.offHours, ...patch } })),
+				set((state) => ({
+					offHours: {
+						...state.offHours,
+						// Turned on or off by hand, the night is a full one again.
+						...("enabled" in patch ? { picksOnly: false } : {}),
+						...patch,
+					},
+				})),
 			offHoursStarted: 0,
 			setOffHoursStarted: (offHoursStarted) => set({ offHoursStarted }),
 			offHoursFromPicks: false,

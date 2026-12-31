@@ -6,6 +6,8 @@ export interface DoneRow {
 	title: string;
 	source: string;
 	url: string | null;
+	/** The profile it was finished in. Left out before profiles were kept. */
+	profileId?: string;
 	/** Put away to read later, not finished - All tasks' Reading material. */
 	reading?: boolean;
 	/**

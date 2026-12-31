@@ -16,6 +16,7 @@ import { useZoomFactor } from "renderer/hooks/useZoomFactor";
 import { parseBinding, useBinding, useHotkey } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useLaunchLimits } from "renderer/stores/launch-limits";
+import { useSimpleMode } from "renderer/stores/simple-mode";
 import { useTabsStore } from "renderer/stores/tabs/store";
 import type { ClaudeSpend } from "shared/claude-spend";
 import {
@@ -66,10 +67,12 @@ import {
 	usePendingFocus,
 } from "./hooks/usePendingFocus";
 import { useRemoteAutoStart } from "./hooks/useRemoteAutoStart";
+import { useSimpleShell } from "./hooks/useSimpleShell";
 import { useSlackAutoLaunch } from "./hooks/useStartReaction";
 import { NewProjectDialog } from "./projects/NewProjectDialog";
 import { useApplyProjectRules } from "./projects/project-rules";
 import { useReviewRows } from "./review/use-review-rows";
+import { SimpleShell } from "./simple/SimpleShell";
 
 /**
  * Odin's shell - minimal chrome for the Dev Board, My Tasks, Slack, Session
@@ -79,7 +82,7 @@ import { useReviewRows } from "./review/use-review-rows";
  */
 
 export const Route = createFileRoute("/_authenticated/_odin")({
-	component: OdinShell,
+	component: Shell,
 });
 
 /**
@@ -297,10 +300,24 @@ const ShellRunners = memo(function ShellRunners({
 	return null;
 });
 
+/** Simple mode (Settings > Appearance, on in a new profile) swaps the whole shell. */
+function Shell() {
+	const simple = useSimpleShell();
+	if (!simple) return <OdinShell />;
+	return (
+		<SimpleShell
+			renderRunners={({ id, isLoading }) => (
+				<ShellRunners activeProfileId={id} isProfileLoading={isLoading} />
+			)}
+		/>
+	);
+}
+
 function OdinShell() {
 	const navigate = useNavigate();
 	const matchRoute = useMatchRoute();
 	const { isWelcome } = useFirstRun();
+	const setSimple = useSimpleMode((s) => s.setOn);
 	const zoomFactor = useZoomFactor();
 	const { data: platform } = electronTrpc.window.getPlatform.useQuery();
 	const isFeedRoute = FEED_TABS.some(
@@ -699,6 +716,20 @@ function OdinShell() {
 				</div>
 				<ZoomStable enabled={isMac}>
 					<div className="flex items-center gap-1.5">
+						<button
+							type="button"
+							title="Simple mode: one screen, built around your tasks. Menu > Full Odin brings you back"
+							onClick={() => {
+								setSimple(true);
+								void navigate({ to: "/all" });
+							}}
+							className={cn(
+								"shrink-0 whitespace-nowrap rounded-[6px] px-2 py-[3px] text-[11px] font-semibold",
+								BUTTON.secondary,
+							)}
+						>
+							Simple mode
+						</button>
 						<ClaudeCommandPicker />
 						<StatusPill
 							usage={usage}

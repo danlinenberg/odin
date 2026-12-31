@@ -4,6 +4,9 @@ import {
 	ContextMenuItem,
 	ContextMenuLabel,
 	ContextMenuSeparator,
+	ContextMenuSub,
+	ContextMenuSubContent,
+	ContextMenuSubTrigger,
 	ContextMenuTrigger,
 } from "@odin/ui/context-menu";
 import { toast } from "@odin/ui/sonner";
@@ -28,23 +31,27 @@ export const WAITS: { days: number; label: string }[] = [
 export function DropRuleMenu({
 	item,
 	actions,
+	foldDrops = false,
 	children,
 }: {
-	/** Unset when the row isn't in any feed any more: no menu, just the row. */
+	/** Unset when the row isn't in any feed any more: only `actions`, or no menu. */
 	item: AllItem | undefined;
 	/**
 	 * A task row's own actions (TaskRowMenu), in place of the wait items:
 	 * they carry the waits themselves, for one row or every ticked one.
 	 */
 	actions?: ReactNode;
+	/** The drop choices behind one line. */
+	foldDrops?: boolean;
 	children: ReactNode;
 }) {
 	const waiting = useTaskMeta((s) => (item ? s.waiting[item.key] : undefined));
-	if (!item) return children;
-	const choices = rulesFor(item);
+	if (!item && !actions) return children;
+	const choices = item ? rulesFor(item) : [];
 	// Mail: the sender's address is junk from now on, and the junk filter
 	// takes the mail as an example for look-alikes from other senders.
 	const ignoreLikeThis = () => {
+		if (!item) return;
 		const sender = item.details.find(([label]) => label === "From")?.[1];
 		electronTrpcClient.work.ignoreEmail
 			.mutate({
@@ -73,13 +80,40 @@ export function DropRuleMenu({
 			action: { label: "Undo", onClick: () => remove(rule) },
 		});
 	};
+	const hasDrops = item?.source === "Email" || choices.length > 0;
+	const drops = (
+		<>
+			{item?.source === "Email" && (
+				<>
+					<ContextMenuItem onSelect={ignoreLikeThis} className="text-[12px]">
+						Ignore mail like this
+					</ContextMenuItem>
+					<ContextMenuSeparator />
+				</>
+			)}
+			{choices.length > 0 && (
+				<ContextMenuLabel className="text-[11px] text-muted-foreground">
+					Drop {item?.source} tasks like this from now on
+				</ContextMenuLabel>
+			)}
+			{choices.map((rule) => (
+				<ContextMenuItem
+					key={rule.field}
+					onSelect={() => pick(rule)}
+					className="text-[12px]"
+				>
+					<span className="truncate">{ruleLabel(rule)}</span>
+				</ContextMenuItem>
+			))}
+		</>
+	);
 	return (
 		<ContextMenu>
 			<ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
 			<ContextMenuContent className="w-[320px]">
 				{actions ? (
 					actions
-				) : waiting ? (
+				) : !item ? null : waiting ? (
 					<ContextMenuItem
 						onSelect={() => useTaskMeta.getState().unwait(item.key, true)}
 						className="text-[12px]"
@@ -106,31 +140,19 @@ export function DropRuleMenu({
 						))}
 					</>
 				)}
-				{(item.source === "Email" || choices.length > 0) && (
-					<ContextMenuSeparator />
+				{hasDrops && !foldDrops && <ContextMenuSeparator />}
+				{!hasDrops ? null : foldDrops ? (
+					<ContextMenuSub>
+						<ContextMenuSubTrigger className="text-[12px]">
+							Drop tasks like this
+						</ContextMenuSubTrigger>
+						<ContextMenuSubContent className="w-[320px]">
+							{drops}
+						</ContextMenuSubContent>
+					</ContextMenuSub>
+				) : (
+					drops
 				)}
-				{item.source === "Email" && (
-					<>
-						<ContextMenuItem onSelect={ignoreLikeThis} className="text-[12px]">
-							Ignore mail like this
-						</ContextMenuItem>
-						<ContextMenuSeparator />
-					</>
-				)}
-				{choices.length > 0 && (
-					<ContextMenuLabel className="text-[11px] text-muted-foreground">
-						Drop {item.source} tasks like this from now on
-					</ContextMenuLabel>
-				)}
-				{choices.map((rule) => (
-					<ContextMenuItem
-						key={rule.field}
-						onSelect={() => pick(rule)}
-						className="text-[12px]"
-					>
-						<span className="truncate">{ruleLabel(rule)}</span>
-					</ContextMenuItem>
-				))}
 			</ContextMenuContent>
 		</ContextMenu>
 	);

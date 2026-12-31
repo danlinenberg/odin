@@ -109,6 +109,8 @@ export const useBacklogReview = create<{
 	noteDropped: (profileId: string, row: SweptRow) => void;
 	unnoteDropped: (profileId: string, key: string) => void;
 	record: (profileId: string, swept: SweptRow[]) => void;
+	/** One task checked on its own: its answer replaces the one it had. */
+	recordOne: (profileId: string, row: SweptRow) => void;
 	setSweepEveryHours: (hours: number) => void;
 }>()(
 	persist(
@@ -163,6 +165,11 @@ export const useBacklogReview = create<{
 							dropped: keepDropped(dropped, swept, DROPPED_KEPT),
 						};
 					}),
+				recordOne: (profileId, row) =>
+					update(profileId, ({ swept, kept }) => ({
+						swept: [row, ...swept.filter((other) => other.key !== row.key)],
+						kept: kept.filter((key) => key !== row.key),
+					})),
 				setSweepEveryHours: (sweepEveryHours) => set({ sweepEveryHours }),
 			};
 		},
@@ -240,6 +247,35 @@ export function useSweepBacklog(): () => Promise<boolean> {
 			useBacklogReview.setState({ sweeping: false });
 		}
 	}, [backlog, loading, activeId, sweep.mutateAsync]);
+}
+
+/**
+ * The sweep's check for one task: is it still needed, or already dealt with
+ * where it came from? Null when the task isn't one a sweep can check.
+ */
+export function useCheckOne(key: string) {
+	const item = useBacklog().find((row) => row.key === key);
+	const { activeId } = useOdinProfile();
+	const sweep = electronTrpc.backlogReview.sweep.useMutation();
+	if (!item) return null;
+	return {
+		checking: sweep.isPending,
+		check: async (): Promise<SweptRow> => {
+			const { rows } = await sweep.mutateAsync({ items: [item] });
+			const answer = rows.find((row) => row.key === key);
+			if (!answer) throw new Error("Odin could not check this one");
+			const row: SweptRow = {
+				key,
+				source: item.source,
+				title: item.title,
+				...(item.url ? { url: item.url } : {}),
+				verdict: answer.verdict,
+				evidence: answer.evidence,
+			};
+			useBacklogReview.getState().recordOne(activeId, row);
+			return row;
+		},
+	};
 }
 
 /**
