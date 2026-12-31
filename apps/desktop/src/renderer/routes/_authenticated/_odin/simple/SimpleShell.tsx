@@ -3,7 +3,7 @@ import { cn } from "@odin/ui/utils";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { LuSearch } from "react-icons/lu";
+import { LuArrowLeft, LuSearch } from "react-icons/lu";
 import { QUEUE_POLL } from "renderer/hooks/useTaskQueue";
 import { useZoomFactor } from "renderer/hooks/useZoomFactor";
 import { parseBinding, useBinding, useHotkey } from "renderer/hotkeys";
@@ -58,7 +58,7 @@ export function SimpleShell({
 	const page = simplePageAt(pathname);
 	const isPage = !!page;
 	const showTasks = () => navigate({ to: "/all" });
-	// The Tasks button: also out of the week, which takes a task's place.
+	// Tasks and Back to tasks: also out of the week, which takes a task's place.
 	const goToTasks = () => {
 		if (open && "week" in open) setOpen(open.from ? { key: open.from } : null);
 		void showTasks();
@@ -177,6 +177,18 @@ export function SimpleShell({
 	}, [isPage]);
 	useHotkey("OPEN_SETTINGS", () => void navigate({ to: "/settings" }));
 
+	const needsYouPill = needsYou > 0 && (
+		<span
+			title={`${needsYou} ${needsYou === 1 ? "needs" : "need"} you`}
+			className={cn(
+				"rounded-full px-1.5 text-[11px] tabular-nums",
+				PILL.attention,
+			)}
+		>
+			{needsYou}
+		</span>
+	);
+
 	return (
 		<div
 			data-simple-mode
@@ -199,34 +211,25 @@ export function SimpleShell({
 						))}
 					</select>
 				)}
-				<div className="shrink-0 [&_button]:py-0">
-					<Segments
-						label="Page"
-						value={page ? null : "tasks"}
-						onChange={goToTasks}
-						options={[
-							{
-								id: "tasks",
-								label: (
-									<>
-										Tasks
-										{needsYou > 0 && (
-											<span
-												title={`${needsYou} ${needsYou === 1 ? "needs" : "need"} you`}
-												className={cn(
-													"rounded-full px-1.5 text-[11px] tabular-nums",
-													PILL.attention,
-												)}
-											>
-												{needsYou}
-											</span>
-										)}
-									</>
-								),
-							},
-						]}
-					/>
-				</div>
+				{page ? (
+					<Btn
+						className="h-[22px] rounded-[6px] px-2 text-[11px]"
+						onClick={goToTasks}
+					>
+						<LuArrowLeft className="size-3" aria-hidden />
+						Back to tasks
+						{needsYouPill}
+					</Btn>
+				) : (
+					<div className="shrink-0 [&_button]:py-0">
+						<Segments
+							label="Page"
+							value="tasks"
+							onChange={goToTasks}
+							options={[{ id: "tasks", label: <>Tasks{needsYouPill}</> }]}
+						/>
+					</div>
+				)}
 				{scheduleTab ? (
 					<div className="max-md:hidden [&_button]:py-0">{scheduleTabs}</div>
 				) : (
