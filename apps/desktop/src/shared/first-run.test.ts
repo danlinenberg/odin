@@ -25,6 +25,7 @@ const empty: ComputerFacts = {
 	conversation: null,
 	connections: 0,
 	hasHistory: false,
+	usedElsewhere: false,
 };
 type Given = Partial<ComputerFacts & Omit<FirstRunFacts, "computer">>;
 /** `given` on an empty computer; null is one not read yet. */
@@ -92,6 +93,14 @@ const COMPUTERS: [
 		"welcome",
 		[],
 		["conversation", "changes", "notes"],
+	],
+	[
+		"a new profile is not offered another profile's work",
+		{ ...code, claude: "signed-in", conversation, usedElsewhere: true },
+		undefined,
+		"welcome",
+		[],
+		["notes"],
 	],
 	[
 		"an old conversation is not offered",

@@ -30,6 +30,8 @@ export interface ComputerFacts {
 	connections: number | null;
 	/** This profile ran a session before, on the board or closed since. */
 	hasHistory: boolean;
+	/** Another profile ran one: the conversation and project may be its work. */
+	usedElsewhere: boolean;
 }
 
 /** The computer's facts (null until read), and what the window knows. */
@@ -117,7 +119,10 @@ export function daysAgo(at: number, now: number): string {
 }
 
 function offersFor(facts: ComputerFacts, now: number): FirstOffer[] {
-	const { conversation, project, odinFolder } = facts;
+	const { odinFolder } = facts;
+	const { conversation, project } = facts.usedElsewhere
+		? { conversation: null, project: null }
+		: facts;
 	const base = facts.defaultFolder?.path ?? odinFolder;
 	const offers: FirstOffer[] = [];
 	if (conversation && now - conversation.at < CONVERSATION_DAYS * DAY)
