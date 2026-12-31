@@ -1,3 +1,4 @@
+import { PING_LINE } from "shared/ping-check";
 import { plainText } from "../all/all-items";
 import {
 	actionItemList,
@@ -32,10 +33,15 @@ export function stepsOf(
 		if (message.role === "assistant") {
 			if (!message.text.trim()) continue;
 			if (step) {
-				step.odin = message.text;
+				step.odin = odinWords(message.text);
 				step.at = message.at ?? step.at;
 			} else
-				steps.push({ id: "0", at: message.at, you: null, odin: message.text });
+				steps.push({
+					id: "0",
+					at: message.at,
+					you: null,
+					odin: odinWords(message.text),
+				});
 			continue;
 		}
 		const text = read(message.text);
@@ -56,9 +62,30 @@ export function stepsOf(
 	return steps;
 }
 
-/** Your words, an answer to an action item without the item it repeats. */
+/**
+ * Your words: an answer to an action item without the item it repeats, and a
+ * "Ping me when..." without the rules Odin adds for Claude (ReplyWatch.tsx).
+ */
 export const myWords = (text: string): string =>
-	text.replace(/^Action item \d+ \(.*\): /gm, "");
+	text
+		.replace(/^Action item \d+ \(.*\): /gm, "")
+		.replace(/^This session restarted, and the checks .*\n/, "")
+		.replace(
+			/\n(Count only what the condition|Cancel every check)[\s\S]*$/,
+			"",
+		);
+
+const PINGS: Record<string, string> = {
+	HAPPENED: "It happened",
+	NEW: "New",
+	"GAVE UP": "Odin stopped watching",
+};
+
+/** Odin's words, the line that fires a "Ping me when..." as a person says it. */
+const odinWords = (text: string): string =>
+	text.replace(PING_LINE, (_line, _id, word: string, detail: string) =>
+		[PINGS[word.toUpperCase()], detail].filter(Boolean).join(": "),
+	);
 
 /** A reply in one line: its first words, without the action items under it. */
 export function gist(text: string, max = 180): string {

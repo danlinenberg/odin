@@ -11,7 +11,7 @@ import { openUrl } from "renderer/stores/in-app-browser";
 import { DropRuleMenu } from "../all/DropRuleMenu";
 import { useManualMerges } from "../all/manual-merges";
 import type { TaskRows } from "../all/TaskTable";
-import { hasWatchFor, useReplyWatch } from "../components/ReplyWatch";
+import { useReplyWatch, watchConditions } from "../components/ReplyWatch";
 import { ProjectMenuItems } from "../projects/ProjectMenuItems";
 import { startTask } from "./start-task";
 import { canMerge, type RowActions, WAIT_DAYS } from "./use-row-actions";
@@ -84,7 +84,7 @@ function RowItems({
 }) {
 	const { item, pane, url } = row;
 	const isWatching = useReplyWatch(
-		(s) => !!pane && hasWatchFor(s.watches, pane.id),
+		(s) => !!pane && watchConditions(s.watches, pane.id).length > 0,
 	);
 	return (
 		<>

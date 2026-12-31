@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
 import type { BriefMessage } from "../board/brief";
+import {
+	conditionPrompt,
+	resumeWatchPrompt,
+	stopWatchPrompt,
+} from "../components/ReplyWatch";
 import { asksOf, gist, myWords, stepsOf } from "./timeline";
 
 const say = (role: BriefMessage["role"], text: string): BriefMessage => ({
@@ -63,4 +68,21 @@ test("a reply in one line leaves its action items out", () => {
 	expect(gist(reply)).toBe("Three names are ready.");
 	expect(asksOf(reply).asks).toEqual(["Pick one [A | B]"]);
 	expect(asksOf("All done.\n\nACTION ITEMS: none").asks).toEqual([]);
+});
+
+test("a watch reads as what you asked and what happened", () => {
+	const asked = "Ping me when: the deploy is done";
+	expect(myWords(conditionPrompt("the deploy is done", "7"))).toBe(asked);
+	expect(myWords(resumeWatchPrompt("the deploy is done", "7"))).toBe(asked);
+	expect(myWords(stopWatchPrompt(["the deploy is done"]))).toBe(
+		"Stop watching. I no longer want a ping for:\n- the deploy is done",
+	);
+	const steps = stepsOf(
+		[
+			say("user", "Brief"),
+			say("assistant", "Checked.\n**ODIN PING 7: HAPPENED** - web is live"),
+		],
+		read,
+	);
+	expect(steps[0]?.odin).toBe("Checked.\nIt happened: web is live");
 });

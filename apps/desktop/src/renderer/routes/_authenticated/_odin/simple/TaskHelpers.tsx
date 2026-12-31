@@ -19,11 +19,7 @@ import {
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useSimpleMode } from "renderer/stores/simple-mode";
 import { useTalkWithTeammate } from "../board/AgentTalkPanel";
-import {
-	hasWatchFor,
-	useReplyWatch,
-	watchConditions,
-} from "../components/ReplyWatch";
+import { useReplyWatch, watchConditions } from "../components/ReplyWatch";
 import { useCheckOne } from "../hooks/useBacklogReview";
 import { Btn, FIELD } from "./ui";
 import { useOpenInFull } from "./use-open-in-full";
@@ -260,8 +256,8 @@ function AskTeammate({ row }: { row: SimpleRow }) {
 /** Odin watches for something, and tells you when it happened. */
 function Ping({ row, actions }: { row: SimpleRow; actions: RowActions }) {
 	const watches = useReplyWatch((s) => s.watches);
-	const isOn = !!row.pane && hasWatchFor(watches, row.pane.id);
 	const conditions = row.pane ? watchConditions(watches, row.pane.id) : [];
+	const isOn = conditions.length > 0;
 	return (
 		<Btn
 			look={isOn ? "selected" : "secondary"}
