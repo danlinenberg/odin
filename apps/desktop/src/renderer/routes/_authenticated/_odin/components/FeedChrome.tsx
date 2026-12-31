@@ -149,8 +149,8 @@ export function FeedSearch({
 			placeholder={placeholder + hint}
 			aria-label={label}
 			className={cn(
-				"w-[180px] rounded-full border bg-card px-2.5 py-1 text-[12px] text-foreground outline-none placeholder:text-faint-foreground focus:border-primary",
-				value ? "border-primary" : "border-border",
+				"w-[180px] rounded-full border bg-card grey:bg-background px-2.5 py-1 text-[12px] text-foreground outline-none placeholder:text-faint-foreground focus:border-primary",
+				value ? "border-primary" : "border-border grey:not-focus:border-input",
 			)}
 		/>
 	);

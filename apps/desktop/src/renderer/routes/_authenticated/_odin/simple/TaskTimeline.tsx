@@ -116,7 +116,7 @@ export function TaskTimeline({
 				className={cn(
 					whole
 						? "flex min-h-0 flex-1 flex-col"
-						: "rounded-xl border border-border bg-card/60 pb-4",
+						: "rounded-xl border border-border bg-card/60 grey:bg-card pb-4",
 				)}
 			>
 				<header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">

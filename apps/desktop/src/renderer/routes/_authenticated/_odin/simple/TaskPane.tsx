@@ -169,7 +169,7 @@ const DOT: Record<SimpleStatus, string> = {
 function Facts({ row }: { row: SimpleRow }) {
 	const photo = useTeammate(row.person)?.photo;
 	return (
-		<div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1.5 border-b border-border px-6 pb-4 text-[12px] @min-[1060px]:col-start-2 @min-[1060px]:row-start-2 @min-[1060px]:my-4 @min-[1060px]:mr-6 @min-[1060px]:flex-col @min-[1060px]:flex-nowrap @min-[1060px]:items-stretch @min-[1060px]:gap-y-3 @min-[1060px]:self-start @min-[1060px]:rounded-xl @min-[1060px]:border @min-[1060px]:bg-card/60 @min-[1060px]:p-4 @min-[1060px]:max-h-[calc(100%-2rem)] @min-[1060px]:overflow-y-auto">
+		<div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1.5 border-b border-border px-6 pb-4 text-[12px] @min-[1060px]:col-start-2 @min-[1060px]:row-start-2 @min-[1060px]:my-4 @min-[1060px]:mr-6 @min-[1060px]:flex-col @min-[1060px]:flex-nowrap @min-[1060px]:items-stretch @min-[1060px]:gap-y-3 @min-[1060px]:self-start @min-[1060px]:rounded-xl @min-[1060px]:border @min-[1060px]:bg-card/60 grey:@min-[1060px]:bg-card @min-[1060px]:p-4 @min-[1060px]:max-h-[calc(100%-2rem)] @min-[1060px]:overflow-y-auto">
 			<dl className="contents">
 				<dt className="sr-only">Status</dt>
 				<dd className="flex items-center gap-1.5 font-medium">

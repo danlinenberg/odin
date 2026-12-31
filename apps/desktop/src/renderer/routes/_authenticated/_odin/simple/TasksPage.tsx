@@ -1009,7 +1009,7 @@ function NewTask({
 			}}
 			onDrop={(e) => attach(e.dataTransfer.files, e)}
 			onPaste={(e) => attach(e.clipboardData.files, e)}
-			className="mx-4 mb-2 flex shrink-0 flex-col gap-2 rounded-lg border border-border bg-card p-2.5 focus-within:border-primary/60"
+			className="mx-4 mb-2 flex shrink-0 flex-col gap-2 rounded-lg border border-border bg-card grey:not-focus-within:border-input p-2.5 focus-within:border-primary/60"
 		>
 			<textarea
 				ref={box}

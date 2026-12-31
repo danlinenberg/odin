@@ -6,7 +6,7 @@ const CONTROL =
 	"inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2.5 py-1 text-xs font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 export const FIELD =
-	"w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus:border-primary/60";
+	"w-full rounded-lg border border-border bg-background grey:not-focus:border-input grey:bg-card px-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus:border-primary/60";
 
 export function Btn({
 	look = "secondary",
@@ -40,7 +40,7 @@ export function Segments<T extends string>({
 	return (
 		<fieldset
 			aria-label={label}
-			className="flex min-w-0 flex-wrap items-center gap-[2px] rounded-[8px] border border-border bg-background p-[2px]"
+			className="flex min-w-0 flex-wrap items-center gap-[2px] rounded-[8px] border border-border bg-background grey:border-transparent grey:bg-tertiary p-[2px]"
 		>
 			{options.map((option) => (
 				<button
