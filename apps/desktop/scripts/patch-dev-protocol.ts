@@ -176,7 +176,7 @@ export function resolveWorkspaceIdentity(
 
 const DEV_ICON_PNG = resolve(
 	import.meta.dirname,
-	"../src/resources/build/icons/icon.png",
+	"../src/resources/odin/icon.png",
 );
 
 // Kept in sync with IDENTITY, KEYCHAIN and KEYCHAIN_PASSWORD in
@@ -423,8 +423,8 @@ export async function main() {
 				`${DISPLAY_NAME}.app/Contents/MacOS/Electron`;
 		} catch {}
 
-		// Regenerate the icon whenever the source PNG is newer, so editing
-		// icon.png is enough to reskin the dev app.
+		// Regenerate the icon whenever the source PNG is newer, so running
+		// render-icons.py is enough to reskin the dev app.
 		let iconCurrent = false;
 		try {
 			iconCurrent =
