@@ -31,6 +31,7 @@ import {
 // biome-ignore lint/style/noRestrictedImports: the Bootstrap cloud is Odin's remote-session icon
 import { BsCloud } from "react-icons/bs";
 import {
+	LuArchive,
 	LuBookmark,
 	LuBookmarkCheck,
 	LuChevronRight,
@@ -61,7 +62,8 @@ import { isHotkey, useBinding, useHotkeyDisplay } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { ScrollToBottomPill } from "renderer/screens/main/components/WorkspaceView/ContentView/TabsContent/Terminal/ScrollToBottomButton";
-import { usePersistedDraft } from "renderer/stores/chat-drafts";
+import { useChatDrafts, usePersistedDraft } from "renderer/stores/chat-drafts";
+import { type StashedMessage, useChatStash } from "renderer/stores/chat-stash";
 import {
 	CLAUDE_MODELS,
 	useClaudeCommand,
@@ -7114,6 +7116,101 @@ function DangerModeToggle({ paneId }: { paneId: string }) {
 /** The reply box of a session on its way back: Enter waits for it. */
 const HOLD_REPLY = () => {};
 
+export type Attachment = { preview: Preview; path: Promise<string> };
+
+const NO_STASHES: StashedMessage[] = [];
+
+function stashTitle({ text, files }: StashedMessage) {
+	if (text) return text;
+	return files.length === 1 ? "1 attachment" : `${files.length} attachments`;
+}
+
+function StashList({
+	stashes,
+	hint,
+	disabled,
+	onBringBack,
+	onDelete,
+}: {
+	stashes: StashedMessage[];
+	hint: string;
+	disabled: boolean;
+	onBringBack: (stash: StashedMessage) => void;
+	onDelete: (stash: StashedMessage) => void;
+}) {
+	const [open, setOpen] = useState(false);
+	const newest = stashes.at(-1);
+	if (!newest) return null;
+	const several = stashes.length > 1;
+	const listed = several && !open ? [] : [...stashes].reverse();
+	return (
+		<div className="mb-2 overflow-hidden rounded-md bg-secondary/60 text-[12px] text-muted-foreground">
+			{several && (
+				<button
+					type="button"
+					aria-expanded={open}
+					onClick={() => setOpen(!open)}
+					className="flex w-full items-center gap-2 px-2 py-1 text-left hover:text-foreground"
+				>
+					<LuArchive className="size-3.5 shrink-0" />
+					<span className="min-w-0 flex-1 truncate">
+						Stashed ({stashes.length})
+						{!open && (
+							<>
+								: <span className="text-foreground">{stashTitle(newest)}</span>
+							</>
+						)}
+					</span>
+					<span className="shrink-0">{hint}</span>
+					<LuChevronRight
+						className={cn(
+							"size-3.5 shrink-0 transition-transform",
+							open && "rotate-90",
+						)}
+					/>
+				</button>
+			)}
+			{listed.length > 0 && (
+				<div className="max-h-40 overflow-y-auto">
+					{listed.map((stash) => (
+						<div
+							key={stash.id}
+							className="flex items-center gap-1 pr-1 hover:bg-secondary"
+						>
+							<button
+								type="button"
+								title="Bring the stashed message back"
+								disabled={disabled}
+								onClick={() => onBringBack(stash)}
+								className={cn(
+									"flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left hover:text-foreground",
+									several && "pl-[30px]",
+								)}
+							>
+								{!several && <LuArchive className="size-3.5 shrink-0" />}
+								<span className="min-w-0 flex-1 truncate">
+									{!several && "Stashed: "}
+									<span className="text-foreground">{stashTitle(stash)}</span>
+								</span>
+								{!several && <span className="shrink-0">{hint}</span>}
+							</button>
+							<button
+								type="button"
+								title="Delete the stashed message"
+								aria-label="Delete the stashed message"
+								onClick={() => onDelete(stash)}
+								className="shrink-0 rounded p-1 hover:text-foreground"
+							>
+								<LuTrash2 className="size-3.5" />
+							</button>
+						</div>
+					))}
+				</div>
+			)}
+		</div>
+	);
+}
+
 function Composer({
 	paneId,
 	working,
@@ -7157,9 +7254,47 @@ function Composer({
 	// "!" on an empty box switches to bash mode, like the terminal's prompt.
 	const [bash, setBash] = useState(false);
 	// A pasted screenshot shows at once; its path comes when its save lands.
-	const [attached, setAttached] = useState<
-		{ preview: Preview; path: Promise<string> }[]
-	>([]);
+	const [attached, setAttached] = useState<Attachment[]>([]);
+	const stashes = useChatStash((s) => s.byPane[paneId]) ?? NO_STASHES;
+	const newestStash = stashes.at(-1);
+	const { add: addStash, remove: removeStash } = useChatStash.getState();
+	const box = { text: bash ? `!${draft}` : draft, files: attached };
+	const boxRef = useRef(box);
+	boxRef.current = box;
+	const boxFilled = !!draft.trim() || attached.length > 0;
+	const stashBackAt = useRef(0);
+	const stashBox = () => {
+		addStash(paneId, {
+			id: crypto.randomUUID(),
+			text: draft.trim() ? box.text : "",
+			files: attached,
+		});
+		setDraft("");
+		setBash(false);
+		setAttached([]);
+	};
+	const takeStash = (stash: StashedMessage) => {
+		const stashedBash = stash.text.startsWith("!");
+		removeStash(paneId, stash.id);
+		setDraft(stashedBash ? stash.text.slice(1) : stash.text);
+		setBash(stashedBash);
+		setAttached((list) => [...list, ...stash.files]);
+	};
+	const bringBack = (stash: StashedMessage) => {
+		if (boxFilled) stashBox();
+		takeStash(stash);
+		inputRef.current?.focus();
+	};
+	const stashOrBringBack = () => {
+		if (boxFilled) stashBox();
+		else if (newestStash) takeStash(newestStash);
+	};
+	const deleteStash = (stash: StashedMessage) => {
+		removeStash(paneId, stash.id);
+		toast("Stashed message deleted", {
+			action: { label: "Undo", onClick: () => addStash(paneId, stash) },
+		});
+	};
 	const attach = (files: File[]) => {
 		const media = files.filter(
 			(f) => f.type.startsWith("image/") || f.type.startsWith("video/"),
@@ -7204,6 +7339,7 @@ function Composer({
 			},
 			(error) => {
 				setAttached((list) => list.filter((item) => !items.includes(item)));
+				useChatStash.getState().dropFiles(paneId, items);
 				toast.error(String(error));
 			},
 		);
@@ -7232,6 +7368,8 @@ function Composer({
 	});
 	const setChat = useSessionView((s) => s.setChat);
 	const sendNowKeys = useHotkeyDisplay("CHAT_SEND_NOW").text;
+	const stashDisplay = useHotkeyDisplay("CHAT_STASH").text;
+	const stashKeys = useBinding("CHAT_STASH") ? stashDisplay : "";
 	// "" when the stop is unassigned in Settings -> Keyboard.
 	const stopDisplay = useHotkeyDisplay("STOP_TURN").text;
 	const stopKeys = useBinding("STOP_TURN") ? stopDisplay : "";
@@ -7329,6 +7467,12 @@ function Composer({
 		const body = command ?? draft.trim();
 		const sending = bash || command ? [] : attached;
 		if (!body && sending.length === 0) return;
+		// A resume swaps this box for another, which would drop the attachments:
+		// those wait in the stash.
+		const returning =
+			command || (onResume && newestStash?.files.length)
+				? null
+				: (newestStash ?? null);
 		// The draft stays: the live session's box picks it up.
 		if (onResume === HOLD_REPLY) return;
 		if (!bash && body === "/login" && sending.length === 0 && onLogin()) {
@@ -7350,7 +7494,16 @@ function Composer({
 			markSent();
 			setBash(false);
 			if (!bash) setAttached([]);
+			if (returning) {
+				// In the store too: a box that remounts here reads it from there.
+				useChatDrafts.getState().save(paneId, returning.text);
+				takeStash(returning);
+				stashBackAt.current = Date.now();
+			}
 		}
+		const boxStillHolds = (stash: StashedMessage) =>
+			boxRef.current.text === stash.text &&
+			stash.files.every((file) => boxRef.current.files.includes(file));
 		const paths = await Promise.all(sending.map((item) => item.path));
 		// On its way here: its files stay here, and it goes with the resume.
 		// Even when the box offers a resume: the move kills the host's Claude
@@ -7424,7 +7577,15 @@ function Composer({
 			if (!boxShown.current) handle.lost();
 			else {
 				handle.drop();
-				if (!command) {
+				if (returning && boxStillHolds(returning)) {
+					addStash(paneId, returning);
+					setDraft(body);
+					setBash(bash);
+					setAttached((list) => [
+						...sending,
+						...list.filter((item) => !returning.files.includes(item)),
+					]);
+				} else if (!command) {
 					// After a slow copy the box may hold your next message, or
 					// another that failed with this one: keep those too.
 					setDraft((now) => [body, now].filter((t) => t.trim()).join("\n"));
@@ -7484,6 +7645,17 @@ function Composer({
 						</div>
 					</div>
 				)}
+				<StashList
+					stashes={stashes}
+					hint={
+						boxFilled || !stashKeys
+							? "Back after you send"
+							: `${stashKeys} brings it back`
+					}
+					disabled={voice.phase !== "idle"}
+					onBringBack={bringBack}
+					onDelete={deleteStash}
+				/>
 				{attached.length > 0 && (
 					<PreviewStrip
 						previews={attached.map((item) => item.preview)}
@@ -7527,6 +7699,11 @@ function Composer({
 								event.preventDefault();
 						}}
 						onKeyDown={(event) => {
+							if (isHotkey("CHAT_STASH", event.nativeEvent)) {
+								event.preventDefault();
+								if (!event.repeat && voice.phase === "idle") stashOrBringBack();
+								return;
+							}
 							if (
 								event.key === " " &&
 								(voice.holding() || (canTalk && !draft && !bash))
@@ -7585,6 +7762,10 @@ function Composer({
 								!event.nativeEvent.isComposing
 							) {
 								event.preventDefault();
+								// The Enter that sent can repeat or bounce: not into the
+								// stash that just filled the box.
+								if (event.repeat || Date.now() - stashBackAt.current < 500)
+									return;
 								void send(isHotkey("CHAT_SEND_NOW", event.nativeEvent));
 							}
 						}}
@@ -7673,6 +7854,7 @@ function Composer({
 								<div>! for bash</div>
 								<div>/ for skills</div>
 								<div>@ for Library and files</div>
+								{stashKeys && <div>{stashKeys} to stash the message</div>}
 								{canTalk && <div>Hold Space to talk</div>}
 							</TooltipContent>
 						</Tooltip>

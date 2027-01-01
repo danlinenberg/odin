@@ -63,3 +63,12 @@ test("a box that replaces another mid-word starts with every letter typed", () =
 	old.flush();
 	expect(draftFor("pane-2")).toBe("And then the te");
 });
+
+test("a text put in the box right after a send outlives the box that sent", () => {
+	const box = draftKeeper("pane-3");
+	box.type("Send this first");
+	box.sent();
+	useChatDrafts.getState().save("pane-3", "The longer one");
+	box.flush();
+	expect(draftKeeper("pane-3").initial).toBe("The longer one");
+});
