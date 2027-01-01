@@ -57,6 +57,8 @@ export interface LibraryItem {
 	url?: string;
 	/** The session that published or named it: a project's sessions bring theirs. */
 	sessionId?: string;
+	/** A session came across it: nobody chose to keep it. */
+	found?: boolean;
 	open: () => void;
 	/** Takes a link you added off Library. */
 	remove?: () => void;
@@ -253,6 +255,7 @@ export function useLibraryItems(): { items: LibraryItem[]; loading: boolean } {
 			}`,
 			at: link.at,
 			sessionId: link.sessionId,
+			found: true,
 			open: () => openUrl(link.url),
 		});
 	for (const row of bookmarks?.rows ?? [])
@@ -527,11 +530,11 @@ export function LibraryList({
 	const rename = useTitleOverrides((s) => s.rename);
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const titleOf = (item: LibraryItem) => titles[item.key] || item.title;
-	// Library hides a row that says nothing on its own, until you rename, star
-	// or unhide it. A project's Resources keep theirs: you filed them there.
+	// Library hides a row that isn't a resource on its own, until you rename,
+	// star or unhide it. What you filed under a project stays in its Resources.
 	const kept = new Set(keptKeys);
 	const junk = (item: LibraryItem) =>
-		!project &&
+		!(project && projectOf[item.key]) &&
 		!titles[item.key] &&
 		!starred.has(item.key) &&
 		!kept.has(item.key) &&
@@ -786,7 +789,7 @@ export function LibraryList({
 									}}
 									title={
 										!hiddenSet.has(item.key) && junk(item)
-											? "Odin hid it: it has no name of its own"
+											? "Odin hid it: a ticket, a pull request, a call or a link with no name of its own"
 											: undefined
 									}
 									className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground"
