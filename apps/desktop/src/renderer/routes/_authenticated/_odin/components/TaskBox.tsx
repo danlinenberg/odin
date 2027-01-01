@@ -5,6 +5,7 @@ import type { AgentSkill } from "lib/trpc/routers/skills";
 import type { OdinDoc } from "lib/trpc/routers/system";
 import {
 	type ReactNode,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useId,
@@ -304,6 +305,94 @@ export function useAttachments({
 }
 
 /**
+ * The skill menu of a box a task is written in: typing "/" at the head of the
+ * title lists the skills. Call `onType` on each edit, and `onKeyDown` before
+ * the box's own keys - a key the menu took has its default prevented.
+ */
+export function useSkillMenu({
+	textbox,
+	text,
+	skills,
+	onChange,
+}: {
+	textbox: RefObject<HTMLTextAreaElement | null>;
+	text: string;
+	skills?: AgentSkill[];
+	onChange: (text: string) => void;
+}) {
+	// Typing "/" at the head of the title opens the skill menu, like the
+	// session composer's. Opened by an edit, not by the text: an edit box that
+	// already reads "/gdpr" mustn't open on a menu.
+	const [menuAt, setMenuAt] = useState<{ left: number; top: number } | null>(
+		null,
+	);
+	const [selectedSkill, setSelectedSkill] = useState(0);
+	const token = menuAt && skills ? taskSkillToken(text) : undefined;
+	const skillHits =
+		token === undefined || !skills ? [] : matchSkills(skills, token, 7);
+	const activeSkill = Math.min(
+		selectedSkill,
+		Math.max(skillHits.length - 1, 0),
+	);
+	const pickSkill = (name: string) => {
+		const next = completeTaskSkill(text, name);
+		onChange(next);
+		setMenuAt(null);
+		// The caret goes after the skill, where the title is typed next.
+		const end = next.split("\n")[0]?.length ?? 0;
+		requestAnimationFrame(() => textbox.current?.setSelectionRange(end, end));
+	};
+	const onKeyDown = (event: React.KeyboardEvent) => {
+		if (skillHits.length === 0) return;
+		// While the menu is open it owns these keys - Escape closes the menu,
+		// not the box, and Enter picks rather than starting a new line.
+		if (event.key === "Escape") {
+			event.preventDefault();
+			event.stopPropagation();
+			setMenuAt(null);
+			return;
+		}
+		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+			event.preventDefault();
+			const step = event.key === "ArrowDown" ? 1 : skillHits.length - 1;
+			setSelectedSkill((index) => (index + step) % skillHits.length);
+			return;
+		}
+		const match = skillHits[activeSkill];
+		if (!match) return;
+		// Enter picks only a name you were typing, so "/foo" + Enter on a
+		// description-only hit is still a newline.
+		const pick =
+			event.key === "Tab" ||
+			(event.key === "Enter" &&
+				!isHotkey("SUBMIT", event.nativeEvent) &&
+				enterPicks(match.name, token ?? ""));
+		if (pick) {
+			event.preventDefault();
+			event.stopPropagation();
+			pickSkill(match.name);
+		}
+	};
+	const onType = () => {
+		// Fixed, measured here: the compose rows sit in a scroll
+		// container that would clip a menu positioned inside it.
+		const rect = textbox.current?.getBoundingClientRect();
+		if (rect) setMenuAt({ left: rect.left + 8, top: rect.top + 30 });
+		setSelectedSkill(0);
+	};
+	const menu = menuAt && skillHits.length > 0 && (
+		<SkillMenu
+			at={menuAt}
+			skills={skillHits}
+			active={activeSkill}
+			onHover={setSelectedSkill}
+			onPick={pickSkill}
+		/>
+	);
+	return { menu, onType, onKeyDown, onBlur: () => setMenuAt(null) };
+}
+
+/**
  * The box you write a task in - compose row, edit row and the hotkey's quick
  * capture all use this one, so priority works the same in all three.
  *
@@ -396,60 +485,8 @@ export function TaskBox({
 	const [advancedOpen, setAdvancedOpen] = useState(false);
 	const showFields = !advanced || advancedOpen;
 	const folded = !!compact && !focused && !value.trim() && !saving;
-	// Typing "/" at the head of the title opens the skill menu, like the
-	// session composer's. Opened by an edit, not by the text: an edit box that
-	// already reads "/gdpr" mustn't open on a menu.
 	const textbox = useRef<HTMLTextAreaElement>(null);
-	const [menuAt, setMenuAt] = useState<{ left: number; top: number } | null>(
-		null,
-	);
-	const [selectedSkill, setSelectedSkill] = useState(0);
-	const token = menuAt && skills ? taskSkillToken(text) : undefined;
-	const skillHits =
-		token === undefined || !skills ? [] : matchSkills(skills, token, 7);
-	const activeSkill = Math.min(
-		selectedSkill,
-		Math.max(skillHits.length - 1, 0),
-	);
-	const pickSkill = (name: string) => {
-		const next = completeTaskSkill(text, name);
-		change(next);
-		setMenuAt(null);
-		// The caret goes after the skill, where the title is typed next.
-		const end = next.split("\n")[0]?.length ?? 0;
-		requestAnimationFrame(() => textbox.current?.setSelectionRange(end, end));
-	};
-	const skillKeys = (event: React.KeyboardEvent) => {
-		if (skillHits.length === 0) return;
-		// While the menu is open it owns these keys - Escape closes the menu,
-		// not the box, and Enter picks rather than starting a new line.
-		if (event.key === "Escape") {
-			event.preventDefault();
-			event.stopPropagation();
-			setMenuAt(null);
-			return;
-		}
-		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-			event.preventDefault();
-			const step = event.key === "ArrowDown" ? 1 : skillHits.length - 1;
-			setSelectedSkill((index) => (index + step) % skillHits.length);
-			return;
-		}
-		const match = skillHits[activeSkill];
-		if (!match) return;
-		// Enter picks only a name you were typing, so "/foo" + Enter on a
-		// description-only hit is still a newline.
-		const pick =
-			event.key === "Tab" ||
-			(event.key === "Enter" &&
-				!isHotkey("SUBMIT", event.nativeEvent) &&
-				enterPicks(match.name, token ?? ""));
-		if (pick) {
-			event.preventDefault();
-			event.stopPropagation();
-			pickSkill(match.name);
-		}
-	};
+	const skillMenu = useSkillMenu({ textbox, text, skills, onChange: change });
 	// Send (⌘Enter unless rebound) submits from anywhere in the box - Skill,
 	// Repo and Priority too, since they are where you finish a task.
 	const keys = (event: React.KeyboardEvent) => {
@@ -503,26 +540,14 @@ export function TaskBox({
 					aria-label="Task"
 					onChange={(event) => {
 						change(event.target.value);
-						// Fixed, measured here: the compose rows sit in a scroll
-						// container that would clip a menu positioned inside it.
-						const rect = event.target.getBoundingClientRect();
-						setMenuAt({ left: rect.left + 8, top: rect.top + 30 });
-						setSelectedSkill(0);
+						skillMenu.onType();
 					}}
-					onKeyDown={skillKeys}
-					onBlur={() => setMenuAt(null)}
+					onKeyDown={skillMenu.onKeyDown}
+					onBlur={skillMenu.onBlur}
 					className="w-full min-h-0 grow resize-none bg-transparent px-3 py-2 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
 				/>
 			</fieldset>
-			{menuAt && skillHits.length > 0 && (
-				<SkillMenu
-					at={menuAt}
-					skills={skillHits}
-					active={activeSkill}
-					onHover={setSelectedSkill}
-					onPick={pickSkill}
-				/>
-			)}
+			{skillMenu.menu}
 			{chips}
 			{/* The picker doesn't hold a value of its own: it rewrites the "!"s in
 			    the text, which is what the store reads either way. Typing "!" and

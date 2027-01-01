@@ -20,6 +20,7 @@ import {
 	LuPlus,
 	LuStar,
 } from "react-icons/lu";
+import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { usePersistedDraft } from "renderer/stores/chat-drafts";
@@ -47,7 +48,7 @@ import {
 import { useTeammate } from "../components/PersonChip";
 import { PILL } from "../components/pill";
 import { dueLabel, dueTone } from "../components/Reminders";
-import { useAttachments } from "../components/TaskBox";
+import { useAttachments, useSkillMenu } from "../components/TaskBox";
 import {
 	CHIP,
 	EDGE,
@@ -1087,6 +1088,13 @@ function NewTask({
 		onChange: setValue,
 		onSubmit: create,
 	});
+	const { data: skills } = electronTrpc.skills.list.useQuery();
+	const skillMenu = useSkillMenu({
+		textbox: box,
+		text,
+		skills,
+		onChange: change,
+	});
 	const isEmpty = !value.trim() && !saving;
 	return (
 		<form
@@ -1108,8 +1116,14 @@ function NewTask({
 				aria-label="New task"
 				placeholder="What should Odin do?"
 				value={text}
-				onChange={(e) => change(e.target.value)}
+				onChange={(e) => {
+					change(e.target.value);
+					skillMenu.onType();
+				}}
+				onBlur={skillMenu.onBlur}
 				onKeyDown={(e) => {
+					skillMenu.onKeyDown(e);
+					if (e.defaultPrevented) return;
 					if (e.key === "Escape") onClose();
 					if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
 						return;
@@ -1118,6 +1132,7 @@ function NewTask({
 				}}
 				className="max-h-[30vh] w-full resize-none bg-transparent text-[13px] leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground"
 			/>
+			{skillMenu.menu}
 			{chips}
 			<div className="flex flex-wrap items-center gap-2">
 				<Segments
