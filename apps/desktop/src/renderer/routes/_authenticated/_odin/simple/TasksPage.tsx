@@ -498,8 +498,8 @@ export function TasksPage({
 							<div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 grey:border-working/50 grey:bg-working/10 px-2.5 py-2 text-[12px]">
 								<span className="min-w-32 flex-1">
 									{offered.length === 1
-										? "Odin can do 1 of these alone"
-										: `Odin can do ${offered.length} of these alone`}
+										? "Odin can do this task alone"
+										: `Odin can do these ${offered.length} tasks alone`}
 								</span>
 								<Btn
 									look="primary"
@@ -526,6 +526,23 @@ export function TasksPage({
 								>
 									Not now
 								</Btn>
+								<ul className="w-full">
+									{offered.map((row) => (
+										<li key={row.key}>
+											<button
+												type="button"
+												title={verdicts[row.key]?.line || undefined}
+												onClick={() => onOpen({ key: row.key })}
+												className="flex w-full gap-1.5 rounded py-0.5 text-left text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+											>
+												<span aria-hidden>•</span>
+												<span dir="auto" className="min-w-0 truncate">
+													{emojify(row.title)}
+												</span>
+											</button>
+										</li>
+									))}
+								</ul>
 							</div>
 						)}
 						{looseTalks.length > 0 && (
