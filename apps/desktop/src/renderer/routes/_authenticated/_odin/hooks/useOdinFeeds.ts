@@ -168,6 +168,19 @@ export function useOdinFeeds() {
 	])
 		void feed.data;
 
+	const named = [
+		["Slack", reactions],
+		["Jira", jira],
+		["GitHub", pulls],
+		["Notion", notion],
+		["Gmail", emails],
+		["ClickUp", clickup],
+		["Calendar", meetings],
+		["Airtable", airtable],
+		["Determ", determ],
+		["Drive", drive],
+	] as const;
+
 	return {
 		workConfig,
 		reactions,
@@ -189,22 +202,11 @@ export function useOdinFeeds() {
 		// waits on, since one slow feed (Slack waiting out a rate limit, say)
 		// held it on a bare "syncing…" for minutes.
 		get syncingFeeds() {
-			return (
-				[
-					["Slack", reactions],
-					["Jira", jira],
-					["GitHub", pulls],
-					["Notion", notion],
-					["Gmail", emails],
-					["ClickUp", clickup],
-					["Calendar", meetings],
-					["Airtable", airtable],
-					["Determ", determ],
-					["Drive", drive],
-				] as const
-			)
-				.filter(([, feed]) => feed.isFetching)
-				.map(([name]) => name);
+			return named.filter(([, feed]) => feed.isFetching).map(([name]) => name);
+		},
+		/** The feeds on their first fetch, with no rows to show yet. */
+		get loadingFeeds() {
+			return named.filter(([, feed]) => feed.isLoading).map(([name]) => name);
 		},
 		// refetch() ignores `enabled` (TanStack v5 fetches on an explicit call
 		// either way), so syncing a source that was never signed in runs it

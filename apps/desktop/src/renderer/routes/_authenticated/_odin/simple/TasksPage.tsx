@@ -164,7 +164,7 @@ export function TasksPage({
 	// Not useReviewRows().allDropped, which counts every task done since a sweep.
 	const dropped = useReview((review) => review.dropped);
 
-	const { syncAll, syncingFeeds } = useOdinFeeds();
+	const { syncAll, syncingFeeds, loadingFeeds } = useOdinFeeds();
 	const [closable, setClosable] = useState(false);
 	const { automations } = useMyTasks();
 	const { rows: talks } = useAgentInbox(15_000);
@@ -482,7 +482,13 @@ export function TasksPage({
 					{/* relative: keeps the rows' hidden checkboxes from stretching the page. */}
 					<div
 						ref={list}
-						className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-4"
+						className={cn(
+							"relative min-h-0 flex-1 overflow-y-auto px-4 pb-4",
+							// The apps are on screen: each task slides in as it arrives.
+							open &&
+								"connect" in open &&
+								"[&_li]:animate-in [&_li]:fade-in [&_li]:slide-in-from-right-4 [&_li]:duration-500",
+						)}
 					>
 						{looksDone.length > 0 && isOn("today") && (
 							<div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 grey:border-working/50 grey:bg-working/10 px-2.5 py-2 text-[12px]">
@@ -630,13 +636,16 @@ export function TasksPage({
 								)}
 							</section>
 						))}
-						{!looseTalks.length && !groups.length && !finished.length && (
-							<Empty>
-								{words || source || project
-									? "No task matches here."
-									: NOTHING[view]}
-							</Empty>
-						)}
+						{!looseTalks.length &&
+							!groups.length &&
+							!finished.length &&
+							(words || source || project ? (
+								<Empty>No task matches here.</Empty>
+							) : view === "today" && loadingFeeds.length > 0 ? (
+								<ArrivingRows />
+							) : (
+								<Empty>{NOTHING[view]}</Empty>
+							))}
 						{!everywhere && view === "later" && (
 							<section>
 								<GroupHeading
@@ -763,6 +772,8 @@ export function TasksPage({
 						<Empty>Pick a task to see it here.</Empty>
 					) : (
 						<ConnectApps
+							rows={rows}
+							loading={loadingFeeds}
 							onPick={() => onOpen({ connect: true })}
 							onDone={rows.length > 0 ? () => onOpen(null) : undefined}
 						/>
@@ -788,6 +799,27 @@ const TONE: Record<string, Tone> = {
 	progress: "working",
 	tonight: "brand",
 };
+
+/** Where the first tasks will be, while the apps are still sending them. */
+function ArrivingRows() {
+	return (
+		<div aria-hidden className={cn(STACK, EDGE.working, "mt-4")}>
+			{["w-3/5", "w-4/5", "w-1/2", "w-2/3"].map((width, i) => (
+				<div
+					key={width}
+					className="flex animate-pulse items-center gap-3 px-3 py-3"
+					style={{ animationDelay: `${i * 150}ms` }}
+				>
+					<div className="size-7 shrink-0 rounded-full bg-muted" />
+					<div className="min-w-0 flex-1 space-y-2">
+						<div className={cn("h-3 rounded bg-muted", width)} />
+						<div className="h-2.5 w-1/3 rounded bg-muted" />
+					</div>
+				</div>
+			))}
+		</div>
+	);
+}
 
 /** What happens next, for a row with nothing more exact to say. */
 const NEXT: Record<SimpleStatus, string> = {

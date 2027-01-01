@@ -60,7 +60,8 @@ const partial =
 
 describe("downloadFile", () => {
 	test("resumes where a dropped connection stopped", async () => {
-		const d = await download(partial((res) => res.destroy()));
+		// The socket, not `res`: Bun's res.destroy() can write a header into the body.
+		const d = await download(partial((res) => res.socket?.destroy()));
 		await d.done;
 		expect(readFileSync(d.path).equals(BODY)).toBe(true);
 		expect(d.seen).toEqual([undefined, `bytes=${CUT}-`]);
