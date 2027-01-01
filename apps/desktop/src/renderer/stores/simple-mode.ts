@@ -31,7 +31,7 @@ export function withPick(
 /**
  * Settings > Appearance > Simple mode: the same tasks and sessions behind a
  * calmer set of screens. Each profile has its own answer: a new one starts in
- * it, one already in use does not (useSimpleShell). Everything but `picks`, `stars`, `asks` and `declined` lives in the stores full Odin uses.
+ * it, one already in use does not (useSimpleShell). Everything but `picks`, `stars`, `asks`, `declined` and `foldedFamilies` lives in the stores full Odin uses.
  */
 export const useSimpleMode = create<{
 	/** The active profile's answer. */
@@ -54,6 +54,9 @@ export const useSimpleMode = create<{
 	/** Tasks you said "Not now" to when Odin offered to do them alone. */
 	declined: string[];
 	decline: (keys: string[]) => void;
+	/** Names of the session groups whose children are folded under their parent. */
+	foldedFamilies: string[];
+	foldFamily: (name: string, folded: boolean) => void;
 }>()(
 	persist(
 		(set) => ({
@@ -88,6 +91,16 @@ export const useSimpleMode = create<{
 				set((s) => ({
 					declined: [...s.declined, ...keys].slice(-MAX_WHEN_PICKS),
 				})),
+			foldedFamilies: [],
+			foldFamily: (name, folded) =>
+				set((s) => {
+					const rest = s.foldedFamilies.filter((n) => n !== name);
+					return {
+						foldedFamilies: folded
+							? [...rest, name].slice(-MAX_WHEN_PICKS)
+							: rest,
+					};
+				}),
 			asks: {},
 			noteAsk: (conversationId, taskKey) =>
 				set((s) => ({
