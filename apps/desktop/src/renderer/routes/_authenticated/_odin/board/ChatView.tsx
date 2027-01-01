@@ -15,7 +15,6 @@ import { useNavigate } from "@tanstack/react-router";
 import {
 	createContext,
 	type Dispatch,
-	isValidElement,
 	memo,
 	type ReactElement,
 	type ReactNode,
@@ -1452,73 +1451,134 @@ export function withoutDraftCopies(items: Item[]): Item[] {
 	return out;
 }
 
+// A failure Claude retried past is routine; only flag a run that ended failing.
+const endedFailing = (run: Group) => run.at(-1)?.isError === true;
+
+/** Runs you opened, by their first command: a run moves under its reply once that lands. */
+const openRuns = new Set<string>();
+
+function useRunOpen(run: Group = []) {
+	const id = run[0]?.id ?? "";
+	const [open, setOpen] = useState(() => openRuns.has(id));
+	const toggle = () => {
+		if (open) openRuns.delete(id);
+		else openRuns.add(id);
+		setOpen(!open);
+	};
+	return [open, toggle] as const;
+}
+
+function WorkedToggle({
+	failed,
+	open,
+	onToggle,
+}: {
+	failed: boolean;
+	open: boolean;
+	onToggle: () => void;
+}) {
+	return (
+		<button
+			type="button"
+			onClick={onToggle}
+			title={failed ? "Worked - ended in an error" : "Worked"}
+			aria-label={failed ? "Worked, ended in an error" : "Worked"}
+			aria-expanded={open}
+			className={cn(
+				"flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground",
+				open && "bg-secondary text-foreground",
+				failed && "text-destructive",
+			)}
+		>
+			<LuWrench className="size-3.5" />
+		</button>
+	);
+}
+
+function WorkedSteps({ group, open }: { group: Group; open: boolean }) {
+	return (
+		<>
+			{open && (
+				<div className="mt-1.5 rounded-lg border border-border bg-secondary/20 p-1.5">
+					{group.map((item) => (
+						<ToolRow key={item.id} item={item} />
+					))}
+				</div>
+			)}
+			{/* A draft saved to Slack stays in view, with Copy and Tune voice, without opening the run. */}
+			{group.map((item) => {
+				const draft = slackDraftText(item);
+				return draft && <PasteBlock key={item.id} text={draft} />;
+			})}
+		</>
+	);
+}
+
+const sameGroup = (prev: Group = [], next: Group = []) =>
+	prev.length === next.length && prev.every((item, i) => item === next[i]);
+
 const ToolGroup = memo(
-	function ToolGroup({
-		group,
-		lead,
-	}: {
-		group: Group;
-		/** The line Claude wrote before this run - the toggle sits at its end. */
-		lead?: ReactNode;
-	}) {
-		const [open, setOpen] = useState(false);
-		// A failure Claude retried past is routine; only flag a run that ended failing.
-		const failed = group.at(-1)?.isError === true;
+	function ToolGroup({ group }: { group: Group }) {
+		const [open, toggle] = useRunOpen(group);
 		return (
 			<div className="flex min-w-0 flex-col">
-				{/* The toggle opens the line Claude wrote, on its first row, so it
-				    stays put as the line grows. Alone on its row it centres on
-				    Claude's mark beside it. */}
-				<div
-					className={cn(
-						"flex min-w-0 gap-2",
-						lead ? "items-start" : "h-7 items-center",
-					)}
-				>
-					{/* Live work shows once, in the turn's own "Working..." row below. */}
-					<button
-						type="button"
-						onClick={() => setOpen((value) => !value)}
-						title={failed ? "Worked - ended in an error" : "Worked"}
-						aria-label={failed ? "Worked, ended in an error" : "Worked"}
-						aria-expanded={open}
-						className={cn(
-							"shrink-0 rounded p-0.5 text-faint-foreground hover:bg-accent hover:text-foreground",
-							// Centred on the line's first row: 13px text at leading-relaxed is 21px, the toggle 18px.
-							lead && "mt-0.5",
-							open && "bg-accent text-foreground",
-							failed && "text-destructive",
-						)}
-					>
-						<LuWrench className="size-3.5" />
-					</button>
-					{/* The line takes the rest of the row: an action-items card is a size container with no width of its own. */}
-					{lead && <div className="min-w-0 flex-1">{lead}</div>}
+				{/* Live work shows once, in the turn's own "Working..." row below. */}
+				<div className="flex h-7 items-center">
+					<WorkedToggle
+						failed={endedFailing(group)}
+						open={open}
+						onToggle={toggle}
+					/>
 				</div>
-				{open && (
-					<div className="mt-1.5 rounded-lg border border-border bg-secondary/20 p-1.5">
-						{group.map((item) => (
-							<ToolRow key={item.id} item={item} />
-						))}
-					</div>
-				)}
-				{/* A draft saved to Slack stays in view, with Copy and Tune voice, without opening the run. */}
-				{group.map((item) => {
-					const draft = slackDraftText(item);
-					return draft && <PasteBlock key={item.id} text={draft} />;
-				})}
+				<WorkedSteps group={group} open={open} />
 			</div>
 		);
 	},
 	// The array is rebuilt every render; its rows only change by reference.
-	(prev, next) =>
-		sameLead(prev.lead, next.lead) &&
-		prev.group.length === next.group.length &&
-		prev.group.every((item, i) => item === next.group[i]),
+	(prev, next) => sameGroup(prev.group, next.group),
 );
+
+const isReply = (segment: Item | Group | undefined) =>
+	!!segment && !Array.isArray(segment) && segment.kind === "text";
+
+export function hasReplyBeside(all: (Item | Group)[], index: number): boolean {
+	return isReply(all[index - 1]) || isReply(all[index + 1]);
+}
+
+interface Worked {
+	steps: Group;
+	failed: boolean;
+}
+
+/** The run that opened this reply's turn, before the reply itself. */
+export function openingRun(
+	all: (Item | Group)[],
+	index: number,
+): Group | undefined {
+	const before = all[index - 1];
+	return isReply(all[index]) &&
+		Array.isArray(before) &&
+		!isReply(all[index - 2])
+		? before
+		: undefined;
+}
+
+export function workedAround(
+	all: (Item | Group)[],
+	index: number,
+): Worked | undefined {
+	if (!isReply(all[index])) return undefined;
+	const after = all[index + 1];
+	const runs = [openingRun(all, index), after].filter(Array.isArray) as Group[];
+	return runs.length > 0
+		? { steps: runs.flat(), failed: runs.some(endedFailing) }
+		: undefined;
+}
 
 interface ItemViewProps {
 	item: Item;
+	/** What Claude ran around this reply: its toggle sits under the text. */
+	worked?: Worked;
 	refs: Map<string, string>;
 	workspaceId: string;
 	paneId?: string;
@@ -1546,6 +1606,7 @@ interface ItemViewProps {
 function sameItemView(prev: ItemViewProps, next: ItemViewProps): boolean {
 	return (
 		prev.item === next.item &&
+		sameGroup(prev.worked?.steps, next.worked?.steps) &&
 		prev.refsKey === next.refsKey &&
 		prev.workspaceId === next.workspaceId &&
 		prev.paneId === next.paneId &&
@@ -1560,18 +1621,6 @@ function sameItemView(prev: ItemViewProps, next: ItemViewProps): boolean {
 		prev.onRewrite === next.onRewrite &&
 		prev.earlierText === next.earlierText &&
 		prev.localRan === next.localRan
-	);
-}
-
-/** A lead is a fresh <ItemView> each render; compare it the way ItemView does. */
-function sameLead(prev: ReactNode, next: ReactNode): boolean {
-	return (
-		prev === next ||
-		(isValidElement(prev) &&
-			isValidElement(next) &&
-			prev.type === ItemView &&
-			next.type === ItemView &&
-			sameItemView(prev.props as ItemViewProps, next.props as ItemViewProps))
 	);
 }
 
@@ -4405,6 +4454,7 @@ function TldrCard({
 
 const ItemView = memo(function ItemView({
 	item,
+	worked,
 	refs,
 	onDo,
 	onDoAll,
@@ -4420,6 +4470,7 @@ const ItemView = memo(function ItemView({
 }: ItemViewProps) {
 	// A long latest reply opens on its TL;DR; this shows it whole.
 	const [full, setFull] = useState(false);
+	const [workedOpen, toggleWorked] = useRunOpen(worked?.steps);
 	// One query per session, shared by its items; a phone reply shows up within seconds.
 	// Only user rows read it. A query result nothing reads re-renders on every
 	// fetch, so without notifyOnChangeProps each 5s poll re-rendered every reply.
@@ -4519,6 +4570,13 @@ const ItemView = memo(function ItemView({
 				)}
 				<div className="mt-0.5 flex items-center gap-2">
 					<MessageTime at={item.at} />
+					{worked && (
+						<WorkedToggle
+							failed={worked.failed}
+							open={workedOpen}
+							onToggle={toggleWorked}
+						/>
+					)}
 					{paneId && body && (
 						<>
 							<SaveReplyButton paneId={paneId} id={item.id} text={body} />
@@ -4534,6 +4592,7 @@ const ItemView = memo(function ItemView({
 						</>
 					)}
 				</div>
+				{worked && <WorkedSteps group={worked.steps} open={workedOpen} />}
 				{placement === "card" && shown && (
 					<TldrCard tldr={shown} full={full} onToggle={toggleFull} />
 				)}
@@ -6160,22 +6219,20 @@ export function ChatView({
 						>
 							{segments(shownItems).map((segment, index, all) => {
 								const previous = all[index - 1];
-								const following = all[index + 1];
-								// A run's toggle sits at the end of the line before it.
-								if (
-									Array.isArray(segment) &&
-									!Array.isArray(previous) &&
-									previous?.kind === "text"
-								)
+								// A run's toggle sits under the reply beside it.
+								if (Array.isArray(segment) && hasReplyBeside(all, index))
 									return null;
+								const startsAfter = Array.isArray(previous)
+									? all[index - 2]
+									: previous;
 								// A reply starts after your message (or at the top); its first
 								// block carries Claude's mark, the rest line up beside it.
 								const opensReply =
 									!(!Array.isArray(segment) && segment.kind === "user") &&
-									(index === 0 ||
-										(!Array.isArray(previous) &&
-											(previous?.kind === "user" ||
-												previous?.kind === "compact")));
+									(startsAfter === undefined ||
+										(!Array.isArray(startsAfter) &&
+											(startsAfter.kind === "user" ||
+												startsAfter.kind === "compact")));
 								if (
 									!Array.isArray(segment) &&
 									(segment.kind === "user" || segment.kind === "compact")
@@ -6195,13 +6252,16 @@ export function ChatView({
 											}
 										/>
 									);
+								// A reply takes the row of the run before it, so a place
+								// saved on that row is still found.
 								const key = Array.isArray(segment)
 									? segment[0]?.id
-									: segment.id;
+									: (openingRun(all, index)?.[0]?.id ?? segment.id);
 								const itemView = !Array.isArray(segment) && (
 									<ChatPane.Provider value={paneId}>
 										<ItemView
 											item={segment}
+											worked={workedAround(all, index)}
 											refs={refs}
 											refsKey={refsKey}
 											workspaceId={workspaceId}
@@ -6247,8 +6307,6 @@ export function ChatView({
 										<div className="min-w-0 flex-1">
 											{Array.isArray(segment) ? (
 												<ToolGroup group={segment} />
-											) : Array.isArray(following) ? (
-												<ToolGroup group={following} lead={itemView} />
 											) : (
 												itemView
 											)}
