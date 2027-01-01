@@ -1896,10 +1896,13 @@ const HOST_MARK: Record<
 function HostMark({
 	paneId,
 	state,
+	quiet = false,
 	showLocal = false,
 }: {
 	paneId: string;
 	state: HostState;
+	/** Grey while connected (the session list): only a problem has a colour. */
+	quiet?: boolean;
 	/** A session on this computer wears a muted laptop (the session header), not nothing. */
 	showLocal?: boolean;
 }) {
@@ -1919,7 +1922,7 @@ function HostMark({
 				<span className="mr-1 inline-flex align-[-2px]">
 					<Icon
 						aria-label={title(host ?? "")}
-						className={cn("size-3.5", ink)}
+						className={cn("size-3.5", !(quiet && state === "live") && ink)}
 					/>
 				</span>
 			</TooltipTrigger>
@@ -2121,8 +2124,9 @@ function PriorityMark({
 }
 
 /**
- * A session's group as a chip in its colour, before the title on the card;
- * `short` is the drawer row's dot. The parent's chip carries a tree icon.
+ * A session's group as a chip in its colour, before the title on the card.
+ * The parent's chip carries a tree icon; `short` is that icon alone, grey, for
+ * the session list, where colour is kept for the status.
  */
 function GroupMark({
 	group,
@@ -2135,23 +2139,13 @@ function GroupMark({
 	const hex = GROUP_HEX[group.color];
 	const title = `Group: ${group.name}${group.leader ? " (parent)" : ""} - right-click to change`;
 	if (short)
-		return (
-			<>
-				<span
-					data-group={group.name}
-					title={title}
-					className="mr-1.5 inline-block size-2 rounded-full align-[1px]"
-					style={{ background: hex }}
-				/>
-				{group.leader && (
-					<LuNetwork
-						title={title}
-						className="mr-1 inline size-2.5 align-[-1px]"
-						style={{ color: hex }}
-					/>
-				)}
-			</>
-		);
+		return group.leader ? (
+			<LuNetwork
+				data-group={group.name}
+				title={title}
+				className="mr-1.5 inline size-3 align-[-1px] text-muted-foreground"
+			/>
+		) : null;
 	return (
 		<span
 			data-group={group.name}
@@ -3181,7 +3175,7 @@ const SwitchRow = memo(function SwitchRow({
 				"inline-flex items-center text-[12px] text-muted-foreground",
 			)}
 		>
-			<HostMark paneId={card.pane.id} state={hostState} />
+			<HostMark paneId={card.pane.id} state={hostState} quiet />
 			Remote
 		</span>
 	);
@@ -3237,13 +3231,14 @@ const SwitchRow = memo(function SwitchRow({
 			)}
 		>
 			{odinGroup && (
-				// The group's colour runs down the row's left edge, unbroken from
-				// one member to the next, like the board's group block.
+				// A line down the row's left edge, unbroken from one member to the
+				// next, says where the group ends. Grey, so the status colour beside
+				// it stands out; minimized, the group's colour is all that names it.
 				<span
 					aria-hidden
 					data-group-edge={odinGroup.name}
-					className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
-					style={{ background: GROUP_HEX[odinGroup.color] }}
+					className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-muted-foreground/40"
+					style={min ? { background: GROUP_HEX[odinGroup.color] } : undefined}
 				/>
 			)}
 			{min ? (
@@ -9920,8 +9915,7 @@ function DevBoardPage() {
 															!!group && foldedGroups.includes(group.name);
 														return (
 															<Fragment key={card.pane.id}>
-																{/* A group's run of rows opens under its name in its
-																    colour, as on the board. */}
+																{/* A group's run of rows opens under its name. */}
 																{group &&
 																	!isSwitchListMin &&
 																	group.name !==
@@ -9938,11 +9932,7 @@ function DevBoardPage() {
 																					? `Show ${group.name}`
 																					: `Hide ${group.name}`
 																			}
-																			className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-[12px] font-medium hover:brightness-125"
-																			style={{
-																				color: GROUP_HEX[group.color],
-																				boxShadow: `inset 3px 0 0 ${GROUP_HEX[group.color]}`,
-																			}}
+																			className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-[12px] font-medium text-muted-foreground shadow-[inset_3px_0_0] shadow-muted-foreground/40 hover:text-foreground"
 																		>
 																			{isFolded ? (
 																				<LuChevronRight
