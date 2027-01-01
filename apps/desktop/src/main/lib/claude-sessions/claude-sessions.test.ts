@@ -1745,6 +1745,34 @@ describe("parseTranscript - only what you said is yours", () => {
 		const [message] = parseTranscript(jsonl, 500, 6000, true);
 		expect(message.images).toEqual(["data:image/jpeg;base64,AAA"]);
 	});
+	test("an image you sent keeps its file, sent idle or mid-turn", () => {
+		const jsonl = [
+			line({
+				type: "user",
+				promptSource: "typed",
+				message: { content: [{ type: "text", text: "[Image #1] wide" }] },
+			}),
+			line({
+				type: "user",
+				isMeta: true,
+				message: {
+					content: [{ type: "text", text: "[Image: source: /tmp/a b.png]" }],
+				},
+			}),
+			line({
+				type: "attachment",
+				attachment: {
+					type: "queued_command",
+					prompt: "[Image #2]",
+					inlinedImagePaths: ["/tmp/c.png"],
+				},
+			}),
+		].join("\n");
+		expect(parseTranscript(jsonl).map((m) => m.imagePaths)).toEqual([
+			["/tmp/a b.png"],
+			["/tmp/c.png"],
+		]);
+	});
 	test("reminders go, a slash command is itself", () => {
 		expect(spokenText("hi<system-reminder>x</system-reminder>")).toBe("hi");
 		expect(spokenText("<command-name>/triage</command-name>")).toBe("/triage");

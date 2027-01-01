@@ -152,7 +152,7 @@ const baseName = (path: string) => path.split(/[\\/]/).pop() || path;
  * Where the renderer loads an attached image from: a pasted screenshot lives
  * in ~/.odin/attachments, served by name; any other image by its path.
  */
-const attachmentSrc = (path: string): string =>
+export const attachmentSrc = (path: string): string =>
 	/[\\/]\.odin[\\/]attachments[\\/][^\\/]+$/.test(path)
 		? ATTACHMENT_URL + encodeURIComponent(baseName(path))
 		: `odin-attachment://local${path.startsWith("/") ? "" : "/"}${encodeURI(path)}`;

@@ -697,6 +697,8 @@ export interface TranscriptMessage {
 	queued?: true;
 	/** Branches this session pushed from the turn this message belongs to. */
 	pushed?: string[];
+	/** Files of the images sent with it, which `text` calls [Image #N]. */
+	imagePaths?: string[];
 	/** Pasted images as data URLs, only when asked for (`withImages`). */
 	images?: string[];
 	/** A `!` command and its output, only when asked for (`withShells`). */
@@ -759,6 +761,9 @@ function pushShell(
 		shell: trimmed,
 	});
 }
+
+/** Claude Code's note of where an image you sent is. */
+const IMAGE_SOURCE = /^\[Image: source: (.+)\]$/gm;
 
 /** A message's pasted images, as data URLs. */
 function base64Images(content: unknown[]): string[] {
@@ -826,6 +831,8 @@ function messagesReader(
 	// Artifact publishes by tool_use id: the label and summary the brief shows.
 	const publishes = new Map<string, { title: string; description: string }>();
 	const isQuiet = quietCheckReader();
+	// Claude Code names an image's file in a note right after your message.
+	let asked: TranscriptMessage | undefined;
 	return {
 		messages,
 		line(line, parse) {
@@ -837,7 +844,12 @@ function messagesReader(
 			// the user's turn all the same.
 			// A background agent's notice queues the same way: only a human's counts.
 			const queued = entry.attachment as
-				| { type?: string; prompt?: unknown; origin?: { kind?: string } }
+				| {
+						type?: string;
+						prompt?: unknown;
+						origin?: { kind?: string };
+						inlinedImagePaths?: string[];
+				  }
 				| undefined;
 			if (entry.type === "attachment" && queued?.type === "queued_command") {
 				const human = !queued.origin?.kind || queued.origin.kind === "human";
@@ -849,6 +861,9 @@ function messagesReader(
 				if (text && human && !entry.isSidechain)
 					messages.push({
 						...(images.length ? { images } : {}),
+						...(queued.inlinedImagePaths?.length
+							? { imagePaths: queued.inlinedImagePaths }
+							: {}),
 						role: "user",
 						text,
 						at: typeof entry.timestamp === "string" ? entry.timestamp : null,
@@ -858,6 +873,7 @@ function messagesReader(
 			}
 			if (entry.type !== "user" && entry.type !== "assistant") return;
 			if (entry.isSidechain) return;
+			if (entry.type === "assistant") asked = undefined;
 			const message = entry.message as { content?: unknown } | undefined;
 			// A PR the session opened is its output even when the reply only says
 			// "#232": lift the url `gh pr create` printed into Claude's side of the
@@ -931,6 +947,13 @@ function messagesReader(
 			}
 			const raw = messageText(message?.content).trim();
 			if (!raw) return;
+			if (entry.isMeta && asked) {
+				const paths = [...raw.matchAll(IMAGE_SOURCE)].map(
+					([, path = ""]) => path,
+				);
+				if (paths.length)
+					asked.imagePaths = [...(asked.imagePaths ?? []), ...paths];
+			}
 			const shell =
 				withShells && entry.type === "user" && !entry.isMeta
 					? parseShell(raw)
@@ -950,12 +973,14 @@ function messagesReader(
 				withImages && entry.type === "user" && Array.isArray(message?.content)
 					? base64Images(message.content)
 					: [];
-			messages.push({
+			const said: TranscriptMessage = {
 				...(images.length ? { images } : {}),
 				role: entry.type as "user" | "assistant",
 				text: clip(text, maxChars),
 				at: typeof entry.timestamp === "string" ? entry.timestamp : null,
-			});
+			};
+			messages.push(said);
+			if (said.role === "user") asked = said;
 		},
 	};
 }

@@ -40,6 +40,7 @@ interface SafeImageProps {
 	src?: string;
 	alt?: string;
 	className?: string;
+	onError?: () => void;
 }
 
 /**
@@ -49,7 +50,7 @@ interface SafeImageProps {
  * and traversal sources are blocked to prevent local-filesystem access from
  * malicious markdown content.
  */
-export function SafeImage({ src, alt, className }: SafeImageProps) {
+export function SafeImage({ src, alt, className, onError }: SafeImageProps) {
 	if (!isSafeImageSrc(src)) {
 		return (
 			<div
@@ -62,11 +63,18 @@ export function SafeImage({ src, alt, className }: SafeImageProps) {
 		);
 	}
 
-	return <ZoomableImage src={src} alt={alt} className={className} />;
+	return (
+		<ZoomableImage
+			src={src}
+			alt={alt}
+			className={className}
+			onError={onError}
+		/>
+	);
 }
 
 /** A thumbnail by default; a click toggles it to full width, like a pasted image in the chat. */
-function ZoomableImage({ src, alt, className }: SafeImageProps) {
+function ZoomableImage({ src, alt, className, onError }: SafeImageProps) {
 	const [enlarged, setEnlarged] = useState(false);
 	return (
 		<button
@@ -81,6 +89,7 @@ function ZoomableImage({ src, alt, className }: SafeImageProps) {
 			<img
 				src={src}
 				alt={alt}
+				onError={onError}
 				className={cn(
 					"rounded-md border border-border object-contain",
 					enlarged ? "max-h-[80vh] max-w-full" : "max-h-40 max-w-60",

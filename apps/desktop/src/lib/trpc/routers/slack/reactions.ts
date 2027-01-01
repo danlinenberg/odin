@@ -83,15 +83,19 @@ export function messageBody(message: {
 const SENTRY_LINK =
 	/https:\/\/[^\s"|>\\]*sentry\.io\/(?:organizations\/[^/\s"]+\/)?issues\/\d+/g;
 
+/** The links of a message's images. */
+export const imageLinks = (files: SlackFile[] = []): string[] =>
+	files.flatMap((f) =>
+		f.mimetype?.startsWith("image/") && f.url_private ? [f.url_private] : [],
+	);
+
 function readableBody(message: {
 	text?: string;
 	attachments?: SlackAttachment[];
 	files?: SlackFile[];
 }): string {
 	if (message.text?.trim()) return message.text;
-	const images = (message.files ?? [])
-		.filter((f) => f.mimetype?.startsWith("image/") && f.url_private)
-		.map((f) => f.url_private);
+	const images = imageLinks(message.files);
 	if (!message.attachments?.length && images.length) return images.join("\n");
 	return (message.attachments ?? [])
 		.map(

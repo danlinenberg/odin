@@ -102,3 +102,15 @@ test("a message taken shows in a conversation at the read's 500-message cap", ()
 	expect(lastHeard(after)).toBe(at(500));
 	expect(lastHeard([])).toBeNull();
 });
+
+test("an image you sent is named by its file, not [Image #N]", () => {
+	const steps = stepsOf(
+		[
+			say("user", "Brief"),
+			say("assistant", "Ok"),
+			{ ...say("user", "[Image #1] too wide"), imagePaths: ["/home/me/a.png"] },
+		],
+		read,
+	);
+	expect(steps.at(-1)?.you).toBe("too wide\n/home/me/a.png");
+});
