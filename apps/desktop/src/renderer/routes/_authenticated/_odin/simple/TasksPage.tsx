@@ -14,7 +14,6 @@ import {
 	LuBan,
 	LuCheck,
 	LuClipboardCheck,
-	LuCloud,
 	LuExternalLink,
 	LuListFilter,
 	LuPlus,
@@ -63,6 +62,7 @@ import { useOdinFeeds } from "../hooks/useOdinFeeds";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { useMyTasks, useOdinTasks } from "../hooks/useOdinTasks";
 import { ConnectApps } from "./ConnectApps";
+import { RemoteCloud } from "./RemoteCloud";
 import { Repeats } from "./Repeats";
 import { RowMenu } from "./RowMenu";
 import {
@@ -1022,7 +1022,7 @@ const RemoteMark = ({ host }: { host: string }) => (
 			"flex items-center gap-1 text-[12px] text-muted-foreground",
 		)}
 	>
-		<LuCloud aria-hidden className="size-3" />
+		<RemoteCloud className="size-3" />
 		Remote
 	</span>
 );

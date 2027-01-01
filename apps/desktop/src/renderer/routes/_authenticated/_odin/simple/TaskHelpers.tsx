@@ -16,7 +16,6 @@ import {
 	LuBan,
 	LuBellPlus,
 	LuBot,
-	LuCloud,
 	LuCode,
 	LuEllipsis,
 	LuPenLine,
@@ -31,6 +30,7 @@ import { useReplyWatch, watchConditions } from "../components/ReplyWatch";
 import { Face } from "../components/TeammateFaces";
 import { useCheckOne } from "../hooks/useBacklogReview";
 import { usePaneMeta } from "../hooks/usePaneMeta";
+import { RemoteCloud } from "./RemoteCloud";
 import { SumUp } from "./SumUp";
 import { Btn, FIELD } from "./ui";
 import { useOpenInFull } from "./use-open-in-full";
@@ -96,7 +96,7 @@ function More({ row, actions, onHost: picked, onOnHost }: HelperProps) {
 			{!pane &&
 				(remote?.host ? (
 					<Toggle
-						Icon={LuCloud}
+						Icon={RemoteCloud}
 						name="Run remotely"
 						says={`On ${remote.host.name || "your remote host"}, so your computer can sleep`}
 						on={onHost}
@@ -104,7 +104,7 @@ function More({ row, actions, onHost: picked, onOnHost }: HelperProps) {
 					/>
 				) : (
 					<Tile
-						Icon={LuCloud}
+						Icon={RemoteCloud}
 						name="Run remotely"
 						says="On another computer, so yours can sleep"
 						end={
@@ -116,7 +116,7 @@ function More({ row, actions, onHost: picked, onOnHost }: HelperProps) {
 				))}
 			{pane?.odinRemote && (
 				<Tile
-					Icon={LuCloud}
+					Icon={RemoteCloud}
 					name="Runs remotely"
 					says="It goes on when your computer sleeps"
 				/>

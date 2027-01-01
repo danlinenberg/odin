@@ -1,6 +1,6 @@
 import { cn } from "@odin/ui/utils";
 import { type ReactNode, useEffect, useState } from "react";
-import { LuCheck, LuCloud, LuExternalLink, LuStar } from "react-icons/lu";
+import { LuCheck, LuExternalLink, LuStar } from "react-icons/lu";
 import { emojify } from "renderer/lib/emoji";
 import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { openUrl } from "renderer/stores/in-app-browser";
@@ -17,6 +17,7 @@ import { sessionIdOf, sessionIdsOn, useShowOnScreen } from "../hooks/on-screen";
 import { useDone } from "../hooks/useDone";
 import { priorityOf, useOdinTasks } from "../hooks/useOdinTasks";
 import { usePendingFocus } from "../hooks/usePendingFocus";
+import { RemoteCloud } from "./RemoteCloud";
 import { type SimpleStatus, STATUS_LABEL, sourceRating } from "./simple-rows";
 import { startTask } from "./start-task";
 import { TaskBrief } from "./TaskBrief";
@@ -226,7 +227,7 @@ function Facts({ row, context }: { row: SimpleRow; context: TaskContext }) {
 					<Fact name="Runs on">
 						{row.pane.odinRemote ? (
 							<>
-								<LuCloud aria-hidden className="size-3" />
+								<RemoteCloud className="size-3" />
 								{row.pane.odinRemote}
 							</>
 						) : (
