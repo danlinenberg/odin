@@ -1640,6 +1640,16 @@ await step(
 		if (!(await page<boolean>(`!!__find("textarea", "New task")`)))
 			throw new Error("no box for a new task");
 		await pasteImage("New task");
+		await fill('textarea[aria-label="New task"]', "/loo");
+		await waitForText("/loop");
+		await page(
+			`__find("textarea", "New task").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }))`,
+		);
+		await sleep(200);
+		const picked = await page<string>(`__find("textarea", "New task")?.value`);
+		if (picked !== "/loop ")
+			throw new Error(`Tab on a skill left "${picked}" in the New task box`);
+		await fill('textarea[aria-label="New task"]', "");
 		await click("button", "Cancel");
 		// Start answers at once: the session comes up behind the open task.
 		await click("button", "New task");
