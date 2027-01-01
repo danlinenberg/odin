@@ -8,6 +8,10 @@
 			"types": "./src/index.ts",
 			"default": "./src/index.ts"
 		},
+		"./insert-slack-reaction": {
+			"types": "./src/insert-slack-reaction.ts",
+			"default": "./src/insert-slack-reaction.ts"
+		},
 		"./schema": {
 			"types": "./src/schema/index.ts",
 			"default": "./src/schema/index.ts"
@@ -20,6 +24,7 @@
 	"scripts": {
 		"clean": "git clean -xdf .cache .turbo dist node_modules",
 		"generate": "drizzle-kit generate",
+		"test": "bun test",
 		"typecheck": "tsc --noEmit --emitDeclarationOnly false"
 	},
 	"dependencies": {

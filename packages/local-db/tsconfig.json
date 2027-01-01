@@ -1,6 +1,7 @@
 {
 	"extends": "@odin/typescript/internal-package.json",
 	"compilerOptions": {
+		"types": ["bun-types"],
 		"paths": {
 			"@/*": ["./src/*"]
 		}
