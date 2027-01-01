@@ -13,8 +13,6 @@ import {
 import {
 	LuBan,
 	LuCheck,
-	LuChevronDown,
-	LuChevronRight,
 	LuClipboardCheck,
 	LuCloud,
 	LuExternalLink,
@@ -50,7 +48,15 @@ import { useTeammate } from "../components/PersonChip";
 import { PILL } from "../components/pill";
 import { dueLabel, dueTone } from "../components/Reminders";
 import { useAttachments } from "../components/TaskBox";
-import { Face, TeammateFaces } from "../components/TeammateFaces";
+import {
+	CHIP,
+	EDGE,
+	GroupHeading,
+	STACK,
+	TaskPicture,
+	type Tone,
+} from "../components/TaskList";
+import { TeammateFaces } from "../components/TeammateFaces";
 import { DROPPED_BY_HAND, useReview } from "../hooks/useBacklogReview";
 import { useDone } from "../hooks/useDone";
 import { useOdinFeeds } from "../hooks/useOdinFeeds";
@@ -774,10 +780,6 @@ const sourceLabel = (source: string) => (source === "Tasks" ? "Mine" : source);
 const sourceName = (source: string) =>
 	source === "Tasks" ? "Added in Odin" : source;
 
-const CHIP = "shrink-0 rounded-[5px] px-1.5 py-px font-medium";
-
-type Tone = "attention" | "working" | "brand" | "success" | "neutral";
-
 /** Whose turn a group is, as Odin's own colours say it everywhere. */
 const TONE: Record<string, Tone> = {
 	needs: "attention",
@@ -785,69 +787,6 @@ const TONE: Record<string, Tone> = {
 	progress: "working",
 	tonight: "brand",
 };
-
-/** A group's rows: one card, with the group's colour down its left edge. */
-const STACK =
-	"divide-y divide-border overflow-hidden rounded-lg border border-l-[3px] border-border bg-card";
-const EDGE: Record<Tone, string> = {
-	attention: "border-l-attention",
-	working: "border-l-working",
-	brand: "border-l-primary",
-	success: "border-l-success",
-	neutral: "border-l-muted-foreground/50",
-};
-const INK: Record<Tone, string> = {
-	attention: "text-attention-ink",
-	working: "text-working-ink",
-	brand: "text-primary-ink",
-	success: "text-success-ink",
-	neutral: "text-foreground",
-};
-
-function GroupHeading({
-	title,
-	hint,
-	count,
-	tone = "neutral",
-	folded = false,
-	onFold,
-}: {
-	title: string;
-	hint?: string;
-	count: number;
-	tone?: Tone;
-	folded?: boolean;
-	/** Left out: the group doesn't fold. */
-	onFold?: () => void;
-}) {
-	const Chevron = folded ? LuChevronRight : LuChevronDown;
-	return (
-		<h2 className="sticky top-0 z-10 bg-background">
-			<button
-				type="button"
-				disabled={!onFold}
-				aria-expanded={!folded}
-				aria-label={`${title}, ${count}`}
-				onClick={onFold}
-				className="flex w-full items-baseline gap-2 px-1 pt-4 pb-2 text-left text-[15px] outline-none focus-visible:underline"
-			>
-				<span className={cn("shrink-0 font-semibold", INK[tone])}>{title}</span>
-				<span className="text-[13px] text-soft-foreground tabular-nums">
-					{count}
-				</span>
-				<span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">
-					{hint}
-				</span>
-				{onFold && (
-					<Chevron
-						className="size-3.5 shrink-0 self-center text-muted-foreground"
-						aria-hidden
-					/>
-				)}
-			</button>
-		</h2>
-	);
-}
 
 /** What happens next, for a row with nothing more exact to say. */
 const NEXT: Record<SimpleStatus, string> = {
@@ -945,16 +884,8 @@ function TaskRow({
 								STATUS_DOT[row.status],
 							)}
 						/>
-					) : row.person ? (
-						<Face
-							name={row.person}
-							photo={photo}
-							className="size-7 text-[12px]"
-						/>
 					) : (
-						<span className="flex size-7 items-center justify-center rounded-full bg-secondary text-muted-foreground">
-							<Icon aria-hidden className="size-3.5" />
-						</span>
+						<TaskPicture name={row.person} photo={photo} Icon={Icon} />
 					)}
 				</label>
 				<button

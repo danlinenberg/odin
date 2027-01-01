@@ -56,8 +56,8 @@ describe("sessionListControls", () => {
 		expect(sessionListControls(MIN_SESSION_LIST_W)).toBe("tight");
 	});
 
-	test("the default width shows icons with the full sort labels", () => {
-		expect(sessionListControls(DEFAULT_SESSION_LIST_W)).toBe("icons");
+	test("the default width shows the worded buttons", () => {
+		expect(sessionListControls(DEFAULT_SESSION_LIST_W)).toBe("full");
 	});
 });
 

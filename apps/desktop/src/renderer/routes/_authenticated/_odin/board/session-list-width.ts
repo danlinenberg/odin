@@ -3,7 +3,7 @@ export const SESSION_LIST_WIDTH_KEY = "odin:drawer-sessions-width";
 /** The narrowest the header still fits once it is down to icons and short sort
  * labels: 166px measured in the built app, plus the list's border. */
 export const MIN_SESSION_LIST_W = 168;
-export const DEFAULT_SESSION_LIST_W = 210;
+export const DEFAULT_SESSION_LIST_W = 340;
 /** The list never takes more than this share of the panel it sits in:
  * wider and it eats the room the chat and brief need. */
 export const MAX_SESSION_LIST_SHARE = 0.5;
