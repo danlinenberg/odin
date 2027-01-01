@@ -12,6 +12,7 @@ import {
 	useNewProject,
 } from "./file-under";
 import { LibraryList, useLibraryItems, useResourceProject } from "./library";
+import { isJunk } from "./library-search";
 import { projectSections } from "./project-sections";
 import { useProjectItems } from "./use-project-items";
 
@@ -40,7 +41,9 @@ function ProjectsPage() {
 	const resources = new Map<string, number>();
 	const unfiled = library.items.filter((item) => {
 		const id = projectOfItem(item);
-		if (id) resources.set(id, (resources.get(id) ?? 0) + 1);
+		// A filed item counts whatever it is; one a session brought, if it's a resource.
+		if (id && (projectOf[item.key] || !isJunk(item)))
+			resources.set(id, (resources.get(id) ?? 0) + 1);
 		return !id;
 	});
 	const newProject = (

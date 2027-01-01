@@ -54,6 +54,22 @@ describe("libraryLinksIn", () => {
 		]);
 	});
 
+	it("skips a Notion chat and a bare link to a block", () => {
+		const id = "0123456789abcdef0123456789abcdef";
+		expect(
+			libraryLinksIn(
+				[
+					{
+						role: "user",
+						text: `https://app.notion.com/chat?t=${id} https://app.notion.com/p/${id}#${"f".repeat(32)}`,
+						at: null,
+					},
+				],
+				session,
+			),
+		).toEqual([]);
+	});
+
 	it("names an artifact by its first mention or its markdown label", () => {
 		const [first] = libraryLinksIn(
 			[
@@ -200,6 +216,9 @@ describe("viewedLinksReader", () => {
 					"https://signin.example.com/platform/resetpassword?h=1",
 					"https://cfp.example.com/#/activate?key=abc",
 					"https://share.1password.com/s#abc",
+					"https://github.com/signup",
+					"https://www.linkedin.com/comm/in/alex?lipi=x",
+					"https://www.google.com/url?q=https://example.com/invite",
 					"https://github.com/settings/notifications?email_token=x",
 					"https://github.com/acme/app/pull/new/feat/x",
 					"https://example.com/releases/app-1.0.pkg",

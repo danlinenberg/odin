@@ -39,6 +39,32 @@ describe("isJunk", () => {
 		).toBe(true);
 	});
 
+	it("flags a ticket, pull request or call a session came across", () => {
+		const row = (url: string, found = true) =>
+			isJunk({ source: "link", title: "Fix the login timeout", url, found });
+		for (const url of [
+			"https://acme.atlassian.net/browse/APP-1",
+			"https://github.com/acme/app/pull/7",
+			"https://github.com/acme/app/actions/runs/1",
+			"https://acme.zendesk.com/agent/tickets/1",
+			"https://acme.sentry.io/issues/1/",
+			"https://linear.app/acme/issue/APP-1/fix",
+			"https://app.clickup.com/t/abc",
+			"https://acme.zoom.us/j/1",
+		]) {
+			expect(row(url)).toBe(true);
+			// One you kept to read is yours to keep.
+			expect(row(url, false)).toBe(false);
+		}
+		for (const url of [
+			"https://acme.atlassian.net/wiki/spaces/ENG/pages/1/Runbook",
+			"https://github.com/acme/app",
+			"https://github.com/acme/app/blob/main/README.md",
+			"https://support.zendesk.com/hc/en-us/articles/1",
+		])
+			expect(row(url)).toBe(false);
+	});
+
 	it("keeps named rows, other kinds and links you added", () => {
 		expect(isJunk({ source: "artifact", title: "Q3 plan" })).toBe(false);
 		expect(

@@ -35,11 +35,12 @@ const NOTION_ID = /[0-9a-f]{32}/;
 
 /** "…/Spot-Instances-<id>" as "Spot Instances"; null for a bare /p/<id> row link. */
 function notionTitle(url: string): string | null {
-	const id = NOTION_ID.exec(url)?.[0];
+	// The path names the page: a chat's id is in ?t=, a block's in the #.
+	const path = url.split(/[?#]/)[0] ?? "";
+	const id = NOTION_ID.exec(path)?.[0];
 	if (!id) return null;
-	const slug = url
-		.split("?")[0]
-		?.split("/")
+	const slug = path
+		.split("/")
 		.pop()
 		?.replace(new RegExp(`-?${id}$`), "");
 	if (!slug || slug === "p") return null;
@@ -181,7 +182,7 @@ const TRACKING_PATH = /^\/(?:e3t\/|wf\/(?:click|open)\b|ls\/click\b)/;
 
 /** A link a visit acts on or that carries a secret: a sign-in, a reset, an invite key. */
 const ACTS_PATH =
-	/reset-?password|\/activate|\/verify|\/confirm|\/magic|\/sign-?in|\/login/i;
+	/reset-?password|\/activate|\/verify|\/confirm|\/magic|\/sign-?(?:in|up)|\/login/i;
 const ACTS_QUERY = /(?:^|[?&#])(?:key|token|code|otp|email_token)=/i;
 
 /** A site's boilerplate page, linked from every footer. */
@@ -246,6 +247,10 @@ function isResource(url: string, via = ""): boolean {
 		!parsed.hash.startsWith("#/")
 	)
 		return false;
+	// LinkedIn's own mail: invites, messages and people, and its help pages.
+	if (/mail/i.test(via) && /(?:^|\.)linkedin\.com$/.test(host)) return false;
+	// Google's redirect around another link, as a calendar invite has it.
+	if (host === "www.google.com" && path === "/url") return false;
 	if (BOILERPLATE.test(path)) return false;
 	// A link's footer origin, in its own campaign tags.
 	const params = parsed.searchParams;
