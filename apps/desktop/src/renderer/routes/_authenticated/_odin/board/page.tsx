@@ -42,7 +42,7 @@ import {
 	LuChevronLeft,
 	LuChevronRight,
 	LuCircleCheck,
-	LuCircleX,
+	LuClipboardCheck,
 	LuClock,
 	LuCode,
 	LuCoffee,
@@ -57,8 +57,6 @@ import {
 	LuLayers,
 	LuLayoutGrid,
 	LuListChecks,
-	LuLoaderCircle,
-	LuMessageCircleQuestion,
 	LuMessageSquare,
 	LuMoon,
 	LuNetwork,
@@ -92,6 +90,7 @@ import {
 } from "renderer/hotkeys";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { emojify } from "renderer/lib/emoji";
+import { formatRelativeTime } from "renderer/lib/formatRelativeTime";
 import { canClaimKeyboard } from "renderer/lib/keyboard";
 import { SlackEmoji, SlackText } from "renderer/lib/SlackEmoji";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
@@ -232,7 +231,7 @@ import {
 } from "../all/task-meta";
 import { useSearchableItems } from "../all/use-all-items";
 import { DropHint, useDropTask } from "../components/DropHint";
-import { useSearchHotkey } from "../components/FeedChrome";
+import { ROW_ICON_BUTTON, useSearchHotkey } from "../components/FeedChrome";
 import {
 	cardBody,
 	type PromptImage,
@@ -266,6 +265,14 @@ import {
 	watchingFor,
 } from "../components/ReplyWatch";
 import { QuickAddTask } from "../components/TaskBox";
+import {
+	CHIP,
+	EDGE,
+	GroupHeading,
+	STACK,
+	TaskPicture,
+	type Tone,
+} from "../components/TaskList";
 import { TeammateFaces } from "../components/TeammateFaces";
 import { TranscriptView } from "../components/TranscriptView";
 import { guardDone } from "../hooks/done-guard";
@@ -3028,6 +3035,8 @@ interface CardActions {
 	setTagMenu: (at: { paneId: string; x: number; y: number }) => void;
 	toggleStar: (paneId: string) => void;
 	markDone: (card: BoardCard) => void;
+	/** Done from the session list: the drawer stays open. */
+	doneInList: (card: BoardCard) => void;
 	/** Off the board with no toast of its own; returns the undo. */
 	endCard: (card: BoardCard) => (() => void) | undefined;
 	/** One new session carries these on as one task; they go to Done. */
@@ -3085,19 +3094,32 @@ const sameCard = (a: BoardCard, b: BoardCard) =>
 	a.workspaceId === b.workspaceId &&
 	a.repoPath === b.repoPath;
 
-/** The session list's status icon; its label shows on hover. */
-const STATUS_MARK: Record<PaneStatus, { Icon: typeof LuPlay; tone: string }> = {
-	permission: { Icon: LuMessageCircleQuestion, tone: "text-attention-ink" },
-	review: { Icon: LuCircleCheck, tone: "text-success-ink" },
-	// A turning ring, not a play triangle: the triangle read as a warning.
-	working: { Icon: LuLoaderCircle, tone: "text-working-ink" },
-	idle: { Icon: LuPause, tone: "text-muted-foreground" },
-	failed: { Icon: LuCircleX, tone: "text-danger-ink" },
+/** A section of the session list: its colour, and what it means under its name. */
+const SWITCH_SECTION: Record<PaneStatus, { tone: Tone; hint: string }> = {
+	permission: { tone: "attention", hint: "Odin waits for your answer" },
+	review: { tone: "success", hint: "check these and mark them as done" },
+	working: { tone: "working", hint: "these come back to you by themselves" },
+	idle: { tone: "neutral", hint: "put down for now" },
+	failed: { tone: "attention", hint: "" },
 };
 
+/** What happens next on a session, under its title. */
+function nextOf(card: BoardCard): string {
+	if (card.pane.odinQueued) return "Waiting for room to start";
+	if (card.pane.status === "failed") return "Failed. Open it to see why";
+	return {
+		permission: "Odin needs your answer",
+		review: "Finished. Check it and close it",
+		working: "Odin is working on it",
+		idle: "Paused. Write to Odin to go on",
+		failed: "Failed. Open it to see why",
+	}[card.status];
+}
+
 /**
- * One row of the drawer's session list. Memoized like BoardCardTile: the list
- * re-rendered every row on each board render while you read a session.
+ * One row of the drawer's session list, drawn as Simple mode's task rows.
+ * Memoized like BoardCardTile: the list re-rendered every row on each board
+ * render while you read a session.
  * A div with button semantics: a real <button> can't nest the tick box.
  * No hover card here: it opened over the session you're reading.
  */
@@ -3105,6 +3127,9 @@ const SwitchRow = memo(function SwitchRow({
 	card,
 	actions,
 	title,
+	contact,
+	age,
+	isChild,
 	hostState,
 	picked,
 	showTicks,
@@ -3116,6 +3141,11 @@ const SwitchRow = memo(function SwitchRow({
 	card: BoardCard;
 	actions: CardActions;
 	title: string;
+	contact: string | null;
+	/** How long it has been in its state. */
+	age: string | null;
+	/** One line under its parent's row. */
+	isChild: boolean;
 	hostState: HostState;
 	picked: boolean;
 	showTicks: boolean;
@@ -3132,12 +3162,37 @@ const SwitchRow = memo(function SwitchRow({
 	useEffect(() => {
 		if (open) rowRef.current?.scrollIntoView({ block: "nearest" });
 	}, [open, card.status]);
+	const person = useCardPerson(card, title, contact);
+	const { odinSource, odinRemote, odinStarred, odinGroup } = card.pane;
+	const SourceIcon = odinSource ? SECTION_ICON[odinSource] : null;
+	const marks = (
+		<>
+			<PriorityMark priority={card.pane.odinPriority} short={isChild} />
+			<WatchMark paneId={card.pane.id} />
+			<RemoteMark paneId={card.pane.id} />
+			<AgentTalkMark paneId={card.pane.id} />
+		</>
+	);
+	const remote = odinRemote && (
+		<span
+			className={cn(
+				CHIP,
+				PILL.neutral,
+				"inline-flex items-center text-[12px] text-muted-foreground",
+			)}
+		>
+			<HostMark paneId={card.pane.id} state={hostState} />
+			Remote
+		</span>
+	);
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: a real <button> can't nest the tick box <input>
 		<div
 			ref={rowRef}
 			role="button"
 			tabIndex={0}
+			aria-current={open || undefined}
+			title={min ? title : undefined}
 			onClick={(event) => {
 				// In select mode, or on ⌘-click (Ctrl on Windows), a click ticks
 				// the row instead of opening it; shift-click extends a selection.
@@ -3151,6 +3206,8 @@ const SwitchRow = memo(function SwitchRow({
 				actions.openDrawer(card);
 			}}
 			onKeyDown={(event) => {
+				// The row's own buttons and tick box take their keys themselves.
+				if (event.target !== event.currentTarget) return;
 				if (event.key === "Enter" || event.key === " ") {
 					event.preventDefault();
 					actions.openDrawer(card);
@@ -3166,39 +3223,27 @@ const SwitchRow = memo(function SwitchRow({
 				});
 			}}
 			className={cn(
-				"relative flex cursor-pointer items-center gap-2 py-1.5 text-left text-xs transition-[translate,opacity] duration-[450ms]",
-				min ? "justify-center" : "px-3",
+				"group relative flex cursor-pointer text-left outline-none transition-[translate,opacity] duration-[450ms] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+				min
+					? "items-center justify-center py-1.5"
+					: "items-start gap-2 pr-3 pl-2",
 				leaving
 					? "pointer-events-none -translate-x-6 bg-success/20 text-success-ink opacity-0"
 					: open
-						? // The open row is outlined all round, not edged and tinted
-							// like a starred row, so it reads as the selection.
-							"bg-primary/30 font-semibold text-foreground shadow-[inset_0_0_0_1.5px_var(--primary)] grey:bg-accent"
+						? "bg-accent"
 						: picked
-							? "bg-primary/10 text-foreground"
-							: "text-muted-foreground hover:bg-accent hover:text-foreground",
-				// A starred row carries an amber edge and tint, so it reads at a
-				// glance in a long list. The edge is an inset shadow, not a
-				// border, so the row's text doesn't shift.
-				card.pane.odinStarred &&
-					!leaving &&
-					!open &&
-					"shadow-[inset_2px_0_0_var(--attention)]",
-				card.pane.odinStarred &&
-					!leaving &&
-					!open &&
-					!picked &&
-					"bg-attention/10",
+							? "bg-primary/10"
+							: "hover:bg-accent/50",
 			)}
 		>
-			{card.pane.odinGroup && (
+			{odinGroup && (
 				// The group's colour runs down the row's left edge, unbroken from
 				// one member to the next, like the board's group block.
 				<span
 					aria-hidden
-					data-group-edge={card.pane.odinGroup.name}
+					data-group-edge={odinGroup.name}
 					className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
-					style={{ background: GROUP_HEX[card.pane.odinGroup.color] }}
+					style={{ background: GROUP_HEX[odinGroup.color] }}
 				/>
 			)}
 			{min ? (
@@ -3209,66 +3254,144 @@ const SwitchRow = memo(function SwitchRow({
 					}}
 				/>
 			) : (
-				showTicks && (
-					<input
-						type="checkbox"
-						aria-label={`Select ${title}`}
-						title="Select - shift-click selects a range"
-						checked={picked}
-						onChange={() => {}}
-						onClick={(event) => {
-							event.stopPropagation();
-							actions.tickRow(card.pane.id, event.shiftKey);
-						}}
-						className="size-3.5 shrink-0 cursor-pointer accent-primary"
-					/>
-				)
-			)}
-			{!min && (
-				<span className="flex min-w-0 flex-1 flex-col">
-					<span className="flex min-w-0 items-center gap-1.5">
-						{card.pane.odinStarred && (
-							<LuStar
-								title="Starred - right-click to unstar"
-								className="size-3 shrink-0 fill-current text-attention"
-							/>
+				<>
+					{/* The tick box keeps its own column, so nothing moves when it shows. */}
+					<span
+						className={cn(
+							"flex shrink-0 items-center gap-1.5",
+							isChild ? "mt-2 h-4" : "mt-2.5 h-7",
 						)}
-						<span className="truncate">
-							<GroupMark group={card.pane.odinGroup} short />
-							<PriorityMark priority={card.pane.odinPriority} short />
-							<WatchMark paneId={card.pane.id} />
-							<RemoteMark paneId={card.pane.id} />
-							<HostMark paneId={card.pane.id} state={hostState} />
-							<AgentTalkMark paneId={card.pane.id} />
-							<SlackText text={title} />
-						</span>
+					>
+						<input
+							type="checkbox"
+							aria-label={`Select ${title}`}
+							title="Select - shift-click selects a range"
+							checked={picked}
+							onChange={() => {}}
+							onClick={(event) => {
+								event.stopPropagation();
+								actions.tickRow(card.pane.id, event.shiftKey);
+							}}
+							className={cn(
+								"size-3.5 shrink-0 cursor-pointer accent-primary",
+								!showTicks &&
+									"opacity-0 focus-visible:opacity-100 group-hover:opacity-100",
+							)}
+						/>
+						{isChild ? (
+							<span
+								aria-hidden
+								className="mr-1 ml-4 block size-2 rounded-full"
+								style={{ background: PANE_STATUS[card.status].dot }}
+							/>
+						) : (
+							// A narrow list keeps its room for the title.
+							<span className="hidden @[240px]/sessions:flex">
+								<TaskPicture
+									name={person?.name ?? null}
+									photo={person?.photo}
+									Icon={SourceIcon ?? LuClipboardCheck}
+								/>
+							</span>
+						)}
 					</span>
-					<LedBy paneId={card.pane.id} actions={actions} />
-					<WatchRowLine paneId={card.pane.id} />
-				</span>
+					<span
+						className={cn(
+							"flex min-w-0 flex-1 flex-col",
+							isChild ? "py-1.5" : "py-2.5",
+						)}
+					>
+						<span className="flex min-w-0 items-baseline gap-2">
+							<span
+								dir="auto"
+								className={cn(
+									"min-w-0 flex-1 break-words leading-snug text-foreground",
+									isChild
+										? "truncate text-[13px]"
+										: "line-clamp-2 text-[14px] font-semibold",
+								)}
+							>
+								{isChild && marks}
+								{odinGroup?.leader && <GroupMark group={odinGroup} short />}
+								<SlackText text={title} />
+							</span>
+							{odinStarred && (
+								<LuStar
+									title="Starred - right-click to unstar"
+									className="size-3 shrink-0 self-center fill-current text-attention"
+								/>
+							)}
+							{isChild && remote}
+							{age && (
+								<span
+									title={`${PANE_STATUS[card.status].label} for ${age}`}
+									className="shrink-0 text-[12px] text-muted-foreground tabular-nums group-hover:invisible"
+								>
+									{age}
+								</span>
+							)}
+						</span>
+						{!isChild && (
+							<span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] text-muted-foreground">
+								{remote}
+								<span className="inline-flex shrink-0 items-center empty:hidden [&>*]:mr-0 [&>*+*]:ml-1.5">
+									{marks}
+								</span>
+								{person && SourceIcon && (
+									<SourceIcon aria-hidden className="size-3 shrink-0" />
+								)}
+								<span className="truncate">{nextOf(card)}</span>
+							</span>
+						)}
+						{!isChild && <LedBy paneId={card.pane.id} actions={actions} />}
+						<WatchRowLine paneId={card.pane.id} />
+					</span>
+					<span
+						className={cn(
+							"absolute right-2 hidden gap-0.5 rounded-[6px] bg-accent group-focus-within:flex group-hover:flex has-data-[state=open]:flex",
+							isChild ? "top-0.5" : "top-2",
+						)}
+					>
+						<button
+							type="button"
+							aria-label={odinStarred ? "Unstar" : "Star"}
+							title={odinStarred ? "Unstar" : "Star - pin to the top"}
+							onClick={(event) => {
+								event.stopPropagation();
+								actions.toggleStar(card.pane.id);
+							}}
+							className={ROW_ICON_BUTTON}
+						>
+							<LuStar
+								aria-hidden
+								className={cn(
+									"size-3.5",
+									odinStarred && "fill-current text-attention",
+								)}
+							/>
+						</button>
+						<button
+							type="button"
+							aria-label="Mark as done"
+							title="Done - end the session and remove it from the board"
+							onClick={(event) => {
+								event.stopPropagation();
+								actions.doneInList(card);
+							}}
+							className={ROW_ICON_BUTTON}
+						>
+							<LuCheck aria-hidden className="size-3.5" />
+						</button>
+						<RemindButton
+							onPick={(day, at) => actions.remindMe(card, day, at)}
+							className={ROW_ICON_BUTTON}
+						/>
+					</span>
+				</>
 			)}
-			{!min && <StatusIcon status={card.status} />}
 		</div>
 	);
 });
-
-function StatusIcon({ status }: { status: PaneStatus }) {
-	const { Icon, tone } = STATUS_MARK[status];
-	return (
-		<span
-			className={cn("inline-flex shrink-0 self-start pt-0.5", tone)}
-			title={PANE_STATUS[status].label}
-		>
-			{/* The span spins, not the svg: Chromium can't hand an SVG's animation
-			    to the compositor, so a spinning svg repainted the page every frame. */}
-			<span
-				className={cn("inline-flex", status === "working" && "animate-spin")}
-			>
-				<Icon className="size-3" aria-label={PANE_STATUS[status].label} />
-			</span>
-		</span>
-	);
-}
 
 /** The teammate whose face CardPerson shows. */
 function useCardTeammate(
@@ -3287,15 +3410,7 @@ function useCardTeammate(
  * Who the card's work is with: who it came from, else, on a task I wrote
  * myself, the teammate it names or links - as its Tasks row shows.
  */
-function CardPerson({
-	card,
-	title,
-	contact,
-}: {
-	card: BoardCard;
-	title: string;
-	contact: string | null;
-}) {
+function useCardPerson(card: BoardCard, title: string, contact: string | null) {
 	const about = useCardTeammate(card, title, contact);
 	const name = contact ?? about?.name;
 	if (!name) return null;
@@ -3305,10 +3420,24 @@ function CardPerson({
 		(card.pane.odinSource === "pr"
 			? `https://github.com/${encodeURIComponent(name)}.png?size=48`
 			: undefined);
+	return { name, photo };
+}
+
+function CardPerson({
+	card,
+	title,
+	contact,
+}: {
+	card: BoardCard;
+	title: string;
+	contact: string | null;
+}) {
+	const person = useCardPerson(card, title, contact);
+	if (!person) return null;
 	return (
 		<span className="inline-flex min-w-0 items-center gap-1 font-medium text-soft-foreground">
-			<PersonMark name={name} photo={photo} />
-			<span className="truncate">{name}</span>
+			<PersonMark name={person.name} photo={person.photo} />
+			<span className="truncate">{person.name}</span>
 		</span>
 	);
 }
@@ -5819,6 +5948,16 @@ function DevBoardPage() {
 		!isSwitchListMin &&
 		card.pane.id !== drawerCard?.pane.id &&
 		foldedGroups.includes(card.pane.odinGroup?.name ?? "");
+	// By status, one card of rows each, as Simple mode's task list; ungrouped,
+	// one card for them all.
+	const switchSections = isSwitchGrouped
+		? (["permission", "review", "working"] as const)
+				.map((status) => ({
+					status,
+					cards: switchCards.filter((card) => card.status === status),
+				}))
+				.filter((section) => section.cards.length > 0)
+		: [{ status: null, cards: switchCards }];
 	// The rows as shown, top to bottom: ⌘⌥↑/↓ walk them, and a shift-click
 	// ticks a run of them.
 	const switchRows = (
@@ -8043,11 +8182,15 @@ function DevBoardPage() {
 	// The drawer's Done stays in the drawer: the next session opens and the
 	// finished row fades out of the side list before it ends.
 	const [leavingPaneId, setLeavingPaneId] = useState<string | null>(null);
-	const switchRow = (card: BoardCard) => (
+	const switchRow = (card: BoardCard, isChild = false) => (
 		<SwitchRow
+			key={card.pane.id}
 			card={card}
 			actions={cardActions}
 			title={cardTitle(card)}
+			contact={cardContact(card)}
+			age={statusAt(card) ? formatRelativeTime(statusAt(card)) : null}
+			isChild={isChild}
 			hostState={hostStateOf(card.pane.id)}
 			picked={pickedIds.has(card.pane.id)}
 			showTicks={showTicks}
@@ -8568,6 +8711,7 @@ function DevBoardPage() {
 		setTagMenu: (at) => cardActionsRef.current?.setTagMenu(at),
 		toggleStar: (paneId) => cardActionsRef.current?.toggleStar(paneId),
 		markDone: (card) => cardActionsRef.current?.markDone(card),
+		doneInList: (card) => cardActionsRef.current?.doneInList(card),
 		endCard: (card) => cardActionsRef.current?.endCard(card),
 		mergeCards: (cards) => cardActionsRef.current?.mergeCards(cards),
 		remindMe: (card, day, at) =>
@@ -8656,6 +8800,7 @@ function DevBoardPage() {
 		setTagMenu,
 		toggleStar,
 		markDone: (card) => guardCards([card], () => markDone(card)),
+		doneInList: (card) => guardCards([card], () => doneAnywhere(card)),
 		endCard: (card) => {
 			setDrawerCard((open) => (open?.pane.id === card.pane.id ? null : open));
 			return endCard(card);
@@ -9532,14 +9677,14 @@ function DevBoardPage() {
 									<nav
 										aria-label="Sessions"
 										className={cn(
-											"hidden shrink-0 flex-col overflow-y-auto border-r border-border py-1.5 @3xl:flex",
+											"hidden shrink-0 flex-col overflow-y-auto border-r border-border pb-1.5 @3xl:flex",
 											isSwitchListMin && "w-8",
 										)}
 										style={
 											isSwitchListMin ? undefined : { width: switchListWidth }
 										}
 									>
-										<div className="mb-1 flex h-6 shrink-0 items-center">
+										<div className="mt-1.5 mb-1 flex h-6 shrink-0 items-center">
 											{!isSwitchListMin && (
 												<button
 													type="button"
@@ -9652,7 +9797,7 @@ function DevBoardPage() {
 											</div>
 										)}
 										{!isSwitchListMin && pickedRowIds.length > 0 && (
-											<div className="sticky top-0 z-10 mx-2 mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-primary/40 bg-secondary px-2 py-1 text-[11px] text-muted-foreground">
+											<div className="sticky top-0 z-20 mx-2 mb-1 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-primary/40 bg-secondary px-2 py-1 text-[11px] text-muted-foreground">
 												<span className="font-semibold text-foreground">
 													{pickedRowIds.length} selected
 												</span>
@@ -9731,119 +9876,141 @@ function DevBoardPage() {
 												</button>
 											</div>
 										)}
-										{switchCards.map((card, index) => {
-											const prev = switchCards[index - 1];
-											const group = card.pane.odinGroup;
-											// A group's run of rows opens under its name in its
-											// colour, as on the board.
-											const groupStarts =
-												!!group &&
-												!isSwitchListMin &&
-												(group.name !== prev?.pane.odinGroup?.name ||
-													(isSwitchGrouped && card.place !== prev?.place));
-											return (
-												<Fragment key={card.pane.id}>
-													{isSwitchGrouped &&
-														card.place !== prev?.place &&
-														(isSwitchListMin ? (
-															index > 0 && (
-																<div className="mx-2 my-1 border-t border-border" />
-															)
-														) : (
-															<div
-																className={cn(
-																	// A rule to the edge and a count mark the status as the
-																	// section: the group names below sit inside it.
-																	"mb-1 flex items-center gap-2 px-3 text-[11px] font-bold uppercase tracking-[.6px]",
-																	index > 0 ? "mt-4" : "mt-2",
-																	// The status's own colour, as its icon on the rows below.
-																	STATUS_MARK[card.place].tone,
-																)}
-															>
-																{PANE_STATUS[card.place].label}
-																<span className="font-medium opacity-70">
-																	{
-																		switchCards.filter(
-																			(c) => c.place === card.place,
-																		).length
-																	}
-																</span>
-																<span className="h-px flex-1 bg-current opacity-25" />
-															</div>
-														))}
-													{groupStarts && (
-														<button
-															type="button"
-															data-group-head={group.name}
-															onClick={() => toggleGroupFold(group.name)}
-															aria-expanded={!foldedGroups.includes(group.name)}
-															title={
-																foldedGroups.includes(group.name)
-																	? `Show ${group.name}`
-																	: `Hide ${group.name}`
-															}
-															// Sentence case and lighter than the status header above, so a
-															// group reads as a part of that status, not a status itself.
-															className="mt-1 flex w-full items-center gap-1.5 border-l-[3px] pt-1 pr-3 pl-[9px] text-left text-[11px] font-medium hover:brightness-125"
-															style={{
-																color: GROUP_HEX[group.color],
-																borderColor: GROUP_HEX[group.color],
-															}}
-														>
-															{foldedGroups.includes(group.name) ? (
-																<LuChevronRight
-																	className="size-3 shrink-0"
-																	aria-hidden
-																/>
-															) : (
-																<LuChevronDown
-																	className="size-3 shrink-0"
-																	aria-hidden
-																/>
-															)}
-															<span className="truncate">{group.name}</span>
-															<span className="opacity-70">
-																{
-																	switchCards.filter(
-																		(c) =>
-																			c.pane.odinGroup?.name === group.name &&
-																			(!isSwitchGrouped ||
-																				c.place === card.place),
-																	).length
-																}
-															</span>
-														</button>
-													)}
-													{!isFoldedAway(card) && switchRow(card)}
-												</Fragment>
-											);
-										})}
-										{idleSwitchCards.length > 0 &&
-											(isSwitchListMin ? (
-												isIdleSwitchOpen && (
-													<div className="mx-2 my-1 border-t border-border" />
-												)
-											) : (
-												<button
-													type="button"
-													onClick={toggleIdleSwitch}
-													aria-expanded={isIdleSwitchOpen}
-													className="mt-2 mb-0.5 flex items-center gap-1 px-3 text-left text-[10px] font-semibold uppercase tracking-[.4px] text-muted-foreground hover:text-foreground"
-												>
-													{isIdleSwitchOpen ? (
-														<LuChevronDown className="size-3" />
+										{switchSections.map(({ status, cards }, at) => (
+											<section
+												key={status ?? "all"}
+												className={cn(
+													"shrink-0",
+													!status && "mt-2",
+													!isSwitchListMin && "@container/sessions px-2",
+												)}
+											>
+												{status &&
+													(isSwitchListMin ? (
+														at > 0 && (
+															<div className="mx-2 my-1 border-t border-border" />
+														)
 													) : (
-														<LuChevronRight className="size-3" />
+														<GroupHeading
+															title={PANE_STATUS[status].label}
+															hint={SWITCH_SECTION[status].hint}
+															count={cards.length}
+															tone={SWITCH_SECTION[status].tone}
+															className="bg-tertiary grey:bg-background"
+														/>
+													))}
+												<div
+													className={cn(
+														!isSwitchListMin && [
+															STACK,
+															EDGE[
+																status ? SWITCH_SECTION[status].tone : "neutral"
+															],
+														],
 													)}
-													{PANE_STATUS.idle.label} ({idleSwitchCards.length})
-												</button>
-											))}
-										{isIdleSwitchOpen &&
-											idleSwitchCards.map((card) => (
-												<Fragment key={card.pane.id}>
-													{switchRow(card)}
-												</Fragment>
-											))}
+												>
+													{cards.map((card, index) => {
+														const group = card.pane.odinGroup;
+														const mates = group
+															? cards.filter(
+																	(c) => c.pane.odinGroup?.name === group.name,
+																)
+															: [];
+														const isFolded =
+															!!group && foldedGroups.includes(group.name);
+														return (
+															<Fragment key={card.pane.id}>
+																{/* A group's run of rows opens under its name in its
+																    colour, as on the board. */}
+																{group &&
+																	!isSwitchListMin &&
+																	group.name !==
+																		cards[index - 1]?.pane.odinGroup?.name && (
+																		<button
+																			type="button"
+																			data-group-head={group.name}
+																			onClick={() =>
+																				toggleGroupFold(group.name)
+																			}
+																			aria-expanded={!isFolded}
+																			title={
+																				isFolded
+																					? `Show ${group.name}`
+																					: `Hide ${group.name}`
+																			}
+																			className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-[12px] font-medium hover:brightness-125"
+																			style={{
+																				color: GROUP_HEX[group.color],
+																				boxShadow: `inset 3px 0 0 ${GROUP_HEX[group.color]}`,
+																			}}
+																		>
+																			{isFolded ? (
+																				<LuChevronRight
+																					className="size-3 shrink-0"
+																					aria-hidden
+																				/>
+																			) : (
+																				<LuChevronDown
+																					className="size-3 shrink-0"
+																					aria-hidden
+																				/>
+																			)}
+																			<span className="truncate">
+																				{group.name}
+																			</span>
+																			<span className="opacity-70">
+																				{mates.length}
+																			</span>
+																		</button>
+																	)}
+																{!isFoldedAway(card) &&
+																	switchRow(
+																		card,
+																		// One line under its parent, when that is right here.
+																		!!group &&
+																			!group.leader &&
+																			mates.some(
+																				(c) => c.pane.odinGroup?.leader,
+																			),
+																	)}
+															</Fragment>
+														);
+													})}
+												</div>
+											</section>
+										))}
+										{idleSwitchCards.length > 0 && (
+											<section
+												className={cn(
+													"shrink-0",
+													!isSwitchListMin && "@container/sessions px-2",
+												)}
+											>
+												{isSwitchListMin ? (
+													isIdleSwitchOpen && (
+														<div className="mx-2 my-1 border-t border-border" />
+													)
+												) : (
+													<GroupHeading
+														title={PANE_STATUS.idle.label}
+														hint={SWITCH_SECTION.idle.hint}
+														count={idleSwitchCards.length}
+														folded={!isIdleSwitchOpen}
+														onFold={toggleIdleSwitch}
+														className="bg-tertiary grey:bg-background"
+													/>
+												)}
+												{isIdleSwitchOpen && (
+													<div
+														className={cn(
+															!isSwitchListMin && [STACK, EDGE.neutral],
+														)}
+													>
+														{idleSwitchCards.map((card) => switchRow(card))}
+													</div>
+												)}
+											</section>
+										)}
 									</nav>
 									{/* Drag the list's right edge to widen it, double-click
 											    for the default width. Outside the nav: inside, it
