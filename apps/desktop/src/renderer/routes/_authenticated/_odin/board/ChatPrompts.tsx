@@ -5,6 +5,7 @@ import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { openUrl } from "renderer/stores/in-app-browser";
 import { BUTTON } from "../components/pill";
 import { COMPACT_MARKDOWN } from "../components/TranscriptView";
+import { lockWhileAnswering } from "./menu-lock";
 import {
 	answerKeys,
 	answerText,
@@ -263,7 +264,7 @@ export function ScreenMenuCard({
 	onPick,
 }: {
 	menu: ScreenMenu;
-	onKeys: (keys: string[]) => void;
+	onKeys: (keys: string[]) => Promise<unknown>;
 	/** Picks a row and says whether Enter went out; without it the keys go blind. */
 	onPick?: (index: number) => Promise<boolean>;
 }) {
@@ -284,14 +285,12 @@ export function ScreenMenuCard({
 						key={`${index}-${option}`}
 						type="button"
 						disabled={sent}
-						onClick={() => {
-							setSent(true);
-							if (onPick)
-								void onPick(index).then((picked) => {
-									if (!picked) setSent(false);
-								});
-							else onKeys(menuKeys(menu, index));
-						}}
+						onClick={() =>
+							void lockWhileAnswering(
+								() => (onPick ? onPick(index) : onKeys(menuKeys(menu, index))),
+								setSent,
+							)
+						}
 						className={cn(
 							"max-w-full rounded-lg border px-3 py-1.5 text-left text-[13px] font-medium disabled:opacity-60",
 							index === menu.selected
@@ -306,10 +305,9 @@ export function ScreenMenuCard({
 					<button
 						type="button"
 						disabled={sent}
-						onClick={() => {
-							setSent(true);
-							onKeys(["\x1b"]);
-						}}
+						onClick={() =>
+							void lockWhileAnswering(() => onKeys(["\x1b"]), setSent)
+						}
 						className="rounded-lg px-3 py-1.5 text-[13px] text-muted-foreground hover:text-foreground disabled:opacity-60"
 					>
 						{menu.escape}

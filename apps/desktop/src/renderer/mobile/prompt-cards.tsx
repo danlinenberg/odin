@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { lockWhileAnswering } from "../routes/_authenticated/_odin/board/menu-lock";
 import {
 	answerKeys,
 	chatAboutKeys,
@@ -214,7 +215,7 @@ export function MenuCard({
 	onKeys,
 }: {
 	menu: ScreenMenu;
-	onKeys: (keys: string[]) => void;
+	onKeys: (keys: string[]) => Promise<unknown>;
 }) {
 	const [sent, setSent] = useState(false);
 	return (
@@ -231,10 +232,12 @@ export function MenuCard({
 						key={`${index}-${choice}`}
 						type="button"
 						disabled={sent}
-						onClick={() => {
-							setSent(true);
-							onKeys(menuKeys(menu, index));
-						}}
+						onClick={() =>
+							void lockWhileAnswering(
+								() => onKeys(menuKeys(menu, index)),
+								setSent,
+							)
+						}
 						className={option(index === menu.selected)}
 					>
 						{choice}

@@ -1568,7 +1568,7 @@ function Session({ paneId }: { paneId: string }) {
 	});
 	const keys = phone.keys.useMutation({ onSuccess: refetch });
 	const sendKeys = (sequence: string[]) =>
-		keys.mutate({ paneId, keys: sequence });
+		keys.mutateAsync({ paneId, keys: sequence }).catch(() => null);
 	const utils = phone.useUtils();
 	// The star moves on tap; the Mac's answer only confirms it (or undoes it).
 	const star = phone.star.useMutation({
