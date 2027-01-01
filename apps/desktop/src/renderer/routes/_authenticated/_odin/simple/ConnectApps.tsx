@@ -1,6 +1,6 @@
 import { cn } from "@odin/ui/utils";
 import { useState } from "react";
-import { LuCheck } from "react-icons/lu";
+import { LuCheck, LuLoaderCircle } from "react-icons/lu";
 import {
 	ConnectProvider,
 	PROVIDER_NAME,
@@ -10,19 +10,25 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import { FEED_TABS } from "../components/feed-counts";
 import { BUTTON } from "../components/pill";
 import { Btn } from "./ui";
+import type { SimpleRow } from "./use-simple-rows";
 
 // Drive has no sign-in of its own: Gmail's fills it.
 const APPS = FEED_TABS.flatMap((tab) =>
 	"provider" in tab && !("onlyConnected" in tab) && tab.to !== "/drive"
-		? [{ provider: tab.provider, Icon: tab.Icon }]
+		? [{ provider: tab.provider, to: tab.to, Icon: tab.Icon }]
 		: [],
 );
 
 /** The apps tasks come from, each signed in to right here. */
 export function ConnectApps({
+	rows,
+	loading,
 	onPick,
 	onDone,
 }: {
+	rows: SimpleRow[];
+	/** Names of the apps whose first tasks are on their way. */
+	loading: string[];
 	/** A sign-in opened: keep this on screen when the first tasks arrive. */
 	onPick: () => void;
 	/** Set once there are tasks to go to. */
@@ -39,10 +45,13 @@ export function ConnectApps({
 					Tasks from your apps show here too. Pick an app to connect it.
 				</p>
 				<div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
-					{APPS.map(({ provider, Icon }) => {
+					{APPS.map(({ provider, to, Icon }) => {
 						const name = PROVIDER_NAME[provider];
 						const row = status.data?.find((s) => s.provider === provider);
 						const isConnected = !!row?.configured && !row.error;
+						// Ones with no date go under Later, out of sight: say how many came.
+						const count = rows.filter((r) => r.item?.to === to).length;
+						const isLoading = loading.includes(name);
 						const isOpen = picked === provider;
 						return (
 							<button
@@ -50,7 +59,7 @@ export function ConnectApps({
 								type="button"
 								aria-label={
 									isConnected
-										? `${name} connected`
+										? `${name} connected, ${count} ${count === 1 ? "task" : "tasks"}`
 										: `${row?.configured ? "Reconnect" : "Connect"} ${name}`
 								}
 								aria-expanded={isConnected ? undefined : isOpen}
@@ -67,11 +76,16 @@ export function ConnectApps({
 							>
 								<Icon className="size-4 shrink-0" aria-hidden />
 								{name}
-								{isConnected ? (
-									<LuCheck
-										className="ml-auto size-3.5 text-success-ink"
+								{isLoading ? (
+									<LuLoaderCircle
+										className="ml-auto size-3.5 animate-spin text-working-ink"
 										aria-hidden
 									/>
+								) : isConnected ? (
+									<span className="ml-auto flex items-center gap-1.5 text-[11px] text-success-ink tabular-nums">
+										{count > 0 && count}
+										<LuCheck className="size-3.5" aria-hidden />
+									</span>
 								) : (
 									row?.error && (
 										<span className="ml-auto text-[11px] text-danger-ink">
@@ -83,6 +97,14 @@ export function ConnectApps({
 						);
 					})}
 				</div>
+				<output className="text-center text-[12px] text-working-ink empty:hidden">
+					{loading.length > 0 && (
+						<span className="animate-pulse">
+							Bringing in your tasks from{" "}
+							{new Intl.ListFormat("en").format(loading)}…
+						</span>
+					)}
+				</output>
 				{picked && (
 					<section
 						aria-label={`Connect ${PROVIDER_NAME[picked]}`}

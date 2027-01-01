@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { FEED_NOTICE_BOX } from "renderer/routes/_authenticated/_odin/components/FeedChrome";
-import { resetOdinFeeds } from "renderer/routes/_authenticated/_odin/hooks/useOdinProfile";
+import { refreshAfterConnect } from "renderer/routes/_authenticated/_odin/hooks/useOdinProfile";
 
 /**
  * Sign in to a provider - the one way into every Odin connection.
@@ -82,16 +82,15 @@ export function ConnectProvider({
 	addAccount = false,
 }: {
 	provider: Provider;
-	/** Runs after the feeds have been reset, for closing a panel and the like. */
+	/** Runs once the feeds are refreshing, for closing a panel and the like. */
 	onConnected?: () => void;
 	/** GitHub only: connect another account beside the current one. */
 	addAccount?: boolean;
 }) {
 	const queryClient = useQueryClient();
 	const done = () => {
-		// The credential changed under every feed, not just this provider's -
-		// the same refetch also repaints the Connections rows.
-		resetOdinFeeds(queryClient);
+		// Also repaints the Connections rows.
+		refreshAfterConnect(queryClient, provider);
 		onConnected?.();
 	};
 

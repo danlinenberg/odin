@@ -1,5 +1,6 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
+import type { Provider } from "renderer/components/ConnectProvider/ConnectProvider";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { DEFAULT_PROFILE_ID } from "shared/odin-profile";
 
@@ -36,6 +37,31 @@ export function resetOdinFeeds(queryClient: QueryClient): void {
 			return router !== undefined && PROFILE_SCOPED_ROUTERS.includes(router);
 		},
 	});
+}
+
+/**
+ * An app was just signed in to, in the same profile: its feed starts over, and
+ * so does one that was failing. Every other feed keeps its rows on screen.
+ * Slack's is left alone unless it is Slack that was connected: a full sync
+ * takes minutes when Slack limits it, and each app you connect would start
+ * another one.
+ */
+export function refreshAfterConnect(
+	queryClient: QueryClient,
+	provider: Provider,
+): void {
+	const startOver = new Set<Query>();
+	const refresh = new Set<Query>();
+	// Picked before the reset, which clears the error one is picked by.
+	for (const query of queryClient.getQueryCache().getAll()) {
+		const router = (query.queryKey[0] as string[] | undefined)?.[0] ?? "";
+		if (!PROFILE_SCOPED_ROUTERS.includes(router)) continue;
+		if (router === provider || query.state.status === "error")
+			startOver.add(query);
+		else if (router !== "slack") refresh.add(query);
+	}
+	void queryClient.resetQueries({ predicate: (q) => startOver.has(q) });
+	void queryClient.invalidateQueries({ predicate: (q) => refresh.has(q) });
 }
 
 export function useOdinProfile() {
