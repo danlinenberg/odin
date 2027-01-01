@@ -34,6 +34,7 @@ import { COMPACT_MARKDOWN } from "../components/TranscriptView";
 import { useBacklogReview } from "../hooks/useBacklogReview";
 import { useOdinProfile } from "../hooks/useOdinProfile";
 import { usePaneMeta } from "../hooks/usePaneMeta";
+import { WithPictures } from "./Pictures";
 import { SessionChat, useStop } from "./SessionChat";
 import { useStartingTasks } from "./start-task";
 import { Conversation, type TaskContext } from "./TaskContext";
@@ -415,26 +416,25 @@ function Origin({ row, context }: { row: SimpleRow; context: TaskContext }) {
 				.filter(Boolean)
 				.join(", ")}
 		>
-			{(text || item?.image) && (
-				<Quote>
-					{item?.image && (
-						<img
-							src={item.image}
-							alt=""
-							className="max-h-[160px] max-w-full rounded-[6px] object-contain"
-						/>
-					)}
-					{text && <Linked text={text.slice(0, 6000)} />}
-				</Quote>
-			)}
+			<WithPictures text={text.slice(0, 6000)} image={item?.image}>
+				{(words) => (
+					<Quote>
+						<Linked text={words} />
+					</Quote>
+				)}
+			</WithPictures>
 			{under && (
 				<>
 					<h4 className="mt-3 text-[12px] text-muted-foreground">
 						Description
 					</h4>
-					<Quote>
-						<Linked text={under.slice(0, 6000)} />
-					</Quote>
+					<WithPictures text={under.slice(0, 6000)}>
+						{(words) => (
+							<Quote>
+								<Linked text={words} />
+							</Quote>
+						)}
+					</WithPictures>
 				</>
 			)}
 			<Conversation key={row.key} context={context} url={row.url} />
@@ -487,9 +487,13 @@ function Past({ steps }: { steps: TimelineStep[] }) {
 const YouSaid = ({ text }: { text: string | null }) =>
 	text ? (
 		<Step marker={<You />} who="You">
-			<Quote>
-				<p className="line-clamp-4">{myWords(text)}</p>
-			</Quote>
+			<WithPictures text={myWords(text)}>
+				{(words) => (
+					<Quote>
+						<p className="line-clamp-4">{words}</p>
+					</Quote>
+				)}
+			</WithPictures>
 		</Step>
 	) : null;
 
@@ -899,11 +903,11 @@ function Reply({
 	return (
 		<>
 			{sent?.heard === heard && (
-				<output
-					dir="auto"
-					className="line-clamp-3 break-words text-[12px] text-muted-foreground"
-				>
-					On its way to Odin: {sent.text}
+				<output dir="auto" className="text-[12px] text-muted-foreground">
+					On its way to Odin:
+					<WithPictures text={sent.text}>
+						{(words) => <p className="line-clamp-3 break-words">{words}</p>}
+					</WithPictures>
 				</output>
 			)}
 			<WriteBox

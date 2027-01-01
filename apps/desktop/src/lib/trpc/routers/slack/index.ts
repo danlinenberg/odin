@@ -30,6 +30,7 @@ import {
 	channelLabel,
 	claimLaunch,
 	customEmojiUrls,
+	imageLinks,
 	isLaunchClaimed,
 	LAUNCH_REACTION,
 	mentionedUserIds,
@@ -1123,6 +1124,8 @@ async function slackMessagesAround(id: string): Promise<{
 		queued: boolean;
 		text: string;
 		files: string[];
+		/** Its images, as links the app can draw (main/index.ts). */
+		images: string[];
 	}[];
 } | null> {
 	const token = slackToken();
@@ -1147,6 +1150,9 @@ async function slackMessagesAround(id: string): Promise<{
 					)
 				).slice(0, 4000),
 				files: (message.files ?? []).map((file) => file.name ?? "File"),
+				images: imageLinks(message.files).map(
+					(link) => `odin-attachment://slack/${encodeURIComponent(link)}`,
+				),
 			})),
 		);
 		return { skipped: read.skipped, messages };

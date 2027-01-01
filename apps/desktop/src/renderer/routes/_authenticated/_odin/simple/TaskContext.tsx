@@ -9,6 +9,7 @@ import { Linked } from "../all/TaskDetails";
 import { useTaskMeta } from "../all/task-meta";
 import { useTeammate } from "../components/PersonChip";
 import { Face } from "../components/TeammateFaces";
+import { Pictures } from "./Pictures";
 import { Part } from "./TaskBrief";
 import { contextText, shownFacts, worthBrief } from "./task-context";
 import type { SimpleRow } from "./use-simple-rows";
@@ -221,7 +222,7 @@ type ShownMessage = NonNullable<
 	TaskContext["conversation"]["data"]
 >["messages"][number];
 
-function Message({ ts, who, me, queued, text, files }: ShownMessage) {
+function Message({ ts, who, me, queued, text, files, images }: ShownMessage) {
 	const photo = useTeammate(who)?.photo;
 	return (
 		<li
@@ -247,6 +248,7 @@ function Message({ ts, who, me, queued, text, files }: ShownMessage) {
 						<Linked text={text} />
 					</p>
 				)}
+				<Pictures images={images} />
 				{files.length > 0 && (
 					<p className="mb-0.5 flex items-center gap-1 text-[12px] text-muted-foreground">
 						<LuPaperclip className="size-3 shrink-0" aria-hidden />

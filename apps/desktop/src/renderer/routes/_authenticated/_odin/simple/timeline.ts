@@ -44,8 +44,9 @@ export function stepsOf(
 				});
 			continue;
 		}
-		const text = read(message.text);
-		if (!text) continue;
+		const said = read(message.text);
+		if (!said) continue;
+		const text = withImagePaths(said, message.imagePaths);
 		if (step && !isOwnMessage(text)) continue;
 		// Two messages in a row are one ask.
 		if (step && !step.odin) {
@@ -61,6 +62,14 @@ export function stepsOf(
 	}
 	return steps;
 }
+
+/** A message with its images named by path, as you attached them. */
+const withImagePaths = (text: string, paths: string[] = []): string =>
+	paths.length === 0
+		? text
+		: [text.replace(/\[Image #\d+\]\s*/g, "").trim(), ...paths]
+				.filter(Boolean)
+				.join("\n");
 
 /**
  * When the session last took a message. Not how many it took: a transcript

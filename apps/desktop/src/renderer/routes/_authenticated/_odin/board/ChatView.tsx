@@ -2504,8 +2504,8 @@ export const withoutMediaPaths = (request: string, hidden: Set<string>) =>
 		.join("\n")
 		.trim();
 
-/** Where a file this computer or the host holds starts, as a message names it. */
-const PATH_START = /\/(?:Users|home|private|tmp|var)\//;
+/** Where a file this computer or the host holds starts, as a message names it - not a folder inside a link or a path. */
+const PATH_START = /(?<!\w)\/(?:Users|home|private|tmp|var)\//;
 
 /**
  * The image and video paths a message you typed names, wherever they fall in

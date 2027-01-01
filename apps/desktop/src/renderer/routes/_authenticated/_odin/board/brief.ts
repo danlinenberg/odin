@@ -9,6 +9,8 @@ export interface BriefMessage {
 	role: "user" | "assistant";
 	text: string;
 	at: string | null;
+	/** Files of the images sent with it, which `text` calls [Image #N]. */
+	imagePaths?: string[];
 	/** PR urls `gh pr create` printed: this session opened them. */
 	opened?: boolean;
 	/** Branches the session pushed in this turn. */
