@@ -19,8 +19,7 @@ import { resolveNotificationTarget } from "./utils/resolve-notification-target";
  *
  * STATUS MAPPING:
  * - Start → "working" (amber pulsing indicator)
- * - Compacting (PreCompact) → "working", and the chat view says "Compacting";
- *   a card parked in Idle stays there (see compactingStatus)
+ * - Compacting (PreCompact) → no change; the chat view says "Compacting"
  * - Stop → "review" (green static) if pane's tab not active, "idle" if tab is active
  * - Failed (StopFailure) → "failed" (red) - the turn died on an API error
  * - PermissionRequest → "permission" (red pulsing indicator)
@@ -100,17 +99,30 @@ export function compactedAtAfter(
 }
 
 /**
- * The status a compaction writes: Working, except on a card you parked in
- * Idle. The board types /compact into every card you park, and a compaction
- * is housekeeping, not a turn. Working dropped the park, no Stop follows a
- * compaction, and when the board's watch missed the end the screen scan moved
- * the card out of Idle into Needs you. Undefined = leave the status alone.
+ * The pane's status after an agent event. A compaction leaves it alone: mid-turn
+ * the card already says Working, and Claude also compacts by itself while it
+ * waits for you. That one is no turn, so no Stop follows it - Working stayed
+ * until your next message wherever the board's screen scan doesn't run (Simple
+ * mode).
  */
-export function compactingStatus(
-	pane: { status?: PaneStatus; odinParked?: boolean } | undefined,
+export function statusAfter(
+	eventType: AgentLifecycleEvent["eventType"],
+	current: PaneStatus | undefined,
+	watched: boolean,
 ): PaneStatus | undefined {
-	if (pane?.odinParked && (pane.status ?? "idle") === "idle") return undefined;
-	return "working";
+	switch (eventType) {
+		case "Start":
+			return "working";
+		case "PermissionRequest":
+		case "PendingQuestion":
+			return "permission";
+		case "Failed":
+			return "failed";
+		case "Stop":
+			return stopStatus(current, watched);
+		case "Compacting":
+			return current;
+	}
 }
 
 /**
@@ -229,35 +241,22 @@ export function useAgentHookListener() {
 					);
 				}
 
-				if (eventType === "Start") {
-					state.setPaneStatus(paneId, "working");
-				} else if (eventType === "Compacting") {
-					const status = compactingStatus(state.panes[paneId]);
-					if (status) state.setPaneStatus(paneId, status);
-				} else if (
-					eventType === "PermissionRequest" ||
-					eventType === "PendingQuestion"
-				) {
-					state.setPaneStatus(paneId, "permission");
-				} else if (eventType === "Failed") {
-					state.setPaneStatus(paneId, "failed");
-				} else if (eventType === "Stop") {
-					const activeTabId = state.activeTabIds[workspaceId];
-					const pane = state.panes[paneId];
-					const tabId = pane?.tabId;
-					// Tab must be active for this workspace
-					const isTabActive = tabId != null && tabId === activeTabId;
-					// Odin fork: "you watched this turn end" has to mean the URL names
-					// the workspace. Every tab is created active with its pane focused,
-					// so a `focusedPaneIds` fallback is true for every session forever -
-					// which sent the workspace's newest session to Idle when it finished
-					// instead of Done, and the newest session is the one you just
-					// launched and are waiting on.
-					const isInActiveTab =
-						isTabActive && getCurrentWorkspaceId() === workspaceId;
+				const activeTabId = state.activeTabIds[workspaceId];
+				const pane = state.panes[paneId];
+				const tabId = pane?.tabId;
+				// Tab must be active for this workspace
+				const isTabActive = tabId != null && tabId === activeTabId;
+				// Odin fork: "you watched this turn end" has to mean the URL names
+				// the workspace. Every tab is created active with its pane focused,
+				// so a `focusedPaneIds` fallback is true for every session forever -
+				// which sent the workspace's newest session to Idle when it finished
+				// instead of Done, and the newest session is the one you just
+				// launched and are waiting on.
+				const isInActiveTab =
+					isTabActive && getCurrentWorkspaceId() === workspaceId;
+				const nextStatus = statusAfter(eventType, pane?.status, isInActiveTab);
 
-					const nextStatus = stopStatus(pane?.status, isInActiveTab);
-
+				if (eventType === "Stop")
 					debugLog("agent-hooks", "Stop event:", {
 						isInActiveTab,
 						activeTabId,
@@ -267,8 +266,8 @@ export function useAgentHookListener() {
 						willSetTo: nextStatus,
 					});
 
+				if (nextStatus && eventType !== "Compacting")
 					state.setPaneStatus(paneId, nextStatus);
-				}
 			} else if (event.type === NOTIFICATION_EVENTS.TERMINAL_EXIT) {
 				// Clear transient status for unmounted panes (mounted panes handle this via stream subscription)
 				if (!paneId) return;

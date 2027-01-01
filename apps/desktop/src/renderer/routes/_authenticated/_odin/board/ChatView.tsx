@@ -5971,9 +5971,8 @@ export function ChatView({
 			: null;
 	// The hook's mark is dropped by any later hook or a reload: the screen
 	// still says it.
-	const compacting =
-		compactingSince !== null ||
-		(!!screenText && compactingOnScreen(screenText));
+	const screenCompacting = !!screenText && compactingOnScreen(screenText);
+	const compacting = compactingSince !== null || screenCompacting;
 	// A chat on screen runs Autopilot itself, so the background one steps aside.
 	useEffect(() => {
 		if (headless || !onShowTerminal) return;
@@ -6528,7 +6527,7 @@ export function ChatView({
 									</span>
 								</div>
 							)}
-						{(working || turnStarting) &&
+						{(working || turnStarting || screenCompacting) &&
 							!connecting &&
 							!prompt &&
 							!screenMenu &&

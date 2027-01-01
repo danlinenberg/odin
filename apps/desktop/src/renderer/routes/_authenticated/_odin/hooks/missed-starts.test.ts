@@ -48,3 +48,9 @@ test("leaves a session at its prompt, a parked one and a queued one alone", asyn
 		}),
 	).toEqual([]);
 });
+
+test("a finished task that compacts by itself is not a turn", async () => {
+	const screen = "✽ Compacting conversation… (37s · ↓ 4.7k tokens)";
+	expect(await repaired({ status: "review" }, { screen })).toEqual([]);
+	expect(await repaired({ status: "permission" }, { screen })).toEqual([]);
+});

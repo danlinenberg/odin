@@ -233,6 +233,14 @@ export function odinScreenWrite(
 	return current === "working" ? "permission" : undefined;
 }
 
+/**
+ * What the screen says about the turn, for code that writes a card's status. A
+ * compaction spins like a turn, but Claude also runs one while it waits for
+ * you: the card keeps the status it had.
+ */
+export const turnOnScreen = (screen: string): PaneStatus | undefined =>
+	compactingOnScreen(screen) ? undefined : odinScreenStatus(screen);
+
 /** How long the hooks must be quiet before the open session's screen may say Working. */
 export const MISSED_START_MS = 10_000;
 

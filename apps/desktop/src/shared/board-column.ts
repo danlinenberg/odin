@@ -72,10 +72,9 @@ export function withWaiting(
 	 * A question or plan is on screen (`openPrompt`); undefined = not read yet.
 	 * Only a question or plan read off the transcript keeps the card in Needs
 	 * you. A `permission` status alone says too little: open action items set
-	 * it, and so does the screen scan once a /compact ends - no Stop hook fires
-	 * after a compaction, so the scan unsticks the card from Working into
-	 * Needs you. Waiting on "not read yet" sent every compacted Ping me card
-	 * back to Needs you whenever its transcript wasn't in, with no reply.
+	 * it, and so does the screen scan when it unsticks a card whose Stop hook
+	 * never came. Waiting on "not read yet" sent those Ping me cards back to
+	 * Needs you whenever their transcript was not in, with no reply.
 	 */
 	prompting?: boolean,
 ): PaneStatus {
