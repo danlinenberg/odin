@@ -5,6 +5,7 @@ import {
 	updateOdinConfig,
 } from "../../lib/trpc/routers/odin-config";
 import { type BrowserOpener, openInBrowser } from "./browser-opener";
+import { sharedRefresh } from "./shared-refresh";
 
 /**
  * "Sign in with Airtable", on the same bounce-page pattern as Calendar: the
@@ -206,12 +207,7 @@ export async function completeAirtableOAuth(url: string): Promise<void> {
 	}
 }
 
-/** One refresh at a time: refresh tokens rotate, so two at once would burn one. */
-let refreshing: Promise<string | null> | null = null;
-
-async function refresh(): Promise<string | null> {
-	const refreshToken = readOdinConfig().airtableRefreshToken;
-	if (!refreshToken) return null;
+async function refresh(refreshToken: string): Promise<string | null> {
 	try {
 		const { json } = await tokenRequest({
 			grant_type: "refresh_token",
@@ -234,16 +230,19 @@ async function refresh(): Promise<string | null> {
  */
 export async function airtableAccessToken(): Promise<string | null> {
 	if (!hasAirtableOAuth()) return null;
-	const { airtableAccessToken: stored, airtableTokenExpiresAt } =
-		readOdinConfig();
+	const {
+		airtableAccessToken: stored,
+		airtableRefreshToken,
+		airtableTokenExpiresAt,
+	} = readOdinConfig();
 	if (
 		stored &&
 		airtableTokenExpiresAt &&
 		airtableTokenExpiresAt - REFRESH_MARGIN_MS > Date.now()
 	)
 		return stored;
-	refreshing ??= refresh().finally(() => {
-		refreshing = null;
-	});
-	return refreshing;
+	if (!airtableRefreshToken) return null;
+	return sharedRefresh(`airtable:${airtableRefreshToken}`, () =>
+		refresh(airtableRefreshToken),
+	);
 }
