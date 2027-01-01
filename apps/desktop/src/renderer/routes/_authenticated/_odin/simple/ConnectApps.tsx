@@ -12,9 +12,13 @@ import { BUTTON } from "../components/pill";
 import { Btn } from "./ui";
 import type { SimpleRow } from "./use-simple-rows";
 
-// Drive has no sign-in of its own: Gmail's fills it.
+// Google is one app here, Gmail: it fills Drive too, and Calendar stays in
+// Settings > Connections.
 const APPS = FEED_TABS.flatMap((tab) =>
-	"provider" in tab && !("onlyConnected" in tab) && tab.to !== "/drive"
+	"provider" in tab &&
+	!("onlyConnected" in tab) &&
+	tab.to !== "/drive" &&
+	tab.to !== "/calendar"
 		? [{ provider: tab.provider, to: tab.to, Icon: tab.Icon }]
 		: [],
 );

@@ -4,7 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	createProfile,
 	readOdinConfig,
+	setActiveProfile,
 	updateOdinConfig,
 } from "../../lib/trpc/routers/odin-config";
 import {
@@ -113,4 +115,17 @@ test("a spent access token is refreshed and the rotated refresh token kept", asy
 	expect(await airtableAccessToken()).toBe("at2");
 	expect(calls[0].body?.get("refresh_token")).toBe("rt1");
 	expect(readOdinConfig().airtableRefreshToken).toBe("rt2");
+});
+
+test("a profile opened during another one's refresh gets its own token", async () => {
+	globalThis.fetch = mock(async (_url: string, init?: RequestInit) => {
+		const spent = new URLSearchParams(String(init?.body)).get("refresh_token");
+		return Response.json({ access_token: `access-${spent}` });
+	}) as unknown as typeof fetch;
+	updateOdinConfig({ airtableRefreshToken: "first" });
+	const first = airtableAccessToken();
+	setActiveProfile(createProfile("Second").id);
+	updateOdinConfig({ airtableRefreshToken: "second" });
+	expect(await airtableAccessToken()).toBe("access-second");
+	expect(await first).toBe("access-first");
 });

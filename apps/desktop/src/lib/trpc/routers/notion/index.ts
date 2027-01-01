@@ -99,13 +99,22 @@ async function notionJson<T>(url: string, init: RequestInit = {}): Promise<T> {
 
 /**
  * Every database the integration can see, cached for half an hour - the list
- * barely changes, and walking it costs a request per 100 databases.
+ * barely changes, and walking it costs a request per 100 databases. Kept for
+ * one token: another profile's Notion has databases of its own.
  */
-let databaseCache: { at: number; databases: unknown[] } | null = null;
+let databaseCache: {
+	at: number;
+	token: string | null;
+	databases: unknown[];
+} | null = null;
 let databaseSearchHasMore = false;
 let recentWalk = { pages: 0, oldest: "" };
 async function listAllDatabases<T>(): Promise<T[]> {
-	if (databaseCache && Date.now() - databaseCache.at < 30 * 60_000)
+	const token = getNotionToken();
+	if (
+		databaseCache?.token === token &&
+		Date.now() - databaseCache.at < 30 * 60_000
+	)
 		return databaseCache.databases as T[];
 	const databases: T[] = [];
 	let cursor: string | undefined;
@@ -127,7 +136,7 @@ async function listAllDatabases<T>(): Promise<T[]> {
 		if (!result.has_more || !result.next_cursor) break;
 		cursor = result.next_cursor;
 	}
-	databaseCache = { at: Date.now(), databases };
+	databaseCache = { at: Date.now(), token, databases };
 	return databases;
 }
 
@@ -171,14 +180,17 @@ async function databasesWithRecentRows<T>(known: Set<string>): Promise<T[]> {
 		if (!result.has_more || !result.next_cursor) break;
 		cursor = result.next_cursor;
 	}
+	// By token too: a database one account can't read, another one may.
+	const token = getNotionToken();
 	const schemas = await Promise.all(
 		[...parents].map((id) => {
-			let schema = schemaCache.get(id);
+			const key = `${token}:${id}`;
+			let schema = schemaCache.get(key);
 			if (!schema) {
 				schema = notionJson<T>(
 					`https://api.notion.com/v1/databases/${id}`,
 				).catch(() => null);
-				schemaCache.set(id, schema);
+				schemaCache.set(key, schema);
 			}
 			return schema;
 		}),
