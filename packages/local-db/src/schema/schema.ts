@@ -467,8 +467,11 @@ export type SelectBrowserHistory = typeof browserHistory.$inferSelect;
 export const slackReactions = sqliteTable(
 	"slack_reactions",
 	{
-		/** `${channelId}:${messageTs}` - Slack's own identity for a message. */
-		id: text("id").primaryKey(),
+		/**
+		 * `${channelId}:${messageTs}` - Slack's own identity for a message. Two
+		 * profiles signed in to one workspace each have a row for it.
+		 */
+		id: text("id").notNull(),
 		/**
 		 * Which Odin profile's Slack this row came from. Rows from a profile you
 		 * aren't in are invisible AND untouched: without this the sync's
@@ -504,6 +507,7 @@ export const slackReactions = sqliteTable(
 		summaryTitle: text("summary_title"),
 	},
 	(table) => [
+		primaryKey({ columns: [table.profileId, table.id] }),
 		index("slack_reactions_first_seen_at_idx").on(table.firstSeenAt),
 		index("slack_reactions_done_at_idx").on(table.doneAt),
 	],

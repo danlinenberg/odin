@@ -372,6 +372,13 @@
       "when": 1793183290871,
       "tag": "0052_add_slack_summary_title",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "6",
+      "when": 1798800889935,
+      "tag": "0053_slack_reactions_per_profile",
+      "breakpoints": true
     }
   ]
 }

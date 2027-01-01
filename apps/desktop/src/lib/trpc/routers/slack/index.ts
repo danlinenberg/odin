@@ -1,4 +1,5 @@
 import { slackReactions } from "@odin/local-db";
+import { insertSlackReaction } from "@odin/local-db/insert-slack-reaction";
 import { TRPCError } from "@trpc/server";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { createClaudeSettingsJson } from "main/lib/agent-setup/agent-wrappers";
@@ -503,7 +504,12 @@ async function syncReactions(token: string, reaction: string): Promise<void> {
 					text,
 					...(back && { doneAt: null, startedAt: null }),
 				})
-				.where(eq(slackReactions.id, message.id))
+				.where(
+					and(
+						eq(slackReactions.profileId, profileId),
+						eq(slackReactions.id, message.id),
+					),
+				)
 				.run();
 			continue;
 		}
@@ -511,32 +517,28 @@ async function syncReactions(token: string, reaction: string): Promise<void> {
 			lookupChannelName(message.channelId, token),
 			lookupUserName(message.authorId, token),
 		]);
-		localDb
-			.insert(slackReactions)
-			.values({
-				id: message.id,
-				profileId,
-				channelId: message.channelId,
-				channelName,
-				messageTs: message.messageTs,
-				authorId: message.authorId,
-				authorName,
-				text,
-				permalink:
-					message.permalink ??
-					(me.teamUrl
-						? buildPermalink({
-								teamUrl: me.teamUrl,
-								channelId: message.channelId,
-								messageTs: message.messageTs,
-								threadTs: message.threadTs,
-							})
-						: null),
-				firstSeenAt: now,
-				lastSeenAt: now,
-			})
-			.onConflictDoNothing()
-			.run();
+		insertSlackReaction(localDb, {
+			id: message.id,
+			profileId,
+			channelId: message.channelId,
+			channelName,
+			messageTs: message.messageTs,
+			authorId: message.authorId,
+			authorName,
+			text,
+			permalink:
+				message.permalink ??
+				(me.teamUrl
+					? buildPermalink({
+							teamUrl: me.teamUrl,
+							channelId: message.channelId,
+							messageTs: message.messageTs,
+							threadTs: message.threadTs,
+						})
+					: null),
+			firstSeenAt: now,
+			lastSeenAt: now,
+		});
 	}
 
 	// Retiring a row takes asking about that row. Absence from the page above
@@ -576,7 +578,12 @@ async function syncReactions(token: string, reaction: string): Promise<void> {
 				// doesn't keep moving when it happened.
 				unreactedAt: on ? null : (row.unreactedAt ?? now),
 			})
-			.where(eq(slackReactions.id, row.id))
+			.where(
+				and(
+					eq(slackReactions.profileId, profileId),
+					eq(slackReactions.id, row.id),
+				),
+			)
 			.run();
 	}
 }
@@ -1749,7 +1756,9 @@ export const createSlackRouter = () => {
 		/**
 		 * Stamped when a session is launched, which is what puts a row in the
 		 * "In progress" pill. First launch wins, so re-opening a session later
-		 * doesn't reset when the work actually started.
+		 * doesn't reset when the work actually started. Set in every profile that
+		 * has the message, as setDone is: see
+		 * insertSlackReaction.
 		 */
 		markStarted: publicProcedure
 			.input(z.object({ id: z.string() }))
@@ -1846,7 +1855,12 @@ export const createSlackRouter = () => {
 			.mutation(({ input }) => {
 				localDb
 					.delete(slackReactions)
-					.where(eq(slackReactions.id, input.id))
+					.where(
+						and(
+							eq(slackReactions.profileId, activeProfileId()),
+							eq(slackReactions.id, input.id),
+						),
+					)
 					.run();
 				return { ok: true };
 			}),
