@@ -210,6 +210,32 @@ export function withFamilies<R extends InFamily>(
 		.filter((group) => group.rows.length > 0);
 }
 
+/** How many children are right under this row. */
+export const childCount = <R extends InFamily>(
+	group: FamilyGroup<R>,
+	{ pane }: R,
+): number =>
+	pane?.odinGroup?.leader
+		? group.rows.filter(
+				(row) =>
+					group.children.has(row.key) &&
+					row.pane?.odinGroup?.name === pane.odinGroup?.name,
+			).length
+		: 0;
+
+/** The group's rows without the children of folded families, but for those in `keep`. */
+export const unfoldedRows = <R extends InFamily>(
+	group: FamilyGroup<R>,
+	folded: readonly string[],
+	keep: (row: R) => boolean,
+): R[] =>
+	group.rows.filter(
+		(row) =>
+			!group.children.has(row.key) ||
+			!folded.includes(row.pane?.odinGroup?.name ?? "") ||
+			keep(row),
+	);
+
 /** The row of the parent session that leads this one's group. */
 export function parentOf<R extends InFamily>(
 	rows: readonly R[],

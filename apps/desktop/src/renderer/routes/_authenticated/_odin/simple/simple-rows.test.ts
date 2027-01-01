@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { SessionGroup } from "shared/session-group";
 import {
 	backlogOf,
+	childCount,
 	groupsOf,
 	needsYouCount,
 	type Placed,
@@ -11,6 +12,7 @@ import {
 	type SimpleStatus,
 	sourceRating,
 	statusOf,
+	unfoldedRows,
 	whoOf,
 	withFamilies,
 } from "./simple-rows";
@@ -229,6 +231,26 @@ describe("withFamilies", () => {
 			{ id: "progress", count: 2, rows: ["b", "child"] },
 			{ id: "later", count: 1, rows: ["parent"] },
 		]);
+	});
+
+	it("folds a parent's children away, but for the one to keep", () => {
+		const [group] = withFamilies(
+			groupsOf([
+				row("parent", "needs", inGroup("Launch", true)),
+				row("a", "needs", inGroup("Launch")),
+				row("b", "needs", inGroup("Launch")),
+				row("other", "needs", inGroup("Loose")),
+			]),
+		);
+		if (!group) throw new Error("no group");
+		const shown = (folded: string[], keep = "") =>
+			unfoldedRows(group, folded, ({ key }) => key === keep).map(
+				({ key }) => key,
+			);
+		expect(shown([])).toEqual(["parent", "a", "b", "other"]);
+		expect(shown(["Launch", "Loose"])).toEqual(["parent", "other"]);
+		expect(shown(["Launch"], "b")).toEqual(["parent", "b", "other"]);
+		expect(group.rows.map((r) => childCount(group, r))).toEqual([2, 0, 0, 0]);
 	});
 
 	it("names a child's parent, and none for the parent itself", () => {

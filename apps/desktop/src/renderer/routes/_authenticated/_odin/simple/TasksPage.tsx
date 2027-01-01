@@ -13,6 +13,8 @@ import {
 import {
 	LuBan,
 	LuCheck,
+	LuChevronDown,
+	LuChevronRight,
 	LuClipboardCheck,
 	LuExternalLink,
 	LuListFilter,
@@ -68,10 +70,12 @@ import { Repeats } from "./Repeats";
 import { RowMenu } from "./RowMenu";
 import {
 	backlogOf,
+	childCount,
 	groupsOf,
 	parentOf,
 	type SimpleStatus,
 	STATUS_LABEL,
+	unfoldedRows,
 	withFamilies,
 } from "./simple-rows";
 import { startTask } from "./start-task";
@@ -170,6 +174,8 @@ export function TasksPage({
 	const { rows: talks } = useAgentInbox(15_000);
 	const asks = useSimpleMode((s) => s.asks);
 	const declined = useSimpleMode((s) => s.declined);
+	const savedFolds = useSimpleMode((s) => s.foldedFamilies);
+	const foldFamily = useSimpleMode((s) => s.foldFamily);
 	const verdicts = useHandsOff((s) => s.notes);
 	const myNotes = useTaskMeta((s) => s.notes);
 
@@ -246,6 +252,7 @@ export function TasksPage({
 	};
 	// A search opens every group, so nothing it finds stays hidden.
 	const isFolded = (id: string) => !words && !!folded[id];
+	const foldedFamilies = everywhere ? [] : savedFolds;
 	const fold = (id: string) => setFolded({ ...folded, [id]: !folded[id] });
 	const finished = !onlyClosable && isOn("done") ? closed.filter(matches) : [];
 	const selected =
@@ -328,15 +335,25 @@ export function TasksPage({
 		<SyncButton syncing={syncingFeeds} onClick={() => void syncAll()} />
 	);
 
+	// A search shows every child, so there is nothing to fold.
+	const familyOf = (count: number, row: SimpleRow): Family | undefined => {
+		const name = row.pane?.odinGroup?.name;
+		if (!count || !name || everywhere) return undefined;
+		const isFolded = foldedFamilies.includes(name);
+		return { count, isFolded, onFold: () => foldFamily(name, !isFolded) };
+	};
+
 	const taskRow = (
 		row: SimpleRow,
 		isChild: boolean,
 		onOpenRow?: () => void,
+		family?: Family,
 	) => (
 		<TaskRow
 			key={row.key}
 			row={row}
 			isChild={isChild}
+			family={family}
 			selected={row.key === selected?.key}
 			offered={offered.includes(row)}
 			draggable={isWeek && row.status !== "progress"}
@@ -629,8 +646,18 @@ export function TasksPage({
 								/>
 								{!isFolded(group.id) && (
 									<ul className={cn(STACK, EDGE[TONE[group.id] ?? "neutral"])}>
-										{group.rows.map((row) =>
-											taskRow(row, group.children.has(row.key)),
+										{unfoldedRows(
+											group,
+											foldedFamilies,
+											// The open task and the ticked ones stay in sight.
+											(row) => row.key === selected?.key || ticked.has(row.key),
+										).map((row) =>
+											taskRow(
+												row,
+												group.children.has(row.key),
+												undefined,
+												familyOf(childCount(group, row), row),
+											),
 										)}
 									</ul>
 								)}
@@ -829,9 +856,17 @@ const NEXT: Record<SimpleStatus, string> = {
 	todo: "",
 };
 
+/** The children under a parent's row. */
+interface Family {
+	count: number;
+	isFolded: boolean;
+	onFold: () => void;
+}
+
 function TaskRow({
 	row,
 	isChild,
+	family,
 	selected,
 	offered,
 	draggable,
@@ -846,6 +881,8 @@ function TaskRow({
 	row: SimpleRow;
 	/** One line under the session that started it. */
 	isChild: boolean;
+	/** Left out: nothing under it to fold. */
+	family?: Family;
 	selected: boolean;
 	/** Odin offers to do this one alone. */
 	offered: boolean;
@@ -868,6 +905,7 @@ function TaskRow({
 		row.doneHint ?? (row.line || NEXT[row.status] || sourceName(row.source));
 	const photo = useTeammate(row.person)?.photo;
 	const talkWith = talkTaskWith(row.item?.body);
+	const FoldIcon = family?.isFolded ? LuChevronRight : LuChevronDown;
 	const Icon = (row.item && SOURCE_ICON[row.item.to]) || LuClipboardCheck;
 	return (
 		<RowMenu
@@ -969,7 +1007,12 @@ function TaskRow({
 						</span>
 					</span>
 					{!isChild && (
-						<span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+						<span
+							className={cn(
+								"mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground",
+								family && "pr-11",
+							)}
+						>
 							{row.pane?.odinRemote && (
 								<RemoteMark host={row.pane.odinRemote} />
 							)}
@@ -1003,6 +1046,19 @@ function TaskRow({
 						</span>
 					)}
 				</button>
+				{family && (
+					<button
+						type="button"
+						aria-expanded={!family.isFolded}
+						aria-label={`Tasks under ${title}, ${family.count}`}
+						title={`${family.isFolded ? "Show" : "Hide"} the ${family.count === 1 ? "task" : `${family.count} tasks`} under this one`}
+						onClick={family.onFold}
+						className="absolute right-2 bottom-2 flex items-center gap-1 rounded-[5px] px-1 py-0.5 text-[12px] text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+					>
+						{family.count}
+						<FoldIcon className="size-3.5" aria-hidden />
+					</button>
+				)}
 				<div
 					className={cn(
 						"absolute right-2 hidden gap-0.5 rounded-[6px] bg-accent group-focus-within:flex group-hover:flex has-data-[state=open]:flex",
