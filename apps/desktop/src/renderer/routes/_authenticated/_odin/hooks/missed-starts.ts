@@ -1,4 +1,4 @@
-import { missedStart, odinScreenStatus } from "shared/odin-screen-status";
+import { missedStart, turnOnScreen } from "shared/odin-screen-status";
 import type { Pane } from "shared/tabs-types";
 
 /**
@@ -21,12 +21,12 @@ export async function repairMissedStarts(
 			pane.odinTaskTitle &&
 			pane.status !== "working" &&
 			!pane.odinQueued &&
-			// You parked it: its /compact spins too, and is no turn.
+			// You parked it.
 			!pane.odinParked,
 	);
 	await Promise.all(
 		quiet.map(async ({ id }) => {
-			const read = odinScreenStatus(await deps.readScreen(id).catch(() => ""));
+			const read = turnOnScreen(await deps.readScreen(id).catch(() => ""));
 			// The status now, not the one from before the read.
 			const pane = deps.panes()[id];
 			const heardAt = Math.max(pane?.odinStatusAt ?? 0, deps.lastHookAt(id));

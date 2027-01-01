@@ -21,6 +21,7 @@ import {
 	remoteConnectLine,
 	spacesForCursorForward,
 	stoppedParts,
+	turnOnScreen,
 	waitForClaudeDrawn,
 } from "./odin-screen-status";
 
@@ -725,5 +726,17 @@ describe("waitForClaudeDrawn", () => {
 		const read = () => (++reads < 3 ? SETTING_UP : IDLE_PROMPT);
 		expect(await waitForClaudeDrawn(read, 1000, 5)).toBe(true);
 		expect(reads).toBe(3);
+	});
+});
+
+describe("turnOnScreen", () => {
+	it("says nothing while Claude compacts, and reads any other screen as is", () => {
+		expect(
+			turnOnScreen("✽ Compacting conversation… (37s · ↓ 4.7k tokens)"),
+		).toBeUndefined();
+		expect(turnOnScreen("✻ Cogitating… (5m 0s · ↑ 12.1k tokens)")).toBe(
+			"working",
+		);
+		expect(turnOnScreen("bypass permissions on")).toBe("review");
 	});
 });

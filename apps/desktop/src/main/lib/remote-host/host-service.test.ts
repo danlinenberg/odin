@@ -734,6 +734,11 @@ test.skipIf(process.platform !== "linux")(
 	},
 );
 
+/** Up to 10s for the watch to act: a busy CI machine is slow to start bash. */
+const waitUntil = (isDone: () => boolean) => {
+	for (let tries = 0; tries < 100 && !isDone(); tries++) Bun.sleepSync(100);
+};
+
 test("setup runs the host's memory watch, which leaves processes alone while all sessions have room", () => {
 	const script = hostServiceInstallScript("odin-dan");
 	expect(script).toContain(
@@ -772,7 +777,7 @@ test("setup runs the host's memory watch, which leaves processes alone while all
 		const busy = Bun.spawn(["bash", join(dir, "watch.sh")], {
 			env: { PATH: `${dir}:/usr/bin:/bin`, ODIN_CGROUP: dir, ODIN_PROC: dir },
 		});
-		Bun.sleepSync(800);
+		waitUntil(() => existsSync(`${lister}.ran`));
 		busy.kill();
 		// At 40% or more it looks for the biggest process to stop.
 		expect(existsSync(`${lister}.ran`)).toBe(true);
@@ -817,7 +822,10 @@ test("the memory watch makes running sessions killable, and leaves sshd, tmux an
 		writeFileSync(join(root, "15", "comm"), "python\n");
 		writeFileSync(join(root, "15", "cgroup"), user);
 		writeFileSync(join(root, "15", "oom_score_adj"), "-1000\n");
-		Bun.sleepSync(800);
+		waitUntil(
+			() =>
+				readFileSync(join(root, "15", "oom_score_adj"), "utf8").trim() === "0",
+		);
 		run.kill();
 		expect(readFileSync(join(root, "15", "oom_score_adj"), "utf8").trim()).toBe(
 			"0",

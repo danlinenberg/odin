@@ -66,12 +66,11 @@ export type BeforeCompact = {
 };
 
 /**
- * What the card goes back to once the board's own compaction ends. The
- * PreCompact hook put it in Working - and the park flag was dropped with
- * it, as for any card that starts moving - but the turn it is waiting on is
- * the one from before, so its column, its park and its idle clock all come
- * back. Nothing comes back when a real turn ran meanwhile: that turn's Start
- * cleared the compaction mark, and its hooks own the status now.
+ * What the card goes back to once the board's own compaction ends, should
+ * anything have moved it meanwhile: the turn it is waiting on is the one from
+ * before, so its column, its park and its idle clock all come back. Nothing
+ * comes back when a real turn ran meanwhile: that turn's Start cleared the
+ * compaction mark, and its hooks own the status now.
  */
 export function restoreAfterCompact(
 	before: BeforeCompact,

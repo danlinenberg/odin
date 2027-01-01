@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	compactedAtAfter,
-	compactingStatus,
+	statusAfter,
 	stopStatus,
 } from "./useAgentHookListener";
 
@@ -42,17 +42,27 @@ describe("compactedAtAfter", () => {
 	});
 });
 
-describe("compactingStatus", () => {
-	test("a card parked in Idle stays parked through a compaction", () => {
-		expect(
-			compactingStatus({ status: "idle", odinParked: true }),
-		).toBeUndefined();
-		expect(compactingStatus({ odinParked: true })).toBeUndefined();
+describe("statusAfter", () => {
+	test("a compaction leaves the card where it is: no Stop would bring it back", () => {
+		for (const status of [
+			"idle",
+			"review",
+			"permission",
+			"failed",
+			"working",
+			undefined,
+		] as const)
+			expect(statusAfter("Compacting", status, false)).toBe(status);
 	});
 
-	test("any other card shows Working while it compacts", () => {
-		expect(compactingStatus({ status: "review" })).toBe("working");
-		expect(compactingStatus({ status: "idle" })).toBe("working");
-		expect(compactingStatus(undefined)).toBe("working");
+	test("the other events say where the card goes", () => {
+		expect(statusAfter("Start", "review", false)).toBe("working");
+		expect(statusAfter("PermissionRequest", "working", false)).toBe(
+			"permission",
+		);
+		expect(statusAfter("PendingQuestion", "working", false)).toBe("permission");
+		expect(statusAfter("Failed", "working", false)).toBe("failed");
+		expect(statusAfter("Stop", "working", false)).toBe("review");
+		expect(statusAfter("Stop", "working", true)).toBe("idle");
 	});
 });

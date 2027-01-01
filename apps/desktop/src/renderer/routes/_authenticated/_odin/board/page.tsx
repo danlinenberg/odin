@@ -149,6 +149,7 @@ import {
 	odinScreenWrite,
 	remoteConnectLine,
 	spacesForCursorForward,
+	turnOnScreen,
 	waitForClaudeDrawn,
 } from "shared/odin-screen-status";
 import {
@@ -4907,7 +4908,7 @@ function DevBoardPage() {
 			if (stopped || !screen.trim()) return; // nothing to judge yet
 			// A turn whose Start hook never got here (the phone started it on
 			// the host with this computer asleep): the chat view drew it idle.
-			const read = odinScreenStatus(screen);
+			const read = turnOnScreen(screen);
 			if (
 				missedStart(
 					read,
@@ -4946,9 +4947,8 @@ function DevBoardPage() {
 	// cold. The trigger is the arrival effect under cardsByStatus (its rule is
 	// onIdleArrival); this is the compaction itself. The screen is read first,
 	// twice, for Claude at its prompt with nothing typed, or the command would
-	// land under a half-written message. The PreCompact hook moves the card to
-	// Working ("Compacting" in the chat view) and the card comes back where it
-	// was once the prompt is drawn again.
+	// land under a half-written message. The chat view says "Compacting" meanwhile,
+	// and the card is put back where it was once the prompt is drawn again.
 	const compactingRef = useRef(new Set<string>());
 	const compactIdleSession = async (paneId: string) => {
 		const readScreen = () =>
@@ -5135,7 +5135,7 @@ function DevBoardPage() {
 						});
 						// `pane` was captured before the await - read the status the
 						// hooks hold now, not the one they held when the scan started.
-						const read = odinScreenStatus(screen);
+						const read = turnOnScreen(screen);
 						const current = useTabsStore.getState().panes[pane.id]?.status;
 						// The one read worth doubting. A dialog and a spinner are
 						// things Claude drew; "sitting at the prompt" is the absence
